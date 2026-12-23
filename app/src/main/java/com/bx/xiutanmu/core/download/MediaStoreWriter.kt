@@ -1,0 +1,171 @@
+package com.bx.xiutanmu.core.download
+
+import android.Manifest
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
+import com.bx.xiutanmu.core.sniffer.MediaKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import kotlin.coroutines.resume
+
+/**
+ * 将文件写入系统公共媒体库，并调用 `MediaScannerConnection.scanFile()` 让相册/播放器立即可见。
+ *
+ * - Android 10+（API 29+）：MediaStore + RELATIVE_PATH + IS_PENDING，无需任何存储权限；
+ * - Android 8–9（API 26–28）：平台限制必须写公共目录，依赖 `WRITE_EXTERNAL_STORAGE`（maxSdkVersion=28）。
+ *
+ * 归档目录：视频 `Movies/Xiutanmu`、音频 `Music/Xiutanmu`、图片 `Pictures/Xiutanmu`、其他 `Download/Xiutanmu`。
+ */
+class MediaStoreWriter(private val context: Context) {
+
+    /** 写入完成的结果 */
+    data class Published(val uri: Uri, val displayPath: String)
+
+    suspend fun publishFile(source: File, displayName: String, mimeType: String, kind: MediaKind): Published =
+        publish(displayName, mimeType, kind) { out -> source.inputStream().use { it.copyTo(out, BUFFER) } }
+
+    /**
+     * 以流的方式写入。[writer] 在 IO 线程执行。
+     */
+    suspend fun publish(
+        displayName: String,
+        mimeType: String,
+        kind: MediaKind,
+        writer: (OutputStream) -> Unit,
+    ): Published = withContext(Dispatchers.IO) {
+        val target = Target.of(kind)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                publishScoped(displayName, mimeType, target, writer)
+            } catch (e: IllegalArgumentException) {
+                // MIME 与集合不匹配时（例如未知类型写入 Video 集合）回退到 Download
+                if (target == Target.DOWNLOAD) throw e
+                publishScoped(displayName, mimeType, Target.DOWNLOAD, writer)
+            }
+        } else {
+            publishLegacy(displayName, mimeType, target, writer)
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private suspend fun publishScoped(
+        displayName: String,
+        mimeType: String,
+        target: Target,
+        writer: (OutputStream) -> Unit,
+    ): Published {
+        val resolver = context.contentResolver
+        val collection = when (target) {
+            Target.VIDEO -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            Target.AUDIO -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            Target.IMAGE -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            Target.DOWNLOAD -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        }
+        val relative = "${target.publicDir}/$FOLDER"
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(collection, values) ?: throw IOException("MediaStore 插入失败")
+        try {
+            val out = resolver.openOutputStream(uri) ?: throw IOException("无法打开输出流")
+            out.use(writer)
+            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+        } catch (e: Throwable) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
+        }
+        val path = queryDataPath(uri)
+        if (path != null) scan(path, mimeType)
+        return Published(uri, path ?: "$relative/$displayName")
+    }
+
+    @Suppress("DEPRECATION")
+    private suspend fun publishLegacy(
+        displayName: String,
+        mimeType: String,
+        target: Target,
+        writer: (OutputStream) -> Unit,
+    ): Published {
+        val dir = File(Environment.getExternalStoragePublicDirectory(target.publicDir), FOLDER)
+        if (!dir.exists() && !dir.mkdirs()) throw IOException("无法创建目录 ${dir.path}（请授予存储权限）")
+        val file = uniqueFile(dir, displayName)
+        try {
+            file.outputStream().use(writer)
+        } catch (e: Throwable) {
+            file.delete()
+            throw e
+        }
+        val uri = scan(file.absolutePath, mimeType) ?: Uri.fromFile(file)
+        return Published(uri, file.absolutePath)
+    }
+
+    /** 调用系统媒体扫描，返回扫描得到的 content Uri（超时返回 null） */
+    private suspend fun scan(path: String, mimeType: String): Uri? = withTimeoutOrNull(SCAN_TIMEOUT_MS) {
+        suspendCancellableCoroutine { cont ->
+            MediaScannerConnection.scanFile(context, arrayOf(path), arrayOf(mimeType)) { _, uri ->
+                if (cont.isActive) cont.resume(uri)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun queryDataPath(uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+
+    private fun uniqueFile(dir: File, name: String): File {
+        var f = File(dir, name)
+        if (!f.exists()) return f
+        val base = name.substringBeforeLast('.')
+        val ext = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+        var i = 1
+        while (f.exists()) f = File(dir, "$base ($i)$ext").also { i++ }
+        return f
+    }
+
+    private enum class Target(val publicDir: String) {
+        VIDEO(Environment.DIRECTORY_MOVIES),
+        AUDIO(Environment.DIRECTORY_MUSIC),
+        IMAGE(Environment.DIRECTORY_PICTURES),
+        DOWNLOAD(Environment.DIRECTORY_DOWNLOADS);
+
+        companion object {
+            fun of(kind: MediaKind) = when (kind) {
+                MediaKind.VIDEO -> VIDEO
+                MediaKind.AUDIO -> AUDIO
+                MediaKind.IMAGE -> IMAGE
+                MediaKind.STREAM, MediaKind.FILE -> DOWNLOAD
+            }
+        }
+    }
+
+    companion object {
+        const val FOLDER = "Xiutanmu"
+        private const val BUFFER = 64 * 1024
+        private const val SCAN_TIMEOUT_MS = 5_000L
+
+        /** 仅 API 26–28 且未授权时需要申请旧版存储权限 */
+        fun needsLegacyPermission(context: Context): Boolean =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                PackageManager.PERMISSION_GRANTED
+    }
+}

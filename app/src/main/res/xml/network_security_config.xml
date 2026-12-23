@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    网络安全配置
+
+    1. 信任锚：只信任系统 CA，明确不信任用户自行安装的 CA 证书（防中间人抓包/篡改）。
+       不提供 debug-overrides，Debug 包同样不信任用户 CA。
+
+    2. 明文 HTTP（cleartext）边界：
+       - 本应用没有任何自有后端或硬编码接口，全部网络请求都由用户发起：
+         用户在地址栏输入/点开的网页、网页自身加载的子资源、用户点击下载的媒体直链。
+       - 作为通用浏览器，大量站点和媒体 CDN 仍提供 http:// 地址，若全局禁止将导致这些用户主动访问的
+         页面与直链完全不可用，因此仅在 base-config 中允许 cleartext。
+       - 收敛措施：地址栏补全裸域名时默认使用 https://；WebView 禁止 HTTPS 页面加载 HTTP 混合内容
+         （MIXED_CONTENT_NEVER_ALLOW）；SSL 错误一律取消加载，不提供「继续访问」。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

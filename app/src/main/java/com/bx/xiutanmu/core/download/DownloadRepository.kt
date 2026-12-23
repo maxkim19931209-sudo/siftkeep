@@ -1,6 +1,7 @@
 package com.bx.xiutanmu.core.download
 
 import android.content.Context
+import com.bx.xiutanmu.core.browser.WebHeaders
 import com.bx.xiutanmu.core.database.DownloadDao
 import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.sniffer.MediaClassifier
@@ -29,6 +30,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.coroutineContext
 
@@ -38,33 +40,46 @@ data class DownloadRequest(
     val fileName: String,
     val mimeType: String,
     val kind: MediaKind,
+    val referer: String? = null,
+    val isHls: Boolean = false,
     /** 与网页一致的 UA / Referer / Cookie，只为保持同一会话，不做任何鉴权绕过 */
-    val headers: Map<String, String>,
+    val headers: Map<String, String> = emptyMap(),
 )
 
-/** 实时进度（仅内存） */
-data class DownloadProgress(val downloaded: Long, val total: Long, val bytesPerSecond: Long, val threads: Int)
+/** 实时进度（仅内存，供 UI 与前台服务通知共用） */
+data class DownloadProgress(
+    val downloaded: Long,
+    val total: Long,
+    val bytesPerSecond: Long,
+    val threads: Int,
+    val completedSegments: Int = 0,
+    val totalSegments: Int = 0,
+    val isHls: Boolean = false,
+)
 
 object DownloadStatus {
     const val QUEUED = "QUEUED"
     const val RUNNING = "RUNNING"
+    const val PAUSED = "PAUSED"
     const val DONE = "DONE"
     const val FAILED = "FAILED"
     const val CANCELED = "CANCELED"
 }
 
 /**
- * 单/多线程 HTTP 下载器。
+ * 持久化单/多线程 HTTP 下载器 + HLS（`.m3u8`）分片下载合并器。
  *
- * 流程：Range 探测 → 服务器支持分段且文件 ≥ 8 MB 时按 2–4 线程并行写入同一临时文件，
- * 否则单线程顺序下载 → 写入 MediaStore → `scanFile()` → 删除临时文件。
- * 临时文件位于应用专属外部目录，无需任何权限。
+ * 特性：
+ * - 支持暂停与进程被杀后断点续传（HTTP Range 分段元数据落盘至 `.ranges`，HLS 已完成分片落盘至 `hls_<id>/`）；
+ * - 有活跃任务时自动拉起 [DownloadForegroundService] 保持后台运行并展示进度通知；
+ * - 完成后流式写入 MediaStore 并调用 `scanFile()`，再清理临时文件。
  */
 class DownloadRepository(
     private val context: Context,
     private val dao: DownloadDao,
     private val http: OkHttpClient,
     private val writer: MediaStoreWriter,
+    private val webHeaders: WebHeaders,
     private val scope: CoroutineScope,
 ) {
     val records: Flow<List<DownloadEntity>> = dao.observeAll()
@@ -72,19 +87,27 @@ class DownloadRepository(
     private val _progress = MutableStateFlow<Map<Long, DownloadProgress>>(emptyMap())
     val progress: StateFlow<Map<Long, DownloadProgress>> = _progress.asStateFlow()
 
+    private val _activeCount = MutableStateFlow(0)
+    /** 当前活跃（运行中）的任务数，用于驱动前台服务启停 */
+    val activeCount: StateFlow<Int> = _activeCount.asStateFlow()
+
+    private val hlsDownloader = HlsDownloader(http, writer)
     private val jobs = ConcurrentHashMap<Long, Job>()
+    private val pauseFlags = ConcurrentHashMap.newKeySet<Long>()
 
     init {
         scope.launch(Dispatchers.IO) {
-            dao.markInterrupted()
-            // 清理上次残留的分段临时文件
-            tempDir().listFiles()?.forEach { it.delete() }
+            // 进程被杀后：保留未完成任务的临时文件，将其状态置为 PAUSED 以便用户一键续传
+            dao.markInterruptedAsPaused()
+            val keepIds = dao.getRetainableTempIds().toHashSet()
+            cleanupOrphanTemps(keepIds)
         }
     }
 
-    /** 加入下载队列，立即开始 */
+    /** 加入下载队列并立即启动 */
     fun enqueue(req: DownloadRequest) {
         scope.launch(Dispatchers.IO) {
+            val isHls = req.isHls || (req.kind == MediaKind.STREAM && MediaClassifier.isM3u8(req.url, req.mimeType))
             val id = dao.insert(
                 DownloadEntity(
                     url = req.url,
@@ -92,70 +115,198 @@ class DownloadRepository(
                     mimeType = req.mimeType,
                     kind = req.kind.name,
                     status = DownloadStatus.QUEUED,
+                    referer = req.referer,
+                    isHls = isHls,
                 ),
             )
-            val job = scope.launch(Dispatchers.IO) { run(id, req) }
-            jobs[id] = job
-            job.invokeOnCompletion { jobs.remove(id) }
+            startJob(id, req.copy(isHls = isHls))
         }
     }
 
-    fun cancel(id: Long) {
+    /** 暂停任务（保留临时文件与分段进度，可随时恢复续传） */
+    fun pause(id: Long) {
+        pauseFlags.add(id)
         jobs[id]?.cancel()
     }
 
-    fun deleteRecord(id: Long) {
-        cancel(id)
-        scope.launch(Dispatchers.IO) { dao.delete(id) }
+    /** 恢复/重试已暂停或失败的任务（进程重启后同样可用） */
+    fun resume(id: Long) {
+        if (jobs.containsKey(id)) return
+        scope.launch(Dispatchers.IO) {
+            val entity = dao.getById(id) ?: return@launch
+            if (entity.status == DownloadStatus.DONE) return@launch
+            val kind = runCatching { MediaKind.valueOf(entity.kind) }.getOrDefault(MediaKind.FILE)
+            val req = DownloadRequest(
+                url = entity.url,
+                fileName = entity.fileName,
+                mimeType = entity.mimeType,
+                kind = kind,
+                referer = entity.referer,
+                isHls = entity.isHls,
+                headers = webHeaders.forUrl(entity.url, entity.referer),
+            )
+            updateRecord(id) { it.copy(status = DownloadStatus.QUEUED, error = null) }
+            startJob(id, req)
+        }
     }
 
-    private suspend fun run(id: Long, req: DownloadRequest) {
-        val part = File(tempDir(), "$id.part")
+    /** 取消任务并删除临时文件 */
+    fun cancel(id: Long) {
+        pauseFlags.remove(id)
+        val running = jobs[id]
+        if (running != null) {
+            running.cancel()
+        } else {
+            scope.launch(Dispatchers.IO) {
+                deleteTempFor(id)
+                updateRecord(id) { it.copy(status = DownloadStatus.CANCELED, error = null) }
+            }
+        }
+    }
+
+    fun deleteRecord(id: Long) {
+        pauseFlags.remove(id)
+        jobs[id]?.cancel()
+        scope.launch(Dispatchers.IO) {
+            deleteTempFor(id)
+            dao.delete(id)
+        }
+    }
+
+    private fun startJob(id: Long, req: DownloadRequest) {
+        pauseFlags.remove(id)
+        val job = scope.launch(Dispatchers.IO) { runTask(id, req) }
+        jobs[id] = job
+        _activeCount.value = jobs.size
+        DownloadForegroundService.start(context)
+        job.invokeOnCompletion {
+            jobs.remove(id)
+            _activeCount.value = jobs.size
+        }
+    }
+
+    private suspend fun runTask(id: Long, req: DownloadRequest) {
         val downloaded = AtomicLong(0)
+        val completedSegs = AtomicInteger(0)
+        val totalSegs = AtomicInteger(0)
         var total = -1L
         var threads = 1
         var reporter: Job? = null
+
         try {
-            val probe = probe(req)
-            total = probe.total
-            threads = if (probe.rangeSupported && total >= MULTI_THREAD_THRESHOLD) {
-                (total / SEGMENT_TARGET).toInt().coerceIn(2, MAX_THREADS)
+            if (req.isHls) {
+                threads = HlsDownloader.CONCURRENT_SEGMENTS
+                updateRecord(id) {
+                    it.copy(status = DownloadStatus.RUNNING, threads = threads, isHls = true, error = null)
+                }
+                reporter = scope.launch {
+                    report(id, downloaded, { -1L }, threads, isHls = true, completedSegs = completedSegs, totalSegs = totalSegs)
+                }
+                val hlsDir = hlsDirFor(id)
+                val result = hlsDownloader.downloadAndMerge(
+                    m3u8Url = req.url,
+                    baseFileName = req.fileName,
+                    headers = req.headers,
+                    workDir = hlsDir,
+                    downloadedBytesCounter = downloaded,
+                ) { done, all ->
+                    completedSegs.set(done)
+                    totalSegs.set(all)
+                }
+                hlsDir.deleteRecursively()
+                updateRecord(id) {
+                    it.copy(
+                        status = DownloadStatus.DONE,
+                        fileName = result.fileName,
+                        mimeType = result.mimeType,
+                        downloadedBytes = result.totalBytes,
+                        totalBytes = result.totalBytes,
+                        totalSegments = result.totalSegments,
+                        completedSegments = result.totalSegments,
+                        contentUri = result.published.uri.toString(),
+                        error = null,
+                    )
+                }
             } else {
-                1
-            }
-            updateRecord(id) { it.copy(status = DownloadStatus.RUNNING, totalBytes = total, threads = threads) }
+                val part = partFileFor(id)
+                val rangeMeta = rangeMetaFileFor(id)
+                val probe = probe(req)
+                total = probe.total
+                val canResumeSegmented = probe.rangeSupported && total >= MULTI_THREAD_THRESHOLD
+                threads = if (canResumeSegmented) {
+                    (total / SEGMENT_TARGET).toInt().coerceIn(2, MAX_THREADS)
+                } else {
+                    1
+                }
+                updateRecord(id) {
+                    it.copy(
+                        status = DownloadStatus.RUNNING,
+                        totalBytes = total,
+                        threads = threads,
+                        supportsRange = probe.rangeSupported,
+                        error = null,
+                    )
+                }
+                reporter = scope.launch {
+                    report(id, downloaded, { total }, threads, isHls = false, completedSegs = completedSegs, totalSegs = totalSegs)
+                }
 
-            reporter = scope.launch { report(id, downloaded, { total }, threads) }
+                if (threads > 1) {
+                    downloadSegmentedResumable(req, part, rangeMeta, total, threads, downloaded)
+                } else {
+                    total = downloadSingleResumable(req, part, total, probe.rangeSupported, downloaded)
+                }
 
-            if (threads > 1) {
-                downloadSegmented(req, part, total, threads, downloaded)
-            } else {
-                total = downloadSingle(req, part, downloaded).let { if (it > 0) it else total }
-            }
-
-            val mime = resolveMime(req, probe.contentType)
-            val published = writer.publishFile(part, req.fileName, mime, req.kind)
-            updateRecord(id) {
-                it.copy(
-                    status = DownloadStatus.DONE,
-                    downloadedBytes = part.length(),
-                    totalBytes = part.length(),
-                    mimeType = mime,
-                    contentUri = published.uri.toString(),
-                )
+                val mime = resolveMime(req, probe.contentType)
+                val published = writer.publishFile(part, req.fileName, mime, req.kind)
+                part.delete()
+                rangeMeta.delete()
+                updateRecord(id) {
+                    it.copy(
+                        status = DownloadStatus.DONE,
+                        downloadedBytes = it.totalBytes.takeIf { b -> b > 0 } ?: downloaded.get(),
+                        totalBytes = it.totalBytes.takeIf { b -> b > 0 } ?: downloaded.get(),
+                        mimeType = mime,
+                        contentUri = published.uri.toString(),
+                        error = null,
+                    )
+                }
             }
         } catch (e: CancellationException) {
+            val isPause = pauseFlags.remove(id)
             withContext(NonCancellable) {
-                updateRecord(id) { it.copy(status = DownloadStatus.CANCELED, downloadedBytes = downloaded.get()) }
+                if (isPause) {
+                    // 暂停：保留临时文件与已下载进度
+                    updateRecord(id) {
+                        it.copy(
+                            status = DownloadStatus.PAUSED,
+                            downloadedBytes = downloaded.get(),
+                            totalSegments = totalSegs.get().takeIf { n -> n > 0 } ?: it.totalSegments,
+                            completedSegments = completedSegs.get().takeIf { n -> n > 0 } ?: it.completedSegments,
+                            error = null,
+                        )
+                    }
+                } else {
+                    deleteTempFor(id)
+                    updateRecord(id) {
+                        it.copy(status = DownloadStatus.CANCELED, downloadedBytes = downloaded.get(), error = null)
+                    }
+                }
             }
             throw e
         } catch (e: Throwable) {
+            // 失败时保留临时文件，允许用户直接点继续/重试
             updateRecord(id) {
-                it.copy(status = DownloadStatus.FAILED, downloadedBytes = downloaded.get(), error = e.message ?: e.javaClass.simpleName)
+                it.copy(
+                    status = DownloadStatus.FAILED,
+                    downloadedBytes = downloaded.get(),
+                    totalSegments = totalSegs.get().takeIf { n -> n > 0 } ?: it.totalSegments,
+                    completedSegments = completedSegs.get().takeIf { n -> n > 0 } ?: it.completedSegments,
+                    error = e.message ?: e.javaClass.simpleName,
+                )
             }
         } finally {
             reporter?.cancel()
-            part.delete()
             _progress.update { it - id }
         }
     }
@@ -178,12 +329,31 @@ class DownloadRepository(
         }
     }
 
-    private suspend fun downloadSingle(req: DownloadRequest, part: File, downloaded: AtomicLong): Long {
-        http.newCall(baseRequest(req).build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
+    /** 单线程下载：若服务器支持 Range 且本地已有部分数据，则从断点续传 */
+    private suspend fun downloadSingleResumable(
+        req: DownloadRequest,
+        part: File,
+        knownTotal: Long,
+        rangeSupported: Boolean,
+        downloaded: AtomicLong,
+    ): Long {
+        val existing = if (rangeSupported && part.exists()) part.length() else 0L
+        if (rangeSupported && knownTotal > 0 && existing == knownTotal) {
+            downloaded.set(existing)
+            return knownTotal
+        }
+        val canAppend = rangeSupported && existing > 0 && (knownTotal <= 0 || existing < knownTotal)
+        val reqBuilder = baseRequest(req)
+        if (canAppend) {
+            reqBuilder.header("Range", "bytes=$existing-")
+        }
+        http.newCall(reqBuilder.build()).execute().use { resp ->
+            val appending = canAppend && resp.code == 206
+            if (!appending && !resp.isSuccessful) throw IOException("HTTP ${resp.code}")
             val body = resp.body ?: throw IOException("响应体为空")
+            downloaded.set(if (appending) existing else 0L)
             body.byteStream().use { input ->
-                part.outputStream().use { out ->
+                java.io.FileOutputStream(part, appending).use { out ->
                     val buf = ByteArray(BUFFER)
                     while (true) {
                         coroutineContext.ensureActive()
@@ -198,60 +368,99 @@ class DownloadRepository(
         }
     }
 
-    private suspend fun downloadSegmented(
+    /** 多线程断点续传：通过 `.ranges` 文件持久化各分段进度 */
+    private suspend fun downloadSegmentedResumable(
         req: DownloadRequest,
         part: File,
+        metaFile: File,
         total: Long,
         threads: Int,
         downloaded: AtomicLong,
     ) = coroutineScope {
-        RandomAccessFile(part, "rw").use { it.setLength(total) }
-        val size = total / threads
-        (0 until threads).map { i ->
-            val start = i * size
-            val end = if (i == threads - 1) total - 1 else start + size - 1
-            async(Dispatchers.IO) { fetchRange(req, part, start, end, downloaded) }
+        val loaded = if (part.exists() && part.length() == total && metaFile.exists()) {
+            RangeState.read(metaFile)?.takeIf { it.total == total }
+        } else {
+            null
+        }
+        val state = loaded ?: RangeState.create(total, threads).also {
+            RandomAccessFile(part, "rw").use { raf -> raf.setLength(total) }
+            it.writeTo(metaFile)
+        }
+        downloaded.set(state.downloadedBytes())
+
+        val saveLock = Any()
+        state.segments.mapIndexed { idx, seg ->
+            async(Dispatchers.IO) {
+                fetchRangeResumable(req, part, seg, downloaded) {
+                    synchronized(saveLock) { state.writeTo(metaFile) }
+                }
+            }
         }.awaitAll()
     }
 
-    /** 下载单个分段，失败时从断点重试 [SEGMENT_RETRIES] 次 */
-    private suspend fun fetchRange(req: DownloadRequest, part: File, start: Long, end: Long, downloaded: AtomicLong) {
-        var offset = start
+    private suspend fun fetchRangeResumable(
+        req: DownloadRequest,
+        part: File,
+        seg: RangeSegment,
+        downloaded: AtomicLong,
+        persistMeta: () -> Unit,
+    ) {
         var attempt = 0
-        while (offset <= end) {
+        var lastPersist = System.nanoTime()
+        while (seg.current.get() <= seg.end) {
             try {
-                val request = baseRequest(req).header("Range", "bytes=$offset-$end").build()
+                val offset = seg.current.get()
+                val request = baseRequest(req).header("Range", "bytes=$offset-${seg.end}").build()
                 http.newCall(request).execute().use { resp ->
                     if (resp.code != 206) throw IOException("分段请求返回 HTTP ${resp.code}")
                     val input = resp.body?.byteStream() ?: throw IOException("响应体为空")
                     RandomAccessFile(part, "rw").use { raf ->
                         raf.seek(offset)
                         val buf = ByteArray(BUFFER)
-                        while (offset <= end) {
+                        var pos = offset
+                        while (pos <= seg.end) {
                             coroutineContext.ensureActive()
-                            val want = minOf(buf.size.toLong(), end - offset + 1).toInt()
+                            val want = minOf(buf.size.toLong(), seg.end - pos + 1).toInt()
                             val n = input.read(buf, 0, want)
                             if (n < 0) break
                             raf.write(buf, 0, n)
-                            offset += n
+                            pos += n
+                            seg.current.set(pos)
                             downloaded.addAndGet(n.toLong())
+                            val now = System.nanoTime()
+                            if (now - lastPersist >= META_PERSIST_INTERVAL_NS) {
+                                lastPersist = now
+                                persistMeta()
+                            }
                         }
                     }
                 }
-                if (offset <= end) throw IOException("分段数据提前结束")
+                persistMeta()
+                if (seg.current.get() <= seg.end) throw IOException("分段数据提前结束")
             } catch (e: CancellationException) {
+                persistMeta()
                 throw e
             } catch (e: IOException) {
+                persistMeta()
                 if (++attempt > SEGMENT_RETRIES) throw e
                 delay(800L * attempt)
             }
         }
     }
 
-    /** 每 500ms 推送一次进度与速度 */
-    private suspend fun report(id: Long, downloaded: AtomicLong, total: () -> Long, threads: Int) {
+    /** 每 500ms 推送一次实时进度与速度，并每 3 秒同步一次数据库以便进程异常退出时保留进度 */
+    private suspend fun report(
+        id: Long,
+        downloaded: AtomicLong,
+        total: () -> Long,
+        threads: Int,
+        isHls: Boolean,
+        completedSegs: AtomicInteger,
+        totalSegs: AtomicInteger,
+    ) {
         var last = downloaded.get()
         var lastTime = System.nanoTime()
+        var tick = 0
         while (coroutineContext.isActive) {
             delay(500)
             val now = downloaded.get()
@@ -259,7 +468,20 @@ class DownloadRepository(
             val speed = ((now - last) * 1_000_000_000L / (t - lastTime).coerceAtLeast(1)).coerceAtLeast(0)
             last = now
             lastTime = t
-            _progress.update { it + (id to DownloadProgress(now, total(), speed, threads)) }
+            val cSeg = completedSegs.get()
+            val tSeg = totalSegs.get()
+            _progress.update {
+                it + (id to DownloadProgress(now, total(), speed, threads, cSeg, tSeg, isHls))
+            }
+            if (++tick % 6 == 0) {
+                updateRecord(id) {
+                    it.copy(
+                        downloadedBytes = now,
+                        completedSegments = cSeg.takeIf { n -> n > 0 } ?: it.completedSegments,
+                        totalSegments = tSeg.takeIf { n -> n > 0 } ?: it.totalSegments,
+                    )
+                }
+            }
         }
     }
 
@@ -290,11 +512,81 @@ class DownloadRepository(
     private fun tempDir(): File =
         File(context.getExternalFilesDir(null) ?: context.filesDir, "partial").apply { mkdirs() }
 
+    private fun partFileFor(id: Long): File = File(tempDir(), "$id.part")
+    private fun rangeMetaFileFor(id: Long): File = File(tempDir(), "$id.ranges")
+    private fun hlsDirFor(id: Long): File = File(tempDir(), "hls_$id")
+
+    private fun deleteTempFor(id: Long) {
+        partFileFor(id).delete()
+        rangeMetaFileFor(id).delete()
+        hlsDirFor(id).deleteRecursively()
+    }
+
+    private fun cleanupOrphanTemps(keepIds: Set<Long>) {
+        tempDir().listFiles()?.forEach { f ->
+            val id = when {
+                f.isDirectory && f.name.startsWith("hls_") -> f.name.removePrefix("hls_").toLongOrNull()
+                f.name.endsWith(".part") -> f.name.removeSuffix(".part").toLongOrNull()
+                f.name.endsWith(".ranges") -> f.name.removeSuffix(".ranges").toLongOrNull()
+                else -> null
+            }
+            if (id == null || id !in keepIds) {
+                if (f.isDirectory) f.deleteRecursively() else f.delete()
+            }
+        }
+    }
+
     companion object {
         private const val BUFFER = 64 * 1024
         private const val MULTI_THREAD_THRESHOLD = 8L * 1024 * 1024
         private const val SEGMENT_TARGET = 8L * 1024 * 1024
         private const val MAX_THREADS = 4
         private const val SEGMENT_RETRIES = 3
+        private const val META_PERSIST_INTERVAL_NS = 1_500_000_000L
+    }
+}
+
+/** 分段断点状态（供多协程共享并序列化到 `.ranges`） */
+internal class RangeSegment(val start: Long, val end: Long, initialCurrent: Long) {
+    val current = AtomicLong(initialCurrent)
+}
+
+internal class RangeState(val total: Long, val segments: List<RangeSegment>) {
+    fun downloadedBytes(): Long = segments.sumOf { (it.current.get() - it.start).coerceAtLeast(0L) }
+
+    fun writeTo(file: File) {
+        val text = buildString {
+            appendLine(total)
+            segments.forEach { appendLine("${it.start},${it.end},${it.current.get()}") }
+        }
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        tmp.writeText(text)
+        if (!tmp.renameTo(file)) {
+            file.writeText(text)
+            tmp.delete()
+        }
+    }
+
+    companion object {
+        fun create(total: Long, threads: Int): RangeState {
+            val size = total / threads
+            val segs = (0 until threads).map { i ->
+                val start = i * size
+                val end = if (i == threads - 1) total - 1 else start + size - 1
+                RangeSegment(start, end, start)
+            }
+            return RangeState(total, segs)
+        }
+
+        fun read(file: File): RangeState? = runCatching {
+            val lines = file.readLines().filter { it.isNotBlank() }
+            if (lines.size < 2) return null
+            val total = lines.first().trim().toLong()
+            val segs = lines.drop(1).map { line ->
+                val p = line.split(',')
+                RangeSegment(p[0].toLong(), p[1].toLong(), p[2].toLong())
+            }
+            RangeState(total, segs)
+        }.getOrNull()
     }
 }

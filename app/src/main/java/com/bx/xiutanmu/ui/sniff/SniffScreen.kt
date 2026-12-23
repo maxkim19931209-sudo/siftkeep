@@ -1,6 +1,7 @@
 package com.bx.xiutanmu.ui.sniff
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,17 +17,25 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -37,12 +46,19 @@ import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.download.DownloadRequest
 import com.bx.xiutanmu.core.download.ExternalShare
+import com.bx.xiutanmu.core.sniffer.M3u8Variant
 import com.bx.xiutanmu.core.sniffer.MediaKind
+import com.bx.xiutanmu.core.sniffer.SniffBucket
+import com.bx.xiutanmu.core.sniffer.SniffBuckets
 import com.bx.xiutanmu.core.sniffer.SniffedMedia
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
+import com.bx.xiutanmu.ui.common.SheetAction
+import com.bx.xiutanmu.ui.common.XiuDialog
 import com.bx.xiutanmu.ui.common.formatBytes
+import com.bx.xiutanmu.ui.common.formatDuration
 import com.bx.xiutanmu.ui.common.hostOf
+import com.bx.xiutanmu.ui.common.rememberNotificationGate
 import com.bx.xiutanmu.ui.common.rememberStorageGate
 import com.bx.xiutanmu.ui.common.toast
 import com.bx.xiutanmu.ui.components.XiuIcon
@@ -50,7 +66,12 @@ import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
 
 /**
- * 「嗅探」Tab：当前网页中发现的音视频直链列表。
+ * 「嗅探」Tab：三段切换（视频 | 音频 | 其他/短片段(N)）。
+ *
+ * - `<60s` 视频在「视频」页默认折叠不删，也可在「其他/短片段」中查看；
+ * - 音频自动绕过 60s 规则，全部展示在「音频」页；
+ * - 分片兜底条目降透明灰显警示；
+ * - Master `.m3u8` 多清晰度支持弹窗选择画质后下载合并。
  */
 @Composable
 fun SniffScreen(
@@ -64,9 +85,45 @@ fun SniffScreen(
     val items by container.sniffer.items.collectAsStateWithLifecycle()
     val page by container.sniffer.pageUrl.collectAsStateWithLifecycle()
     val browser by controller.state.collectAsStateWithLifecycle()
-    val gate = rememberStorageGate()
+    val storageGate = rememberStorageGate()
+    val notifyGate = rememberNotificationGate()
 
-    LaunchedEffect(Unit) { controller.rescan() }
+    var bucket by rememberSaveable { mutableStateOf(SniffBucket.VIDEO) }
+    var expandShortVideos by rememberSaveable { mutableStateOf(false) }
+    var variantTarget by remember { mutableStateOf<SniffedMedia?>(null) }
+
+    LaunchedEffect(Unit) { controller.rescan(force = false) }
+
+    val mainVideos = remember(items) { SniffBuckets.mainVideos(items) }
+    val shortVideos = remember(items) { SniffBuckets.shortVideos(items) }
+    val audios = remember(items) { SniffBuckets.audios(items) }
+    val others = remember(items) { SniffBuckets.othersAndShort(items) }
+
+    fun startDownload(media: SniffedMedia, variant: M3u8Variant? = null) {
+        val targetUrl = variant?.url ?: media.url
+        val name = if (variant != null) {
+            val base = media.fileName.substringBeforeLast('.', media.fileName)
+            "${base}_${variant.label}.ts"
+        } else {
+            media.fileName
+        }
+        storageGate {
+            notifyGate {
+                container.downloads.enqueue(
+                    DownloadRequest(
+                        url = targetUrl,
+                        fileName = name,
+                        mimeType = media.mimeType,
+                        kind = if (media.isHls) MediaKind.VIDEO else media.kind,
+                        referer = media.pageUrl,
+                        isHls = media.isHls,
+                        headers = container.webHeaders.forUrl(targetUrl, media.pageUrl),
+                    ),
+                )
+                context.toast("已开始下载，可在「库」查看进度")
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
@@ -78,7 +135,7 @@ fun SniffScreen(
             Text("${items.size}", color = p.inkSecondary, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
             CircleIconButton(R.drawable.ic_refresh, "重新扫描", enabled = browser.active) {
-                controller.rescan()
+                controller.rescan(force = true)
                 context.toast("已重新扫描页面")
             }
             CircleIconButton(R.drawable.ic_close, "清空", enabled = items.isNotEmpty()) {
@@ -92,14 +149,34 @@ fun SniffScreen(
             modifier = Modifier.padding(horizontal = 24.dp),
         )
 
-        if (items.isEmpty()) {
+        Spacer(Modifier.height(14.dp))
+        SniffSegmentBar(
+            selected = bucket,
+            videoCount = mainVideos.size,
+            audioCount = audios.size,
+            otherCount = others.size,
+            onSelect = { bucket = it },
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+
+        val currentEmpty = when (bucket) {
+            SniffBucket.VIDEO -> mainVideos.isEmpty() && shortVideos.isEmpty()
+            SniffBucket.AUDIO -> audios.isEmpty()
+            SniffBucket.OTHER_OR_SHORT -> others.isEmpty()
+        }
+
+        if (currentEmpty) {
             Box(Modifier.fillMaxSize().padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
                 Text(
-                    "在「浏览」中打开网页并开始播放，\n这里会列出可下载的音视频直链。",
+                    when (bucket) {
+                        SniffBucket.VIDEO -> "在「浏览」中打开网页并开始播放，\n这里会列出可下载的视频与 .m3u8 流。"
+                        SniffBucket.AUDIO -> "当前页面暂未发现音频直链\n（音频自动绕过 60 秒规则）。"
+                        SniffBucket.OTHER_OR_SHORT -> "暂无短片段、分片或其他文件。"
+                    },
                     color = p.inkSecondary,
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    textAlign = TextAlign.Center,
                 )
             }
         } else {
@@ -107,33 +184,171 @@ fun SniffScreen(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = bottomReserve + 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(items, key = { it.url }) { m ->
-                    SniffCard(
-                        media = m,
-                        onDownload = {
-                            gate {
-                                container.downloads.enqueue(
-                                    DownloadRequest(
-                                        url = m.url,
-                                        fileName = m.fileName,
-                                        mimeType = m.mimeType,
-                                        kind = m.kind,
-                                        headers = container.webHeaders.forUrl(m.url, m.pageUrl),
-                                    ),
+                when (bucket) {
+                    SniffBucket.VIDEO -> {
+                        items(mainVideos, key = { it.url }) { m ->
+                            SniffCard(
+                                media = m,
+                                onDownload = {
+                                    if (m.variants.size > 1) variantTarget = m else startDownload(m)
+                                },
+                                onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
+                                onOpenExternal = { ExternalShare.openLinkWith(context, m.url, m.mimeType) },
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString(m.url))
+                                    context.toast("已复制链接")
+                                },
+                            )
+                        }
+                        if (shortVideos.isNotEmpty()) {
+                            item(key = "short_fold_header") {
+                                ShortVideoFoldBar(
+                                    count = shortVideos.size,
+                                    expanded = expandShortVideos,
+                                    onToggle = { expandShortVideos = !expandShortVideos },
                                 )
-                                context.toast("已开始下载，可在「库」查看进度")
                             }
-                        },
-                        onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
-                        onOpenExternal = { ExternalShare.openLinkWith(context, m.url, m.mimeType) },
-                        onCopy = {
-                            clipboard.setText(AnnotatedString(m.url))
-                            context.toast("已复制链接")
-                        },
-                    )
+                            if (expandShortVideos) {
+                                items(shortVideos, key = { "short_${it.url}" }) { m ->
+                                    SniffCard(
+                                        media = m,
+                                        onDownload = {
+                                            if (m.variants.size > 1) variantTarget = m else startDownload(m)
+                                        },
+                                        onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
+                                        onOpenExternal = { ExternalShare.openLinkWith(context, m.url, m.mimeType) },
+                                        onCopy = {
+                                            clipboard.setText(AnnotatedString(m.url))
+                                            context.toast("已复制链接")
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    SniffBucket.AUDIO -> {
+                        items(audios, key = { it.url }) { m ->
+                            SniffCard(
+                                media = m,
+                                onDownload = { startDownload(m) },
+                                onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
+                                onOpenExternal = { ExternalShare.openLinkWith(context, m.url, m.mimeType) },
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString(m.url))
+                                    context.toast("已复制链接")
+                                },
+                            )
+                        }
+                    }
+
+                    SniffBucket.OTHER_OR_SHORT -> {
+                        items(others, key = { it.url }) { m ->
+                            SniffCard(
+                                media = m,
+                                onDownload = {
+                                    if (m.variants.size > 1) variantTarget = m else startDownload(m)
+                                },
+                                onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
+                                onOpenExternal = { ExternalShare.openLinkWith(context, m.url, m.mimeType) },
+                                onCopy = {
+                                    clipboard.setText(AnnotatedString(m.url))
+                                    context.toast("已复制链接")
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+
+    variantTarget?.let { media ->
+        XiuDialog(onDismiss = { variantTarget = null }, title = "选择清晰度") {
+            media.variants.forEach { v ->
+                val detail = listOfNotNull(v.label, v.resolution?.takeIf { it != v.label }).joinToString(" · ")
+                SheetAction(detail) {
+                    variantTarget = null
+                    startDownload(media, v)
+                }
+            }
+            SheetAction("取消", secondary = true, onClick = { variantTarget = null })
+        }
+    }
+}
+
+/** 纯黑白灰三段胶囊切换：视频 | 音频 | 其他/短片段(N) */
+@Composable
+private fun SniffSegmentBar(
+    selected: SniffBucket,
+    videoCount: Int,
+    audioCount: Int,
+    otherCount: Int,
+    onSelect: (SniffBucket) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = Xiu.palette
+    val tabs = listOf(
+        SniffBucket.VIDEO to if (videoCount > 0) "视频 $videoCount" else "视频",
+        SniffBucket.AUDIO to if (audioCount > 0) "音频 $audioCount" else "音频",
+        SniffBucket.OTHER_OR_SHORT to "其他/短片段($otherCount)",
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .xiuSurface(p, CircleShape, elevation = 3.dp)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEach { (bucket, label) ->
+            val active = bucket == selected
+            Box(
+                modifier = Modifier
+                    .weight(if (bucket == SniffBucket.OTHER_OR_SHORT) 1.35f else 1f)
+                    .height(34.dp)
+                    .clip(CircleShape)
+                    .background(if (active) p.ink else p.surface)
+                    .clickable { onSelect(bucket) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = if (active) p.onInk else p.inkSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** `<60s` 短视频折叠栏（默认折叠不删） */
+@Composable
+private fun ShortVideoFoldBar(count: Int, expanded: Boolean, onToggle: () -> Unit) {
+    val p = Xiu.palette
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(p.surface)
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "短于 60 秒的视频 ($count)",
+            color = p.inkSecondary,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            if (expanded) "收起" else "展开",
+            color = p.ink,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }
 
@@ -149,19 +364,36 @@ private fun SniffCard(
     val icon = when (media.kind) {
         MediaKind.VIDEO -> R.drawable.ic_video
         MediaKind.AUDIO -> R.drawable.ic_audio
-        MediaKind.STREAM -> R.drawable.ic_stream
+        MediaKind.STREAM, MediaKind.SEGMENT -> R.drawable.ic_stream
         MediaKind.IMAGE -> R.drawable.ic_image
         MediaKind.FILE -> R.drawable.ic_file
     }
     val ext = media.fileName.substringAfterLast('.', "").uppercase().take(5)
-    val meta = listOf(media.kind.label, ext, formatBytes(media.sizeBytes).takeIf { media.sizeBytes != null }, hostOf(media.url))
-        .filter { !it.isNullOrEmpty() }
-        .joinToString(" · ")
+    val durationLabel = formatDuration(media.durationSeconds)
+    val segLabel = media.segmentCount?.takeIf { it > 0 }?.let { "${it}分片" }
+    val meta = listOfNotNull(
+        media.resolution ?: media.kind.label,
+        durationLabel,
+        segLabel,
+        ext.takeIf { it.isNotEmpty() && !media.isHls },
+        formatBytes(media.sizeBytes).takeIf { media.sizeBytes != null },
+        hostOf(media.url).takeIf { it.isNotEmpty() },
+    ).joinToString(" · ")
+
+    val notice = when {
+        media.isEncrypted -> "检测到加密/DRM 流，不支持下载"
+        media.isLive -> "直播流不支持离线合并，可复制或外部分享"
+        media.isSegmentFallback -> "分片兜底条目：单个分片无法完整播放，建议播放完整视频后重新扫描"
+        media.kind == MediaKind.STREAM && !media.isHls -> "流媒体清单：本版本不做分片合并，可分享到外部工具"
+        media.variants.size > 1 -> "包含 ${media.variants.size} 个清晰度，点击下载选择画质"
+        else -> null
+    }
 
     Column(
         Modifier
             .fillMaxWidth()
-            .xiuSurface(p, RoundedCornerShape(20.dp), elevation = 4.dp)
+            .alpha(if (media.isSegmentFallback) 0.55f else 1f)
+            .xiuSurface(p, RoundedCornerShape(20.dp), elevation = if (media.isSegmentFallback) 1.dp else 4.dp)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -169,7 +401,7 @@ private fun SniffCard(
                 Modifier.size(40.dp).background(p.background, RoundedCornerShape(12.dp)),
                 contentAlignment = Alignment.Center,
             ) {
-                XiuIcon(icon, size = 20.dp)
+                XiuIcon(icon, size = 20.dp, tint = if (media.isSegmentFallback) p.inkSecondary else p.ink)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -185,20 +417,21 @@ private fun SniffCard(
                 Text(meta, color = p.inkSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        if (media.kind == MediaKind.STREAM) {
+        if (notice != null) {
             Text(
-                "流媒体清单：本版本不做分片合并，可分享或用外部工具打开。",
+                notice,
                 color = p.inkSecondary,
                 fontSize = 11.sp,
+                lineHeight = 16.sp,
                 modifier = Modifier.padding(top = 8.dp),
             )
         }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             PillButton(
-                "下载",
-                filled = true,
-                enabled = media.kind != MediaKind.STREAM,
+                text = if (media.isHls && media.canDownload) "下载合并" else "下载",
+                filled = !media.isSegmentFallback,
+                enabled = media.canDownload,
                 icon = R.drawable.ic_download,
                 onClick = onDownload,
             )

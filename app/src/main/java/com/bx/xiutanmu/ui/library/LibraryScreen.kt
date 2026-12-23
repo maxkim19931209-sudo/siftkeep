@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,8 @@ import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.formatBytes
+import com.bx.xiutanmu.ui.common.rememberNotificationGate
+import com.bx.xiutanmu.ui.common.rememberStorageGate
 import com.bx.xiutanmu.ui.common.toastOnMain
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
@@ -52,7 +55,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * 「库」Tab：下载任务与记录、书签 JSON 导入导出。
+ * 「库」Tab：下载任务（支持暂停/断点续传/HLS 合并进度）与书签 JSON 导入导出。
  */
 @Composable
 fun LibraryScreen(container: AppContainer, bottomReserve: Dp) {
@@ -60,6 +63,8 @@ fun LibraryScreen(container: AppContainer, bottomReserve: Dp) {
     val context = LocalContext.current
     val records by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
     val progress by container.downloads.progress.collectAsStateWithLifecycle()
+    val storageGate = rememberStorageGate()
+    val notifyGate = rememberNotificationGate()
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -120,6 +125,12 @@ fun LibraryScreen(container: AppContainer, bottomReserve: Dp) {
             DownloadCard(
                 rec = rec,
                 progress = progress[rec.id],
+                onPause = { container.downloads.pause(rec.id) },
+                onResume = {
+                    storageGate {
+                        notifyGate { container.downloads.resume(rec.id) }
+                    }
+                },
                 onCancel = { container.downloads.cancel(rec.id) },
                 onDelete = { container.downloads.deleteRecord(rec.id) },
                 onOpen = { rec.contentUri?.let { ExternalShare.openFile(context, Uri.parse(it), rec.mimeType) } },
@@ -132,7 +143,7 @@ fun LibraryScreen(container: AppContainer, bottomReserve: Dp) {
                 color = p.inkSecondary,
                 fontSize = 11.sp,
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -153,6 +164,8 @@ private fun SectionTitle(text: String) {
 private fun DownloadCard(
     rec: DownloadEntity,
     progress: DownloadProgress?,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
     onOpen: () -> Unit,
@@ -160,15 +173,52 @@ private fun DownloadCard(
 ) {
     val p = Xiu.palette
     val running = rec.status == DownloadStatus.RUNNING || rec.status == DownloadStatus.QUEUED
+    val resumable = rec.status == DownloadStatus.PAUSED || rec.status == DownloadStatus.FAILED
+
     val status = when (rec.status) {
         DownloadStatus.QUEUED -> "准备中…"
         DownloadStatus.RUNNING -> progress?.let {
-            val total = if (it.total > 0) " / ${formatBytes(it.total)}" else ""
-            "${formatBytes(it.downloaded)}$total · ${formatBytes(it.bytesPerSecond)}/s · ${it.threads} 线程"
+            if (it.isHls && it.totalSegments > 0) {
+                "分片 ${it.completedSegments}/${it.totalSegments} · ${formatBytes(it.downloaded)} · ${formatBytes(it.bytesPerSecond)}/s"
+            } else {
+                val total = if (it.total > 0) " / ${formatBytes(it.total)}" else ""
+                "${formatBytes(it.downloaded)}$total · ${formatBytes(it.bytesPerSecond)}/s · ${it.threads} 线程"
+            }
         } ?: "下载中…"
-        DownloadStatus.DONE -> "已保存 · ${formatBytes(rec.totalBytes)}"
+        DownloadStatus.PAUSED -> {
+            val detail = when {
+                rec.isHls && rec.totalSegments > 0 -> "分片 ${rec.completedSegments}/${rec.totalSegments}"
+                rec.totalBytes > 0 -> "${formatBytes(rec.downloadedBytes)} / ${formatBytes(rec.totalBytes)}"
+                rec.downloadedBytes > 0 -> formatBytes(rec.downloadedBytes)
+                else -> ""
+            }
+            val reason = rec.error ?: "已暂停"
+            listOf(reason, detail).filter { it.isNotEmpty() }.joinToString(" · ")
+        }
+        DownloadStatus.DONE -> {
+            val seg = if (rec.isHls && rec.totalSegments > 0) " · ${rec.totalSegments} 分片已合并" else ""
+            "已保存 · ${formatBytes(rec.totalBytes)}$seg"
+        }
         DownloadStatus.CANCELED -> "已取消"
         else -> "失败：${rec.error ?: "未知错误"}"
+    }
+
+    val fraction: Float? = when {
+        running && progress != null -> when {
+            progress.isHls && progress.totalSegments > 0 ->
+                (progress.completedSegments.toFloat() / progress.totalSegments).coerceIn(0f, 1f)
+            progress.total > 0 ->
+                (progress.downloaded.toFloat() / progress.total).coerceIn(0f, 1f)
+            else -> null
+        }
+        rec.status == DownloadStatus.PAUSED -> when {
+            rec.isHls && rec.totalSegments > 0 ->
+                (rec.completedSegments.toFloat() / rec.totalSegments).coerceIn(0f, 1f)
+            rec.totalBytes > 0 ->
+                (rec.downloadedBytes.toFloat() / rec.totalBytes).coerceIn(0f, 1f)
+            else -> null
+        }
+        else -> null
     }
 
     Column(
@@ -190,18 +240,21 @@ private fun DownloadCard(
                 Spacer(Modifier.height(2.dp))
                 Text(status, color = p.inkSecondary, fontSize = 12.sp, maxLines = 2)
             }
+            if (running) {
+                CircleIconButton(R.drawable.ic_pause, "暂停下载", size = 36.dp, iconSize = 16.dp, onClick = onPause)
+                Spacer(Modifier.width(4.dp))
+            }
             CircleIconButton(R.drawable.ic_close, if (running) "取消下载" else "删除记录", size = 36.dp, iconSize = 16.dp) {
                 if (running) onCancel() else onDelete()
             }
         }
-        if (running) {
+        if (running || (rec.status == DownloadStatus.PAUSED && fraction != null)) {
             Spacer(Modifier.height(10.dp))
-            val fraction = progress?.takeIf { it.total > 0 }?.let { (it.downloaded.toFloat() / it.total).coerceIn(0f, 1f) }
             if (fraction != null) {
                 LinearProgressIndicator(
                     progress = { fraction },
                     modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                    color = p.ink,
+                    color = if (running) p.ink else p.inkSecondary,
                     trackColor = p.hairline,
                     gapSize = 0.dp,
                     drawStopIndicator = {},
@@ -214,12 +267,23 @@ private fun DownloadCard(
                 )
             }
         }
+        if (resumable) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton(
+                    text = if (rec.status == DownloadStatus.PAUSED) "继续下载" else "重试续传",
+                    filled = true,
+                    icon = R.drawable.ic_play,
+                    onClick = onResume,
+                )
+                PillButton("取消", onClick = onCancel)
+            }
+        }
         if (rec.status == DownloadStatus.DONE && rec.contentUri != null) {
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PillButton("打开", filled = true, icon = R.drawable.ic_open_external, onClick = onOpen)
                 PillButton("分享", icon = R.drawable.ic_share, onClick = onShare)
-                Spacer(Modifier.width(0.dp))
             }
         }
     }

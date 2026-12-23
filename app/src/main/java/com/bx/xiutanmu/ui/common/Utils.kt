@@ -2,6 +2,8 @@ package com.bx.xiutanmu.ui.common
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,10 +13,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import com.bx.xiutanmu.core.download.MediaStoreWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.roundToLong
 
 /**
  * 存储写入前置检查：API 29+ 直接执行；API 26–28 首次使用时申请旧版写存储权限。
@@ -40,6 +44,35 @@ fun rememberStorageGate(): (() -> Unit) -> Unit {
     }
 }
 
+/**
+ * Android 13+ 下载通知权限引导：无论授权与否均继续执行下载，不阻塞核心功能。
+ */
+@Composable
+fun rememberNotificationGate(): (() -> Unit) -> Unit {
+    val context = LocalContext.current
+    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var askedOnce by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        pending?.invoke()
+        pending = null
+    }
+    return remember(launcher) {
+        { action ->
+            val needAsk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !askedOnce &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            if (needAsk) {
+                askedOnce = true
+                pending = action
+                launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                action()
+            }
+        }
+    }
+}
+
 fun Context.toast(message: String) {
     Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 }
@@ -56,6 +89,20 @@ fun formatBytes(bytes: Long?): String {
         bytes < kb * kb -> String.format(Locale.US, "%.1f KB", bytes / kb)
         bytes < kb * kb * kb -> String.format(Locale.US, "%.1f MB", bytes / kb / kb)
         else -> String.format(Locale.US, "%.2f GB", bytes / kb / kb / kb)
+    }
+}
+
+/** 时长格式化（秒 → `mm:ss` 或 `h:mm:ss`） */
+fun formatDuration(seconds: Double?): String? {
+    if (seconds == null || seconds <= 0.0) return null
+    val total = seconds.roundToLong()
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(Locale.US, "%02d:%02d", m, s)
     }
 }
 

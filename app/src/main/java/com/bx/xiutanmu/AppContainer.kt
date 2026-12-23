@@ -41,7 +41,7 @@ class AppContainer(context: Context) {
     val mediaStore: MediaStoreWriter by lazy { MediaStoreWriter(app) }
     val sniffer: MediaSniffer by lazy { MediaSniffer(http, appScope, webHeaders::forUrl) }
     val downloads: DownloadRepository by lazy {
-        DownloadRepository(app, database.downloadDao(), http, mediaStore, appScope)
+        DownloadRepository(app, database.downloadDao(), http, mediaStore, webHeaders, appScope)
     }
     val imageSaver: ImageSaver by lazy { ImageSaver(http, mediaStore, webHeaders) }
 

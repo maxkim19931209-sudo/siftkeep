@@ -152,7 +152,7 @@ class MediaStoreWriter(private val context: Context) {
                 MediaKind.VIDEO -> VIDEO
                 MediaKind.AUDIO -> AUDIO
                 MediaKind.IMAGE -> IMAGE
-                MediaKind.STREAM, MediaKind.FILE -> DOWNLOAD
+                MediaKind.STREAM, MediaKind.SEGMENT, MediaKind.FILE -> DOWNLOAD
             }
         }
     }

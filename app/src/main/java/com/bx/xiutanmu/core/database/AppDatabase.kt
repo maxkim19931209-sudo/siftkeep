@@ -12,6 +12,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** 网站书签（首页宫格） */
@@ -27,7 +29,7 @@ data class BookmarkEntity(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-/** 下载记录 */
+/** 下载记录（v2 起支持断点续传与 HLS 分片进度持久化） */
 @Entity(tableName = "downloads")
 data class DownloadEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -43,6 +45,16 @@ data class DownloadEntity(
     val contentUri: String? = null,
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    /** 来源页面 URL（进程被杀后恢复续传时重建 Referer） */
+    val referer: String? = null,
+    /** 是否为 HLS `.m3u8` 分片下载任务 */
+    val isHls: Boolean = false,
+    /** 服务器是否支持 Range 断点续传 */
+    val supportsRange: Boolean = false,
+    /** HLS 总分片数 */
+    val totalSegments: Int = 0,
+    /** HLS 已完成分片数 */
+    val completedSegments: Int = 0,
 )
 
 @Dao
@@ -92,6 +104,9 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun getById(id: Long): DownloadEntity?
 
+    @Query("SELECT id FROM downloads WHERE status IN ('QUEUED','RUNNING','PAUSED','FAILED')")
+    suspend fun getRetainableTempIds(): List<Long>
+
     @Insert
     suspend fun insert(entity: DownloadEntity): Long
 
@@ -101,14 +116,14 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun delete(id: Long)
 
-    /** 进程被杀后遗留的进行中任务标记为失败 */
-    @Query("UPDATE downloads SET status = 'FAILED', error = '应用退出，任务中断' WHERE status IN ('QUEUED','RUNNING')")
-    suspend fun markInterrupted()
+    /** 进程被杀后遗留的进行中任务标记为 PAUSED，保留临时文件以支持恢复续传 */
+    @Query("UPDATE downloads SET status = 'PAUSED', error = '进程中断，可继续下载' WHERE status IN ('QUEUED','RUNNING')")
+    suspend fun markInterruptedAsPaused()
 }
 
 @Database(
     entities = [BookmarkEntity::class, DownloadEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -116,7 +131,19 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun downloadDao(): DownloadDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN referer TEXT")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN isHls INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN supportsRange INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN totalSegments INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN completedSegments INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, "xiutanmu.db").build()
+            Room.databaseBuilder(context, AppDatabase::class.java, "xiutanmu.db")
+                .addMigrations(MIGRATION_1_2)
+                .build()
     }
 }

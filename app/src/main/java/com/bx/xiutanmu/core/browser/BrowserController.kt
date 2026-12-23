@@ -3,9 +3,11 @@ package com.bx.xiutanmu.core.browser
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
@@ -43,13 +45,16 @@ data class ImageHit(val imageUrl: String, val pageUrl: String?)
 sealed interface BrowserEvent {
     data class Image(val hit: ImageHit) : BrowserEvent
     data class DownloadOffered(val fileName: String) : BrowserEvent
+    /** 拦截非手势弹窗或外部应用跳转时的底部轻提示 */
+    data class BlockedNotice(val message: String) : BrowserEvent
 }
 
 /**
  * 单实例 WebView 控制器（Activity 作用域）。
  *
- * - 子资源请求先过 [AdBlocker]，再交给 [MediaSniffer] 只读观察；
- * - 非 http(s) 协议（intent://、第三方 App scheme）默认不跳转，避免网页静默拉起外部应用；
+ * - 子资源请求先过 [AdBlocker]（支持按当前页面域名放行），再交给 [MediaSniffer] 只读观察；
+ * - 非 http(s) 协议外跳与非手势弹窗默认拦截，并发出 [BrowserEvent.BlockedNotice] 轻提示；
+ * - JS 媒体元素扫描内置节流（最小间隔 1500ms）与切页自动取消；
  * - SSL 错误沿用系统默认行为（取消加载），不提供「继续访问」；
  * - 不开放 file:// 访问，不注入 JS 接口对象，仅用 evaluateJavascript 只读扫描媒体元素。
  */
@@ -61,12 +66,19 @@ class BrowserController(
     private val _state = MutableStateFlow(BrowserState())
     val state: StateFlow<BrowserState> = _state.asStateFlow()
 
-    private val _events = MutableSharedFlow<BrowserEvent>(extraBufferCapacity = 4)
+    private val _events = MutableSharedFlow<BrowserEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<BrowserEvent> = _events.asSharedFlow()
 
     @Volatile
     private var currentPageUrl: String? = null
+
+    @Volatile
+    private var currentPageHost: String? = null
+
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastScanUptimeMs = 0L
+    private var lastNoticeUptimeMs = 0L
+    private val delayedScanRunnable = Runnable { rescan(force = false) }
 
     /** 接收 requestImageRef 回传的图片地址 */
     private val imageRefHandler = Handler(Looper.getMainLooper()) { m: Message ->
@@ -89,7 +101,8 @@ class BrowserController(
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            setSupportMultipleWindows(false)
+            // 开启多窗回调以便在 onCreateWindow 中显式区分「非手势弹窗」并给出轻提示
+            setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = false
         }
         webViewClient = Client()
@@ -103,6 +116,7 @@ class BrowserController(
     }
 
     fun load(url: String) {
+        updatePageMeta(url)
         _state.update { it.copy(active = true, url = url, progress = 0) }
         webView.loadUrl(url)
     }
@@ -122,29 +136,54 @@ class BrowserController(
 
     /** 关闭网页回到首页 */
     fun close() {
+        mainHandler.removeCallbacks(delayedScanRunnable)
         webView.stopLoading()
         webView.loadUrl("about:blank")
         webView.clearHistory()
         currentPageUrl = null
+        currentPageHost = null
         sniffer.clear()
         _state.value = BrowserState()
     }
 
-    /** 重新扫描当前页面的媒体元素（切到「嗅探」时调用） */
-    fun rescan() {
+    /**
+     * 重新扫描当前页面的媒体元素。
+     * @param force 为 false 时受 [MIN_SCAN_INTERVAL_MS] 降频保护；用户手动点刷新时传 true。
+     */
+    fun rescan(force: Boolean = false) {
         if (!_state.value.active) return
+        val now = SystemClock.uptimeMillis()
+        if (!force && now - lastScanUptimeMs < MIN_SCAN_INTERVAL_MS) return
+        lastScanUptimeMs = now
+        val pageAtScan = currentPageUrl
         webView.evaluateJavascript(SCAN_JS) { result ->
+            if (pageAtScan != currentPageUrl) return@evaluateJavascript
             runCatching {
                 val json = JSONTokener(result).nextValue() as? String ?: return@runCatching
                 val arr = JSONArray(json)
-                sniffer.onDomSources((0 until arr.length()).map { arr.getString(it) }, currentPageUrl)
+                if (arr.length() > 0) {
+                    sniffer.onDomSources((0 until arr.length()).map { arr.getString(it) }, pageAtScan)
+                }
             }
         }
     }
 
     fun destroy() {
+        mainHandler.removeCallbacks(delayedScanRunnable)
         (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
+    }
+
+    private fun updatePageMeta(url: String) {
+        currentPageUrl = url
+        currentPageHost = runCatching { Uri.parse(url).host }.getOrNull()
+    }
+
+    private fun emitBlockedNotice(message: String) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastNoticeUptimeMs < MIN_NOTICE_INTERVAL_MS) return
+        lastNoticeUptimeMs = now
+        _events.tryEmit(BrowserEvent.BlockedNotice(message))
     }
 
     private fun handleLongPress(): Boolean {
@@ -155,7 +194,6 @@ class BrowserController(
                 hit.extra != null
             }
             WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
-                // 图片外包链接时，用 requestImageRef 取图片本身的 src
                 webView.requestImageRef(imageRefHandler.obtainMessage())
                 true
             }
@@ -166,7 +204,7 @@ class BrowserController(
     private inner class Client : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url
-            if (!request.isForMainFrame && adBlocker.shouldBlock(url.host)) {
+            if (!request.isForMainFrame && adBlocker.shouldBlock(url.host, currentPageHost)) {
                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
             }
             sniffer.onRequest(url.toString(), currentPageUrl)
@@ -175,12 +213,18 @@ class BrowserController(
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val scheme = request.url.scheme?.lowercase()
-            return scheme != "http" && scheme != "https" && scheme != "about"
+            if (scheme != "http" && scheme != "https" && scheme != "about") {
+                val label = scheme?.takeIf { it.isNotBlank() } ?: "外部协议"
+                emitBlockedNotice("已拦截外部跳转（$label）")
+                return true
+            }
+            return false
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (url == "about:blank") return
-            currentPageUrl = url
+            mainHandler.removeCallbacks(delayedScanRunnable)
+            updatePageMeta(url)
             adBlocker.onNewPage()
             sniffer.onPageStarted(url)
             _state.update { it.copy(url = url, progress = 5, canGoBack = view.canGoBack()) }
@@ -188,15 +232,17 @@ class BrowserController(
 
         override fun onPageFinished(view: WebView, url: String) {
             if (url == "about:blank") return
+            updatePageMeta(url)
             _state.update { it.copy(url = url, canGoBack = view.canGoBack(), title = view.title ?: it.title) }
-            rescan()
-            // 很多播放器在首帧后才挂载 src，延迟再扫一次
-            mainHandler.postDelayed({ rescan() }, 3000)
+            rescan(force = false)
+            // 播放器常在首帧后挂载 src，延迟再扫一次（可被切页取消）
+            mainHandler.removeCallbacks(delayedScanRunnable)
+            mainHandler.postDelayed(delayedScanRunnable, DELAYED_SCAN_MS)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             if (url == "about:blank") return
-            currentPageUrl = url
+            updatePageMeta(url)
             _state.update { it.copy(url = url, canGoBack = view.canGoBack()) }
         }
     }
@@ -209,9 +255,33 @@ class BrowserController(
         override fun onReceivedTitle(view: WebView, title: String?) {
             _state.update { it.copy(title = title.orEmpty()) }
         }
+
+        override fun onCreateWindow(
+            view: WebView?,
+            isDialog: Boolean,
+            isUserGesture: Boolean,
+            resultMsg: Message?,
+        ): Boolean {
+            if (!isUserGesture) {
+                emitBlockedNotice("已拦截非手势弹窗")
+                return false
+            }
+            // 用户主动点击新窗口链接：在当前标签页内打开，不弹出多余窗口
+            val target = view?.hitTestResult?.extra
+            if (!target.isNullOrBlank() && (target.startsWith("http://", true) || target.startsWith("https://", true))) {
+                view.loadUrl(target)
+            } else {
+                emitBlockedNotice("已拦截弹窗请求")
+            }
+            return false
+        }
     }
 
     companion object {
+        private const val MIN_SCAN_INTERVAL_MS = 1_500L
+        private const val DELAYED_SCAN_MS = 3_000L
+        private const val MIN_NOTICE_INTERVAL_MS = 1_200L
+
         /** 只读扫描 video/audio/source 元素的地址，忽略 blob: */
         private const val SCAN_JS = """
             (function(){try{var o=[];document.querySelectorAll('video,audio,source').forEach(function(e){

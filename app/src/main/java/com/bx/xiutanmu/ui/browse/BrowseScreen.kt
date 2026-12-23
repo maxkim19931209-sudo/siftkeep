@@ -3,6 +3,8 @@ package com.bx.xiutanmu.ui.browse
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,6 +69,7 @@ import com.bx.xiutanmu.ui.common.toastOnMain
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** 书签编辑目标：id = 0 表示新增 */
@@ -90,13 +93,23 @@ fun BrowseScreen(
     var imageHit by remember { mutableStateOf<ImageHit?>(null) }
     var menuTarget by remember { mutableStateOf<BookmarkEntity?>(null) }
     var editTarget by remember { mutableStateOf<EditTarget?>(null) }
+    var blockedBanner by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(controller) {
         controller.events.collect { e ->
             when (e) {
                 is BrowserEvent.Image -> imageHit = e.hit
                 is BrowserEvent.DownloadOffered -> context.toast("已加入嗅探列表：${e.fileName}")
+                is BrowserEvent.BlockedNotice -> blockedBanner = e.message
             }
+        }
+    }
+
+    // 底部轻提示条 2.6 秒自动淡出，不打断浏览
+    LaunchedEffect(blockedBanner) {
+        if (blockedBanner != null) {
+            delay(2_600)
+            blockedBanner = null
         }
     }
 
@@ -104,22 +117,38 @@ fun BrowseScreen(
         if (!controller.goBack()) controller.close()
     }
 
-    if (state.active) {
-        WebPane(
-            controller = controller,
-            state = state,
-            container = container,
-            bottomReserve = bottomReserve,
-            onAddBookmark = { editTarget = EditTarget(0, state.title.take(20), state.url) },
-        )
-    } else {
-        HomePane(
-            container = container,
-            bottomReserve = bottomReserve,
-            onOpen = controller::load,
-            onMenu = { menuTarget = it },
-            onAdd = { prefill -> editTarget = EditTarget(0, "", prefill.orEmpty()) },
-        )
+    Box(Modifier.fillMaxSize()) {
+        if (state.active) {
+            WebPane(
+                controller = controller,
+                state = state,
+                container = container,
+                bottomReserve = bottomReserve,
+                onAddBookmark = { editTarget = EditTarget(0, state.title.take(20), state.url) },
+            )
+        } else {
+            HomePane(
+                container = container,
+                bottomReserve = bottomReserve,
+                onOpen = controller::load,
+                onMenu = { menuTarget = it },
+                onAdd = { prefill -> editTarget = EditTarget(0, "", prefill.orEmpty()) },
+            )
+        }
+
+        // 拦截非手势弹窗/外跳时的底部轻提示条（位于悬浮胶囊导航上方）
+        AnimatedVisibility(
+            visible = blockedBanner != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 24.dp, end = 24.dp, bottom = bottomReserve + 8.dp),
+        ) {
+            blockedBanner?.let { msg ->
+                BlockedNoticeBar(message = msg, onDismiss = { blockedBanner = null })
+            }
+        }
     }
 
     menuTarget?.let { item ->
@@ -173,6 +202,30 @@ fun BrowseScreen(
             },
             onShare = { ExternalShare.shareLink(context, hit.imageUrl) },
         )
+    }
+}
+
+@Composable
+private fun BlockedNoticeBar(message: String, onDismiss: () -> Unit) {
+    val p = Xiu.palette
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 8.dp)
+            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        XiuIcon(R.drawable.ic_shield, size = 16.dp, tint = p.inkSecondary)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = message,
+            color = p.ink,
+            fontSize = 13.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        CircleIconButton(R.drawable.ic_close, "关闭提示", size = 30.dp, iconSize = 14.dp, onClick = onDismiss)
     }
 }
 
@@ -276,6 +329,7 @@ private fun WebPane(
     var text by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val loading = state.progress in 0..99
+    val currentHost = hostOf(state.url).ifEmpty { null }
 
     LaunchedEffect(editing) { if (editing) focus.requestFocus() }
 
@@ -319,7 +373,7 @@ private fun WebPane(
                     )
                 } else {
                     Text(
-                        hostOf(state.url).ifEmpty { state.url },
+                        currentHost ?: state.url,
                         color = p.ink,
                         fontSize = 14.sp,
                         maxLines = 1,
@@ -335,7 +389,11 @@ private fun WebPane(
                 if (loading) controller.stopLoading() else controller.reload()
             }
             CircleIconButton(R.drawable.ic_add, "添加到首页", onClick = onAddBookmark)
-            ShieldButton(container.adBlocker)
+            ShieldButton(
+                adBlocker = container.adBlocker,
+                currentHost = currentHost,
+                onReload = controller::reload,
+            )
         }
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (loading) {

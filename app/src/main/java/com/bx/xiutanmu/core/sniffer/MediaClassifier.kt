@@ -6,8 +6,10 @@ import com.bx.xiutanmu.core.audio.AudioFormats
 enum class MediaKind(val label: String) {
     VIDEO("视频"),
     AUDIO("音频"),
-    /** m3u8 / mpd 等流媒体清单：M1 只支持分享到外部工具 */
+    /** m3u8 / mpd 等流媒体清单 */
     STREAM("流媒体"),
+    /** .ts / .m4s 等分片兜底条目 */
+    SEGMENT("分片"),
     IMAGE("图片"),
     FILE("文件"),
 }
@@ -19,7 +21,8 @@ data class Classified(val kind: MediaKind, val mimeType: String, val extension: 
  * 纯规则的直链媒体分类器（无 Android 依赖，可单元测试）。
  *
  * 依据 URL 路径扩展名判断，并兼容常见「查询参数携带 mime」的写法；
- * 主动忽略 `.ts` / `.m4s` 等分片（属于流媒体内部片段，单独下载无意义）以及 blob:/data: 地址。
+ * `.ts` / `.m4s` 等分片归为 [MediaKind.SEGMENT] 作兜底（由 UI 降透明灰显警示），
+ * 忽略 `.key` 及 blob:/data: 地址。
  */
 object MediaClassifier {
 
@@ -39,7 +42,15 @@ object MediaClassifier {
         "mpd" to "application/dash+xml",
     )
 
-    private val IGNORED_EXT = setOf("ts", "m4s", "m4f", "cmfv", "cmfa", "key")
+    private val SEGMENT_EXT = mapOf(
+        "ts" to "video/mp2t",
+        "m4s" to "video/iso.segment",
+        "m4f" to "video/iso.segment",
+        "cmfv" to "video/mp4",
+        "cmfa" to "audio/mp4",
+    )
+
+    private val IGNORED_EXT = setOf("key")
 
     fun classify(url: String): Classified? {
         val lower = url.lowercase()
@@ -53,6 +64,7 @@ object MediaClassifier {
         VIDEO_EXT[ext]?.let { return Classified(MediaKind.VIDEO, it, ext) }
         AudioFormats.mimeForExtension(ext)?.let { return Classified(MediaKind.AUDIO, it, ext) }
         STREAM_EXT[ext]?.let { return Classified(MediaKind.STREAM, it, ext) }
+        SEGMENT_EXT[ext]?.let { return Classified(MediaKind.SEGMENT, it, ext) }
 
         // 查询参数中的 mime 提示，例如 mime=video%2Fmp4、mime_type=video_mp4
         val query = noFragment.substringAfter('?', "").lowercase()
@@ -61,6 +73,14 @@ object MediaClassifier {
             if (MIME_AUDIO_HINT.containsMatchIn(query)) return Classified(MediaKind.AUDIO, "audio/mp4", "m4a")
         }
         return null
+    }
+
+    /** 是否为 HLS `.m3u8` 清单 */
+    fun isM3u8(url: String, mimeType: String? = null): Boolean {
+        val path = url.substringBefore('#').substringBefore('?').lowercase()
+        if (path.endsWith(".m3u8")) return true
+        val m = mimeType?.lowercase()?.substringBefore(';')?.trim()
+        return m == "application/vnd.apple.mpegurl" || m == "application/x-mpegurl"
     }
 
     /** 根据 MIME 推断类别（用于下载监听、HEAD 探测结果修正） */
@@ -80,6 +100,7 @@ object MediaClassifier {
         val m = mime?.lowercase()?.substringBefore(';')?.trim() ?: return null
         VIDEO_EXT.entries.firstOrNull { it.value == m }?.let { return it.key }
         STREAM_EXT.entries.firstOrNull { it.value == m }?.let { return it.key }
+        SEGMENT_EXT.entries.firstOrNull { it.value == m }?.let { return it.key }
         AudioFormats.extensionForMime(m)?.let { return it }
         return when (m) {
             "image/jpeg" -> "jpg"

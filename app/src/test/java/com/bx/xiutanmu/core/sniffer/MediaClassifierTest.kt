@@ -1,7 +1,9 @@
 package com.bx.xiutanmu.core.sniffer
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaClassifierTest {
@@ -11,6 +13,8 @@ class MediaClassifierTest {
         assertEquals(MediaKind.VIDEO, MediaClassifier.classify("https://cdn.example.com/a/b/movie.MP4?token=1")?.kind)
         assertEquals(MediaKind.AUDIO, MediaClassifier.classify("https://cdn.example.com/song.m4a")?.kind)
         assertEquals(MediaKind.STREAM, MediaClassifier.classify("https://cdn.example.com/live/index.m3u8")?.kind)
+        assertEquals(MediaKind.SEGMENT, MediaClassifier.classify("https://cdn.example.com/seg-001.ts")?.kind)
+        assertEquals(MediaKind.SEGMENT, MediaClassifier.classify("https://cdn.example.com/chunk.m4s")?.kind)
     }
 
     @Test
@@ -20,11 +24,17 @@ class MediaClassifierTest {
     }
 
     @Test
-    fun `忽略分片与非 http 地址`() {
-        assertNull(MediaClassifier.classify("https://cdn.example.com/seg-001.ts"))
-        assertNull(MediaClassifier.classify("https://cdn.example.com/chunk.m4s"))
+    fun `忽略密钥与非 http 地址`() {
+        assertNull(MediaClassifier.classify("https://cdn.example.com/enc.key"))
         assertNull(MediaClassifier.classify("blob:https://example.com/uuid"))
         assertNull(MediaClassifier.classify("https://example.com/page.html"))
+    }
+
+    @Test
+    fun `识别 M3U8 地址与 MIME`() {
+        assertTrue(MediaClassifier.isM3u8("https://cdn.example.com/v/master.m3u8?token=1"))
+        assertTrue(MediaClassifier.isM3u8("https://cdn.example.com/play", "application/vnd.apple.mpegurl; charset=utf-8"))
+        assertFalse(MediaClassifier.isM3u8("https://cdn.example.com/v/video.mp4", "video/mp4"))
     }
 
     @Test

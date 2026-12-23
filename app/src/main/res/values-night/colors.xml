@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 黑夜模式窗口底色 -->
+    <color name="xiu_background">#FF111110</color>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 嗅探：雷达靶环 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M12,3A9,9 0,1 0,21 12" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6"
+        android:pathData="M7,12a5,5 0,1 0,10 0a5,5 0,1 0,-10 0" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:pathData="M12,12L18.5,5.5" />
+    <path android:fillColor="#FF000000"
+        android:pathData="M10.5,12a1.5,1.5 0,1 0,3 0a1.5,1.5 0,1 0,-3 0" />
+</vector>

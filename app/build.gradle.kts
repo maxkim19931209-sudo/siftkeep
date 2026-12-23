@@ -13,6 +13,30 @@ val versionProps = Properties().apply {
     rootProject.file("version.properties").inputStream().use { load(it) }
 }
 
+// ---------- Release 签名 ----------
+// 读取优先级：环境变量（CI 中由 GitHub Secrets 注入）> 本地 keystore.properties（已 gitignore）。
+// 仓库内不存放任何明文密钥；缺失时 release 产物为未签名 APK。
+val localKeystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+fun signingValue(envName: String, propName: String): String? =
+    System.getenv(envName)?.takeIf { it.isNotBlank() }
+        ?: localKeystoreProps.getProperty(propName)?.takeIf { it.isNotBlank() }
+
+val releaseStoreFile = signingValue("XIUTANMU_KEYSTORE_FILE", "storeFile")
+val releaseStorePassword = signingValue("XIUTANMU_KEYSTORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingValue("XIUTANMU_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingValue("XIUTANMU_KEY_PASSWORD", "keyPassword")
+val hasReleaseSigning = listOf(releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword)
+    .all { !it.isNullOrBlank() } && file(releaseStoreFile!!).exists()
+
+// CI 发版时设置 XIUTANMU_REQUIRE_SIGNING=true，签名缺失则直接失败，避免发出未签名包
+if (System.getenv("XIUTANMU_REQUIRE_SIGNING") == "true" && !hasReleaseSigning) {
+    throw GradleException("XIUTANMU_REQUIRE_SIGNING=true，但 release 签名环境变量缺失或 keystore 文件不存在")
+}
+
 android {
     namespace = "com.bx.xiutanmu"
     compileSdk = 35
@@ -27,6 +51,19 @@ android {
         resourceConfigurations += listOf("zh", "en")
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = false // minSdk 26 无需 v1 JAR 签名
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
 
     buildTypes {
         debug {
@@ -40,6 +77,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
         }
     }
 

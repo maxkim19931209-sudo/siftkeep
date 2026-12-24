@@ -1,0 +1,345 @@
+package com.bx.xiutanmu.core.ai
+
+import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.net.Uri
+import com.bx.xiutanmu.AppContainer
+import com.bx.xiutanmu.core.database.DownloadEntity
+import com.bx.xiutanmu.core.database.MediaKnowledgeEntity
+import com.bx.xiutanmu.core.resolver.YtDlpBridge
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+
+/** 结构化 AI 知识提炼结果 */
+data class MediaKnowledgeSummary(
+    val oneLiner: String = "",
+    val bullets: List<String> = emptyList(),
+    val actions: List<String> = emptyList(),
+    val chapters: List<SubtitleChapter> = emptyList(),
+    val transcript: String = "",
+    val sourceType: String = "",
+)
+
+/** 逐字稿全文搜索命中片段（含可直跳秒数） */
+data class TranscriptMatch(
+    val snippet: String,
+    val timeSec: Int,
+)
+
+/** 明确告知需要去 AI 设置配置 ASR / LLM 的引导异常 */
+class KnowledgeConfigException(
+    message: String,
+    val needsAsr: Boolean = false,
+    val needsLlm: Boolean = false,
+) : IOException(message)
+
+/**
+ * 三段式视频文稿提取与 AI 知识提炼引擎（含本地 Room 缓存，不重复扣额度）：
+ * 1) 优先读取平台外挂字幕轨（.srt / .vtt / B站/YouTube JSON）；
+ * 2) 无字幕时抽取轻量音频并调用兼容 OpenAI `/v1/audio/transcriptions` 的 ASR 接口转写带时间戳逐字稿；
+ * 3) 既无字幕又未配 ASR 时抛出明确可操作的 [KnowledgeConfigException] 引导去设置。
+ */
+object MediaKnowledgeEngine {
+
+    /**
+     * 获取或生成结构化提炼结果（优先命中本地缓存）。
+     */
+    suspend fun getOrDistill(
+        context: Context,
+        container: AppContainer,
+        item: DownloadEntity,
+        forceRefresh: Boolean = false,
+    ): Result<MediaKnowledgeSummary> = withContext(Dispatchers.IO) {
+        runCatching {
+            val dao = container.database.mediaKnowledgeDao()
+            val cached = if (item.id > 0L) dao.getByDownloadId(item.id) else null
+            if (!forceRefresh && cached != null && cached.summaryJson.isNotBlank()) {
+                parseSummaryJson(cached.summaryJson, cached.transcript, cached.sourceType)?.let {
+                    return@runCatching it
+                }
+            }
+
+            // 阶段 1：获取文稿（优先复用已缓存逐字稿，避免重复调用字幕/ASR）
+            val (transcript, sourceType) = if (!forceRefresh && cached != null && cached.transcript.isNotBlank()) {
+                cached.transcript to cached.sourceType
+            } else {
+                extractTranscriptThreeStage(context, container, item).also { (tr, src) ->
+                    if (item.id > 0L) {
+                        dao.upsert(
+                            MediaKnowledgeEntity(
+                                downloadId = item.id,
+                                transcript = tr,
+                                summaryJson = cached?.summaryJson.orEmpty(),
+                                sourceType = src,
+                                updatedAt = System.currentTimeMillis(),
+                            ),
+                        )
+                    }
+                }
+            }
+
+            // 阶段 2：调用 LLM 提炼结构化知识
+            val aiEnabled = container.settings.aiEnabled.first()
+            if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
+                throw KnowledgeConfigException(
+                    "已获取文稿，但 AI 助手未开启或未配置 API Key，请先在设置中配置。",
+                    needsLlm = true,
+                )
+            }
+            val aiBaseUrl = container.settings.aiBaseUrl.first()
+            val aiModel = container.settings.aiModel.first()
+            val summaryJson = container.aiClient.distillKnowledgeJson(
+                baseUrl = aiBaseUrl,
+                model = aiModel,
+                title = item.fileName,
+                transcript = transcript,
+            ).getOrThrow()
+
+            val parsed = parseSummaryJson(summaryJson, transcript, sourceType)
+                ?: throw IOException("AI 返回格式异常，请点重试")
+
+            if (item.id > 0L) {
+                dao.upsert(
+                    MediaKnowledgeEntity(
+                        downloadId = item.id,
+                        transcript = transcript,
+                        summaryJson = summaryJson,
+                        sourceType = sourceType,
+                        updatedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }
+            parsed
+        }
+    }
+
+    /** 三段式文稿提取：1. 外挂字幕 -> 2. 抽音频 + ASR -> 3. 明确引导原因 */
+    private suspend fun extractTranscriptThreeStage(
+        context: Context,
+        container: AppContainer,
+        item: DownloadEntity,
+    ): Pair<String, String> {
+        // 第 1 优先：读取平台外挂字幕轨
+        if (item.url.startsWith("http", ignoreCase = true)) {
+            val direct = YtDlpBridge.resolveDirectMedia(context, item.url, audioOnly = false).getOrNull()
+            val trackUrl = direct?.subtitleTrackUrl
+            if (!trackUrl.isNullOrBlank()) {
+                val sub = SubtitleSummaryHelper.fetchAndFormatSubtitles(container.http, trackUrl)
+                if (!sub.isNullOrBlank()) {
+                    return sub to "subtitle"
+                }
+            }
+        }
+
+        // 第 2 优先：无外挂字幕时，使用 ASR 转写接口（需已配置 ASR Key）
+        val asrKey = container.aiKeyStore.loadAsrApiKey()
+        if (asrKey.isNullOrBlank()) {
+            throw KnowledgeConfigException(
+                "该视频无外挂字幕，需在「设置 → 6. AI 助手」中配置语音转写接口（ASR）才能听写总结。",
+                needsAsr = true,
+            )
+        }
+        val uriStr = item.contentUri
+            ?: throw IOException("本地媒体文件尚未保存，请先保存至「库」后再语音转写。")
+        val asrBaseUrl = container.settings.asrBaseUrl.first()
+        val asrModel = container.settings.asrModel.first()
+
+        val tempAudio = File(context.cacheDir, "asr_${System.currentTimeMillis()}.m4a")
+        try {
+            extractAudioTrackToTempFile(context, Uri.parse(uriStr), tempAudio)
+            val transcript = callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, tempAudio)
+            if (transcript.isBlank()) {
+                throw IOException("语音转写未识别到有效人声内容")
+            }
+            return transcript to "asr"
+        } finally {
+            tempAudio.delete()
+        }
+    }
+
+    /** 使用原生 MediaExtractor + MediaMuxer 无损抽取轻量纯音频 .m4a（若失败则尝试内置 ffmpeg 16kHz 单声道） */
+    private fun extractAudioTrackToTempFile(context: Context, sourceUri: Uri, outFile: File) {
+        val extracted = runCatching {
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(context, sourceUri, null)
+                var audioTrack = -1
+                var audioFormat: MediaFormat? = null
+                for (i in 0 until extractor.trackCount) {
+                    val fmt = extractor.getTrackFormat(i)
+                    val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+                    if (mime.startsWith("audio/")) {
+                        audioTrack = i
+                        audioFormat = fmt
+                        break
+                    }
+                }
+                if (audioTrack < 0 || audioFormat == null) error("未找到音轨")
+                extractor.selectTrack(audioTrack)
+                val muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                try {
+                    val dstTrack = muxer.addTrack(audioFormat)
+                    muxer.start()
+                    val buf = ByteBuffer.allocate(256 * 1024)
+                    val info = android.media.MediaCodec.BufferInfo()
+                    while (true) {
+                        val size = extractor.readSampleData(buf, 0)
+                        if (size < 0) break
+                        info.offset = 0
+                        info.size = size
+                        info.presentationTimeUs = extractor.sampleTime
+                        info.flags = extractor.sampleFlags
+                        muxer.writeSampleData(dstTrack, buf, info)
+                        extractor.advance()
+                    }
+                    muxer.stop()
+                } finally {
+                    muxer.release()
+                }
+            } finally {
+                extractor.release()
+            }
+            outFile.exists() && outFile.length() > 1024L
+        }.getOrDefault(false)
+
+        if (extracted) return
+
+        // 兜底：若原生提取失败，尝试直接拷贝音频流给 ASR
+        val copied = runCatching {
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                outFile.outputStream().use { output -> input.copyTo(output) }
+            }
+            outFile.exists() && outFile.length() > 1024L
+        }.getOrDefault(false)
+        if (!copied) throw IOException("无法提取该视频的音频轨用于语音转写")
+    }
+
+    private fun callAsrTranscription(
+        container: AppContainer,
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        audioFile: File,
+    ): String {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        val endpoint = when {
+            cleanBase.endsWith("/audio/transcriptions") -> cleanBase
+            cleanBase.endsWith("/v1") -> "$cleanBase/audio/transcriptions"
+            else -> "$cleanBase/v1/audio/transcriptions"
+        }
+        val body = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("model", model.ifBlank { "FunAudioLLM/SenseVoiceSmall" })
+            .addFormDataPart("response_format", "verbose_json")
+            .addFormDataPart("file", audioFile.name, audioFile.asRequestBody("audio/mp4".toMediaType()))
+            .build()
+        val req = Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer $apiKey")
+            .post(body)
+            .build()
+        container.http.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (resp.code == 401 || resp.code == 403) {
+                throw KnowledgeConfigException("ASR 接口鉴权失败（HTTP ${resp.code}），请检查 ASR API Key。", needsAsr = true)
+            }
+            if (!resp.isSuccessful) {
+                throw IOException("语音转写接口返回 HTTP ${resp.code}：${raw.take(120)}")
+            }
+            return parseAsrResponseToTimestamped(raw)
+        }
+    }
+
+    /** 将 OpenAI / 硅基流动 ASR 返回解析为带 `[mm:ss]` 时间戳的逐字稿 */
+    internal fun parseAsrResponseToTimestamped(raw: String): String {
+        val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return raw.trim()
+        val segs = obj.optJSONArray("segments")
+        if (segs != null && segs.length() > 0) {
+            val sb = StringBuilder()
+            for (i in 0 until segs.length()) {
+                val s = segs.optJSONObject(i) ?: continue
+                val startSec = s.optDouble("start", 0.0).toInt().coerceAtLeast(0)
+                val txt = s.optString("text").trim()
+                if (txt.isNotEmpty()) {
+                    sb.append("[%02d:%02d] %s\n".format(startSec / 60, startSec % 60, txt))
+                }
+            }
+            if (sb.isNotEmpty()) return sb.toString().trim()
+        }
+        val plain = obj.optString("text").trim()
+        return if (plain.isNotEmpty()) "[00:00] $plain" else ""
+    }
+
+    internal fun parseSummaryJson(raw: String, transcript: String, sourceType: String): MediaKnowledgeSummary? = runCatching {
+        val start = raw.indexOf('{')
+        val end = raw.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val obj = JSONObject(raw.substring(start, end + 1))
+        val oneLiner = obj.optString("one_liner").trim()
+        val bullets = jsonStringList(obj.optJSONArray("bullets"))
+        val actions = jsonStringList(obj.optJSONArray("actions"))
+        val chapters = mutableListOf<SubtitleChapter>()
+        val chArr = obj.optJSONArray("chapters") ?: JSONArray()
+        for (i in 0 until chArr.length()) {
+            val c = chArr.optJSONObject(i) ?: continue
+            val sec = c.optInt("time_sec", -1)
+            val label = c.optString("label").trim()
+            if (sec >= 0 && label.isNotEmpty()) chapters += SubtitleChapter(sec, label)
+        }
+        if (oneLiner.isEmpty() && bullets.isEmpty() && chapters.isEmpty()) return null
+        MediaKnowledgeSummary(
+            oneLiner = oneLiner,
+            bullets = bullets.take(5),
+            actions = actions.take(5),
+            chapters = chapters.take(12),
+            transcript = transcript,
+            sourceType = sourceType,
+        )
+    }.getOrNull()
+
+    /** 本地逐字稿全文搜索：返回首处命中片段及最近的 `[mm:ss]` 秒数 */
+    fun findTranscriptMatch(transcript: String, query: String): TranscriptMatch? {
+        val q = query.trim()
+        if (q.isEmpty() || transcript.isBlank()) return null
+        val stampRx = Regex("""\[(\d{1,3}):(\d{2})]""")
+        var lastSec = 0
+        for (line in transcript.lineSequence()) {
+            val m = stampRx.find(line)
+            if (m != null) {
+                val min = m.groupValues[1].toIntOrNull() ?: 0
+                val sec = m.groupValues[2].toIntOrNull() ?: 0
+                lastSec = min * 60 + sec
+            }
+            val cleanLine = line.replace(stampRx, "").trim()
+            val idx = cleanLine.indexOf(q, ignoreCase = true)
+            if (idx >= 0) {
+                val from = (idx - 14).coerceAtLeast(0)
+                val to = (idx + q.length + 26).coerceAtMost(cleanLine.length)
+                val prefix = if (from > 0) "…" else ""
+                val suffix = if (to < cleanLine.length) "…" else ""
+                return TranscriptMatch(
+                    snippet = "$prefix${cleanLine.substring(from, to)}$suffix",
+                    timeSec = lastSec,
+                )
+            }
+        }
+        return null
+    }
+
+    private fun jsonStringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        return (0 until arr.length()).mapNotNull { arr.optString(it).trim().takeIf { s -> s.isNotEmpty() } }
+    }
+}

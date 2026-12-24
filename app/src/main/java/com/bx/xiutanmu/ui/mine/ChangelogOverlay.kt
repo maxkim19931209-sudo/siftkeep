@@ -50,6 +50,16 @@ internal data class ReleaseNotes(
 
 internal val SIFTKEEP_CHANGELOG: List<ReleaseNotes> = listOf(
     ReleaseNotes(
+        version = "v0.6.8",
+        date = "2026-12-24",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, "三段式视频知识库与 AI 提炼：外挂字幕 → 抽音频 + 可选 ASR 转写 → 本地 Room 缓存，支持播放器一键提炼与去 AI 追问"),
+            ChangeItem(ChangeKind.NEW, "库页支持逐字稿本地全文搜索（命中直跳对应秒数播放）与多选 2–5 条视频「AI 专题对比提炼」"),
+            ChangeItem(ChangeKind.NEW, "NAS / AI / ASR 敏感输入框统一默认掩码 + 小眼睛显隐开关，设置页新增折叠 ASR 语音转写配置"),
+            ChangeItem(ChangeKind.FIX, "修复抖音同域流媒体平铺重复、禁止回退 SEO 通用描述标题，预览播放器增加 3 秒首帧防黑屏提示与「保存后播放」"),
+        ),
+    ),
+    ReleaseNotes(
         version = "v0.6.7",
         date = "2026-12-24",
         items = listOf(

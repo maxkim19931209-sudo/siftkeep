@@ -110,6 +110,10 @@ class SiftkeepToolExecutor(
             "run_self_check" -> runSelfCheck()
             "get_recent_errors" -> getRecentErrors(args.optInt("limit", 20).coerceIn(1, 50))
             "inspect_current_page" -> inspectCurrentPage()
+            "extract_and_summarize_media" -> extractAndSummarizeMedia(
+                itemId = args.optLong("item_id", -1L).takeIf { it > 0L },
+                query = args.optString("query").takeIf { it.isNotBlank() },
+            )
             else -> JSONObject().put("ok", false).put("error", "不支持的工具：$name").toString()
         }
     }
@@ -752,6 +756,50 @@ class SiftkeepToolExecutor(
             .toString()
     }
 
+    /** 三段式提取文稿并提炼摘要（支持当前正在播放的视频、库内 item_id 或关键词） */
+    private suspend fun extractAndSummarizeMedia(itemId: Long?, query: String?): String = withContext(Dispatchers.IO) {
+        val target = when {
+            itemId != null -> container.downloads.records.first().firstOrNull { it.id == itemId }
+            !query.isNullOrBlank() -> container.downloads.records.first().firstOrNull {
+                it.status == DownloadStatus.DONE && it.fileName.contains(query, ignoreCase = true)
+            }
+            else -> container.player.state.value.activeItem
+                ?: container.downloads.records.first().firstOrNull { it.status == DownloadStatus.DONE }
+        } ?: return@withContext JSONObject()
+            .put("ok", false)
+            .put("error", "未找到对应媒体条目，请先打开视频或提供关键词")
+            .toString()
+
+        MediaKnowledgeEngine.getOrDistill(context, container, target, forceRefresh = false).fold(
+            onSuccess = { sum ->
+                JSONObject()
+                    .put("ok", true)
+                    .put("item_id", target.id)
+                    .put("title", target.fileName)
+                    .put("source_type", sum.sourceType)
+                    .put("one_liner", sum.oneLiner)
+                    .put("bullets", JSONArray(sum.bullets))
+                    .put("actions", JSONArray(sum.actions))
+                    .put(
+                        "chapters",
+                        JSONArray().apply {
+                            sum.chapters.forEach { c ->
+                                put(JSONObject().put("time_sec", c.timeSec).put("label", c.label))
+                            }
+                        },
+                    )
+                    .toString()
+            },
+            onFailure = { err ->
+                JSONObject()
+                    .put("ok", false)
+                    .put("title", target.fileName)
+                    .put("error", err.message ?: err.javaClass.simpleName)
+                    .toString()
+            },
+        )
+    }
+
     companion object {
         /** 规范化单一版本号（0.6.5 起不再拼接 -full / -lite 后缀） */
         fun formatAppVersion(versionName: String, isFull: Boolean = true): String =
@@ -968,6 +1016,16 @@ class SiftkeepToolExecutor(
                     "get_recent_errors",
                     "获取最近 N 条脱敏运行错误（解析异常、下载失败、WebView 错误、媒体检测超时）",
                     JSONObject().put("limit", prop("integer", "返回条数上限，默认 20")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "extract_and_summarize_media",
+                    "三段式提取视频文稿（外挂字幕/ASR语音转写/本地缓存）并输出一句话结论、核心要点、可执行步骤与章节时间戳",
+                    JSONObject()
+                        .put("item_id", prop("integer", "可选：库内条目 ID"))
+                        .put("query", prop("string", "可选：按视频标题关键词查找；均不填则默认提炼当前播放或最新保存的视频")),
                     emptyList(),
                 ),
             )

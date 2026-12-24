@@ -100,6 +100,7 @@ import com.bx.xiutanmu.ui.common.SheetAction
 import com.bx.xiutanmu.ui.common.SiftkeepHaptics
 import com.bx.xiutanmu.ui.common.XiuBottomSheet
 import com.bx.xiutanmu.ui.common.XiuDialog
+import com.bx.xiutanmu.ui.common.XiuSecretField
 import com.bx.xiutanmu.ui.common.XiuSwitch
 import com.bx.xiutanmu.ui.common.XiuTextField
 import com.bx.xiutanmu.ui.components.XiuIcon
@@ -165,6 +166,8 @@ fun MineScreen(
     val aiAutoOrganize by container.settings.aiAutoOrganize.collectAsStateWithLifecycle(initialValue = false)
     val aiBaseUrl by container.settings.aiBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.openai.com/v1")
     val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
+    val asrBaseUrl by container.settings.asrBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.siliconflow.cn/v1")
+    val asrModel by container.settings.asrModel.collectAsStateWithLifecycle(initialValue = "FunAudioLLM/SenseVoiceSmall")
     val hapticsEnabled by container.settings.hapticsEnabled.collectAsStateWithLifecycle(initialValue = true)
     val appIconSkin by container.settings.appIconSkin.collectAsStateWithLifecycle(initialValue = "titanium")
     val firstLaunchAt by container.settings.firstLaunchAt.collectAsStateWithLifecycle(initialValue = 0L)
@@ -205,6 +208,19 @@ fun MineScreen(
         showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet || showIconSheet
     LaunchedEffect(anySecondary) { onSecondaryPageChanged(anySecondary) }
     DisposableEffect(Unit) { onDispose { onSecondaryPageChanged(false) } }
+
+    // 跨页联动：自动打开 AI 指令页或设置页
+    val pendingAiPrompt by container.pendingAiPrompt.collectAsStateWithLifecycle()
+    val pendingOpenSettings by container.pendingOpenSettings.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingAiPrompt) {
+        if (!pendingAiPrompt.isNullOrBlank()) showAiAssistant = true
+    }
+    LaunchedEffect(pendingOpenSettings) {
+        if (pendingOpenSettings) {
+            showSettings = true
+            container.pendingOpenSettings.value = false
+        }
+    }
 
     val pickStorageDir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -836,28 +852,14 @@ fun MineScreen(
                             if (nasProtocol == NasProtocol.WEBDAV) {
                                 XiuTextField(nasWebDavUserInput, { nasWebDavUserInput = it }, stringResource(R.string.setting_nas_webdav_user_hint))
                             }
-                            OutlinedTextField(
+                            XiuSecretField(
                                 value = nasSecret,
                                 onValueChange = { nasSecret = it },
-                                placeholder = {
-                                    Text(
-                                        if (container.nasCredentials.hasSecret(nasProtocol)) {
-                                            stringResource(R.string.setting_ai_key_saved)
-                                        } else {
-                                            secretHint
-                                        },
-                                        color = p.inkSecondary,
-                                        fontSize = 12.sp,
-                                    )
+                                placeholder = if (container.nasCredentials.hasSecret(nasProtocol)) {
+                                    stringResource(R.string.setting_ai_key_saved)
+                                } else {
+                                    secretHint
                                 },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                textStyle = TextStyle(color = p.ink, fontSize = 13.sp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = p.ink,
-                                    unfocusedBorderColor = p.hairline,
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
                             )
                             SettingSwitch(
                                 stringResource(R.string.setting_nas_wifi_title),
@@ -948,24 +950,10 @@ fun MineScreen(
                                 container.appScope.launch { container.settings.setAiAutoOrganize(v) }
                             }
                             XiuTextField(aiUrlInput, { aiUrlInput = it }, stringResource(R.string.setting_ai_url_hint))
-                            OutlinedTextField(
+                            XiuSecretField(
                                 value = aiKeyInput,
                                 onValueChange = { aiKeyInput = it },
-                                placeholder = {
-                                    Text(
-                                        stringResource(if (hasKey) R.string.setting_ai_key_saved else R.string.setting_ai_key_hint),
-                                        color = p.inkSecondary,
-                                        fontSize = 12.sp,
-                                    )
-                                },
-                                singleLine = true,
-                                visualTransformation = PasswordVisualTransformation(),
-                                textStyle = androidx.compose.ui.text.TextStyle(color = p.ink, fontSize = 13.sp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = p.ink,
-                                    unfocusedBorderColor = p.hairline,
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = stringResource(if (hasKey) R.string.setting_ai_key_saved else R.string.setting_ai_key_hint),
                             )
                             XiuTextField(aiModelInput, { aiModelInput = it }, stringResource(R.string.setting_ai_model_hint))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -978,7 +966,7 @@ fun MineScreen(
                                             aiKeyInput = ""
                                         }
                                     }
-                                    context.toast("Saved")
+                                    context.toast("已保存 AI 配置")
                                 }
                                 PillButton(
                                     if (aiTesting) stringResource(R.string.setting_ai_testing) else stringResource(R.string.setting_ai_test),
@@ -998,6 +986,54 @@ fun MineScreen(
                                         )
                                         aiTesting = false
                                         context.toastOnMain(res.fold({ it }, { ErrorFormatter.toUserMessage(it) }))
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                            var asrExpanded by remember { mutableStateOf(false) }
+                            var asrUrlInput by remember(asrBaseUrl) { mutableStateOf(asrBaseUrl) }
+                            var asrModelInput by remember(asrModel) { mutableStateOf(asrModel) }
+                            var asrKeyInput by remember { mutableStateOf("") }
+                            val hasAsrKey = remember(asrKeyInput, asrExpanded) { container.aiKeyStore.hasAsrApiKey() }
+                            Row(
+                                Modifier.fillMaxWidth().clickable { asrExpanded = !asrExpanded }.padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("语音转写接口（ASR，用于无字幕视频提炼）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        if (hasAsrKey) "已配置 · $asrModel" else "可选：兼容 OpenAI /v1/audio/transcriptions（如硅基流动 SenseVoiceSmall）",
+                                        color = p.inkSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 2,
+                                    )
+                                }
+                                Text(
+                                    stringResource(if (asrExpanded) R.string.setting_collapse else R.string.setting_expand),
+                                    color = p.ink,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            if (asrExpanded) {
+                                XiuTextField(asrUrlInput, { asrUrlInput = it }, "ASR Base URL（如 https://api.siliconflow.cn/v1）")
+                                XiuTextField(asrModelInput, { asrModelInput = it }, "ASR Model（如 FunAudioLLM/SenseVoiceSmall）")
+                                XiuSecretField(
+                                    value = asrKeyInput,
+                                    onValueChange = { asrKeyInput = it },
+                                    placeholder = if (hasAsrKey) "ASR Key 已加密保存（留空保持不变）" else "ASR API Key（Keystore 加密）",
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PillButton("保存 ASR 配置", filled = true) {
+                                        container.appScope.launch {
+                                            container.settings.setAsrBaseUrl(asrUrlInput)
+                                            container.settings.setAsrModel(asrModelInput)
+                                            if (asrKeyInput.isNotBlank()) {
+                                                container.aiKeyStore.saveAsrApiKey(asrKeyInput)
+                                                asrKeyInput = ""
+                                            }
+                                        }
+                                        context.toast("已保存 ASR 语音转写配置")
                                     }
                                 }
                             }

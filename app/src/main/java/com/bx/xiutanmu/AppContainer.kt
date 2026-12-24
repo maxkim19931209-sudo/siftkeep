@@ -109,4 +109,10 @@ class AppContainer(context: Context) {
 
     /** 来自分享/外部打开的待处理链接，由界面消费后置空 */
     val pendingLink = MutableStateFlow<String?>(null)
+
+    /** 跨页联动：携带视频文稿/对比上下文直跳「AI 指令」页 */
+    val pendingAiPrompt = MutableStateFlow<String?>(null)
+
+    /** 跨页联动：一键跳转到「设置」（如配置 ASR 语音转写或 LLM Key） */
+    val pendingOpenSettings = MutableStateFlow(false)
 }

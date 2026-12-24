@@ -39,7 +39,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -51,6 +53,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -198,6 +202,54 @@ fun XiuTextField(
             unfocusedTextColor = p.ink,
         ),
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+    )
+}
+
+/** 敏感凭证输入框：默认掩码（PasswordVisualTransformation），右侧小眼睛图标切换明文/密文 */
+@Composable
+fun XiuSecretField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+) {
+    val p = Xiu.palette
+    var visible by remember { mutableStateOf(false) }
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = {
+            Text(
+                placeholder,
+                color = p.inkSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        singleLine = true,
+        visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
+        trailingIcon = {
+            CircleIconButton(
+                icon = if (visible) com.bx.xiutanmu.R.drawable.ic_eye else com.bx.xiutanmu.R.drawable.ic_eye_off,
+                contentDescription = if (visible) "隐藏敏感信息" else "显示敏感信息",
+                size = 34.dp,
+                iconSize = 18.dp,
+                tint = p.inkSecondary,
+            ) {
+                visible = !visible
+            }
+        },
+        shape = RoundedCornerShape(XiuRadius.Control),
+        textStyle = androidx.compose.ui.text.TextStyle(color = p.ink, fontSize = 13.sp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = p.ink,
+            unfocusedBorderColor = p.hairline,
+            cursorColor = p.ink,
+            focusedTextColor = p.ink,
+            unfocusedTextColor = p.ink,
+        ),
+        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
     )
 }
 

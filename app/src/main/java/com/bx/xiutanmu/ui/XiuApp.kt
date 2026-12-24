@@ -78,6 +78,8 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val activeDownloads by container.downloads.activeCount.collectAsStateWithLifecycle()
     val browserState by controller.state.collectAsStateWithLifecycle()
     val pending by container.pendingLink.collectAsStateWithLifecycle()
+    val pendingAiPrompt by container.pendingAiPrompt.collectAsStateWithLifecycle()
+    val pendingOpenSettings by container.pendingOpenSettings.collectAsStateWithLifecycle()
     val playerState by container.player.state.collectAsStateWithLifecycle()
     val defaultSpeed by container.settings.defaultPlaybackSpeed.collectAsStateWithLifecycle(initialValue = 1.0f)
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
@@ -132,6 +134,22 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             tab = XiuTab.Browse
             controller.load(it)
             container.pendingLink.value = null
+        }
+    }
+
+    // 处理跨页联动：播放器/库直跳 AI 指令或设置页
+    LaunchedEffect(pendingAiPrompt) {
+        if (!pendingAiPrompt.isNullOrBlank()) {
+            container.player.close()
+            showProcess = false
+            tab = XiuTab.Mine
+        }
+    }
+    LaunchedEffect(pendingOpenSettings) {
+        if (pendingOpenSettings) {
+            container.player.close()
+            showProcess = false
+            tab = XiuTab.Mine
         }
     }
 

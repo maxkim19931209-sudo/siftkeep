@@ -218,6 +218,33 @@ class AiAssistantClient(
         }
     }
 
+    /** 结构化 AI 知识提炼：输出一句话结论、3–5 个核心要点、可执行步骤与带时间戳章节 JSON */
+    suspend fun distillKnowledgeJson(
+        baseUrl: String,
+        model: String,
+        title: String,
+        transcript: String,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val apiKey = keyStore.loadApiKey() ?: throw IllegalStateException("尚未配置 AI API Key")
+            val endpoint = normalizeCompletionsUrl(baseUrl)
+            val prompt = """
+                根据以下带时间戳的视频文稿，提炼结构化知识，仅输出严格 JSON（不要加 markdown 代码块或多余文字）：
+                {"one_liner":"一句话核心结论","bullets":["核心要点1","核心要点2","核心要点3"],"actions":["可执行步骤1","可执行步骤2"],"chapters":[{"time_sec":0,"label":"章节标题"}]}
+                要求：bullets 3-5 条，actions 1-4 条，chapters 按时间顺序提取关键节点。
+                视频标题：$title
+                文稿：
+                ${transcript.take(4500)}
+            """.trimIndent()
+            val reqBody = JSONObject()
+                .put("model", model.ifBlank { "gpt-4o-mini" })
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+                .put("max_tokens", 900)
+            val resp = postJson(endpoint, apiKey, reqBody)
+            resp.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+        }
+    }
+
     private fun postJson(endpoint: String, apiKey: String, payload: JSONObject): JSONObject {
         val req = Request.Builder()
             .url(endpoint)

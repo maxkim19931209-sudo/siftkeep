@@ -18,11 +18,24 @@ import javax.crypto.spec.GCMParameterSpec
 class AiKeyStore(private val context: Context) {
 
     private val file: File by lazy { File(context.filesDir, "ai/key.enc") }
+    private val asrFile: File by lazy { File(context.filesDir, "ai/asr_key.enc") }
 
-    fun saveApiKey(plain: String) {
+    fun saveApiKey(plain: String) = saveTo(file, plain)
+
+    fun loadApiKey(): String? = loadFrom(file)
+
+    fun hasApiKey(): Boolean = file.exists() && file.length() > 8L
+
+    fun saveAsrApiKey(plain: String) = saveTo(asrFile, plain)
+
+    fun loadAsrApiKey(): String? = loadFrom(asrFile)
+
+    fun hasAsrApiKey(): Boolean = asrFile.exists() && asrFile.length() > 8L
+
+    private fun saveTo(target: File, plain: String) {
         val trimmed = plain.trim()
         if (trimmed.isEmpty()) {
-            file.delete()
+            target.delete()
             return
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)
@@ -30,13 +43,13 @@ class AiKeyStore(private val context: Context) {
         val encrypted = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
         val ivB64 = Base64.getEncoder().encodeToString(cipher.iv)
         val dataB64 = Base64.getEncoder().encodeToString(encrypted)
-        file.parentFile?.mkdirs()
-        file.writeText("$ivB64:$dataB64")
+        target.parentFile?.mkdirs()
+        target.writeText("$ivB64:$dataB64")
     }
 
-    fun loadApiKey(): String? = runCatching {
-        if (!file.exists()) return null
-        val parts = file.readText().trim().split(':')
+    private fun loadFrom(target: File): String? = runCatching {
+        if (!target.exists()) return null
+        val parts = target.readText().trim().split(':')
         if (parts.size != 2) return null
         val iv = Base64.getDecoder().decode(parts[0])
         val data = Base64.getDecoder().decode(parts[1])
@@ -44,8 +57,6 @@ class AiKeyStore(private val context: Context) {
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
         String(cipher.doFinal(data), Charsets.UTF_8)
     }.getOrNull()
-
-    fun hasApiKey(): Boolean = file.exists() && file.length() > 8L
 
     private fun getOrCreateKey(): SecretKey {
         val ks = KeyStore.getInstance(KEYSTORE_PROVIDER).apply { load(null) }

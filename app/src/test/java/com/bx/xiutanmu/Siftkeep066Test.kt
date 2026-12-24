@@ -16,9 +16,9 @@ import org.junit.Test
 class Siftkeep066Test {
 
     @Test
-    fun `更新日志首条为 v0_6_7 且按版本倒序`() {
+    fun `更新日志首条为 v0_6_8 且按版本倒序`() {
         assertTrue(SIFTKEEP_CHANGELOG.isNotEmpty())
-        assertEquals("v0.6.7", SIFTKEEP_CHANGELOG.first().version)
+        assertEquals("v0.6.8", SIFTKEEP_CHANGELOG.first().version)
         assertTrue(SIFTKEEP_CHANGELOG.first().items.isNotEmpty())
     }
 

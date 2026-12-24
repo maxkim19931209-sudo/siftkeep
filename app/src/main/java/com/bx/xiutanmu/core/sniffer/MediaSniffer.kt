@@ -185,7 +185,14 @@ class MediaSniffer(
             val base = currentPageTitle?.takeIf { it.isNotBlank() } ?: "直播流"
             FileNames.sanitize("${base}_直播.$ext")
         } else if (!isSegmentFallback && kind != MediaKind.IMAGE) {
-            TitleCleaner.toFileName(currentPageTitle, null, fileName)
+            val cleaned = currentPageTitle?.takeIf { it.isNotBlank() }
+            if (cleaned != null) {
+                TitleCleaner.toFileName(cleaned, null, fileName)
+            } else if (isDouyinVodUrl(key)) {
+                formatDouyinFallbackName(size)
+            } else {
+                fileName
+            }
         } else {
             fileName
         }
@@ -338,14 +345,29 @@ class MediaSniffer(
             val dupIndex = existing.indexOfFirst { isMirrorDuplicate(it, incoming) }
             if (dupIndex < 0) return listOf(incoming) + existing
             val old = existing[dupIndex]
-            val merged = incoming.copy(
-                sizeBytes = incoming.sizeBytes ?: old.sizeBytes,
-                durationSeconds = incoming.durationSeconds ?: old.durationSeconds,
-                resolution = incoming.resolution ?: old.resolution,
-                variants = incoming.variants.ifEmpty { old.variants },
-                segmentCount = incoming.segmentCount ?: old.segmentCount,
-                isEncrypted = incoming.isEncrypted || old.isEncrypted,
-                isLive = incoming.isLive || old.isLive,
+            // 抖音同域多条预加载/低清流合并时：优先保留 DOM 正在播放且体积更大的主视频轨
+            val preferOld = isDouyinVodUrl(old.url) && isDouyinVodUrl(incoming.url) && (
+                (old.source == "dom" && incoming.source != "dom") ||
+                    ((old.sizeBytes ?: 0L) > (incoming.sizeBytes ?: 0L) && incoming.source != "dom")
+                )
+            val primary = if (preferOld) old else incoming
+            val secondary = if (preferOld) incoming else old
+            val mergedSize = maxOf(primary.sizeBytes ?: -1L, secondary.sizeBytes ?: -1L).takeIf { it > 0L }
+            val mergedName = if (isDouyinVodUrl(primary.url) && primary.fileName.startsWith("抖音视频")) {
+                formatDouyinFallbackName(mergedSize)
+            } else {
+                primary.fileName
+            }
+            val merged = primary.copy(
+                fileName = mergedName,
+                sizeBytes = mergedSize,
+                durationSeconds = primary.durationSeconds ?: secondary.durationSeconds,
+                resolution = primary.resolution ?: secondary.resolution,
+                variants = primary.variants.ifEmpty { secondary.variants },
+                segmentCount = primary.segmentCount ?: secondary.segmentCount,
+                isEncrypted = primary.isEncrypted || secondary.isEncrypted,
+                isLive = primary.isLive || secondary.isLive,
+                coverUrl = primary.coverUrl ?: secondary.coverUrl,
             )
             val rest = existing.filterIndexed { index, _ -> index != dupIndex }
             return listOf(merged) + rest
@@ -385,7 +407,23 @@ class MediaSniffer(
                 val stemB = liveStreamStem(b.url)
                 if (stemA != null && stemA == stemB) return true
             }
+            // 条件 5：douyinvod.com 同页面短时间内多条预加载/低清视频流自动折叠，仅保留主视频（优先 DOM 正在播放且体积最大）
+            if (isDouyinVodUrl(a.url) && isDouyinVodUrl(b.url) && a.kind == MediaKind.VIDEO && b.kind == MediaKind.VIDEO) {
+                return true
+            }
             return false
+        }
+
+        internal fun isDouyinVodUrl(url: String): Boolean {
+            val root = rootDomainOf(url) ?: return false
+            return root == "douyinvod.com" || root == "zjcdn.com"
+        }
+
+        internal fun formatDouyinFallbackName(sizeBytes: Long?): String {
+            if (sizeBytes == null || sizeBytes <= 0L) return "抖音视频.mp4"
+            val mb = sizeBytes / (1024.0 * 1024.0)
+            val label = if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb) else "${(sizeBytes / 1024).coerceAtLeast(1)} KB"
+            return "抖音视频 · $label.mp4"
         }
 
         private fun isLiveStreamUrl(url: String): Boolean {

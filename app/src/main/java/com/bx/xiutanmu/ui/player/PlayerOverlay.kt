@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -109,41 +110,32 @@ fun PlayerOverlay(
     var showSleepDialog by remember { mutableStateOf(false) }
     var showSummarySheet by remember { mutableStateOf(false) }
     var summaryLoading by remember { mutableStateOf(false) }
-    var summaryResult by remember { mutableStateOf<SubtitleSummaryResult?>(null) }
-    var summaryError by remember { mutableStateOf<String?>(null) }
+    var knowledgeResult by remember(item.id) { mutableStateOf<com.bx.xiutanmu.core.ai.MediaKnowledgeSummary?>(null) }
+    var summaryError by remember(item.id) { mutableStateOf<String?>(null) }
+    var summaryNeedsSettings by remember(item.id) { mutableStateOf(false) }
     var coverBitmap by remember(item.id, state.coverUrl) { mutableStateOf<Bitmap?>(null) }
 
-    fun loadSubtitleSummary() {
+    fun loadSubtitleSummary(forceRefresh: Boolean = false) {
         showSummarySheet = true
-        if (summaryResult != null || summaryLoading) return
-        val sourceUrl = item.referer?.takeIf { it.startsWith("http") } ?: item.url.takeIf { it.startsWith("http") }
-        if (sourceUrl == null) {
-            summaryError = "该条目暂无来源链接，无法获取公开字幕"
-            return
-        }
-        if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
-            summaryError = "请先在「设置 → AI 助手」开启并配置 API Key"
-            return
-        }
+        if (!forceRefresh && knowledgeResult != null) return
+        if (summaryLoading) return
         summaryLoading = true
         summaryError = null
+        summaryNeedsSettings = false
         scope.launch {
-            val res = withContext(Dispatchers.IO) {
-                val media = YtDlpBridge.resolveDirectMedia(context, sourceUrl, audioOnly = false).getOrNull()
-                val trackUrl = media?.subtitleTrackUrl
-                if (trackUrl.isNullOrBlank()) {
-                    return@withContext Result.failure<SubtitleSummaryResult>(IllegalStateException("当前视频未提供可用公开字幕轨"))
-                }
-                val excerpt = SubtitleSummaryHelper.fetchAndFormatSubtitles(container.http, trackUrl)
-                if (excerpt.isNullOrBlank()) {
-                    return@withContext Result.failure<SubtitleSummaryResult>(IllegalStateException("未能读取到字幕内容"))
-                }
-                container.aiClient.summarizeSubtitles(aiBaseUrl, aiModel, item.fileName, excerpt)
-            }
+            val res = com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.getOrDistill(
+                context = context,
+                container = container,
+                item = item,
+                forceRefresh = forceRefresh,
+            )
             summaryLoading = false
             res.fold(
-                onSuccess = { summaryResult = it },
-                onFailure = { summaryError = ErrorFormatter.toUserMessage(it) },
+                onSuccess = { knowledgeResult = it },
+                onFailure = { err ->
+                    summaryNeedsSettings = err is com.bx.xiutanmu.core.ai.KnowledgeConfigException
+                    summaryError = err.message?.takeIf { it.isNotBlank() } ?: ErrorFormatter.toUserMessage(err)
+                },
             )
         }
     }
@@ -273,16 +265,42 @@ fun PlayerOverlay(
             }
 
             if (!inPip) {
-                state.error?.let { err ->
-                    Text(
-                        ErrorFormatter.toUserMessage(err),
-                        color = Color(0xFFF4F3EF),
-                        fontSize = 13.sp,
-                        modifier = Modifier
+                val errMsg = state.error?.let { ErrorFormatter.toUserMessage(it) } ?: state.previewBlackoutHint
+                if (errMsg != null) {
+                    Column(
+                        Modifier
                             .padding(24.dp)
-                            .background(Color(0xDD131519), RoundedCornerShape(XiuRadius.Control))
-                            .padding(14.dp),
-                    )
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xE616181D))
+                            .border(0.5.dp, Color(0x26FFFFFF), RoundedCornerShape(20.dp))
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            errMsg,
+                            color = Color(0xFFF4F3EF),
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
+                        if (item.id == -1L && item.url.startsWith("http")) {
+                            Spacer(Modifier.height(12.dp))
+                            PillButton("保存后播放", filled = true) {
+                                container.downloads.enqueue(
+                                    com.bx.xiutanmu.core.download.DownloadRequest(
+                                        url = item.url,
+                                        fileName = item.fileName,
+                                        mimeType = item.mimeType,
+                                        kind = if (isAudio) com.bx.xiutanmu.core.sniffer.MediaKind.AUDIO else com.bx.xiutanmu.core.sniffer.MediaKind.VIDEO,
+                                        referer = state.previewHeaders["Referer"] ?: item.url,
+                                        coverUrl = state.coverUrl,
+                                        headers = state.previewHeaders,
+                                    ),
+                                )
+                                onClose()
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -341,23 +359,68 @@ fun PlayerOverlay(
 
     if (showSummarySheet && !inPip) {
         val sheetP = com.bx.xiutanmu.ui.theme.Xiu.palette
-        XiuBottomSheet(onDismiss = { showSummarySheet = false }, title = "字幕摘要与章节") {
+        val sourceUrl = item.referer?.takeIf { it.startsWith("http") } ?: item.url.takeIf { it.startsWith("http") }
+        XiuBottomSheet(onDismiss = { showSummarySheet = false }, title = "AI 提炼与章节") {
             when {
                 summaryLoading -> {
-                    Text("正在提取公开字幕并生成摘要…", color = sheetP.inkSecondary, fontSize = 13.sp)
+                    Text("正在提取字幕 / 语音转写并提炼要点…", color = sheetP.inkSecondary, fontSize = 13.sp)
+                    Spacer(Modifier.height(12.dp))
                 }
                 summaryError != null -> {
-                    Text(summaryError!!, color = sheetP.inkSecondary, fontSize = 13.sp, lineHeight = 19.sp)
+                    Text(summaryError!!, color = sheetP.ink, fontSize = 13.sp, lineHeight = 20.sp)
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (summaryNeedsSettings) {
+                            PillButton("去配置设置", filled = true) {
+                                showSummarySheet = false
+                                container.pendingOpenSettings.value = true
+                            }
+                        }
+                        PillButton("重试", filled = !summaryNeedsSettings) {
+                            loadSubtitleSummary(forceRefresh = true)
+                        }
+                        if (sourceUrl != null) {
+                            PillButton("用浏览器打开") {
+                                showSummarySheet = false
+                                container.pendingLink.value = sourceUrl
+                                onClose()
+                            }
+                        }
+                    }
                 }
-                summaryResult != null -> {
-                    val sr = summaryResult!!
-                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
-                        sr.bullets.forEach { b ->
-                            Text("· $b", color = sheetP.ink, fontSize = 13.sp, lineHeight = 20.sp)
+                knowledgeResult != null -> {
+                    val sr = knowledgeResult!!
+                    Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                        if (sr.oneLiner.isNotBlank()) {
+                            Text("一句话结论", color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(3.dp))
+                            Text(sr.oneLiner, color = sheetP.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
+                            Spacer(Modifier.height(10.dp))
+                        }
+                        if (sr.bullets.isNotEmpty()) {
+                            Text("核心要点", color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             Spacer(Modifier.height(4.dp))
+                            sr.bullets.forEach { b ->
+                                Text("· $b", color = sheetP.ink, fontSize = 13.sp, lineHeight = 19.sp)
+                                Spacer(Modifier.height(3.dp))
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        if (sr.actions.isNotEmpty()) {
+                            Text("可执行步骤", color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(4.dp))
+                            sr.actions.forEachIndexed { idx, a ->
+                                Text("${idx + 1}. $a", color = sheetP.ink, fontSize = 13.sp, lineHeight = 19.sp)
+                                Spacer(Modifier.height(3.dp))
+                            }
+                            Spacer(Modifier.height(8.dp))
                         }
                         if (sr.chapters.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
+                            Text("章节时间戳（点击直跳）", color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(4.dp))
                             sr.chapters.forEach { ch ->
                                 val stamp = "%02d:%02d".format(ch.timeSec / 60, ch.timeSec % 60)
                                 Row(
@@ -377,6 +440,28 @@ fun PlayerOverlay(
                                     Text(ch.label, color = sheetP.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton("一键重新提炼") { loadSubtitleSummary(forceRefresh = true) }
+                        if (sourceUrl != null) {
+                            PillButton("用浏览器打开") {
+                                showSummarySheet = false
+                                container.pendingLink.value = sourceUrl
+                                onClose()
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        PillButton("去 AI 追问", filled = true) {
+                            showSummarySheet = false
+                            val ctxPrompt = buildString {
+                                append("我正在看视频「${item.fileName}」，以下是已提炼的文稿上下文：\n")
+                                if (sr.oneLiner.isNotBlank()) append("结论：${sr.oneLiner}\n")
+                                if (sr.transcript.isNotBlank()) append("逐字稿节选：\n${sr.transcript.take(1800)}\n")
+                                append("请帮我进一步拆解其中的关键细节，并准备回答我的追问。")
+                            }
+                            container.pendingAiPrompt.value = ctxPrompt
                         }
                     }
                 }

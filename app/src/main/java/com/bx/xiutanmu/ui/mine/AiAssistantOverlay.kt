@@ -170,6 +170,11 @@ fun AiAssistantOverlay(
         if (messages.isEmpty() && saved.isNotEmpty()) {
             messages.addAll(saved)
         }
+        val incoming = container.pendingAiPrompt.value
+        if (!incoming.isNullOrBlank()) {
+            container.pendingAiPrompt.value = null
+            input = incoming
+        }
     }
 
     // 进入页面或有新消息时自动滚到最底部
@@ -864,6 +869,7 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
             if (isEn) "$n recent errors" else "近期 $n 条错误"
         }
         "inspect_current_page" -> if (failed) (if (isEn) "inspect failed" else "检测失败") else (if (isEn) "page inspected" else "已检测页面")
+        "extract_and_summarize_media" -> if (failed) (if (isEn) "distill failed" else "提炼失败") else (if (isEn) "summary ready" else "已提炼要点")
         "extract_page_links" -> {
             if (failed) return if (isEn) "extract failed" else "提取失败"
             val creators = obj!!.optInt("creator_count", 0)

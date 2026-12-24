@@ -139,6 +139,8 @@ fun LibraryScreen(
     val storageGate = rememberStorageGate()
 
     val records by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
+    val knowledgeList by container.database.mediaKnowledgeDao().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
+    val knowledgeMap = remember(knowledgeList) { knowledgeList.associateBy { it.downloadId } }
     val doneItems = remember(records) { records.filter { it.status == DownloadStatus.DONE } }
     val tagCounts = remember(doneItems) {
         doneItems
@@ -159,7 +161,8 @@ fun LibraryScreen(
     var showTagsSheet by remember { mutableStateOf(false) }
 
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    val multiSelect = selectedIds.isNotEmpty()
+    var manualMultiSelect by remember { mutableStateOf(false) }
+    val multiSelect = manualMultiSelect || selectedIds.isNotEmpty()
 
     var actionItem by remember { mutableStateOf<DownloadEntity?>(null) }
     var tagDialogIds by remember { mutableStateOf<List<Long>?>(null) }
@@ -242,7 +245,7 @@ fun LibraryScreen(
         return
     }
 
-    val filtered = remember(doneItems, query, filter, selectedTag, sort) {
+    val filtered = remember(doneItems, knowledgeMap, query, filter, selectedTag, sort) {
         val q = query.trim().lowercase()
         val list = doneItems.filter { rec ->
             val matchFilter = when (filter) {
@@ -252,7 +255,11 @@ fun LibraryScreen(
                 LibraryFilter.FAVORITE -> rec.isFavorite
             }
             val matchTag = selectedTag == null || normalizeComplianceTag(rec.tag) == selectedTag
-            val matchQuery = q.isEmpty() || rec.fileName.lowercase().contains(q) || rec.tag.lowercase().contains(q)
+            val k = knowledgeMap[rec.id]
+            val matchQuery = q.isEmpty() ||
+                rec.fileName.lowercase().contains(q) ||
+                rec.tag.lowercase().contains(q) ||
+                (k != null && (k.transcript.lowercase().contains(q) || k.summaryJson.lowercase().contains(q)))
             matchFilter && matchTag && matchQuery
         }
         when (sort) {
@@ -288,7 +295,10 @@ fun LibraryScreen(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircleIconButton(R.drawable.ic_close, stringResource(R.string.action_close)) { selectedIds = emptySet() }
+                CircleIconButton(R.drawable.ic_close, stringResource(R.string.action_close)) {
+                    selectedIds = emptySet()
+                    manualMultiSelect = false
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.library_selected_count, selectedIds.size), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 PillButton(stringResource(R.string.library_add_tag)) { tagDialogIds = selectedIds.toList() }
@@ -297,12 +307,51 @@ fun LibraryScreen(
                     val first = doneItems.firstOrNull { it.id in selectedIds }
                     if (first != null) withExistingFile(first) { ExternalShare.shareFile(context, it, first.mimeType) }
                     selectedIds = emptySet()
+                    manualMultiSelect = false
                 }
                 Spacer(Modifier.width(6.dp))
                 PillButton(stringResource(R.string.library_remove), filled = true) {
                     container.downloads.removeRecords(selectedIds.toList())
                     selectedIds = emptySet()
+                    manualMultiSelect = false
                     context.toast(removedToast)
+                }
+            }
+            if (selectedIds.size in 2..5) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .xiuSurface(p, RoundedCornerShape(XiuRadius.Control), elevation = 1.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "已选 ${selectedIds.size} 条视频，可专题对比提炼",
+                        color = p.inkSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PillButton("AI 对比提炼", filled = true) {
+                        val chosen = doneItems.filter { it.id in selectedIds }.take(5)
+                        val prompt = buildString {
+                            append("请对以下 ${chosen.size} 个视频做「专题对比提炼」，输出：① 各视频核心观点差异；② 合并后的最简可执行清单。\n\n")
+                            chosen.forEachIndexed { idx, rec ->
+                                val k = knowledgeMap[rec.id]
+                                append("【视频 ${idx + 1}】${stripMediaExtension(rec.fileName)}（ID: ${rec.id}）\n")
+                                if (k != null && (k.summaryJson.isNotBlank() || k.transcript.isNotBlank())) {
+                                    if (k.summaryJson.isNotBlank()) append("已缓存摘要：${k.summaryJson.take(600)}\n")
+                                    else append("逐字稿节选：${k.transcript.take(900)}\n")
+                                } else {
+                                    append("（尚未提取文稿，请先调用 extract_and_summarize_media(item_id=${rec.id}) 补提或说明）\n")
+                                }
+                                append("\n")
+                            }
+                        }
+                        selectedIds = emptySet()
+                        manualMultiSelect = false
+                        container.pendingAiPrompt.value = prompt
+                    }
                 }
             }
         } else {
@@ -332,6 +381,10 @@ fun LibraryScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                if (doneItems.size >= 2) {
+                    PillButton("多选") { manualMultiSelect = true }
+                    Spacer(Modifier.width(6.dp))
+                }
                 PillButton(stringResource(R.string.library_sort_prefix, stringResource(sort.labelRes))) {
                     showSortSheet = true
                 }
@@ -499,11 +552,20 @@ fun LibraryScreen(
             ) {
                 items(filtered, key = { it.id }) { rec ->
                     val checked = rec.id in selectedIds
+                    val tMatch = remember(query, knowledgeMap[rec.id]?.transcript) {
+                        val tr = knowledgeMap[rec.id]?.transcript.orEmpty()
+                        if (query.isBlank() || tr.isBlank()) null
+                        else com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.findTranscriptMatch(tr, query)
+                    }
                     if (viewMode == "list") {
                         AssetListRow(
                             rec = rec,
                             container = container,
                             selected = checked,
+                            transcriptMatch = tMatch,
+                            onJumpSec = { sec ->
+                                withExistingFile(rec) { onPlayItem(rec.copy(lastPositionMs = sec * 1000L)) }
+                            },
                             onClick = {
                                 if (multiSelect) {
                                     selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
@@ -522,6 +584,10 @@ fun LibraryScreen(
                             container = container,
                             selected = checked,
                             missing = false,
+                            transcriptMatch = tMatch,
+                            onJumpSec = { sec ->
+                                withExistingFile(rec) { onPlayItem(rec.copy(lastPositionMs = sec * 1000L)) }
+                            },
                             onClick = {
                                 if (multiSelect) {
                                     selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
@@ -863,6 +929,8 @@ private fun AssetGridCard(
     container: AppContainer,
     selected: Boolean,
     missing: Boolean = false,
+    transcriptMatch: com.bx.xiutanmu.core.ai.TranscriptMatch? = null,
+    onJumpSec: (Int) -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onMore: () -> Unit,
@@ -970,6 +1038,36 @@ private fun AssetGridCard(
                 modifier = Modifier.clip(CircleShape).clickable(onClick = onMore).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
+        if (transcriptMatch != null) {
+            val stamp = "%02d:%02d".format(transcriptMatch.timeSec / 60, transcriptMatch.timeSec % 60)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(p.surfaceMuted)
+                    .clickable { onJumpSec(transcriptMatch.timeSec) }
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stamp,
+                    color = p.ink,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    transcriptMatch.snippet,
+                    color = p.inkSecondary,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
     }
 }
 
@@ -980,6 +1078,8 @@ private fun AssetListRow(
     rec: DownloadEntity,
     container: AppContainer,
     selected: Boolean,
+    transcriptMatch: com.bx.xiutanmu.core.ai.TranscriptMatch? = null,
+    onJumpSec: (Int) -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onMore: () -> Unit,
@@ -1026,6 +1126,23 @@ private fun AssetListRow(
                 rec.tag.takeIf { it.isNotBlank() }?.let { "#$it" },
             ).joinToString(" · ")
             Text(sub, color = p.inkSecondary, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (transcriptMatch != null) {
+                val stamp = "%02d:%02d".format(transcriptMatch.timeSec / 60, transcriptMatch.timeSec % 60)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "$stamp · ${transcriptMatch.snippet}",
+                    color = p.ink,
+                    fontSize = 11.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(p.surfaceMuted)
+                        .clickable { onJumpSec(transcriptMatch.timeSec) }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
         }
         Text(
             "⋯",

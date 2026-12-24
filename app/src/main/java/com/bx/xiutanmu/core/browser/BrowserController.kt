@@ -791,8 +791,8 @@ class BrowserController(
             var h=document.querySelector('h1');
             var h1=h&&h.innerText?h.innerText.trim():'';
             var doc=document.title||'';
-            var dEl=document.querySelector('[data-e2e="video-desc"],[class*="desc"],[class*="caption"],meta[name="description"]');
-            var desc=dEl?(dEl.content||dEl.innerText||'').trim():'';
+            var dEl=document.querySelector('[data-e2e="video-desc"],[class*="video-info-detail"],[class*="desc"],[class*="caption"]');
+            var desc=dEl?(dEl.innerText||'').trim():'';
             var cover='';
             var isMusic=location.hostname.indexOf('music.douyin.com')>=0||location.hostname.indexOf('music.')>=0;
             if(isMusic){

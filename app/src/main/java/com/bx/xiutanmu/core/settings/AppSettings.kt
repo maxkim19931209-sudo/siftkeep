@@ -79,6 +79,9 @@ class AppSettings(private val context: Context) {
     val aiModel: Flow<String> = context.appSettingsStore.data.map { it[KEY_AI_MODEL] ?: "gpt-4o-mini" }
     val aiAutoOrganize: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AI_AUTO_ORGANIZE] ?: false }
     val aiTtsEnabled: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AI_TTS_ENABLED] ?: false }
+    // 可选语音转写接口（ASR，用于抖音等无外挂字幕视频听写提炼）
+    val asrBaseUrl: Flow<String> = context.appSettingsStore.data.map { it[KEY_ASR_BASE_URL] ?: "https://api.siliconflow.cn/v1" }
+    val asrModel: Flow<String> = context.appSettingsStore.data.map { it[KEY_ASR_MODEL] ?: "FunAudioLLM/SenseVoiceSmall" }
 
     // NAS 配置（按 Webhook / Aria2 / WebDAV 三模式独立存储端点，凭证由 NasCredentialStore 分模式 Keystore 加密存储）
     val nasProtocol: Flow<NasProtocol> = context.appSettingsStore.data.map { prefs ->
@@ -131,6 +134,8 @@ class AppSettings(private val context: Context) {
     suspend fun setAiModel(model: String) = edit { it[KEY_AI_MODEL] = model.trim() }
     suspend fun setAiAutoOrganize(enabled: Boolean) = edit { it[KEY_AI_AUTO_ORGANIZE] = enabled }
     suspend fun setAiTtsEnabled(enabled: Boolean) = edit { it[KEY_AI_TTS_ENABLED] = enabled }
+    suspend fun setAsrBaseUrl(url: String) = edit { it[KEY_ASR_BASE_URL] = url.trim().trimEnd('/') }
+    suspend fun setAsrModel(model: String) = edit { it[KEY_ASR_MODEL] = model.trim() }
     suspend fun setNasProtocol(protocol: NasProtocol) = edit { it[KEY_NAS_PROTO] = protocol.name }
     suspend fun setNasEndpoint(endpoint: String) = edit { it[KEY_NAS_ENDPOINT] = endpoint.trim() }
     suspend fun setNasEndpointFor(protocol: NasProtocol, endpoint: String) = edit {
@@ -177,6 +182,8 @@ class AppSettings(private val context: Context) {
         val KEY_AI_MODEL = stringPreferencesKey("ai_model")
         val KEY_AI_AUTO_ORGANIZE = booleanPreferencesKey("ai_auto_organize")
         val KEY_AI_TTS_ENABLED = booleanPreferencesKey("ai_tts_enabled")
+        val KEY_ASR_BASE_URL = stringPreferencesKey("asr_base_url")
+        val KEY_ASR_MODEL = stringPreferencesKey("asr_model")
         val KEY_NAS_PROTO = stringPreferencesKey("nas_protocol")
         val KEY_NAS_ENDPOINT = stringPreferencesKey("nas_placeholder_endpoint")
         val KEY_NAS_WEBHOOK_ENDPOINT = stringPreferencesKey("nas_webhook_endpoint")

@@ -1,0 +1,24 @@
+<!-- 小眼睛（隐藏掩码）：1.75dp 圆头线性 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M3.5,3.5 L20.5,20.5"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M9.9,5.8 C10.6,5.6 11.3,5.5 12,5.5 C15.8,5.5 19.2,7.6 21.5,12 C20.6,13.7 19.4,15.1 18,16.2"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M6.2,7.8 C4.6,8.9 3.4,10.3 2.5,12 C4.8,16.4 8.2,18.5 12,18.5 C13.5,18.5 15,18.2 16.3,17.5"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

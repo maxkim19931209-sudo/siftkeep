@@ -32,6 +32,9 @@ data class PlayerState(
     val sleepRemainingMin: Int = 0,
     val sleepRemainingSec: Int = 0,
     val sleepAfterCurrent: Boolean = false,
+    val firstFrameRendered: Boolean = false,
+    val previewBlackoutHint: String? = null,
+    val previewHeaders: Map<String, String> = emptyMap(),
     val error: String? = null,
 )
 
@@ -51,6 +54,7 @@ class NativePlayerController(
     private var player: MediaPlayer? = null
     private var tickJob: Job? = null
     private var sleepJob: Job? = null
+    private var firstFrameGuardJob: Job? = null
     private var queue: List<DownloadEntity> = emptyList()
     private var queueIndex: Int = -1
 
@@ -111,7 +115,12 @@ class NativePlayerController(
             status = "PREVIEW",
             contentUri = url,
         )
-        _state.value = PlayerState(activeItem = previewEntity, coverUrl = coverUrl, speed = defaultSpeed)
+        _state.value = PlayerState(
+            activeItem = previewEntity,
+            coverUrl = coverUrl,
+            speed = defaultSpeed,
+            previewHeaders = headers,
+        )
         try {
             val mp = MediaPlayer().apply {
                 setAudioAttributes(
@@ -122,7 +131,14 @@ class NativePlayerController(
                 )
                 setDataSource(context, Uri.parse(url), headers)
                 setOnVideoSizeChangedListener { _, w, h ->
-                    if (w > 0 && h > 0) _state.update { it.copy(videoWidth = w, videoHeight = h) }
+                    if (w > 0 && h > 0) _state.update { it.copy(videoWidth = w, videoHeight = h, previewBlackoutHint = null) }
+                }
+                setOnInfoListener { _, what, _ ->
+                    if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                        firstFrameGuardJob?.cancel()
+                        _state.update { it.copy(firstFrameRendered = true, previewBlackoutHint = null) }
+                    }
+                    false
                 }
                 setOnPreparedListener { ready ->
                     val dur = ready.duration.toLong().coerceAtLeast(0L)
@@ -131,16 +147,30 @@ class NativePlayerController(
                     runCatching { ready.playbackParams = ready.playbackParams.setSpeed(defaultSpeed) }
                     ready.start()
                     AudioPlaybackService.start(context, title)
+                    val isAudioOnlyTrack = !mimeType.startsWith("audio/") && (vw <= 0 || vh <= 0)
                     _state.update {
                         it.copy(
                             isPlaying = true,
                             durationMs = dur,
                             videoWidth = if (vw > 0) vw else it.videoWidth,
                             videoHeight = if (vh > 0) vh else it.videoHeight,
+                            previewBlackoutHint = if (isAudioOnlyTrack) "当前为纯音频轨或视频编码不支持，建议保存后在「库」里播放" else null,
                             error = null,
                         )
                     }
                     startTicker()
+                    if (!mimeType.startsWith("audio/")) {
+                        firstFrameGuardJob?.cancel()
+                        firstFrameGuardJob = scope.launch {
+                            delay(3_000L)
+                            val cur = _state.value
+                            if (cur.activeItem?.id == -1L && !cur.firstFrameRendered && cur.error == null) {
+                                _state.update {
+                                    it.copy(previewBlackoutHint = "首帧超 3 秒未出画面，此流需先保存至本地播放")
+                                }
+                            }
+                        }
+                    }
                 }
                 setOnCompletionListener {
                     if (_state.value.sleepAfterCurrent || !_state.value.looping) {

@@ -1,18 +1,36 @@
 /*
  * 嗅探目 抖音（douyin.com / iesdouyin.com）纯净去边框模式（纯声明式 CSS）
- * 隐藏顶栏「打开看看」、底部「打开抖音看精彩视频」红按钮、右侧头像/赞评/「打开App」悬浮栏与文案遮罩。
- * 可在盾牌弹窗随时关闭并刷新恢复。
+ * 精准隐藏顶栏「打开看看」红条、底部「打开抖音看精彩视频」按钮、右侧头像/赞评/「打开App」悬浮栏，
+ * 严禁隐藏或禁用 <video>、xgplayer 与滑动手势容器。可在盾牌弹窗随时关闭并刷新恢复。
  */
-header[class*="header"], [class*="top-bar"], [class*="topBar"], [class*="open-btn"],
-[class*="open-app"], [class*="openApp"], [class*="call-app"], [class*="callApp"],
-[class*="download-btn"], [class*="downloadBtn"], [class*="bottom-btn"], [class*="bottomBtn"],
-[class*="guide-btn"], [class*="guideBtn"], [class*="red-btn"], [class*="launch-btn"],
-[class*="right-bar"], [class*="rightBar"], [class*="side-bar"], [class*="sideBar"],
-[class*="interaction"], [class*="action-bar"], [class*="actionBar"], [class*="digg"],
-[class*="avatar-wrap"], [class*="author-avatar"], [class*="video-info-wrap"],
-[class*="desc-mask"], [class*="video-mask"], [class*="bottom-mask"], [class*="gradient-mask"],
-[data-e2e="video-player-digg"], [data-e2e="video-player-comment"], [data-e2e="video-player-share"],
-[data-e2e="feed-active-video"] [class*="xgplayer-ads"] {
+
+/* 保护播放器与视频手势层不被误伤 */
+video, .xgplayer, .xgplayer video {
+    visibility: visible !important;
+    pointer-events: auto !important;
+}
+
+/* 1. 顶栏「打开看看」红条与唤端导航 */
+header[class*="header"], [class*="top-banner"], [class*="topBanner"],
+[class*="header-guide"], [class*="headerGuide"], [class*="open-app-top"],
+[class*="download-bar"], [class*="downloadBar"], [class*="app-banner"],
+[class*="launch-app-bar"], [class*="call-app-bar"] {
     display: none !important;
-    pointer-events: none !important;
+}
+
+/* 2. 底部「打开抖音看精彩视频」红按钮与底部唤端栏 */
+[class*="bottom-btn"], [class*="bottomBtn"], [class*="bottom-guide"],
+[class*="bottomGuide"], [class*="open-douyin"], [class*="openDouyin"],
+[class*="launch-main-btn"], [class*="launchBtn"], [class*="guide-btn"],
+[class*="open-app-btn"], [class*="openAppBtn"], [class*="footer-guide"] {
+    display: none !important;
+}
+
+/* 3. 右侧头像 / 赞评 / 分享 /「打开App」悬浮栏 */
+[class*="right-bar"], [class*="rightBar"], [class*="right-container"],
+[class*="side-bar"], [class*="sideBar"], [class*="side-toolbar"],
+[class*="video-sidebar"], [class*="avatar-wrap"], [class*="author-avatar"],
+[data-e2e="video-player-digg"], [data-e2e="video-player-comment"],
+[data-e2e="video-player-share"], [data-e2e="video-player-collect"] {
+    display: none !important;
 }

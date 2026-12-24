@@ -294,7 +294,7 @@ private fun HomePane(
         )
         if (bookmarks.isEmpty()) {
             Text(
-                "点「添加」把常用网站放到首页。长按书签可拖动排序，或置顶、改名、删除；在「库」中可导入导出 JSON。",
+                "点「添加」把常用网站放到首页。长按书签可拖动排序，或置顶、改名、删除；在「我的」中可导入导出 JSON。",
                 color = p.inkSecondary,
                 fontSize = 12.sp,
                 lineHeight = 18.sp,

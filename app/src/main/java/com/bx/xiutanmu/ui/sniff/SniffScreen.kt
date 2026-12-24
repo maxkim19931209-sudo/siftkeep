@@ -92,6 +92,15 @@ fun SniffScreen(
     var expandShortVideos by rememberSaveable { mutableStateOf(false) }
     var expandEncryptedDups by rememberSaveable { mutableStateOf(false) }
     var variantTarget by remember { mutableStateOf<SniffedMedia?>(null) }
+    var externalWarnTarget by remember { mutableStateOf<SniffedMedia?>(null) }
+
+    fun previewInApp(m: SniffedMedia) {
+        val headers = LinkedHashMap<String, String>(container.webHeaders.forUrl(m.url, m.pageUrl))
+        runCatching { android.webkit.CookieManager.getInstance().getCookie(m.url) }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { headers["Cookie"] = it }
+        container.player.openRemoteStream(m.url, m.fileName, m.mimeType, headers)
+    }
 
     LaunchedEffect(Unit) { controller.rescan(force = false) }
 
@@ -195,14 +204,8 @@ fun SniffScreen(
                                     if (m.variants.size > 1) variantTarget = m else startDownload(m)
                                 },
                                 onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
-                                onOpenExternal = {
-                                    ExternalShare.openLinkWith(
-                                        context,
-                                        m.url,
-                                        m.mimeType,
-                                        container.webHeaders.forUrl(m.url, m.pageUrl),
-                                    )
-                                },
+                                onOpenExternal = { externalWarnTarget = m },
+                                onPreview = { previewInApp(m) },
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(m.url))
                                     context.toast("已复制链接")
@@ -225,14 +228,8 @@ fun SniffScreen(
                                             if (m.variants.size > 1) variantTarget = m else startDownload(m)
                                         },
                                         onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
-                                        onOpenExternal = {
-                                    ExternalShare.openLinkWith(
-                                        context,
-                                        m.url,
-                                        m.mimeType,
-                                        container.webHeaders.forUrl(m.url, m.pageUrl),
-                                    )
-                                },
+                                        onOpenExternal = { externalWarnTarget = m },
+                                onPreview = { previewInApp(m) },
                                         onCopy = {
                                             clipboard.setText(AnnotatedString(m.url))
                                             context.toast("已复制链接")
@@ -255,14 +252,8 @@ fun SniffScreen(
                                         media = m,
                                         onDownload = {},
                                         onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
-                                        onOpenExternal = {
-                                            ExternalShare.openLinkWith(
-                                                context,
-                                                m.url,
-                                                m.mimeType,
-                                                container.webHeaders.forUrl(m.url, m.pageUrl),
-                                            )
-                                        },
+                                        onOpenExternal = { externalWarnTarget = m },
+                                        onPreview = { previewInApp(m) },
                                         onCopy = {
                                             clipboard.setText(AnnotatedString(m.url))
                                             context.toast("已复制链接")
@@ -279,14 +270,8 @@ fun SniffScreen(
                                 media = m,
                                 onDownload = { startDownload(m) },
                                 onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
-                                onOpenExternal = {
-                                    ExternalShare.openLinkWith(
-                                        context,
-                                        m.url,
-                                        m.mimeType,
-                                        container.webHeaders.forUrl(m.url, m.pageUrl),
-                                    )
-                                },
+                                onOpenExternal = { externalWarnTarget = m },
+                                onPreview = { previewInApp(m) },
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(m.url))
                                     context.toast("已复制链接")
@@ -303,14 +288,8 @@ fun SniffScreen(
                                     if (m.variants.size > 1) variantTarget = m else startDownload(m)
                                 },
                                 onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
-                                onOpenExternal = {
-                                    ExternalShare.openLinkWith(
-                                        context,
-                                        m.url,
-                                        m.mimeType,
-                                        container.webHeaders.forUrl(m.url, m.pageUrl),
-                                    )
-                                },
+                                onOpenExternal = { externalWarnTarget = m },
+                                onPreview = { previewInApp(m) },
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(m.url))
                                     context.toast("已复制链接")
@@ -333,6 +312,33 @@ fun SniffScreen(
                 }
             }
             SheetAction("取消", secondary = true, onClick = { variantTarget = null })
+        }
+    }
+
+    externalWarnTarget?.let { media ->
+        XiuDialog(onDismiss = { externalWarnTarget = null }, title = "用外部播放器打开") {
+            Text(
+                "部分系统自带播放器（如三星自带）会丢弃请求头导致报错，建议用 MX / VLC / mpv，或直接点「内置预览」/ 下载后在「库」里打开。",
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PillButton("内置预览") {
+                    externalWarnTarget = null
+                    previewInApp(media)
+                }
+                PillButton("仍外部打开", filled = true) {
+                    externalWarnTarget = null
+                    ExternalShare.openLinkWith(
+                        context,
+                        media.url,
+                        media.mimeType,
+                        container.webHeaders.forUrl(media.url, media.pageUrl),
+                    )
+                }
+            }
         }
     }
 }
@@ -423,6 +429,7 @@ private fun SniffCard(
     onShare: () -> Unit,
     onOpenExternal: () -> Unit,
     onCopy: () -> Unit,
+    onPreview: (() -> Unit)? = null,
 ) {
     val p = Xiu.palette
     val icon = when (media.kind) {
@@ -514,6 +521,10 @@ private fun SniffCard(
                 icon = R.drawable.ic_download,
                 onClick = onDownload,
             )
+            if (onPreview != null && !media.isSegmentFallback && !media.isEncrypted) {
+                Spacer(Modifier.width(6.dp))
+                PillButton("预览", icon = R.drawable.ic_play, onClick = onPreview)
+            }
             Spacer(Modifier.weight(1f))
             CircleIconButton(R.drawable.ic_share, "分享链接", size = 38.dp, iconSize = 18.dp, filledBackground = true, onClick = onShare)
             Spacer(Modifier.width(8.dp))

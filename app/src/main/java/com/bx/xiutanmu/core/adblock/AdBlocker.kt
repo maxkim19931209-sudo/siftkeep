@@ -163,13 +163,16 @@ class AdBlocker(
         val normalizedPage = normalizeHost(pageHost)
         if (normalizedPage != null && normalizedPage in allowedHostsCache) return false
 
-        val hit = matcher.matches(host) ||
-            (strictPurifyCache && requestUrl != null && shouldStrictPurifyBlock(requestUrl, host, pageHost))
+        val ruleHit = matcher.matches(host)
+        val strictHit = !ruleHit && strictPurifyCache && requestUrl != null && shouldStrictPurifyBlock(requestUrl, host, pageHost)
+        val hit = ruleHit || strictHit
         if (hit) {
             _blockedOnPage.update { it + 1 }
+            val cat = if (strictHit) "强力净化" else "广告与追踪"
             normalizeHost(host)?.let { h ->
+                val entry = "$h · $cat"
                 _blockedDomainsOnPage.update { list ->
-                    if (h in list || list.size >= 40) list else list + h
+                    if (entry in list || list.size >= 40) list else list + entry
                 }
             }
         }

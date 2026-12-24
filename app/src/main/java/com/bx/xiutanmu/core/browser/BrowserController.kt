@@ -123,7 +123,8 @@ class BrowserController(
             useWideViewPort = true
             builtInZoomControls = true
             displayZoomControls = false
-            mediaPlaybackRequiresUserGesture = true
+            // 允许移动端网页播放器（如抖音/B站 H5 自定义点击层）直接起播
+            mediaPlaybackRequiresUserGesture = false
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
@@ -452,6 +453,7 @@ class BrowserController(
             _state.update { it.copy(url = url, canGoBack = view.canGoBack()) }
             // SPA 切页（如抖音/B站/小红书前端路由跳转）自动刷新当前嗅探结果
             if (prev != null && prev.substringBefore('#') != url.substringBefore('#')) {
+                injectCosmeticCss(view)
                 sniffer.onPageStarted(url)
                 rescan(force = true)
             }

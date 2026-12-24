@@ -155,7 +155,7 @@ fun XiuApp(container: AppContainer) {
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(start = 20.dp, end = 20.dp, top = 64.dp),
         ) {
             completedToast?.let { rec ->
                 Row(

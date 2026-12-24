@@ -47,6 +47,61 @@ class NativePlayerController(
     private var tickJob: Job? = null
     private var sleepJob: Job? = null
 
+    /** 直接带请求头预览嗅探到的网络流/直链（解决部分系统播放器丢弃请求头报错问题） */
+    fun openRemoteStream(
+        url: String,
+        title: String,
+        mimeType: String,
+        headers: Map<String, String>,
+        defaultSpeed: Float = 1.0f,
+    ) {
+        releasePlayer(saveProgress = true)
+        val previewEntity = DownloadEntity(
+            id = -1L,
+            url = url,
+            fileName = title,
+            mimeType = mimeType,
+            kind = if (mimeType.startsWith("audio/")) "AUDIO" else "VIDEO",
+            status = "PREVIEW",
+            contentUri = url,
+        )
+        _state.value = PlayerState(activeItem = previewEntity, speed = defaultSpeed)
+        try {
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build(),
+                )
+                setDataSource(context, Uri.parse(url), headers)
+                setOnPreparedListener { ready ->
+                    val dur = ready.duration.toLong().coerceAtLeast(0L)
+                    runCatching { ready.playbackParams = ready.playbackParams.setSpeed(defaultSpeed) }
+                    ready.start()
+                    AudioPlaybackService.start(context, title)
+                    _state.update { it.copy(isPlaying = true, durationMs = dur, error = null) }
+                    startTicker()
+                }
+                setOnCompletionListener {
+                    if (!_state.value.looping) {
+                        _state.update { it.copy(isPlaying = false, positionMs = it.durationMs) }
+                        AudioPlaybackService.stop(context)
+                    }
+                }
+                setOnErrorListener { _, what, extra ->
+                    _state.update { it.copy(isPlaying = false, error = "预览失败（$what/$extra），建议下载后在「库」里播放") }
+                    AudioPlaybackService.stop(context)
+                    true
+                }
+                prepareAsync()
+            }
+            player = mp
+        } catch (e: Throwable) {
+            _state.update { it.copy(error = "无法预览：${e.message ?: e.javaClass.simpleName}") }
+        }
+    }
+
     fun open(item: DownloadEntity, defaultSpeed: Float = 1.0f) {
         releasePlayer(saveProgress = true)
         val uriStr = item.contentUri ?: run {
@@ -190,6 +245,7 @@ class NativePlayerController(
 
     private fun saveProgressNow(posMs: Long) {
         val item = _state.value.activeItem ?: return
+        if (item.id <= 0L) return // 在线预览条目不写库
         scope.launch(Dispatchers.IO) {
             dao.updatePlayback(item.id, posMs.coerceAtLeast(0L), System.currentTimeMillis())
         }

@@ -270,6 +270,40 @@ object MediaKnowledgeEngine {
         }
     }
 
+    /** 构造小米 MiMo ASR 官方精简请求体（不附带多余参数，`data` 携带标准 data URI 前缀） */
+    internal fun buildMiMoAsrPayload(model: String, audioBase64: String, format: String = "mp3"): JSONObject {
+        val mime = when (format.lowercase()) {
+            "wav" -> "audio/wav"
+            "m4a", "mp4" -> "audio/mp4"
+            else -> "audio/mpeg"
+        }
+        val dataUri = if (audioBase64.startsWith("data:", ignoreCase = true)) {
+            audioBase64
+        } else {
+            "data:$mime;base64,$audioBase64"
+        }
+        val contentParts = JSONArray().put(
+            JSONObject()
+                .put("type", "input_audio")
+                .put(
+                    "input_audio",
+                    JSONObject()
+                        .put("data", dataUri)
+                        .put("format", format),
+                ),
+        )
+        return JSONObject()
+            .put("model", model.ifBlank { "mimo-v2.5-asr" })
+            .put(
+                "messages",
+                JSONArray().put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put("content", contentParts),
+                ),
+            )
+    }
+
     /** 小米 MiMo ASR：通过 `POST /v1/chat/completions` + `input_audio` Base64（轻量单声道 MP3 <= 10 MB） */
     private fun callMiMoChatAsr(
         container: AppContainer,
@@ -285,32 +319,7 @@ object MediaKnowledgeEngine {
             throw IOException("音频体积超过 10 MB，暂不支持 MiMo 单次转写")
         }
         val b64 = Base64.getEncoder().encodeToString(audioBytes)
-        val contentParts = JSONArray()
-            .put(
-                JSONObject()
-                    .put("type", "input_audio")
-                    .put(
-                        "input_audio",
-                        JSONObject()
-                            .put("data", b64)
-                            .put("format", format),
-                    ),
-            )
-            .put(
-                JSONObject()
-                    .put("type", "text")
-                    .put("text", "请完整、准确地转写这段音频中的全部语音内容，按语义自然分段输出纯文本，不要添加额外解释。"),
-            )
-        val payload = JSONObject()
-            .put("model", model.ifBlank { "mimo-v2.5-asr" })
-            .put(
-                "messages",
-                JSONArray().put(
-                    JSONObject()
-                        .put("role", "user")
-                        .put("content", contentParts),
-                ),
-            )
+        val payload = buildMiMoAsrPayload(model, b64, format)
         val req = Request.Builder()
             .url(endpoint)
             .header("Authorization", "Bearer $apiKey")

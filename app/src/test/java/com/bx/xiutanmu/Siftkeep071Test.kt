@@ -26,6 +26,17 @@ class Siftkeep071Test {
             "https://api.xiaomimimo.com/v1/chat/completions",
             MediaKnowledgeEngine.normalizeMiMoAsrUrl("https://api.xiaomimimo.com"),
         )
+
+        val payload = MediaKnowledgeEngine.buildMiMoAsrPayload("mimo-v2.5-asr", "SGVsbG8=", "mp3")
+        assertEquals("mimo-v2.5-asr", payload.getString("model"))
+        assertFalse(payload.has("response_format"))
+        assertFalse(payload.has("temperature"))
+        assertFalse(payload.has("stream"))
+        val content = payload.getJSONArray("messages").getJSONObject(0).getJSONArray("content")
+        assertEquals(1, content.length())
+        val audio = content.getJSONObject(0).getJSONObject("input_audio")
+        assertEquals("data:audio/mpeg;base64,SGVsbG8=", audio.getString("data"))
+        assertEquals("mp3", audio.getString("format"))
     }
 
     @Test

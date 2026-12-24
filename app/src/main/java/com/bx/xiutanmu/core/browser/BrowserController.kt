@@ -162,9 +162,16 @@ class BrowserController(
 
     private val defaultUa: String = webView.settings.userAgentString
 
-    /** 切换桌面版 UA */
+    private var desktopUaEnabled: Boolean = false
+
+    /** 切换桌面版 UA（同时确保宽视口与缩放适配，避免被重定向到手机端下载推广页） */
     fun setDesktopUa(enabled: Boolean) {
-        webView.settings.userAgentString = if (enabled) DESKTOP_UA else defaultUa
+        desktopUaEnabled = enabled
+        webView.settings.apply {
+            userAgentString = if (enabled) DESKTOP_UA else defaultUa
+            useWideViewPort = true
+            loadWithOverviewMode = true
+        }
     }
 
     fun goForward(): Boolean {
@@ -463,6 +470,19 @@ class BrowserController(
                 if (adBlocker.shouldBlockAppJump(currentPageHost)) noteIntercepted()
                 return true
             }
+            // 拦截 z.douyin.com 下载页劫持：提取视频 ID 改写回当前页打开，不跳走
+            val targetHost = request.url.host?.lowercase()
+            if (targetHost == "z.douyin.com" || targetHost == "d.douyin.com") {
+                val rewritten = rewriteDouyinHijackUrl(rawUrl, desktopUaEnabled)
+                if (rewritten != null && normalizeNavKey(rewritten) != normalizeNavKey(currentPageUrl)) {
+                    logNav("override", request.isForMainFrame, rawUrl, "rewrite_z_douyin")
+                    view.loadUrl(rewritten)
+                } else {
+                    logNav("override", request.isForMainFrame, rawUrl, "block_z_douyin_hijack")
+                    if (adBlocker.shouldBlockAppJump(currentPageHost)) noteIntercepted()
+                }
+                return true
+            }
             // SSRF 防护：公网页面通过服务端重定向把主框架跳到内网字面地址时拦截
             if (request.isRedirect && request.isForMainFrame &&
                 NetworkGuard.isPrivateLiteralHost(request.url.host) &&
@@ -595,6 +615,21 @@ class BrowserController(
                 if (vid != null) return "https://www.iesdouyin.com/share/video/$vid/"
             }
             return null
+        }
+
+        /**
+         * 拦截 z.douyin.com 下载页劫持：从参数或路径提取 aweme_id / item_id / video / note，
+         * 改写为网页播放页（桌面 UA 时直开 douyin.com/video/<id>，否则 iesdouyin.com/share/video/<id>/）。
+         */
+        internal fun rewriteDouyinHijackUrl(raw: String, desktopMode: Boolean): String? {
+            val id = Regex("""(?i)(?:aweme_id|item_id|modal_id)=(\d{8,22})""").find(raw)?.groupValues?.get(1)
+                ?: Regex("""(?i)/(?:video|note)/(\d{8,22})""").find(raw)?.groupValues?.get(1)
+                ?: return null
+            return if (desktopMode) {
+                "https://www.douyin.com/video/$id"
+            } else {
+                "https://www.iesdouyin.com/share/video/$id/"
+            }
         }
 
         /** 规范化导航 Key：忽略锚点与常见重复唤端参数，供 2 秒熔断判断 */

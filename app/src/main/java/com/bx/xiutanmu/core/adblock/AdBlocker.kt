@@ -162,6 +162,8 @@ class AdBlocker(
         if (!enabledCache || !blockAdsCache) return false
         val normalizedPage = normalizeHost(pageHost)
         if (normalizedPage != null && normalizedPage in allowedHostsCache) return false
+        val normalizedHost = normalizeHost(host)
+        if (normalizedHost != null && isEssentialVerifyOrMediaHost(normalizedHost)) return false
 
         val ruleHit = matcher.matches(host)
         val strictHit = !ruleHit && strictPurifyCache && requestUrl != null && shouldStrictPurifyBlock(requestUrl, host, pageHost)
@@ -392,8 +394,21 @@ class AdBlocker(
         private val STRICT_BLOCK_EXTS = setOf("js", "mjs", "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico")
         private val TRUSTED_MEDIA_CDNS = setOf(
             "douyinpic.com", "douyinvod.com", "douyincdn.com", "byteimg.com", "bytedance.com",
+            "bytescm.com", "yhgfb-cn-static.com", "snssdk.com", "isnssdk.com", "zijieapi.com",
             "pstatp.com", "zjcdn.com", "bytegoofy.com", "amemv.com", "hdslb.com", "bilivideo.com",
             "xhscdn.com", "ytimg.com", "googlevideo.com", "ggpht.com",
+        )
+
+        /** 抖音滑块验证与风控初始化必需域名，始终放行，避免验证通过后仍报错 */
+        fun isEssentialVerifyOrMediaHost(host: String): Boolean {
+            val h = host.lowercase(Locale.US)
+            return ESSENTIAL_VERIFY_DOMAINS.any { h == it || h.endsWith(".$it") }
+        }
+
+        private val ESSENTIAL_VERIFY_DOMAINS = setOf(
+            "verify.snssdk.com", "snssdk.com", "isnssdk.com",
+            "bytescm.com", "bytedance.com", "yhgfb-cn-static.com",
+            "douyinvod.com", "douyincdn.com", "douyinpic.com", "zijieapi.com",
         )
         private val SITE_FAMILIES = listOf(
             setOf("douyin.com", "iesdouyin.com", "douyinpic.com", "douyinvod.com", "douyincdn.com", "byteimg.com", "bytedance.com", "pstatp.com", "zjcdn.com", "bytegoofy.com", "snssdk.com", "amemv.com"),

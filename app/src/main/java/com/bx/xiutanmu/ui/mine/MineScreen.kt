@@ -322,13 +322,17 @@ fun MineScreen(
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        FlowRow(
+                        // 4 个搜索引擎压回单行紧凑排列，绝不掉第二行
+                        Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             SearchEngine.entries.forEach { se ->
-                                PillButton(se.label, filled = se == searchEngine) {
+                                CompactOptionPill(
+                                    text = se.label,
+                                    selected = se == searchEngine,
+                                    modifier = Modifier.weight(if (se == SearchEngine.DUCKDUCKGO) 1.35f else 1f),
+                                ) {
                                     container.appScope.launch { container.settings.setSearchEngine(se) }
                                 }
                             }
@@ -389,8 +393,7 @@ fun MineScreen(
                                 }
                             }
                         }
-                        XiuTextField(namingInput, { namingInput = it }, "命名规则（默认 {title}）")
-                        Text("存储目录：Movies / Music / Pictures / Download 下的 Xiutanmu", color = p.inkSecondary, fontSize = 11.sp)
+                        Text("存储目录：Movies / Music / Pictures / Download 下的 Xiutanmu（自动按清洗后标题命名，重名补序号）", color = p.inkSecondary, fontSize = 11.sp)
                     }
 
                     // 4. 库与播放
@@ -398,13 +401,17 @@ fun MineScreen(
                         SettingSwitch("生物识别 / 锁屏保护「库」", "默认关闭，进入「库」需系统验证", libLock) { v ->
                             container.appScope.launch { container.settings.setLibraryBiometricLock(v) }
                         }
-                        FlowRow(
+                        // 5 个倍速单行等宽排列，不让 2.0x 掉第二行
+                        Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { sp ->
-                                PillButton("${sp}x", filled = defaultSpeed == sp) {
+                                CompactOptionPill(
+                                    text = "${sp}x",
+                                    selected = defaultSpeed == sp,
+                                    modifier = Modifier.weight(1f),
+                                ) {
                                     container.appScope.launch { container.settings.setDefaultPlaybackSpeed(sp) }
                                 }
                             }
@@ -728,10 +735,10 @@ fun MineScreen(
     }
 
     if (showAbout) {
-        XiuDialog(onDismiss = { showAbout = false }, title = "关于嗅探目") {
+        XiuDialog(onDismiss = { showAbout = false }, title = "关于 Siftkeep") {
             val licenseLine = if (BuildConfig.IS_FULL) "GPL-3.0 开源（内置 yt-dlp / ffmpeg）· 独立实现" else "Apache-2.0 开源 · 独立实现"
             Text(
-                "嗅探目 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）\n" +
+                "Siftkeep ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）\n" +
                     "$licenseLine\n" +
                     "零统计 · 零广告 SDK · 不信任用户 CA · 不绕过 DRM",
                 color = p.inkSecondary,
@@ -743,6 +750,35 @@ fun MineScreen(
                 PillButton("关闭", filled = true) { showAbout = false }
             }
         }
+    }
+}
+
+@Composable
+private fun CompactOptionPill(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val p = Xiu.palette
+    Box(
+        modifier = modifier
+            .height(32.dp)
+            .clip(CircleShape)
+            .background(if (selected) p.ink else p.background)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (selected) p.onInk else p.ink,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

@@ -5,6 +5,10 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# 保留 youtubedl-android 异常与核心类名，防止报错信息被混淆成无意义的短类名（如 B3.f）
--keep class com.yausername.youtubedl_android.** { *; }
--keep class com.yausername.ffmpeg.** { *; }
+# 保留 youtubedl-android 及其反射/序列化依赖（防 R8 引发 ExceptionInInitializerError）
+-keep class com.yausername.** { *; }
+-keep class com.fasterxml.jackson.** { *; }
+-keep class org.apache.commons.** { *; }
+-dontwarn com.yausername.**
+-dontwarn com.fasterxml.jackson.**
+-dontwarn org.apache.commons.**

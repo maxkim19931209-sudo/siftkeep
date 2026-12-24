@@ -1085,7 +1085,6 @@ ad.xrea.com
 ad.youku.com
 ad.zankhana.ltd
 ad.zetacx.net
-ad.zijieapi.com
 ad.zui.com
 ad1.girls-affiliate.com
 ad1.udn.com
@@ -4439,7 +4438,6 @@ dl.love4porn.com
 dl4d3y1ajyv3q.cloudfront.net
 dl-adx.op-mobile.opera.com
 dlmonitize.com
-dm.isnssdk.com
 dm.pushic.com
 dm.toutiao.com
 dmads.dailymotion.com
@@ -5737,7 +5735,6 @@ h.formvue.com
 h.jbfwec4rwf8i9qj3nj19e1y1rj1f5.cyou
 h3f1fccgc.wlj9l6yziu8etr2euq1ktqv9q8.cyou
 h4pf6c4t.1zjyvwco2f6iy6jbl6v7b176xnc.cyou
-h5.isnssdk.com
 h5pk7qlzw.qo74uhvibbqvzoyqg4xn2x1rgq.cyou
 h5r2dzdwqk.com
 h5vpjmyzf3tjt9yyjlc.pe1vktl4um7ggk6m.cyou
@@ -5888,7 +5885,6 @@ hot.justpornflix.com
 hot.rabbittube.net
 hotadultcontent.com
 hotadultvids.com
-hotapi-va.isnssdk.com
 hothomefuck.com
 hotjar.com
 hottopnow.com
@@ -5965,7 +5961,6 @@ hyperadx.com
 hzckfr472tn.bk4q9cfvzummpuqk1x7q9yn.cyou
 i.devhelm.io
 i.imgkcdn.com
-i.isnssdk.com
 i.j2j.ru
 i.love4porn.com
 i.miex.one
@@ -5982,7 +5977,6 @@ i.w1umtr8tlbl8zh.cyou
 i.x2kb9bp7pgmt16e.cyou
 i.x8n814nj3x28oni.cyou
 i.zwihqle6r4bz7ek.cyou
-i16-tb.isnssdk.com
 i2ad.jp
 i2i.jp
 i2idata.com
@@ -6006,7 +6000,6 @@ ibo.6il4mhir5wk7t6fgvybie4o9p559exj2ix.cyou
 icahm62q.xyz
 ice-media.ru
 iceprogs.ru
-ichannel.isnssdk.com
 ichlnk.com
 icj9n29uhvr.tqz8c7tek2pcrhlzknjwu9umg1.cyou
 icon.eu.admndx.com
@@ -6088,7 +6081,6 @@ images.worldofshowjumping.com
 imaginarybad.com
 imamu.code-nexus.co
 imap.exagw.com
-imapi-sg.isnssdk.com
 imarker.ru
 img.casino-monsterwin.cz
 img.ivibetcs.cz
@@ -9069,7 +9061,6 @@ op.cxw5m9z3txtg7x4yk7li8no4m1ere5n9nb.cyou
 op.datashubcenter.com
 open.e.kuaishou.cn
 open.e.kuaishou.com
-open.isnssdk.com
 open.kuaishouzt.com
 open.kwaizt.com
 openads.aira.cz
@@ -9229,7 +9220,6 @@ panel.adsaro.com
 panel.adtryx.com
 panel.bcnmonetize.com
 pangle.io
-pangolin16.isnssdk.com
 pangolin16.sgsnssdk.com
 pangolin-sdk-toutiao.com
 panther.codyhatfield.me
@@ -12601,8 +12591,6 @@ tm-core.net
 tmozs.com
 tmstrack.com
 tmz.vo.llnwd.net
-tnc16-alisg.isnssdk.com
-tnc16-useast1a.isnssdk.com
 tnd.ecefibwja.xyz
 tneduf.com
 tnkfactory.com

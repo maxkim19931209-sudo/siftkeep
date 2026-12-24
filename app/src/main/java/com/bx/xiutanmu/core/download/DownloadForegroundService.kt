@@ -146,11 +146,49 @@ class DownloadForegroundService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "download_progress"
+        private const val RESULT_CHANNEL_ID = "download_result"
         private const val NOTIFICATION_ID = 1001
+        const val EXTRA_OPEN_LIBRARY = "open_library"
 
         fun start(context: Context) {
             runCatching {
                 ContextCompat.startForegroundService(context, Intent(context, DownloadForegroundService::class.java))
+            }
+        }
+
+        /** 下载完成 / 失败系统通知（Android 13+ 未授通知权时静默跳过，不影响 App 内轻提示） */
+        fun notifyResult(context: Context, recordId: Long, fileName: String, success: Boolean, error: String?) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            ) {
+                return
+            }
+            runCatching {
+                val nm = context.getSystemService(NotificationManager::class.java) ?: return
+                if (nm.getNotificationChannel(RESULT_CHANNEL_ID) == null) {
+                    val ch = NotificationChannel(RESULT_CHANNEL_ID, "下载结果通知", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                        description = "下载完成或失败时提醒"
+                    }
+                    nm.createNotificationChannel(ch)
+                }
+                val openIntent = Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(EXTRA_OPEN_LIBRARY, true)
+                val pi = PendingIntent.getActivity(
+                    context,
+                    recordId.toInt(),
+                    openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                val n = NotificationCompat.Builder(context, RESULT_CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_aperture)
+                    .setContentTitle(if (success) "已存入库" else "下载失败")
+                    .setContentText(if (success) fileName else "$fileName · ${error ?: "请重试"}")
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build()
+                nm.notify(2000 + (recordId.toInt() and 0x7FFF), n)
             }
         }
     }

@@ -75,6 +75,20 @@ class ThumbnailCache(
         }
     }
 
+    /** 入库时把页面封面（og:image / 专辑封面）异步缓存到本地磁盘，供「库」网格与纯音频播放器使用 */
+    suspend fun cacheRemoteCover(id: Long, coverUrl: String) = withContext(Dispatchers.IO) {
+        if (id <= 0L || !coverUrl.startsWith("http")) return@withContext
+        val file = File(diskDir, "$id.jpg")
+        if (file.exists() && file.length() > 0L) return@withContext
+        runCatching {
+            val raw = java.net.URL(coverUrl).openStream().use { BitmapFactory.decodeStream(it) } ?: return@withContext
+            val scaled = scaleDown(raw, TARGET_WIDTH)
+            if (scaled !== raw) raw.recycle()
+            file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+            memCache.put(id, scaled)
+        }
+    }
+
     /** 供纯音频播放器加载封面：优先本地内嵌封面，其次远程封面 URL */
     suspend fun loadCover(id: Long, contentUri: String?, coverUrl: String?): Bitmap? {
         if (id > 0L && contentUri != null) {

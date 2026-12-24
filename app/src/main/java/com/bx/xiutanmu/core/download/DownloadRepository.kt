@@ -51,6 +51,8 @@ data class DownloadRequest(
     val wifiOnly: Boolean = false,
     /** 下载 .mp4 完成后自动提取纯音频 .m4a */
     val autoExtractAudio: Boolean = false,
+    /** 页面抓取到的封面 URL（入库时缓存到本地，供音频/视频网格展示） */
+    val coverUrl: String? = null,
     /** 与网页一致的 UA / Referer / Cookie，只为保持同一会话，不做任何鉴权绕过 */
     val headers: Map<String, String> = emptyMap(),
 )
@@ -90,6 +92,7 @@ class DownloadRepository(
     private val writer: MediaStoreWriter,
     private val webHeaders: WebHeaders,
     private val scope: CoroutineScope,
+    private val thumbnails: ThumbnailCache? = null,
 ) {
     val records: Flow<List<DownloadEntity>> = dao.observeAll()
 
@@ -290,6 +293,9 @@ class DownloadRepository(
                 val published = writer.publishFile(part, req.fileName, mime, req.kind)
                 part.delete()
                 rangeMeta.delete()
+                req.coverUrl?.let { url ->
+                    scope.launch(Dispatchers.IO) { thumbnails?.cacheRemoteCover(id, url) }
+                }
                 updateRecord(id) {
                     it.copy(
                         status = DownloadStatus.DONE,
@@ -539,6 +545,9 @@ class DownloadRepository(
         dao.update(updated)
         if (e.status != DownloadStatus.DONE && updated.status == DownloadStatus.DONE) {
             _completedEvents.tryEmit(updated)
+            DownloadForegroundService.notifyResult(context, updated.id, updated.fileName, success = true, error = null)
+        } else if (e.status != DownloadStatus.FAILED && updated.status == DownloadStatus.FAILED) {
+            DownloadForegroundService.notifyResult(context, updated.id, updated.fileName, success = false, error = updated.error)
         }
     }
 

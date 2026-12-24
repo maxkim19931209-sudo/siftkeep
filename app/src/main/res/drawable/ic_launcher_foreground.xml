@@ -1,32 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自适应图标前景：光圈 Logo 居中于 72dp 安全区 -->
+<!-- Siftkeep 自适应图标前景：上宽下窄双白条 + 底部微光玻璃方块，留足 72dp 安全边距 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <group
-        android:scaleX="2.25"
-        android:scaleY="2.25"
-        android:translateX="27"
-        android:translateY="27">
-        <path
-            android:fillColor="#00000000"
-            android:strokeColor="@color/launcher_ink"
-            android:strokeWidth="1.5"
-            android:pathData="M2,12a10,10 0,1 0,20 0a10,10 0,1 0,-20 0" />
-        <path
-            android:fillColor="#00000000"
-            android:strokeColor="@color/launcher_ink"
-            android:strokeWidth="1.3"
-            android:strokeLineJoin="round"
-            android:strokeLineCap="round"
-            android:pathData="M16,12L14,15.46L10,15.46L8,12L10,8.54L14,8.54Z M16,12L17,20.66 M14,15.46L7,20.66 M10,15.46L2,12 M8,12L7,3.34 M10,8.54L17,3.34 M14,8.54L22,12" />
-        <path
-            android:fillColor="@color/launcher_ink"
-            android:pathData="M10.4,12a1.6,1.6 0,1 0,3.2 0a1.6,1.6 0,1 0,-3.2 0" />
-        <path
-            android:fillColor="@color/launcher_ink"
-            android:pathData="M19.2,3.6a1.7,1.7 0,1 0,3.4 0a1.7,1.7 0,1 0,-3.4 0" />
-    </group>
+    <!-- 上宽白条 -->
+    <path
+        android:fillColor="#FFF2F2F0"
+        android:pathData="M31,32h46a4,4 0,0 1,4 4v2a4,4 0,0 1,-4 4h-46a4,4 0,0 1,-4 -4v-2a4,4 0,0 1,4 -4z" />
+    <!-- 下窄白条 -->
+    <path
+        android:fillColor="#FFD8D8D4"
+        android:pathData="M38,48h32a4,4 0,0 1,4 4v2a4,4 0,0 1,-4 4h-32a4,4 0,0 1,-4 -4v-2a4,4 0,0 1,4 -4z" />
+    <!-- 底部微光玻璃方块（半透填充 + 顶部高亮描边） -->
+    <path
+        android:fillColor="#2EFFFFFF"
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="1.4"
+        android:pathData="M48,64h12a5,5 0,0 1,5 5v9a5,5 0,0 1,-5 5h-12a5,5 0,0 1,-5 -5v-9a5,5 0,0 1,5 -5z" />
 </vector>

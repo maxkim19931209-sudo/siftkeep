@@ -53,13 +53,18 @@ object YtDlpBridge {
         }
         parsed
     }.recoverCatching { e ->
-        val rawMsg = e.message?.trim().orEmpty()
+        // 展开完整 cause 链（兼容 ExceptionInInitializerError 等 Error），方便定位真实原因
+        val root = generateSequence(e) { it.cause }.last()
+        val rawMsg = (root.message ?: e.message)?.trim().orEmpty()
         val keyLine = rawMsg.lineSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .lastOrNull { it.contains("ERROR", true) || it.contains("HTTP", true) || it.contains("Unsupported", true) }
-            ?: rawMsg.take(200).ifEmpty { "yt-dlp 执行失败（exit=${e.javaClass.simpleName}）" }
-        throw IllegalStateException(keyLine, e)
+            ?: rawMsg.take(220)
+        val fullDetail = if (keyLine.isNotEmpty()) "${root.javaClass.simpleName}: $keyLine"
+        else "${e.javaClass.simpleName} -> ${root.javaClass.name}"
+        android.util.Log.e("XiuYtDlp", "yt-dlp failed: $fullDetail", e)
+        throw IllegalStateException(fullDetail, e)
     }
 
     /** 解析 yt-dlp `--flat-playlist --dump-json` 输出的多行 JSON */

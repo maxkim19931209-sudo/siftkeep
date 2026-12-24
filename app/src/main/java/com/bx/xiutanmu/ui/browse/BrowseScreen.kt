@@ -243,7 +243,7 @@ private fun HomePane(
         Row(verticalAlignment = Alignment.CenterVertically) {
             XiuIcon(R.drawable.ic_aperture, size = 34.dp, contentDescription = null)
             Spacer(Modifier.width(10.dp))
-            Text(if (browserState.incognito) "嗅探目 · 无痕" else "嗅探目", color = p.ink, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text(if (browserState.incognito) "Siftkeep · 无痕" else "Siftkeep", color = p.ink, fontSize = 23.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
             ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
             ShieldButton(container.adBlocker)
@@ -329,6 +329,7 @@ private fun WebPane(
     var findQuery by remember { mutableStateOf("") }
     val loading = state.progress in 0..99
     val currentHost = hostOf(state.url).ifEmpty { null }
+    val isDouyinUserPage = state.url.contains("iesdouyin.com/share/user/", ignoreCase = true)
     val isDouyinSharePage = state.url.contains("iesdouyin.com/share/", ignoreCase = true)
 
     LaunchedEffect(state.findActive) {
@@ -430,21 +431,36 @@ private fun WebPane(
             }
         }
         if (isDouyinSharePage && !dismissDouyinShareBar) {
-            Row(
+            Column(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 4.dp)
                     .xiuSurface(p, RoundedCornerShape(14.dp), elevation = 2.dp)
-                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             ) {
-                Text("当前为单条分享页", color = p.inkSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                PillButton("去抖音网页版") {
-                    controller.load("https://www.douyin.com/")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        if (isDouyinUserPage) "当前为作者主页" else "当前为单条分享页",
+                        color = p.ink,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PillButton("去抖音网页版") {
+                        controller.setDesktopUa(true)
+                        controller.load("https://www.douyin.com/")
+                    }
+                    CircleIconButton(R.drawable.ic_close, "关闭提示", size = 30.dp, iconSize = 14.dp) {
+                        dismissDouyinShareBar = true
+                    }
                 }
-                CircleIconButton(R.drawable.ic_close, "关闭提示", size = 30.dp, iconSize = 14.dp) {
-                    dismissDouyinShareBar = true
-                }
+                Text(
+                    "抖音对网页端启用风控限制，可点单站放行或切换桌面 UA 尝试，仍受限时请用分享链接方式提取",
+                    color = p.inkSecondary,
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    modifier = Modifier.padding(end = 8.dp),
+                )
             }
         }
         AndroidView(

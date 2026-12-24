@@ -26,4 +26,17 @@ class AppSchemeFallbackTest {
         )
         assertNull(BrowserController.mapAppSchemeToWebUrl("weixin://dl/business/"))
     }
+
+    @Test
+    fun `拦截 z_douyin 下载页劫持并改写为网页播放页`() {
+        assertEquals(
+            "https://www.iesdouyin.com/share/video/7312345678901234567/",
+            BrowserController.rewriteDouyinHijackUrl("https://z.douyin.com/dl?aweme_id=7312345678901234567", desktopMode = false),
+        )
+        assertEquals(
+            "https://www.douyin.com/video/7312345678901234567",
+            BrowserController.rewriteDouyinHijackUrl("https://z.douyin.com/video/7312345678901234567", desktopMode = true),
+        )
+        assertNull(BrowserController.rewriteDouyinHijackUrl("https://z.douyin.com/download", desktopMode = false))
+    }
 }

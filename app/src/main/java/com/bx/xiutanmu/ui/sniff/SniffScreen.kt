@@ -128,6 +128,7 @@ fun SniffScreen(
                         kind = if (media.isHls) MediaKind.VIDEO else media.kind,
                         referer = media.pageUrl,
                         isHls = media.isHls,
+                        coverUrl = media.coverUrl,
                         headers = container.webHeaders.forUrl(targetUrl, media.pageUrl),
                     ),
                 )

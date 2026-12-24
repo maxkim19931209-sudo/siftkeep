@@ -34,8 +34,7 @@ data class NasPendingTask(
  * 安全策略：
  * - 仅私网地址允许 HTTP，公网端点强制 HTTPS；
  * - 凭证由 [NasCredentialStore] 经 Android Keystore AES-GCM 加密存储；
- * - 支持仅 Wi-Fi 推送与离线重试队列；
- * - 静态纯文本引导：`naspicks.com`（零追踪、不自动联网）。
+ * - 支持仅 Wi-Fi 推送与离线重试队列。
  */
 class NasPusher(
     private val context: Context,
@@ -140,8 +139,6 @@ class NasPusher(
     }.getOrDefault(false)
 
     companion object {
-        const val GUIDE_URL_TEXT = "naspicks.com"
-
         /**
          * 端点协议安全策略（纯 Kotlin 可单测）：
          * - 仅私网地址允许 HTTP；

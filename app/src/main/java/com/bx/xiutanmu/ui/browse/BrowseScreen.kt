@@ -323,10 +323,13 @@ private fun WebPane(
     val activeTabId by controller.activeTabId.collectAsStateWithLifecycle()
     var showAddressDialog by remember { mutableStateOf(false) }
     var showTabsDialog by remember { mutableStateOf(false) }
+    var dismissDouyinShareBar by remember(state.url) { mutableStateOf(false) }
+    var channelBWorks by remember { mutableStateOf<List<com.bx.xiutanmu.core.resolver.AuthorWorkItem>?>(null) }
     var text by remember { mutableStateOf("") }
     var findQuery by remember { mutableStateOf("") }
     val loading = state.progress in 0..99
     val currentHost = hostOf(state.url).ifEmpty { null }
+    val isDouyinSharePage = state.url.contains("iesdouyin.com/share/", ignoreCase = true)
 
     LaunchedEffect(state.findActive) {
         if (!state.findActive) findQuery = ""
@@ -426,6 +429,24 @@ private fun WebPane(
                 )
             }
         }
+        if (isDouyinSharePage && !dismissDouyinShareBar) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .xiuSurface(p, RoundedCornerShape(14.dp), elevation = 2.dp)
+                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("当前为单条分享页", color = p.inkSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                PillButton("去抖音网页版") {
+                    controller.load("https://www.douyin.com/")
+                }
+                CircleIconButton(R.drawable.ic_close, "关闭提示", size = 30.dp, iconSize = 14.dp) {
+                    dismissDouyinShareBar = true
+                }
+            }
+        }
         AndroidView(
             factory = {
                 // 同一个 WebView 实例在切换 Tab 后重新挂载，先从旧父容器移除
@@ -476,6 +497,13 @@ private fun WebPane(
                     showAddressDialog = false
                     controller.setFindActive(true)
                 }
+                PillButton("提取当前页作品") {
+                    showAddressDialog = false
+                    controller.extractVisibleWorks { list ->
+                        if (list.isEmpty()) context.toast("当前页未找到可见作品链接")
+                        else channelBWorks = list
+                    }
+                }
                 if (currentHost != null) {
                     PillButton("清Cookie") {
                         val ok = controller.clearCookiesForHost(currentHost)
@@ -519,6 +547,24 @@ private fun WebPane(
                     showTabsDialog = false
                     controller.newTab(incognito = true)
                 }
+            }
+        }
+    }
+
+    // 通道 B：从当前 WebView DOM 提取的可见作品列表（复用本地 Cookie，支持勾选与一键打开）
+    channelBWorks?.let { list ->
+        XiuDialog(onDismiss = { channelBWorks = null }, title = "当前页可见作品 (${list.size})") {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).height(240.dp)) {
+                list.forEach { w ->
+                    SheetAction(w.title) {
+                        channelBWorks = null
+                        controller.load(w.url)
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                PillButton("关闭", filled = true) { channelBWorks = null }
             }
         }
     }

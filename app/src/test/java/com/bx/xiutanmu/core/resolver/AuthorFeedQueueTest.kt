@@ -37,4 +37,16 @@ class AuthorFeedQueueTest {
         delay(60L)
         assertEquals(WorkStatus.DONE, queue.items.value[1].status)
     }
+
+    @Test
+    fun `清洗抖音与B站带中文口令尾巴的分享文本`() {
+        assertEquals(
+            "https://v.douyin.com/iRNB2abc/",
+            AuthorFeedFetcher.cleanSharedUrl("长按复制此条消息，打开抖音搜索 https://v.douyin.com/iRNB2abc/ 0@1.com :9pm"),
+        )
+        assertEquals(
+            "https://b23.tv/ynfrNNf",
+            AuthorFeedFetcher.cleanSharedUrl("【测试视频】https://b23.tv/ynfrNNf，快来看！"),
+        )
+    }
 }

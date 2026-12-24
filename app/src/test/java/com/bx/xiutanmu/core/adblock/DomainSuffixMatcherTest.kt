@@ -45,4 +45,13 @@ class DomainSuffixMatcherTest {
         assertFalse(matcher.matches(null))
         assertFalse(matcher.matches(""))
     }
+
+    @Test
+    fun `强力净化放行同站系与主流媒体 CDN，不误杀封面图文`() {
+        assertTrue(AdBlocker.isAllowedMediaCdn("douyinpic.com", "iesdouyin.com"))
+        assertTrue(AdBlocker.isAllowedMediaCdn("byteimg.com", "douyin.com"))
+        assertTrue(AdBlocker.isAllowedMediaCdn("hdslb.com", "bilibili.com"))
+        assertTrue(AdBlocker.isAllowedMediaCdn("bilivideo.com", "bilibili.com"))
+        assertFalse(AdBlocker.isAllowedMediaCdn("random-ad-cdn.xyz", "iesdouyin.com"))
+    }
 }

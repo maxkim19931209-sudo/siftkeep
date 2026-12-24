@@ -12,6 +12,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -94,12 +96,14 @@ private val FEEDBACK_EMAIL: String get() = BuildConfig.FEEDBACK_EMAIL
  * - 圆角列表直达：观看历史、我的收藏、黑白域名管理、作者主页批量拉取（Full）、书签 JSON、意见反馈、设置、关于；
  * - 设置改为全高可滑动面板（固定顶栏 + 固定底部「完成」按钮），6 组设置全部可见不截断。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MineScreen(
     container: AppContainer,
     bottomReserve: Dp,
     onJumpLibraryFavorites: () -> Unit,
     onPlayItem: (DownloadEntity) -> Unit,
+    onOpenInBrowser: (String) -> Unit = {},
 ) {
     val p = Xiu.palette
     val context = LocalContext.current
@@ -318,9 +322,10 @@ fun MineScreen(
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        FlowRow(
+                            Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             SearchEngine.entries.forEach { se ->
                                 PillButton(se.label, filled = se == searchEngine) {
@@ -383,9 +388,10 @@ fun MineScreen(
                         SettingSwitch("生物识别 / 锁屏保护「库」", "默认关闭，进入「库」需系统验证", libLock) { v ->
                             container.appScope.launch { container.settings.setLibraryBiometricLock(v) }
                         }
-                        Row(
-                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        FlowRow(
+                            Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { sp ->
                                 PillButton("${sp}x", filled = defaultSpeed == sp) {
@@ -452,7 +458,7 @@ fun MineScreen(
                                     }
                                 }
                             }
-                            Text("自建 NAS 参考：${NasPusher.GUIDE_URL_TEXT}（纯文本静态引导，零追踪）", color = p.inkSecondary, fontSize = 11.sp)
+                            Text("支持 Webhook / Aria2 RPC / WebDAV；仅私网允许 HTTP，公网强制 HTTPS。", color = p.inkSecondary, fontSize = 11.sp)
                         }
                     }
 
@@ -519,47 +525,60 @@ fun MineScreen(
         var statusHint by remember { mutableStateOf("") }
 
         fun fetchBatch(loadMore: Boolean) {
-            val raw = authorUrl.trim()
-            if (raw.isEmpty()) {
-                context.toast("请先粘贴作者主页或合集链接")
+            val cleaned = com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.cleanSharedUrl(authorUrl)
+            if (cleaned == null) {
+                context.toast("未识别到有效链接，请粘贴主页/播放列表/短链")
                 return
             }
+            authorUrl = cleaned
             fetching = true
             statusHint = "正在预解析短链并拉取元数据…"
             container.appScope.launch(Dispatchers.IO) {
-                val target = if (loadMore && resolvedUrl.isNotBlank()) resolvedUrl
-                else com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.resolveShortUrl(container.http, raw)
-                resolvedUrl = target
+                val resolved = if (loadMore && resolvedUrl.isNotBlank()) {
+                    com.bx.xiutanmu.core.resolver.ResolvedLink(resolvedUrl, 200)
+                } else {
+                    com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.resolveShortUrlWithInfo(container.http, cleaned)
+                }
+                resolvedUrl = resolved.finalUrl
                 val start = if (loadMore) nextPageStart else 1
                 val end = start + 24
-                val res = com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.fetchViaChannelA(context, target, start, end)
+                val res = com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.fetchViaChannelA(context, resolved.finalUrl, start, end)
                 val list = res.getOrDefault(emptyList())
                 if (list.isNotEmpty()) {
                     if (loadMore) queue.appendItems(list) else queue.setItems(list)
                     nextPageStart = end + 1
                     statusHint = "通道 A（yt-dlp）已拉取 ${queue.items.value.size} 条公开作品"
                 } else {
-                    statusHint = if (com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.isDouyinOrJsHeavy(target)) {
-                        "该站点需 JS 渲染或登录态，请用「浏览」打开主页登录后嗅探提取"
-                    } else {
-                        "通道 A 未返回条目：${res.exceptionOrNull()?.message?.take(60) ?: "请检查链接是否公开"}"
-                    }
+                    val codeStr = resolved.httpCode?.let { "HTTP $it" } ?: (resolved.error ?: "网络异常")
+                    val errDetail = res.exceptionOrNull()?.message?.take(220) ?: "无可用条目"
+                    statusHint = "跳转后：${resolved.finalUrl.take(72)}（$codeStr）\n原因：$errDetail\n可点「在浏览中打开」登录后用通道 B 提取"
                 }
                 fetching = false
             }
         }
 
         XiuDialog(onDismiss = { showAuthorBatch = false }, title = "作者主页批量拉取") {
-            XiuTextField(authorUrl, { authorUrl = it }, "粘贴主页/播放列表/短链（支持 b23.tv / v.douyin.com）")
+            XiuTextField(authorUrl, { authorUrl = it }, "粘贴主页 / 播放列表 / 短链")
             if (statusHint.isNotEmpty()) {
                 Text(statusHint, color = p.inkSecondary, fontSize = 11.sp, lineHeight = 16.sp)
                 Spacer(Modifier.height(6.dp))
             }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            FlowRow(
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 PillButton(if (fetching) "拉取中…" else "拉取第一页", filled = true, enabled = !fetching) { fetchBatch(false) }
+                PillButton("在浏览中打开", filled = true) {
+                    val target = com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.cleanSharedUrl(authorUrl)
+                        ?: resolvedUrl.takeIf { it.startsWith("http") }
+                    if (target == null) {
+                        context.toast("请先粘贴有效链接")
+                    } else {
+                        showAuthorBatch = false
+                        onOpenInBrowser(target)
+                    }
+                }
                 if (works.isNotEmpty() && !fetching) {
                     PillButton("加载更多") { fetchBatch(true) }
                     PillButton("全选") { queue.selectAll(true) }
@@ -652,10 +671,11 @@ fun MineScreen(
                 val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
                 exportBookmarks.launch("xiutanmu-bookmarks-$date.json")
             }
-            SheetAction("导入书签 JSON（自动快照备份 + 合并去重）") {
+            SheetAction("导入书签 JSON") {
                 showBookmarkSheet = false
                 importBookmarks.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             }
+            Text("导入前自动备份，默认合并去重", color = p.inkSecondary, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
             SheetAction("取消", secondary = true) { showBookmarkSheet = false }
         }
     }

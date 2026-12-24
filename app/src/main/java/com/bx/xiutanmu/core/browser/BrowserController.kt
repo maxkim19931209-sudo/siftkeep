@@ -8,7 +8,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
+import android.util.Log
 import android.view.ViewGroup
+import com.bx.xiutanmu.BuildConfig
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.WebStorage
@@ -104,6 +106,9 @@ class BrowserController(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastScanUptimeMs = 0L
+    private var lastNavKey: String? = null
+    private var lastNavUptimeMs = 0L
+    private val navLogWindow = ArrayDeque<Pair<Long, String>>()
     private val delayedScanRunnable = Runnable { rescan(force = false) }
 
     /** 接收 requestImageRef 回传的图片地址 */
@@ -364,13 +369,50 @@ class BrowserController(
         adBlocker.onIntercepted()
     }
 
-    /** 注入纯声明式 CSS 隐藏规则（唤端悬浮条/遮罩）；同一文档只注入一次 */
+    /** 注入纯声明式 CSS 隐藏规则 + 抖音节流 MutationObserver 唤端条巡检 */
     private fun injectCosmeticCss(view: WebView) {
         val css = adBlocker.cosmeticCssFor(currentPageHost) ?: return
-        val js = "(function(){try{if(document.getElementById('xiu-cosmetic'))return;" +
+        val js = "(function(){try{if(!document.getElementById('xiu-cosmetic')){" +
             "var s=document.createElement('style');s.id='xiu-cosmetic';s.textContent=" + JSONObject.quote(css) + ";" +
-            "(document.head||document.documentElement).appendChild(s);}catch(e){}})();"
+            "(document.head||document.documentElement).appendChild(s);}}catch(e){}})();"
         view.evaluateJavascript(js, null)
+        if (AdBlocker.isDouyinHost(currentPageHost) && adBlocker.douyinClean.value) {
+            view.evaluateJavascript(DOUYIN_OBSERVER_JS, null)
+        }
+    }
+
+    /** 仅在 Debug 构建输出近 10 秒导航事件，便于排查重定向死循环 */
+    private fun logNav(event: String, isMainFrame: Boolean, url: String, action: String) {
+        if (!BuildConfig.DEBUG) return
+        val now = SystemClock.uptimeMillis()
+        while (navLogWindow.isNotEmpty() && now - navLogWindow.first().first > 10_000L) {
+            navLogWindow.removeFirst()
+        }
+        val msg = "$event main=$isMainFrame action=$action url=${url.take(120)}"
+        navLogWindow.addLast(now to msg)
+        Log.d("XiuNav", msg)
+    }
+
+    /** 在当前 WebView 执行通道 B DOM 抓取，返回可见作品列表 */
+    fun extractVisibleWorks(onResult: (List<com.bx.xiutanmu.core.resolver.AuthorWorkItem>) -> Unit) {
+        webView.evaluateJavascript(com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.CHANNEL_B_DOM_JS) { raw ->
+            val list = runCatching {
+                val json = JSONTokener(raw).nextValue() as? String ?: return@runCatching emptyList()
+                val arr = JSONArray(json)
+                (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val u = o.optString("url").trim()
+                    if (u.isEmpty()) return@mapNotNull null
+                    com.bx.xiutanmu.core.resolver.AuthorWorkItem(
+                        id = "${i + 1}",
+                        title = o.optString("title").ifBlank { u },
+                        url = u,
+                        coverUrl = o.optString("cover").takeIf { it.startsWith("http") },
+                    )
+                }
+            }.getOrDefault(emptyList())
+            onResult(list)
+        }
     }
 
     private fun handleLongPress(): Boolean {
@@ -403,25 +445,45 @@ class BrowserController(
             val rawUrl = request.url.toString()
             val scheme = request.url.scheme?.lowercase()
             if (scheme != "http" && scheme != "https" && scheme != "about") {
-                // 先尝试将常见视频 App Scheme 映射回对应 HTTPS 网页播放页（如 B站/抖音视频卡片）
+                // 抖音/通用唤端 scheme（snssdk1128://、aweme://、douyin://、intent://）直接静默拦截，绝不 loadUrl 触发死循环
+                val isDirectAppLaunch = scheme == "snssdk1128" || scheme == "aweme" || scheme == "douyin" || scheme == "bytedance"
+                if (isDirectAppLaunch) {
+                    logNav("override", request.isForMainFrame, rawUrl, "block_app_launch_silent")
+                    if (adBlocker.shouldBlockAppJump(currentPageHost)) noteIntercepted()
+                    return true
+                }
+                // B站等视频卡片 scheme：仅当映射后的网页 URL 与当前页不同时才在当前 WebView 加载
                 val webFallback = mapAppSchemeToWebUrl(rawUrl)
-                if (webFallback != null) {
+                if (webFallback != null && normalizeNavKey(webFallback) != normalizeNavKey(currentPageUrl)) {
+                    logNav("override", request.isForMainFrame, rawUrl, "fallback_web")
                     view.loadUrl(webFallback)
                     return true
                 }
-                if (adBlocker.shouldBlockAppJump(currentPageHost)) {
-                    noteIntercepted()
-                }
+                logNav("override", request.isForMainFrame, rawUrl, "block_scheme")
+                if (adBlocker.shouldBlockAppJump(currentPageHost)) noteIntercepted()
                 return true
             }
-            // SSRF 防护：公网页面通过服务端重定向把主框架跳到内网字面地址时拦截（用户主动输入内网地址不受影响）
+            // SSRF 防护：公网页面通过服务端重定向把主框架跳到内网字面地址时拦截
             if (request.isRedirect && request.isForMainFrame &&
                 NetworkGuard.isPrivateLiteralHost(request.url.host) &&
                 !NetworkGuard.isPrivateLiteralHost(currentPageHost)
             ) {
+                logNav("override", true, rawUrl, "block_ssrf_redirect")
                 noteIntercepted()
                 return true
             }
+            // 2 秒内对同一 URL（忽略锚点/重复唤端参数）连续主框架跳转直接熔断，防止死循环刷新
+            if (request.isForMainFrame) {
+                val navKey = normalizeNavKey(rawUrl)
+                val now = SystemClock.uptimeMillis()
+                if (navKey != null && navKey == lastNavKey && now - lastNavUptimeMs < 2_000L) {
+                    logNav("override", true, rawUrl, "circuit_breaker_same_url")
+                    return true
+                }
+                lastNavKey = navKey
+                lastNavUptimeMs = now
+            }
+            logNav("override", request.isForMainFrame, rawUrl, "allow")
             return false
         }
 
@@ -437,16 +499,18 @@ class BrowserController(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (url == "about:blank") return
+            logNav("onPageStarted", true, url, "start")
             if (_state.value.findActive) view.clearMatches()
             mainHandler.removeCallbacks(delayedScanRunnable)
             updatePageMeta(url)
-            adBlocker.onNewPage()
+            adBlocker.onNewPage(currentPageHost)
             sniffer.onPageStarted(url)
             _state.update { it.copy(url = url, progress = 5, canGoBack = view.canGoBack(), findActive = false, findMatches = 0, findIndex = 0) }
         }
 
         override fun onPageFinished(view: WebView, url: String) {
             if (url == "about:blank") return
+            logNav("onPageFinished", true, url, "finish")
             updatePageMeta(url)
             syncActiveTab(url = url, title = view.title)
             injectCosmeticCss(view)
@@ -532,6 +596,43 @@ class BrowserController(
             }
             return null
         }
+
+        /** 规范化导航 Key：忽略锚点与常见重复唤端参数，供 2 秒熔断判断 */
+        internal fun normalizeNavKey(url: String?): String? {
+            if (url.isNullOrBlank()) return null
+            return url.substringBefore('#').substringBefore('?').trimEnd('/').lowercase()
+        }
+
+        /**
+         * 抖音（iesdouyin / douyin / m.douyin）节流 MutationObserver 运行时兜底：
+         * 仅针对 fixed/sticky 浮层且文本/aria-label 命中唤端关键词的条幅与红胶囊做隐藏，
+         * 严格跳过含 <video>、轮播图、xgplayer、作者栏与点赞评论区的容器。
+         */
+        private const val DOUYIN_OBSERVER_JS = """
+            (function(){try{
+            if(window.__xiuDyObs)return;window.__xiuDyObs=1;
+            var kw=/打开抖音|打开看看|去App查看|立即打开|下载抖音/i;
+            var timer=null;
+            function sweep(){
+              var nodes=document.querySelectorAll('div,a,button,section,header,footer');
+              for(var i=0;i<nodes.length;i++){
+                var el=nodes[i];
+                if(!el||el.dataset.xiuHid)continue;
+                if(el.querySelector('video,.xgplayer,[class*="swiper"],[class*="carousel"]'))continue;
+                var st=window.getComputedStyle(el);
+                if(st.position!=='fixed'&&st.position!=='sticky')continue;
+                var txt=((el.innerText||'')+' '+(el.getAttribute('aria-label')||'')).trim();
+                if(txt.length>0&&txt.length<=40&&kw.test(txt)){
+                  el.style.setProperty('display','none','important');
+                  el.dataset.xiuHid='1';
+                }
+              }
+            }
+            sweep();
+            var ob=new MutationObserver(function(){if(timer)return;timer=setTimeout(function(){timer=null;sweep();},400);});
+            ob.observe(document.documentElement||document.body,{childList:true,subtree:true});
+            }catch(e){}})();
+        """
 
         private const val MIN_SCAN_INTERVAL_MS = 1_500L
         private const val DELAYED_SCAN_MS = 3_000L

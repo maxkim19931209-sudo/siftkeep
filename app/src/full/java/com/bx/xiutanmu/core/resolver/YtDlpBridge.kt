@@ -39,7 +39,27 @@ object YtDlpBridge {
         }
         val resp = YoutubeDL.getInstance().execute(req, null)
         val out = resp.out.orEmpty()
-        parseJsonLines(out)
+        val parsed = parseJsonLines(out)
+        if (parsed.isEmpty()) {
+            val stderrLine = resp.err.orEmpty()
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .lastOrNull { it.contains("ERROR", true) || it.contains("HTTP", true) }
+                ?: resp.err.orEmpty().trim().take(180)
+            if (stderrLine.isNotEmpty()) {
+                throw IllegalStateException(stderrLine)
+            }
+        }
+        parsed
+    }.recoverCatching { e ->
+        val rawMsg = e.message?.trim().orEmpty()
+        val keyLine = rawMsg.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .lastOrNull { it.contains("ERROR", true) || it.contains("HTTP", true) || it.contains("Unsupported", true) }
+            ?: rawMsg.take(200).ifEmpty { "yt-dlp 执行失败（exit=${e.javaClass.simpleName}）" }
+        throw IllegalStateException(keyLine, e)
     }
 
     /** 解析 yt-dlp `--flat-playlist --dump-json` 输出的多行 JSON */

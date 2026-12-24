@@ -179,12 +179,15 @@ class AdBlocker(
         return hit
     }
 
+    /** 强力净化：拦截第三方域名的图片与脚本，放行视频/音频/HLS 流与同站系媒体 CDN */
     private fun shouldStrictPurifyBlock(requestUrl: String, requestHost: String?, pageHost: String?): Boolean {
         if (requestHost.isNullOrBlank() || pageHost.isNullOrBlank()) return false
         if (MediaClassifier.classify(requestUrl) != null) return false
         val reqRoot = MediaSniffer.rootDomainOf(requestUrl) ?: return false
         val pageRoot = MediaSniffer.rootDomainOf("https://$pageHost/") ?: return false
         if (reqRoot == pageRoot) return false
+        // 放行同站系媒体 CDN，避免图文/封面变成空白
+        if (isAllowedMediaCdn(reqRoot, pageRoot)) return false
 
         val ext = requestUrl.substringBefore('#').substringBefore('?')
             .substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.US)
@@ -217,13 +220,21 @@ class AdBlocker(
         _interceptedOnPage.update { it + 1 }
     }
 
-    fun onNewPage() {
+    @Volatile
+    private var lastPageHost: String? = null
+
+    /** 新页面开始加载时重置计数；仅切换不同站点时重置单页「强力净化」，同页刷新保留开关状态 */
+    fun onNewPage(pageHost: String? = null) {
         _blockedOnPage.value = 0
         _interceptedOnPage.value = 0
         _overlayBlockedOnPage.value = 0
         _blockedDomainsOnPage.value = emptyList()
-        strictPurifyCache = false
-        _strictPurify.value = false
+        val norm = normalizeHost(pageHost)
+        if (norm == null || norm != lastPageHost) {
+            strictPurifyCache = false
+            _strictPurify.value = false
+        }
+        lastPageHost = norm
     }
 
     fun setStrictPurify(value: Boolean) {
@@ -351,6 +362,24 @@ class AdBlocker(
         private val KEY_ALLOWED_HOSTS = stringSetPreferencesKey("allowed_hosts")
         private val KEY_USER_BLOCK_HOSTS = stringSetPreferencesKey("user_block_hosts")
         private val STRICT_BLOCK_EXTS = setOf("js", "mjs", "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico")
+        private val TRUSTED_MEDIA_CDNS = setOf(
+            "douyinpic.com", "douyinvod.com", "byteimg.com", "bytedance.com",
+            "pstatp.com", "zjcdn.com", "bytegoofy.com", "hdslb.com", "bilivideo.com",
+            "xhscdn.com", "ytimg.com", "googlevideo.com", "ggpht.com",
+        )
+        private val SITE_FAMILIES = listOf(
+            setOf("douyin.com", "iesdouyin.com", "douyinpic.com", "douyinvod.com", "byteimg.com", "bytedance.com", "pstatp.com", "zjcdn.com", "bytegoofy.com", "snssdk.com"),
+            setOf("bilibili.com", "hdslb.com", "bilivideo.com", "biliapi.net", "b23.tv"),
+            setOf("xiaohongshu.com", "xhscdn.com"),
+            setOf("youtube.com", "ytimg.com", "googlevideo.com", "ggpht.com"),
+        )
+
+        /** 判断是否属于同站系媒体 CDN 或受信任媒体 CDN（供强力净化与单元测试调用） */
+        fun isAllowedMediaCdn(reqRoot: String, pageRoot: String): Boolean {
+            if (reqRoot == pageRoot) return true
+            if (reqRoot in TRUSTED_MEDIA_CDNS) return true
+            return SITE_FAMILIES.any { family -> reqRoot in family && pageRoot in family }
+        }
 
         fun isDouyinHost(host: String?): Boolean {
             val h = normalizeHost(host) ?: return false

@@ -134,6 +134,10 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     tab = XiuTab.Library
                 },
                 onPlayItem = { container.player.open(it, defaultSpeed) },
+                onOpenInBrowser = { url ->
+                    tab = XiuTab.Browse
+                    controller.load(url)
+                },
             )
         }
 

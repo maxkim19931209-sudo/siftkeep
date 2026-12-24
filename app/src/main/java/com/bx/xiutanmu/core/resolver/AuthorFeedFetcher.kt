@@ -6,25 +6,50 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
+/** 短链预解析结果（保留跳转后 URL 与 HTTP 状态码，用于真实报错展示） */
+data class ResolvedLink(
+    val finalUrl: String,
+    val httpCode: Int?,
+    val error: String? = null,
+)
+
 /**
- * 作者主页批量拉取：前置短链 302 预解析（遵守 NetworkGuard SSRF 防护）+ 通道 A（yt-dlp）+ 通道 B 判定。
+ * 作者主页批量拉取：分享口令清洗 + 短链 302 预解析（遵守 NetworkGuard SSRF）+ 通道 A（yt-dlp）+ 通道 B DOM JS。
  */
 object AuthorFeedFetcher {
 
-    /** 跟随 v.douyin.com / b23.tv / t.co 等短链 302 跳转，返回最终公网 URL */
-    suspend fun resolveShortUrl(http: OkHttpClient, rawUrl: String): String = withContext(Dispatchers.IO) {
-        val clean = LinkResolver.extractFirstUrl(rawUrl) ?: rawUrl.trim()
-        runCatching {
+    private val SHARE_URL_REGEX = Regex("""https?://[^\s\u4e00-\u9fa5<>"]+""", RegexOption.IGNORE_CASE)
+    private const val TRAILING_PUNCT = ".,;:!?)]}>'\"，。；：！？】）】"
+
+    /**
+     * 清洗带中文/口令尾巴的分享文本（如 `https://v.douyin.com/xxx/ 0@1.com :9pm`），
+     * 抽取首个有效 http(s) URL 并去掉末尾多余标点。
+     */
+    fun cleanSharedUrl(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val matched = SHARE_URL_REGEX.find(raw)?.value ?: return null
+        return matched.trimEnd { it in TRAILING_PUNCT }.takeIf { it.length > "https://".length }
+    }
+
+    /** 跟随 v.douyin.com / b23.tv / t.co 等短链 302 跳转，返回最终公网 URL 与 HTTP 状态码 */
+    suspend fun resolveShortUrlWithInfo(http: OkHttpClient, rawUrl: String): ResolvedLink = withContext(Dispatchers.IO) {
+        val clean = cleanSharedUrl(rawUrl) ?: rawUrl.trim()
+        try {
             val req = Request.Builder()
                 .url(clean)
                 .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
                 .get()
                 .build()
             http.newCall(req).execute().use { resp ->
-                resp.request.url.toString()
+                ResolvedLink(finalUrl = resp.request.url.toString(), httpCode = resp.code)
             }
-        }.getOrDefault(clean)
+        } catch (e: Throwable) {
+            ResolvedLink(finalUrl = clean, httpCode = null, error = e.message ?: e.javaClass.simpleName)
+        }
     }
+
+    suspend fun resolveShortUrl(http: OkHttpClient, rawUrl: String): String =
+        resolveShortUrlWithInfo(http, rawUrl).finalUrl
 
     fun isDouyinOrJsHeavy(url: String): Boolean {
         val l = url.lowercase()

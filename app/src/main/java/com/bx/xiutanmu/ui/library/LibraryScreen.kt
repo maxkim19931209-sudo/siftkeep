@@ -199,7 +199,7 @@ fun LibraryScreen(
     val nasProtocol by container.settings.nasProtocol.collectAsStateWithLifecycle(initialValue = com.bx.xiutanmu.core.settings.NasProtocol.WEBHOOK)
     val nasEndpoint by container.settings.nasEndpoint.collectAsStateWithLifecycle(initialValue = "")
     val nasWebDavUser by container.settings.nasWebDavUsername.collectAsStateWithLifecycle(initialValue = "")
-    val nasWifiOnly by container.settings.nasWifiOnly.collectAsStateWithLifecycle(initialValue = true)
+    val nasWifiOnly by container.settings.nasWifiOnly.collectAsStateWithLifecycle(initialValue = false)
     // 批量/单条改标签短暂撤销快照（5 秒后自动消失，仅操作索引绝不动原文件）
     var undoTagSnapshot by remember { mutableStateOf<List<Pair<Long, String>>?>(null) }
 

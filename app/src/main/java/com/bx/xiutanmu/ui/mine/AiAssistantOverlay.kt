@@ -172,7 +172,8 @@ fun AiAssistantOverlay(
 
     DisposableEffect(voiceHelper) {
         onDispose {
-            activeJob?.cancel()
+            // 不在此取消 activeJob：open_site_search / open_url 切去浏览页会触发 onDispose，
+            // 让 appScope 内的协程继续跑完第二轮 AI 回复并持久化到 aiChatStore，仅用户点「停止」时取消。
             voiceHelper.release()
         }
     }
@@ -180,7 +181,7 @@ fun AiAssistantOverlay(
     val storeVersion by container.aiChatStore.version.collectAsStateWithLifecycle()
     LaunchedEffect(storeVersion) {
         val saved = withContext(Dispatchers.IO) { container.aiChatStore.load() }
-        if (!busy && saved.size > messages.size) {
+        if (!busy && saved != messages.toList()) {
             messages.clear()
             messages.addAll(saved)
         }

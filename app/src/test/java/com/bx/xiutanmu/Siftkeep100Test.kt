@@ -1,15 +1,19 @@
 package com.bx.xiutanmu
 
+import com.bx.xiutanmu.core.ai.AiAssistantClient
 import com.bx.xiutanmu.core.ai.GeminiAdapterConfig
 import com.bx.xiutanmu.core.ai.GeminiCapability
 import com.bx.xiutanmu.core.ai.MediaStudioEngine
+import com.bx.xiutanmu.core.ai.SiftkeepToolExecutor
 import com.bx.xiutanmu.core.ai.SynthesisMode
 import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.database.MediaKnowledgeEntity
 import com.bx.xiutanmu.core.plugin.PluginCategory
 import com.bx.xiutanmu.core.plugin.PluginRepository
+import com.bx.xiutanmu.ui.mine.sanitizeArchiveError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -99,5 +103,59 @@ class Siftkeep100Test {
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
             GeminiAdapterConfig.buildGenerateContentUrl(),
         )
+    }
+
+    @Test
+    fun aiToolDefinitionsExposeLatestVideoPreviewAndEnqueue() {
+        val defs = SiftkeepToolExecutor.toolDefinitionsJson()
+        val names = (0 until defs.length()).mapNotNull { idx ->
+            defs.optJSONObject(idx)?.optJSONObject("function")?.optString("name")
+        }.toSet()
+        assertTrue(names.contains("open_site_search"))
+        assertTrue(names.contains("preview_latest_video"))
+        assertTrue(names.contains("enqueue_media_url"))
+    }
+
+    @Test
+    fun aiToolFallbackReplyCoversPreviewEnqueueAndSearch() {
+        val previewOk = AiAssistantClient.buildToolFallbackReply(
+            fnName = "preview_latest_video",
+            fnArgsJson = "{}",
+            resultJson = """{"ok":true,"title":"第 12 期复盘","duration":"08:32","url":"https://www.bilibili.com/video/BV1xx"}""",
+            isEn = false,
+        )
+        assertNotNull(previewOk)
+        assertTrue(previewOk!!.contains("第 12 期复盘"))
+        assertTrue(previewOk.contains("08:32"))
+        assertTrue(previewOk.contains("确认保存"))
+
+        val enqueueOk = AiAssistantClient.buildToolFallbackReply(
+            fnName = "enqueue_media_url",
+            fnArgsJson = """{"url":"https://www.bilibili.com/video/BV1xx","title":"第 12 期复盘"}""",
+            resultJson = """{"ok":true,"title":"第 12 期复盘"}""",
+            isEn = false,
+        )
+        assertNotNull(enqueueOk)
+        assertTrue(enqueueOk!!.contains("第 12 期复盘"))
+
+        val searchOk = AiAssistantClient.buildToolFallbackReply(
+            fnName = "open_site_search",
+            fnArgsJson = """{"site":"bilibili","keyword":"测试作者"}""",
+            resultJson = """{"ok":true,"site":"bilibili"}""",
+            isEn = false,
+        )
+        assertNotNull(searchOk)
+        assertTrue(searchOk!!.contains("测试作者"))
+    }
+
+    @Test
+    fun webDavArchiveErrorSanitizerDistinguishesWifiSkipFromRealErrors() {
+        assertEquals("已按设置跳过（仅 Wi-Fi）", sanitizeArchiveError("已按设置跳过（仅 Wi-Fi）"))
+        assertTrue(sanitizeArchiveError("WebDAV 鉴权失败（HTTP 401）").contains("401/403"))
+        assertTrue(sanitizeArchiveError("WebDAV 目标目录不存在（HTTP 404）").contains("404/409"))
+        assertTrue(sanitizeArchiveError("SocketTimeoutException: timeout").contains("超时"))
+        val sanitized = sanitizeArchiveError("Failed to connect with Basic dXNlcjpwYXNz")
+        assertFalse(sanitized.contains("dXNlcjpwYXNz"))
+        assertFalse(sanitized.contains("Wi-Fi"))
     }
 }

@@ -153,7 +153,7 @@ fun MineScreen(
     val nasWebDavEndpoint by container.settings.nasWebDavEndpoint.collectAsStateWithLifecycle(initialValue = "")
     val nasWebDavUsername by container.settings.nasWebDavUsername.collectAsStateWithLifecycle(initialValue = "")
     val nasEndpoint by container.settings.nasEndpoint.collectAsStateWithLifecycle(initialValue = "")
-    val nasWifiOnly by container.settings.nasWifiOnly.collectAsStateWithLifecycle(initialValue = true)
+    val nasWifiOnly by container.settings.nasWifiOnly.collectAsStateWithLifecycle(initialValue = false)
     val libLock by container.settings.libraryBiometricLock.collectAsStateWithLifecycle(initialValue = false)
     val desktopUa by container.settings.desktopUa.collectAsStateWithLifecycle(initialValue = false)
     val silentNotice by container.settings.silentInterceptNotice.collectAsStateWithLifecycle(initialValue = true)

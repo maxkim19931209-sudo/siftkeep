@@ -107,7 +107,7 @@ class AppSettings(private val context: Context) {
             NasProtocol.WEBDAV -> prefs[KEY_NAS_WEBDAV_ENDPOINT] ?: ""
         }
     }
-    val nasWifiOnly: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_NAS_WIFI_ONLY] ?: true }
+    val nasWifiOnly: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_NAS_WIFI_ONLY] ?: false }
 
     // 0.6.6 体验与仪表偏好
     val hapticsEnabled: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_HAPTICS_ENABLED] ?: true }

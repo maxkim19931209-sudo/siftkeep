@@ -86,7 +86,12 @@ class AiAssistantClient(
                     "TWO-LAYER SECURITY BOUNDARY: " +
                     "ALLOWED: You may assist the user with the built-in browser to open public web pages, jump to public search pages of common sites, inspect regular savable media on the current page, view or control the task queue, and work with all files the user saved or imported into local Library (videos, audio, images, PDFs, docs, notes). " +
                     "ABSOLUTE RED LINES: NEVER scan or read other device folders, full system gallery, third-party app data (WeChat/QQ/etc.), SMS, or contacts; NEVER touch DRM-protected, paywalled, encrypted, or login-restricted content; NEVER read or expose API keys, cookies, Keystore credentials, or sensitive local paths; ALWAYS require user confirmation before deleting or removing any file. " +
-                    "PUBLIC SEARCH & LATEST VIDEO FLOW: (1) If the user is already on a creator's public profile/space page (e.g. space.bilibili.com/...) and asks to save their latest video, call preview_latest_video(page_url) first to get ONLY the 1st public item's title & duration, NEVER download silently — reply: 'Found the latest video: \"{title}\" ({duration}). Confirm saving to Library?'. Only call enqueue_media_url(url, title) AFTER the user explicitly confirms. (2) If still on a search page or not on a profile page yet, call open_site_search(site, keyword) first and tell them to tap into the creator's homepage and ask again to preview the latest video. " +
+                    "PUBLIC SEARCH & LATEST VIDEO FLOW: " +
+                    "(1) Check the current built-in browser URL injected below. If the user is already on a creator's public profile/space page (e.g. space.bilibili.com/..., douyin.com/user/..., youtube.com/@...) and asks to download/save the latest video, NEVER call open_site_search again — call preview_latest_video(page_url) directly to inspect ONLY the 1st public item's title & duration, NEVER download silently, and ask: 'Found the latest video: \"{title}\" ({duration}). Confirm saving to Library?'. " +
+                    "(2) If the browser is already on a search results page (e.g. search.bilibili.com) and the user asks for the latest video, NEVER call open_site_search again — call extract_page_links() first to find the creator's profile_url and pass it to preview_latest_video(page_url), or politely ask the user to tap into the creator's homepage. " +
+                    "(3) Only call enqueue_media_url(url, title) AFTER the user explicitly confirms. " +
+                    "(4) Only call open_site_search(site, keyword) when the user explicitly wants to search a new keyword or is not on a relevant search/profile page yet. " +
+                    "ALWAYS reply with a concise, visible text message after any tool call completes. " +
                     "NEVER print raw internal field names. NEVER use words like 'sniff', 'scrape', 'crack', 'bypass', or 'watermark removal'. " +
                     "ANTI-HALLUCINATION: Never claim you opened a page, queued a task, or finished an action unless you called the tool and received ok:true. Never fabricate titles, IDs, or links."
             } else {
@@ -94,7 +99,12 @@ class AiAssistantClient(
                     "【双层边界准则】" +
                     "允许范围：你可以协助用户操作内置浏览器打开公开网页、跳转常见站点的公开搜索页、识别当前页常规可保存媒体、查看或操作任务队列，以及处理用户主动存入本地「库」内的所有文件（视频、音频、图片、PDF、文档、笔记等）。" +
                     "绝对红线：严禁主动扫描或读取用户手机上的其他目录、系统相册全盘、微信/QQ 等其他应用数据、短信或通讯录；严禁触碰受 DRM、付费墙、加密或登录权限限制的受保护内容；严禁读取或暴露 API Key、Cookie、Keystore 凭据与敏感本机路径；删除或移出文件一律须经用户明确确认。" +
-                    "【公开主页最新视频协同流程】当用户说「把 TA 最新视频下下来 / 保存最新一条」时：1）若内置浏览器当前已在公开主页或 UP 主空间页（如 space.bilibili.com/...），直接调用 preview_latest_video(page_url) 仅预检第 1 条公开视频元数据，绝不静默直接保存，必须向用户确认：「找到最新一条：《{标题}》（{时长}），确认保存到「库」吗？」；2）仅在用户点击「确认保存到库」或明确回复「确定保存」后，再调用 enqueue_media_url(url, title) 加入保存队列；3）若当前还在搜索页或未定位空间，先调用 open_site_search(site, keyword) 打开搜索页，并简短说明点进对方主页后喊我一句就能自动认出最新一条。" +
+                    "【公开主页最新视频协同流程】当用户说「把 TA 最新视频下下来 / 下载最新一集 / 保存最新一条」时，务必先看下方注入的「当前内置浏览器页面」：" +
+                    "1）若当前已在公开主页或 UP 主空间页（如 space.bilibili.com/...、douyin.com/user/...、youtube.com/@...），严禁再次调用 open_site_search，必须直接调用 preview_latest_video(page_url) 仅预检第 1 条公开视频元数据，绝不静默直接保存，必须向用户确认：「找到最新一条：《{标题}》（{时长}），确认保存到「库」吗？」；" +
+                    "2）若当前已在搜索结果页（如 search.bilibili.com），严禁重复调用 open_site_search，应先调用 extract_page_links() 寻找 creators 中的主页链接再调用 preview_latest_video(page_url)，若未找到主页则简短提醒用户点进对方主页后再试；" +
+                    "3）仅在用户点击「确认保存到库」或明确回复「确定保存」后，再调用 enqueue_media_url(url, title) 加入保存队列；" +
+                    "4）只有当用户明确搜索新关键词且当前不在相关搜索页/主页时，才调用 open_site_search(site, keyword)。" +
+                    "任何工具调用返回后，都必须输出一句简短清晰的自然语言回复，严禁空回复。" +
                     "严禁在正文中暴露 saf_custom_dir_configured、total_items_in_library、ytdlp_native_present 等底层字段名；严禁使用「嗅探」「抓取」「批量拉取」「去水印」「破解」「绕过」「下载神器」等词，统一使用「识别」「保存」「任务队列」。" +
                     "【防幻觉约束】未实际调用工具并收到 ok:true 返回前，绝不声称已打开页面、已加入队列或已完成操作；绝不编造标题、编号、BV 号或正文内容。" +
                     "常用工作流：" +
@@ -102,7 +112,16 @@ class AiAssistantClient(
                     "2) 库内资料与笔记：search_library、read_library_note、extract_and_summarize_media、inspect_video_frames、update_library_meta（仅改索引，绝不删原文件）；" +
                     "3) 播放与体检：play_library_item、play_queue、control_playback、set_sleep_timer、get_download_queue、control_download、get_diagnostics、run_self_check、get_recent_errors。"
             }
-            val sysPrompt = if (!memoryBlock.isNullOrBlank()) "$baseSysPrompt\n\n$memoryBlock" else baseSysPrompt
+            val browserHint = runCatching { executor.currentBrowserContextHint() }.getOrNull()
+            val sysPrompt = buildString {
+                append(baseSysPrompt)
+                if (!browserHint.isNullOrBlank()) {
+                    append("\n\n[").append(browserHint).append("]")
+                }
+                if (!memoryBlock.isNullOrBlank()) {
+                    append("\n\n").append(memoryBlock)
+                }
+            }
             val messages = JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", sysPrompt))
                 history
@@ -126,7 +145,8 @@ class AiAssistantClient(
             }
             val tools = SiftkeepToolExecutor.toolDefinitionsJson()
 
-            var lastOpenedGuide: String? = null
+            var lastToolFallback: String? = null
+            var hadAnyToolCall = false
             repeat(MAX_TOOL_STEPS) { stepIdx ->
                 onStepProgress(stepIdx + 1, MAX_TOOL_STEPS, if (isEn) "Thinking…" else "思考中…")
                 val reqBody = JSONObject()
@@ -145,9 +165,9 @@ class AiAssistantClient(
                             e,
                         )
                     }
-                    // 若前面已成功打开网页/搜索页而第二轮网络波动，直接返回友好指引，绝不停在工具条无下文
-                    if (lastOpenedGuide != null) {
-                        return@runCatching AiRunResult(lastOpenedGuide!!, reachedStepLimit = false)
+                    // 若前面已有工具执行结果而第二轮网络波动，直接返回友好兜底回复，绝不停在工具条无下文
+                    if (lastToolFallback != null) {
+                        return@runCatching AiRunResult(lastToolFallback!!, reachedStepLimit = false)
                     }
                     throw e
                 }
@@ -168,7 +188,11 @@ class AiAssistantClient(
                 if (toolCalls == null || toolCalls.length() == 0) {
                     val text = msg.optString("content").trim()
                     val finalReply = text.ifEmpty {
-                        lastOpenedGuide ?: if (isEn) "Done." else "已完成操作。"
+                        lastToolFallback ?: if (hadAnyToolCall) {
+                            if (isEn) "Completed the requested action." else "已完成刚才的操作。"
+                        } else {
+                            if (isEn) "Done." else "已完成操作。"
+                        }
                     }
                     if (accEstimated) accOutputTokens += AiMemoryRepository.estimateTokens(finalReply)
                     return@runCatching AiRunResult(finalReply, reachedStepLimit = false)
@@ -182,13 +206,14 @@ class AiAssistantClient(
                     val fn = call.optJSONObject("function") ?: continue
                     val fnName = fn.optString("name")
                     val fnArgs = fn.optString("arguments")
+                    hadAnyToolCall = true
                     onStepProgress(stepIdx + 1, MAX_TOOL_STEPS, fnName)
                     onToolEvent(fnName, TOOL_RUNNING_MARKER)
                     val resultJson = runCatching { executor.execute(fnName, fnArgs) }
                         .getOrElse { e -> JSONObject().put("ok", false).put("error", e.message ?: e.javaClass.simpleName).toString() }
                     onToolEvent(fnName, resultJson)
-                    // 记录成功打开公开搜索页/网页后的兜底指引
-                    buildOpenedPageGuide(fnName, fnArgs, resultJson, isEn)?.let { lastOpenedGuide = it }
+                    // 为任意工具调用记录兜底可见回复，确保绝不停在「· 已调用 xxx」无下文
+                    buildToolFallbackReply(fnName, fnArgs, resultJson, isEn)?.let { lastToolFallback = it }
                     messages.put(
                         JSONObject()
                             .put("role", "tool")
@@ -199,9 +224,9 @@ class AiAssistantClient(
                 }
             }
             AiRunResult(
-                reply = lastOpenedGuide ?: if (isEn) "Reached the 6-step limit for this turn. Tap Continue to finish."
+                reply = lastToolFallback ?: if (isEn) "Reached the 6-step limit for this turn. Tap Continue to finish."
                 else "本轮已执行 $MAX_TOOL_STEPS 步，点击下方「继续执行」即可接着完成。",
-                reachedStepLimit = lastOpenedGuide == null,
+                reachedStepLimit = lastToolFallback == null,
             )
         }
         usageTracker?.record(
@@ -364,6 +389,43 @@ class AiAssistantClient(
         private const val MAX_HISTORY_TURNS = 20
         const val TOOL_RUNNING_MARKER = "__RUNNING__"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        /** 为任意工具调用生成简短自然语言兜底回复，防止停在工具条毫无下文 */
+        internal fun buildToolFallbackReply(
+            fnName: String,
+            fnArgsJson: String,
+            resultJson: String,
+            isEn: Boolean = false,
+        ): String? {
+            buildOpenedPageGuide(fnName, fnArgsJson, resultJson, isEn)?.let { return it }
+            val resObj = runCatching { JSONObject(resultJson) }.getOrNull() ?: return null
+            val ok = resObj.optBoolean("ok", false)
+            val err = resObj.optString("error").trim()
+            return when (fnName) {
+                "preview_latest_video" -> if (ok) {
+                    val title = resObj.optString("title").ifBlank { if (isEn) "Latest video" else "最新视频" }
+                    val dur = resObj.optString("duration").ifBlank { if (isEn) "unknown duration" else "时长未知" }
+                    if (isEn) {
+                        "Found the latest video: \"$title\" ($dur). Confirm saving to Library?"
+                    } else {
+                        "找到最新一条：《$title》（$dur），确认保存到「库」吗？"
+                    }
+                } else {
+                    err.ifBlank { if (isEn) "Could not preview the latest public video on this page." else "未能读取当前页最新公开视频，请先点进作者主页后再试。" }
+                }
+                "enqueue_media_url", "download_url" -> if (ok) {
+                    val title = resObj.optString("title").trim()
+                    if (isEn) {
+                        if (title.isNotEmpty()) "Queued \"$title\" to Library." else "Added to the save queue."
+                    } else {
+                        if (title.isNotEmpty()) "已将《$title》加入本地保存队列，可在右上角队列查看进度。" else "已加入本地保存队列，可在右上角队列查看进度。"
+                    }
+                } else {
+                    err.ifBlank { if (isEn) "Failed to queue this video." else "加入保存队列失败，请检查链接或稍后重试。" }
+                }
+                else -> if (!ok && err.isNotBlank()) err else null
+            }
+        }
 
         /** 为成功调用 open_site_search / open_url 生成简短自然语言指引，防止停在工具条毫无下文 */
         internal fun buildOpenedPageGuide(

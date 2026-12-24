@@ -47,6 +47,20 @@ class SiftkeepToolExecutor(
     private val controller: BrowserController,
     private val onSwitchToBrowse: () -> Unit,
 ) {
+    /** 返回当前内置浏览器页面的脱敏上下文提示（仅含去敏 URL 与标题，绝不含 Cookie/Token），供 AI 准确判断所在页面 */
+    fun currentBrowserContextHint(): String? {
+        val st = controller.state.value
+        val url = st.url.trim()
+        if (url.isBlank() || (!url.startsWith("http://") && !url.startsWith("https://"))) return null
+        val safeUrl = sanitizeUrlForAi(url)
+        val safeTitle = st.title.trim().take(80)
+        return if (safeTitle.isNotEmpty()) {
+            "当前内置浏览器页面：URL=$safeUrl | 标题=$safeTitle"
+        } else {
+            "当前内置浏览器页面：URL=$safeUrl"
+        }
+    }
+
     /** 执行单个受控工具调用，返回脱敏 JSON 字符串 */
     suspend fun execute(name: String, argumentsJson: String): String {
         val args = runCatching { JSONObject(argumentsJson.ifBlank { "{}" }) }.getOrDefault(JSONObject())

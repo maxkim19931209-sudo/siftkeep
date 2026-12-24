@@ -129,7 +129,7 @@ class NasPusher(
         if (policyErr != null) return@withContext Result.failure(IOException(policyErr))
 
         if (wifiOnly && !isWifiConnected()) {
-            return@withContext Result.failure(IOException("已开启仅 Wi-Fi 推送，当前非 Wi-Fi 网络"))
+            return@withContext Result.failure(IOException("已按设置跳过（仅 Wi-Fi）"))
         }
 
         if (protocol != NasProtocol.WEBDAV) {

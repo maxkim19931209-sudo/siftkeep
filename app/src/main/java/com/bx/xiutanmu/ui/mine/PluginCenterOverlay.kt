@@ -262,7 +262,7 @@ fun PluginCenterOverlay(
                                                     val proto = container.settings.nasProtocol.first()
                                                     val ep = container.settings.nasEndpoint.first()
                                                     val user = container.settings.nasWebDavUsername.first()
-                                                    val wifiOnly = container.settings.wifiOnlyDownload.first()
+                                                    val wifiOnly = container.settings.nasWifiOnly.first()
                                                     if (proto != NasProtocol.WEBDAV || ep.isBlank()) {
                                                         context.toast("请先在「设置 → NAS 与远程推送」配置 WebDAV")
                                                         return@launch
@@ -416,17 +416,17 @@ fun PluginCenterOverlay(
 }
 
 /** 脱敏 WebDAV 增量归档失败原因（绝不泄露密码或完整凭证） */
-private fun sanitizeArchiveError(raw: String): String {
+internal fun sanitizeArchiveError(raw: String): String {
     val clean = raw
         .replace(Regex("""(?i)(basic|bearer)\s+\S+"""), "***")
         .replace(Regex("""[\r\n]+"""), " ")
         .trim()
     return when {
+        clean.contains("已按设置跳过（仅 Wi-Fi）") || clean.contains("仅 Wi-Fi") -> "已按设置跳过（仅 Wi-Fi）"
         clean.contains("401") || clean.contains("403") -> "HTTP 401/403 鉴权失败，请核对 WebDAV 用户名密码"
         clean.contains("404") || clean.contains("409") -> "HTTP 404/409 目标目录不存在"
         clean.contains("405") -> "HTTP 405 目标端点不支持 PUT 写入"
         clean.contains("timeout", ignoreCase = true) || clean.contains("超时") -> "连接超时，请检查 NAS 网络"
-        clean.contains("Wi-Fi", ignoreCase = true) -> "当前非 Wi-Fi（已开启仅 Wi-Fi 推送）"
         clean.isBlank() -> "网络或服务端异常"
         else -> clean.take(64)
     }

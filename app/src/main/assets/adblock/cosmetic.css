@@ -32,7 +32,9 @@ xpromo-app-selector, shreddit-experience-tree [slot="xpromo"], [class*="XPromo"]
 [class*="tiktok-open-app"], [class*="DivOpenAppBanner"], [class*="DivBottomBanner"],
 [class*="ig-open-app"], [class*="OpenInAppBanner"],
 /* 国内站点（B站 / 小红书 / 抖音）打开 App 悬浮条与半屏遮罩 */
-.m-navbar-download, .open-app-btn, .launch-app-btn, .bili-open-app,
+.m-navbar-download, .m-navbar .launch-app-btn, .m-float-openapp, .home-float-openapp,
+.m-video-main-launchapp, .open-app-btn, .launch-app-btn, .bili-open-app,
+[class*="float-openapp"], [class*="openapp-btn"], [class*="open-app-capsule"],
 .reds-modal-mask, [class*="xhs-open-app"], [class*="note-open-app"], [class*="open-app-drawer"] {
     display: none !important;
 }

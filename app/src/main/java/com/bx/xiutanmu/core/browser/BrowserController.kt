@@ -286,9 +286,10 @@ class BrowserController(
     }
 
     fun load(url: String) {
+        if (_state.value.findActive) webView.clearMatches()
         updatePageMeta(url)
         syncActiveTab(url = url)
-        _state.update { it.copy(active = true, url = url, progress = 0, tabCount = _tabs.value.size) }
+        _state.update { it.copy(active = true, url = url, progress = 0, tabCount = _tabs.value.size, findActive = false, findMatches = 0, findIndex = 0) }
         webView.loadUrl(url)
     }
 
@@ -399,9 +400,18 @@ class BrowserController(
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val rawUrl = request.url.toString()
             val scheme = request.url.scheme?.lowercase()
             if (scheme != "http" && scheme != "https" && scheme != "about") {
-                noteIntercepted()
+                // 先尝试将常见视频 App Scheme 映射回对应 HTTPS 网页播放页（如 B站/抖音视频卡片）
+                val webFallback = mapAppSchemeToWebUrl(rawUrl)
+                if (webFallback != null) {
+                    view.loadUrl(webFallback)
+                    return true
+                }
+                if (adBlocker.shouldBlockAppJump(currentPageHost)) {
+                    noteIntercepted()
+                }
                 return true
             }
             // SSRF 防护：公网页面通过服务端重定向把主框架跳到内网字面地址时拦截（用户主动输入内网地址不受影响）
@@ -427,11 +437,12 @@ class BrowserController(
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (url == "about:blank") return
+            if (_state.value.findActive) view.clearMatches()
             mainHandler.removeCallbacks(delayedScanRunnable)
             updatePageMeta(url)
             adBlocker.onNewPage()
             sniffer.onPageStarted(url)
-            _state.update { it.copy(url = url, progress = 5, canGoBack = view.canGoBack()) }
+            _state.update { it.copy(url = url, progress = 5, canGoBack = view.canGoBack(), findActive = false, findMatches = 0, findIndex = 0) }
         }
 
         override fun onPageFinished(view: WebView, url: String) {
@@ -492,6 +503,36 @@ class BrowserController(
     }
 
     companion object {
+        /**
+         * 将常见视频 App Scheme 映射回对应 HTTPS 网页播放页，避免拦截外跳时误把视频卡片点击吞掉。
+         */
+        internal fun mapAppSchemeToWebUrl(raw: String): String? {
+            val lower = raw.lowercase()
+            // 1. intent:// 中的 S.browser_fallback_url
+            if (lower.startsWith("intent://")) {
+                val m = Regex("""S\.browser_fallback_url=([^;]+)""").find(raw)
+                val decoded = m?.groupValues?.get(1)?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+                if (decoded != null && (decoded.startsWith("http://", true) || decoded.startsWith("https://", true))) {
+                    return decoded
+                }
+            }
+            // 2. bilibili://video/{aid|BVid} / bilibili://space/{mid}
+            if (lower.startsWith("bilibili://")) {
+                val bv = Regex("""(?i)\b(BV[0-9A-Za-z]{8,14})\b""").find(raw)?.groupValues?.get(1)
+                if (bv != null) return "https://m.bilibili.com/video/$bv"
+                val av = Regex("""(?i)bilibili://video/(\d+)""").find(raw)?.groupValues?.get(1)
+                if (av != null) return "https://m.bilibili.com/video/av$av"
+                val mid = Regex("""(?i)bilibili://space/(\d+)""").find(raw)?.groupValues?.get(1)
+                if (mid != null) return "https://m.bilibili.com/space/$mid"
+            }
+            // 3. 抖音 snssdk1128:// / douyin://
+            if (lower.startsWith("snssdk1128://") || lower.startsWith("douyin://")) {
+                val vid = Regex("""(?i)(?:detail|video)/(\d+)""").find(raw)?.groupValues?.get(1)
+                if (vid != null) return "https://www.iesdouyin.com/share/video/$vid/"
+            }
+            return null
+        }
+
         private const val MIN_SCAN_INTERVAL_MS = 1_500L
         private const val DELAYED_SCAN_MS = 3_000L
         private const val DESKTOP_UA =

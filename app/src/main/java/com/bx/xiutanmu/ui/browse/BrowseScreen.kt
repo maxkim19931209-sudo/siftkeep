@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -327,6 +328,10 @@ private fun WebPane(
     val loading = state.progress in 0..99
     val currentHost = hostOf(state.url).ifEmpty { null }
 
+    LaunchedEffect(state.findActive) {
+        if (!state.findActive) findQuery = ""
+    }
+
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 10.dp),
@@ -459,7 +464,10 @@ private fun WebPane(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 PillButton("标签 (${state.tabCount})") {
                     showAddressDialog = false
                     showTabsDialog = true
@@ -469,7 +477,7 @@ private fun WebPane(
                     controller.setFindActive(true)
                 }
                 if (currentHost != null) {
-                    PillButton("清本站Cookie") {
+                    PillButton("清Cookie") {
                         val ok = controller.clearCookiesForHost(currentHost)
                         showAddressDialog = false
                         context.toast(if (ok) "已清除 $currentHost 的 Cookie" else "本站暂无 Cookie")

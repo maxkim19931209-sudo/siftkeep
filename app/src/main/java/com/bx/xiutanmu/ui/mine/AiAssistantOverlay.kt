@@ -259,7 +259,9 @@ fun AiAssistantOverlay(
         stepLabel = ""
         voiceHelper.stopSpeaking()
 
-        activeJob = scope.launch {
+        val workingHistory = messages.toMutableList()
+        // 使用 appScope 执行，避免 open_url / open_site_search 切到浏览页导致 UI scope 取消而丢失第二轮最终回复
+        activeJob = container.appScope.launch {
             try {
                 val res = container.aiClient.runInstruction(
                     baseUrl = aiBaseUrl,
@@ -269,10 +271,24 @@ fun AiAssistantOverlay(
                     history = priorHistory,
                     imageDataUrl = attachedImageDataUrl,
                     onStepProgress = { step, max, label ->
-                        scope.launch { stepLabel = "$step/$max · $label" }
+                        container.appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                            stepLabel = "$step/$max · $label"
+                        }
                     },
                     onToolEvent = { toolName, rawJson ->
-                        scope.launch {
+                        val snap: List<AiChatMessage> = synchronized(workingHistory) {
+                            val existingIdx = workingHistory.indexOfLast {
+                                it.role == "tool" && it.toolName == toolName && it.content == AiAssistantClient.TOOL_RUNNING_MARKER
+                            }
+                            if (existingIdx >= 0 && rawJson != AiAssistantClient.TOOL_RUNNING_MARKER) {
+                                workingHistory[existingIdx] = workingHistory[existingIdx].copy(content = rawJson)
+                            } else {
+                                workingHistory += AiChatMessage(role = "tool", content = rawJson, toolName = toolName)
+                            }
+                            workingHistory.toList()
+                        }
+                        container.appScope.launch(Dispatchers.IO) { container.aiChatStore.save(snap) }
+                        container.appScope.launch(Dispatchers.Main) {
                             val existingIdx = messages.indexOfLast {
                                 it.role == "tool" && it.toolName == toolName && it.content == AiAssistantClient.TOOL_RUNNING_MARKER
                             }
@@ -281,16 +297,23 @@ fun AiAssistantOverlay(
                             } else {
                                 messages += AiChatMessage(role = "tool", content = rawJson, toolName = toolName)
                             }
-                            persistMessages()
                         }
                     },
                 )
                 res.fold(
                     onSuccess = { runRes ->
-                        messages += AiChatMessage(role = "assistant", content = runRes.reply)
-                        showContinueBtn = runRes.reachedStepLimit
+                        val replyMsg = AiChatMessage(role = "assistant", content = runRes.reply)
+                        val snap: List<AiChatMessage> = synchronized(workingHistory) {
+                            workingHistory += replyMsg
+                            workingHistory.toList()
+                        }
+                        withContext(Dispatchers.IO) { container.aiChatStore.save(snap) }
+                        withContext(Dispatchers.Main) {
+                            messages += replyMsg
+                            showContinueBtn = runRes.reachedStepLimit
+                        }
                         if (ttsEnabled) {
-                            scope.launch {
+                            container.appScope.launch {
                                 voiceHelper.speakReply(
                                     raw = runRes.reply,
                                     http = container.http,
@@ -310,15 +333,24 @@ fun AiAssistantOverlay(
                         if (err !is CancellationException) {
                             val msg = err.message?.takeIf { it.contains("不支持看图") || it.contains("does not support images") }
                                 ?: ErrorFormatter.toUserMessage(err)
-                            messages += AiChatMessage(role = "error", content = msg)
+                            val errMsg = AiChatMessage(role = "error", content = msg)
+                            val snap: List<AiChatMessage> = synchronized(workingHistory) {
+                                workingHistory += errMsg
+                                workingHistory.toList()
+                            }
+                            withContext(Dispatchers.IO) { container.aiChatStore.save(snap) }
+                            withContext(Dispatchers.Main) {
+                                messages += errMsg
+                            }
                         }
                     },
                 )
             } finally {
-                busy = false
-                stepLabel = ""
-                activeJob = null
-                persistMessages()
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    busy = false
+                    stepLabel = ""
+                    activeJob = null
+                }
             }
         }
     }

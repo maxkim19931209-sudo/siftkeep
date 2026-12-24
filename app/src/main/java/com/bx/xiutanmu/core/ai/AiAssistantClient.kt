@@ -118,6 +118,7 @@ class AiAssistantClient(
             }
             val tools = SiftkeepToolExecutor.toolDefinitionsJson()
 
+            var lastOpenedGuide: String? = null
             repeat(MAX_TOOL_STEPS) { stepIdx ->
                 onStepProgress(stepIdx + 1, MAX_TOOL_STEPS, if (isEn) "Thinking…" else "思考中…")
                 val reqBody = JSONObject()
@@ -136,6 +137,10 @@ class AiAssistantClient(
                             e,
                         )
                     }
+                    // 若前面已成功打开网页/搜索页而第二轮网络波动，直接返回友好指引，绝不停在工具条无下文
+                    if (lastOpenedGuide != null) {
+                        return@runCatching AiRunResult(lastOpenedGuide!!, reachedStepLimit = false)
+                    }
                     throw e
                 }
                 val choice = resp.optJSONArray("choices")?.optJSONObject(0)
@@ -146,7 +151,10 @@ class AiAssistantClient(
                 val toolCalls = msg.optJSONArray("tool_calls")
                 if (toolCalls == null || toolCalls.length() == 0) {
                     val text = msg.optString("content").trim()
-                    return@runCatching AiRunResult(text.ifEmpty { if (isEn) "Done." else "已完成操作。" }, reachedStepLimit = false)
+                    val finalReply = text.ifEmpty {
+                        lastOpenedGuide ?: if (isEn) "Done." else "已完成操作。"
+                    }
+                    return@runCatching AiRunResult(finalReply, reachedStepLimit = false)
                 }
 
                 messages.put(msg)
@@ -162,6 +170,8 @@ class AiAssistantClient(
                     val resultJson = runCatching { executor.execute(fnName, fnArgs) }
                         .getOrElse { e -> JSONObject().put("ok", false).put("error", e.message ?: e.javaClass.simpleName).toString() }
                     onToolEvent(fnName, resultJson)
+                    // 记录成功打开公开搜索页/网页后的兜底指引
+                    buildOpenedPageGuide(fnName, fnArgs, resultJson, isEn)?.let { lastOpenedGuide = it }
                     messages.put(
                         JSONObject()
                             .put("role", "tool")
@@ -172,9 +182,9 @@ class AiAssistantClient(
                 }
             }
             AiRunResult(
-                reply = if (isEn) "Reached the 6-step limit for this turn. Tap Continue to finish."
+                reply = lastOpenedGuide ?: if (isEn) "Reached the 6-step limit for this turn. Tap Continue to finish."
                 else "本轮已执行 $MAX_TOOL_STEPS 步，点击下方「继续执行」即可接着完成。",
-                reachedStepLimit = true,
+                reachedStepLimit = lastOpenedGuide == null,
             )
         }
     }
@@ -327,6 +337,43 @@ class AiAssistantClient(
         private const val MAX_HISTORY_TURNS = 20
         const val TOOL_RUNNING_MARKER = "__RUNNING__"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        /** 为成功调用 open_site_search / open_url 生成简短自然语言指引，防止停在工具条毫无下文 */
+        internal fun buildOpenedPageGuide(
+            fnName: String,
+            fnArgsJson: String,
+            resultJson: String,
+            isEn: Boolean = false,
+        ): String? {
+            if (fnName != "open_site_search" && fnName != "open_url") return null
+            val resObj = runCatching { JSONObject(resultJson) }.getOrNull() ?: return null
+            if (!resObj.optBoolean("ok", false)) return null
+            val argsObj = runCatching { JSONObject(fnArgsJson) }.getOrNull()
+            return if (fnName == "open_site_search") {
+                val site = resObj.optString("site").ifBlank { argsObj?.optString("site").orEmpty() }
+                val keyword = argsObj?.optString("keyword").orEmpty().trim()
+                val siteLabel = when (site.lowercase()) {
+                    "bilibili" -> if (isEn) "Bilibili" else "B 站"
+                    "douyin" -> if (isEn) "Douyin" else "抖音"
+                    "youtube" -> "YouTube"
+                    "xiaohongshu" -> if (isEn) "Xiaohongshu" else "小红书"
+                    "baidu" -> if (isEn) "Baidu" else "百度"
+                    "google" -> "Google"
+                    else -> if (isEn) "Bing" else "必应"
+                }
+                if (isEn) {
+                    "Opened the $siteLabel search page for \"$keyword\" in the built-in browser. Tap into the creator or video you want, then tap the save icon or ask me to inspect the current page."
+                } else {
+                    "已为你打开 $siteLabel「$keyword」搜索页，点进目标主页或视频后，再点右上角保存图标或叫我识别当前页即可。"
+                }
+            } else {
+                if (isEn) {
+                    "Opened the page in the built-in browser. Once it loads, tap the save icon in the top-right or ask me to inspect the current page."
+                } else {
+                    "已在内置浏览器为你打开该页面，加载完成后点右上角保存图标或叫我识别当前页即可。"
+                }
+            }
+        }
 
         fun normalizeCompletionsUrl(baseUrl: String): String {
             val trimmed = baseUrl.trim().trimEnd('/')

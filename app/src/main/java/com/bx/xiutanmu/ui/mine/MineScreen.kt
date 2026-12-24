@@ -7,6 +7,8 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,7 +51,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +71,7 @@ import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.diagnostics.DiagnosticsLog
 import com.bx.xiutanmu.core.diagnostics.DiagnosticsReport
+import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.core.download.DownloadRequest
 import com.bx.xiutanmu.core.download.DownloadStatus
 import com.bx.xiutanmu.core.download.LibraryIndexJson
@@ -75,6 +80,7 @@ import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import com.bx.xiutanmu.core.resolver.AuthorWorkItem
 import com.bx.xiutanmu.core.resolver.ResolvedLink
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
+import com.bx.xiutanmu.core.settings.AppLanguage
 import com.bx.xiutanmu.core.settings.NasProtocol
 import com.bx.xiutanmu.core.settings.SearchEngine
 import com.bx.xiutanmu.core.settings.ThemeMode
@@ -84,6 +90,8 @@ import com.bx.xiutanmu.ui.common.BatchWorksDialog
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.SheetAction
+import com.bx.xiutanmu.ui.common.SiftkeepHaptics
+import com.bx.xiutanmu.ui.common.XiuBottomSheet
 import com.bx.xiutanmu.ui.common.XiuDialog
 import com.bx.xiutanmu.ui.common.XiuTextField
 import com.bx.xiutanmu.ui.common.toast
@@ -118,6 +126,7 @@ fun MineScreen(
 ) {
     val p = Xiu.palette
     val context = LocalContext.current
+    val view = LocalView.current
     val clipboard = LocalClipboardManager.current
 
     val records by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -252,45 +261,57 @@ fun MineScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item {
-                Text("我的", color = p.ink, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
+                Text(
+                    stringResource(R.string.mine_title),
+                    color = p.ink,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.4).sp,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
             }
             item {
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .xiuSurface(p, RoundedCornerShape(22.dp), elevation = 4.dp)
+                        .xiuSurface(p, RoundedCornerShape(20.dp), elevation = 4.dp)
                         .padding(vertical = 18.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                 ) {
-                    StatCell("${saved.size}", "已存") {}
-                    StatCell("${favorites.size}", "收藏", onJumpLibraryFavorites)
-                    StatCell("${history.size}", "历史") { showHistory = true }
+                    StatCell("${saved.size}", stringResource(R.string.mine_stat_saved)) {}
+                    StatCell("${favorites.size}", stringResource(R.string.mine_stat_favorites), onJumpLibraryFavorites)
+                    StatCell("${history.size}", stringResource(R.string.mine_stat_history)) { showHistory = true }
                 }
             }
             item {
+                val themeLabel = when (themeMode) {
+                    ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+                    ThemeMode.PAPER -> stringResource(R.string.theme_chalk)
+                    ThemeMode.DARKROOM -> stringResource(R.string.theme_obsidian)
+                }
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .xiuSurface(p, RoundedCornerShape(22.dp), elevation = 4.dp)
+                        .xiuSurface(p, RoundedCornerShape(20.dp), elevation = 4.dp)
                         .padding(horizontal = 18.dp, vertical = 6.dp),
                 ) {
-                    MineRow("观看历史", "${history.size}") { showHistory = true }
+                    MineRow(stringResource(R.string.mine_history), "${history.size}") { showHistory = true }
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow("我的收藏", "${favorites.size}", onJumpLibraryFavorites)
+                    MineRow(stringResource(R.string.mine_favorites), "${favorites.size}", onJumpLibraryFavorites)
                     if (BuildConfig.IS_FULL) {
                         HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                        MineRow("作者主页批量拉取", "Full") { showAuthorBatch = true }
+                        MineRow(stringResource(R.string.mine_author_batch), "Full") { showAuthorBatch = true }
                     }
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow("AI 指令", if (aiEnabled) "已启用" else "可选") { showAiAssistant = true }
+                    MineRow(stringResource(R.string.mine_ai_command), if (aiEnabled) "ON" else "") { showAiAssistant = true }
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow("书签 JSON 导入导出", "") { showBookmarkSheet = true }
+                    MineRow(stringResource(R.string.mine_bookmarks_json), "") { showBookmarkSheet = true }
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow("意见反馈", "脱敏诊断") { openFeedback() }
+                    MineRow(stringResource(R.string.mine_feedback), "") { openFeedback() }
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow("设置", themeMode.label) { showSettings = true }
+                    MineRow(stringResource(R.string.mine_settings), themeLabel) { showSettings = true }
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow("关于与开源声明", BuildConfig.VERSION_NAME) { showAbout = true }
+                    MineRow(stringResource(R.string.mine_about), BuildConfig.VERSION_NAME) { showAbout = true }
                 }
             }
         }
@@ -320,8 +341,8 @@ fun MineScreen(
                         showSettings = false
                     }
                     Spacer(Modifier.width(8.dp))
-                    Text("设置", color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    PillButton("完成", filled = true) {
+                    Text(stringResource(R.string.settings_title), color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    PillButton(stringResource(R.string.settings_done), filled = true) {
                         container.appScope.launch { container.settings.setNamingRule(namingInput) }
                         showSettings = false
                     }
@@ -336,24 +357,69 @@ fun MineScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     // 1. 外观与浏览
-                    SettingsCard("1. 外观与浏览") {
-                        Row(Modifier.fillMaxWidth().xiuSurface(p, CircleShape, elevation = 1.dp).padding(3.dp)) {
+                    SettingsCard(stringResource(R.string.settings_group_appearance)) {
+                        Row(Modifier.fillMaxWidth().clip(CircleShape).background(p.surfaceMuted).padding(3.dp)) {
                             ThemeMode.entries.forEach { m ->
                                 val active = m == themeMode
+                                val label = when (m) {
+                                    ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+                                    ThemeMode.PAPER -> stringResource(R.string.theme_chalk)
+                                    ThemeMode.DARKROOM -> stringResource(R.string.theme_obsidian)
+                                }
                                 Box(
                                     Modifier
                                         .weight(1f)
                                         .height(32.dp)
                                         .clip(CircleShape)
-                                        .background(if (active) p.ink else p.surface)
-                                        .clickable { container.appScope.launch { container.settings.setThemeMode(m) } },
+                                        .background(if (active) p.ink else p.surfaceMuted)
+                                        .clickable {
+                                            SiftkeepHaptics.tick(view)
+                                            container.appScope.launch { container.settings.setThemeMode(m) }
+                                        },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(m.label, color = if (active) p.onInk else p.inkSecondary, fontSize = 12.sp)
+                                    Text(label, color = if (active) p.onInk else p.inkSecondary, fontSize = 12.sp, maxLines = 1, softWrap = false)
                                 }
                             }
                         }
-                        Spacer(Modifier.height(6.dp))
+                        // 语言单行切换胶囊：跟随系统 / 中文 / English（同步系统应用语言）
+                        val currentLocaleTag = remember(showSettings) {
+                            AppCompatDelegate.getApplicationLocales().toLanguageTags()
+                        }
+                        val activeLang = when {
+                            currentLocaleTag.startsWith("zh", ignoreCase = true) -> AppLanguage.ZH_CN
+                            currentLocaleTag.startsWith("en", ignoreCase = true) -> AppLanguage.EN
+                            else -> AppLanguage.SYSTEM
+                        }
+                        Row(Modifier.fillMaxWidth().clip(CircleShape).background(p.surfaceMuted).padding(3.dp)) {
+                            listOf(
+                                AppLanguage.SYSTEM to R.string.lang_system,
+                                AppLanguage.ZH_CN to R.string.lang_zh,
+                                AppLanguage.EN to R.string.lang_en,
+                            ).forEach { (lang, resId) ->
+                                val active = lang == activeLang
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                        .clip(CircleShape)
+                                        .background(if (active) p.ink else p.surfaceMuted)
+                                        .clickable {
+                                            SiftkeepHaptics.tick(view)
+                                            val locales = if (lang.tag.isEmpty()) {
+                                                LocaleListCompat.getEmptyLocaleList()
+                                            } else {
+                                                LocaleListCompat.forLanguageTags(lang.tag)
+                                            }
+                                            AppCompatDelegate.setApplicationLocales(locales)
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(stringResource(resId), color = if (active) p.onInk else p.inkSecondary, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
                         // 4 个搜索引擎压回单行紧凑排列，绝不掉第二行
                         Row(
                             Modifier.fillMaxWidth(),
@@ -378,10 +444,11 @@ fun MineScreen(
                     }
 
                     // 2. 隐私与拦截
-                    SettingsCard("2. 隐私与拦截") {
+                    SettingsCard(stringResource(R.string.settings_group_privacy)) {
                         SettingSwitch("拦截提示静音", "外跳/弹窗仅闪烁盾牌角标", silentNotice) { v ->
                             container.appScope.launch { container.settings.setSilentInterceptNotice(v) }
                         }
+                        Text(stringResource(R.string.ownership_line_3), color = p.inkMuted, fontSize = 11.sp, lineHeight = 16.sp)
                         Text("内置离线规则默认生效，以下为可选高级项：", color = p.inkSecondary, fontSize = 11.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PillButton("黑白域名管理") { showDomainManager = true }
@@ -406,8 +473,8 @@ fun MineScreen(
                         }
                     }
 
-                    // 3. 下载与嗅探
-                    SettingsCard("3. 下载与嗅探") {
+                    // 3. 下载与存储
+                    SettingsCard(stringResource(R.string.settings_group_download)) {
                         SettingSwitch("仅 Wi-Fi 下载", "移动网络下暂停自动拉流", wifiOnlyDl) { v ->
                             container.appScope.launch { container.settings.setWifiOnlyDownload(v) }
                         }
@@ -451,7 +518,7 @@ fun MineScreen(
                     }
 
                     // 4. 库与播放
-                    SettingsCard("4. 库与播放") {
+                    SettingsCard(stringResource(R.string.settings_group_library)) {
                         SettingSwitch("生物识别 / 锁屏保护「库」", "默认关闭，进入「库」需系统验证", libLock) { v ->
                             container.appScope.launch { container.settings.setLibraryBiometricLock(v) }
                         }
@@ -482,11 +549,12 @@ fun MineScreen(
                                 importLibraryIndex.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
                             }
                         }
-                        Text("原生播放器支持记住进度、PiP 小窗、熄屏纯音频续播与睡眠定时。", color = p.inkSecondary, fontSize = 11.sp)
+                        Text(stringResource(R.string.ownership_line_1), color = p.inkMuted, fontSize = 11.sp, lineHeight = 16.sp)
+                        Text(stringResource(R.string.ownership_line_2), color = p.inkMuted, fontSize = 11.sp, lineHeight = 16.sp)
                     }
 
                     // 5. NAS 与远程推送（默认折叠）
-                    SettingsCard("5. NAS 与远程推送") {
+                    SettingsCard(stringResource(R.string.settings_group_nas)) {
                         Row(
                             Modifier.fillMaxWidth().clickable { nasExpanded = !nasExpanded }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -534,7 +602,7 @@ fun MineScreen(
                     }
 
                     // 6. AI 助手（BYOK + Function Calling，默认关闭）
-                    SettingsCard("6. AI 助手（可选）") {
+                    SettingsCard(stringResource(R.string.settings_group_ai)) {
                         var aiUrlInput by remember(aiBaseUrl) { mutableStateOf(aiBaseUrl) }
                         var aiModelInput by remember(aiModel) { mutableStateOf(aiModel) }
                         var aiKeyInput by remember { mutableStateOf("") }
@@ -706,9 +774,8 @@ fun MineScreen(
                     statusHint = "通道 A（yt-dlp）已拉取 ${works.size} 条公开作品"
                     showBatchList = true
                 } else {
-                    val codeStr = resolved.httpCode?.let { "HTTP $it" } ?: (resolved.error ?: "网络异常")
-                    val errDetail = res.exceptionOrNull()?.message?.take(220) ?: "无可用条目"
-                    statusHint = "跳转后：${normalized.take(72)}（$codeStr）\n原因：$errDetail\n可点「在浏览中打开」登录后用通道 B 提取"
+                    val userErr = ErrorFormatter.toUserMessage(res.exceptionOrNull()?.message ?: resolved.error)
+                    statusHint = "$userErr\n可点「在浏览中打开」登录后用通道 B 提取"
                 }
                 fetching = false
             }
@@ -764,11 +831,11 @@ fun MineScreen(
                 },
             )
         } else {
-            XiuDialog(onDismiss = { showAuthorBatch = false }, title = "作者主页批量拉取") {
+            XiuBottomSheet(onDismiss = { showAuthorBatch = false }, title = stringResource(R.string.mine_author_batch)) {
                 XiuTextField(authorUrl, { authorUrl = it }, "粘贴主页 / 播放列表 / 短链")
                 if (statusHint.isNotEmpty()) {
-                    Text(statusHint, color = p.inkSecondary, fontSize = 11.sp, lineHeight = 16.sp)
-                    Spacer(Modifier.height(6.dp))
+                    Text(statusHint, color = p.inkSecondary, fontSize = 12.sp, lineHeight = 18.sp)
+                    Spacer(Modifier.height(8.dp))
                 }
                 FlowRow(
                     Modifier.fillMaxWidth(),
@@ -776,7 +843,7 @@ fun MineScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     PillButton(if (fetching) "拉取中…" else "拉取第一页", filled = true, enabled = !fetching) { fetchBatch(false) }
-                    PillButton("在浏览中打开", filled = true) {
+                    PillButton("在浏览中打开", outlined = true) {
                         val raw = AuthorFeedFetcher.cleanSharedUrl(authorUrl)
                             ?: resolvedUrl.takeIf { it.startsWith("http") }
                         if (raw == null) {
@@ -790,16 +857,16 @@ fun MineScreen(
                         PillButton("查看列表 (${works.size})") { showBatchList = true }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    PillButton("关闭") { showAuthorBatch = false }
+                    PillButton(stringResource(R.string.action_close), textOnly = true) { showAuthorBatch = false }
                 }
             }
         }
     }
 
     if (showHistory) {
-        XiuDialog(onDismiss = { showHistory = false }, title = "观看历史 (${history.size})") {
+        XiuBottomSheet(onDismiss = { showHistory = false }, title = "${stringResource(R.string.mine_history)} (${history.size})") {
             if (history.isEmpty()) {
                 Text("暂无观看记录", color = p.inkSecondary, fontSize = 13.sp)
             } else {
@@ -812,12 +879,12 @@ fun MineScreen(
                     }
                 }
             }
-            SheetAction("关闭", secondary = true) { showHistory = false }
+            SheetAction(stringResource(R.string.action_close), secondary = true) { showHistory = false }
         }
     }
 
     if (showBookmarkSheet) {
-        XiuDialog(onDismiss = { showBookmarkSheet = false }, title = "书签数据") {
+        XiuBottomSheet(onDismiss = { showBookmarkSheet = false }, title = stringResource(R.string.mine_bookmarks_json)) {
             SheetAction("导出书签 JSON") {
                 showBookmarkSheet = false
                 val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
@@ -827,8 +894,8 @@ fun MineScreen(
                 showBookmarkSheet = false
                 importBookmarks.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
             }
-            Text("导入前自动备份，默认合并去重", color = p.inkSecondary, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp))
-            SheetAction("取消", secondary = true) { showBookmarkSheet = false }
+            Text("导入前自动备份，默认合并去重", color = p.inkMuted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+            SheetAction(stringResource(R.string.action_cancel), secondary = true) { showBookmarkSheet = false }
         }
     }
 
@@ -900,16 +967,23 @@ fun MineScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            AboutInfoRow("开源协议", if (BuildConfig.IS_FULL) "GPL-3.0" else "Apache-2.0")
+            AboutInfoRow(stringResource(R.string.about_license), if (BuildConfig.IS_FULL) "GPL-3.0" else "Apache-2.0")
             HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-            AboutInfoRow("内置引擎", if (BuildConfig.IS_FULL) "yt-dlp · ffmpeg" else "系统原生 MediaCodec")
+            AboutInfoRow(stringResource(R.string.about_engine), if (BuildConfig.IS_FULL) "yt-dlp · ffmpeg" else "MediaCodec")
             HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-            AboutInfoRow("构建说明", "独立实现")
+            AboutInfoRow(stringResource(R.string.about_build), stringResource(R.string.about_build_value))
             HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-            AboutInfoRow("隐私承诺", "零统计 · 零广告 · 不信用户 CA · 不绕过 DRM")
+            AboutInfoRow(stringResource(R.string.about_privacy), stringResource(R.string.about_privacy_value))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "${stringResource(R.string.ownership_line_1)}\n${stringResource(R.string.ownership_line_2)}",
+                color = p.inkMuted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+            )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                PillButton("关闭", filled = true) { showAbout = false }
+                PillButton(stringResource(R.string.action_close), filled = true) { showAbout = false }
             }
         }
     }
@@ -988,12 +1062,19 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     val p = Xiu.palette
+    val view = LocalView.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, color = p.ink, fontSize = 13.sp)
             Text(subtitle, color = p.inkSecondary, fontSize = 11.sp)
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        Switch(
+            checked = checked,
+            onCheckedChange = {
+                SiftkeepHaptics.tick(view)
+                onCheckedChange(it)
+            },
+        )
     }
 }
 

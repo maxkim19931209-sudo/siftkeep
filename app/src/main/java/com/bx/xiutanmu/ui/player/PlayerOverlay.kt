@@ -8,8 +8,10 @@ import android.util.Rational
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -32,17 +34,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,14 +58,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.audio.NativePlayerController
+import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.SheetAction
-import com.bx.xiutanmu.ui.common.XiuDialog
+import com.bx.xiutanmu.ui.common.SiftkeepHaptics
+import com.bx.xiutanmu.ui.common.XiuBottomSheet
 import com.bx.xiutanmu.ui.common.XiuTextField
 import com.bx.xiutanmu.ui.common.formatDuration
 import com.bx.xiutanmu.ui.components.XiuIcon
+import com.bx.xiutanmu.ui.theme.XiuRadius
 
 private val SPEEDS = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 private val SLEEP_PRESETS = listOf(10, 15, 30, 45, 60, 90)
@@ -81,22 +89,33 @@ fun PlayerOverlay(
     val state by player.state.collectAsStateWithLifecycle()
     val item = state.activeItem ?: return
     val context = LocalContext.current
+    val view = LocalView.current
     val isAudio = item.mimeType.startsWith("audio/") || item.kind == "AUDIO"
     var showSleepDialog by remember { mutableStateOf(false) }
     var coverBitmap by remember(item.id, state.coverUrl) { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(item.id, item.contentUri, state.coverUrl) {
-        if (isAudio) {
-            coverBitmap = container.thumbnails.loadCover(item.id, item.contentUri, state.coverUrl)
+        coverBitmap = if (isAudio) {
+            container.thumbnails.loadCover(item.id, item.contentUri, state.coverUrl)
+        } else {
+            item.contentUri?.let { container.thumbnails.load(item.id, it, false) }
         }
     }
+
+    // 提取封面主色并压低饱和度做极低浓度光晕（零额外 Palette 依赖）
+    val ambientGlow = remember(coverBitmap) { extractMutedAmbientColor(coverBitmap) }
 
     BackHandler(enabled = !inPip) { onClose() }
 
     Column(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF111110))
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(ambientGlow, Color(0xFF0A0B0E)),
+                    radius = 960f,
+                ),
+            )
             .then(if (inPip) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()),
     ) {
         // 顶栏（PiP 模式下彻底隐藏）
@@ -134,32 +153,46 @@ fun PlayerOverlay(
             }
         }
 
-        // 画面区：按视频真实 aspectRatio 居中留黑边等比渲染
+        // 画面区：按视频真实 aspectRatio 居中留黑边等比渲染；纯音频为居中封面唱片卡片
         BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth().background(Color.Black),
+            Modifier.weight(1f).fillMaxWidth().background(if (isAudio) Color.Transparent else Color.Black),
             contentAlignment = Alignment.Center,
         ) {
             if (isAudio) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val bmp = coverBitmap
-                    if (bmp != null) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(168.dp).clip(RoundedCornerShape(24.dp)),
-                        )
-                    } else {
-                        Box(
-                            Modifier.size(112.dp).background(Color(0xFF1C1C1B), RoundedCornerShape(28.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            XiuIcon(R.drawable.ic_audio, size = 44.dp, tint = Color(0xFFEDEDEB))
+                    Box(
+                        Modifier
+                            .size(196.dp)
+                            .clip(RoundedCornerShape(XiuRadius.Card))
+                            .background(Color(0xFF131519))
+                            .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(XiuRadius.Card)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (bmp != null) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = item.fileName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Box(
+                                Modifier.size(116.dp).border(1.dp, Color(0x22FFFFFF), CircleShape),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    Modifier.size(72.dp).border(1.dp, Color(0x22FFFFFF), CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    XiuIcon(R.drawable.ic_audio, size = 34.dp, tint = Color(0xFFF4F3EF), contentDescription = null)
+                                }
+                            }
                         }
                     }
                     if (!inPip) {
-                        Spacer(Modifier.height(14.dp))
-                        Text("支持熄屏纯音频继续播放", color = Color(0xFF8E8D89), fontSize = 12.sp)
+                        Spacer(Modifier.height(16.dp))
+                        Text("支持熄屏纯音频继续播放", color = Color(0xFF9A9DA4), fontSize = 12.sp)
                     }
                 }
             } else {
@@ -191,26 +224,28 @@ fun PlayerOverlay(
             if (!inPip) {
                 state.error?.let { err ->
                     Text(
-                        err,
-                        color = Color(0xFFEDEDEB),
+                        ErrorFormatter.toUserMessage(err),
+                        color = Color(0xFFF4F3EF),
                         fontSize = 13.sp,
                         modifier = Modifier
                             .padding(24.dp)
-                            .background(Color(0xDD1C1C1B), RoundedCornerShape(14.dp))
+                            .background(Color(0xDD131519), RoundedCornerShape(XiuRadius.Control))
                             .padding(14.dp),
                     )
                 }
             }
         }
 
-        // 控制区（PiP 模式下彻底隐藏）
+        // 控制区（PiP 模式下彻底隐藏，高频控制全置下半屏拇指区）
         if (!inPip) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
                 val dur = state.durationMs.coerceAtLeast(1L)
                 val fraction = (state.positionMs.toFloat() / dur).coerceIn(0f, 1f)
-                // 极简细进度条（2.5dp 轨道 + 10dp 滑点）
+                // 极简细进度条：拖动时微膨起 + 经过整分钟刻度触发轻触感
                 ThinSeekBar(
                     fraction = fraction,
+                    durationMs = dur,
+                    onMinuteTick = { SiftkeepHaptics.tick(view) },
                     onSeek = { f -> player.seekTo((f * dur).toLong()) },
                 )
                 Spacer(Modifier.height(4.dp))
@@ -250,18 +285,18 @@ fun PlayerOverlay(
 
     if (showSleepDialog && !inPip) {
         var customMin by remember { mutableStateOf("") }
-        XiuDialog(onDismiss = { showSleepDialog = false }, title = "睡眠定时") {
+        XiuBottomSheet(onDismiss = { showSleepDialog = false }, title = "睡眠定时") {
             SheetAction("关闭定时") { player.setSleepTimer(0); showSleepDialog = false }
             SheetAction("播完当前条自动停") { player.setSleepAfterCurrent(); showSleepDialog = false }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SLEEP_PRESETS.take(3).forEach { m ->
-                    PillButton("${m}分") { player.setSleepTimer(m); showSleepDialog = false }
+                    PillButton("${m}分") { SiftkeepHaptics.tick(view); player.setSleepTimer(m); showSleepDialog = false }
                 }
             }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SLEEP_PRESETS.drop(3).forEach { m ->
-                    PillButton("${m}分") { player.setSleepTimer(m); showSleepDialog = false }
+                    PillButton("${m}分") { SiftkeepHaptics.tick(view); player.setSleepTimer(m); showSleepDialog = false }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -271,6 +306,7 @@ fun PlayerOverlay(
                 }
                 PillButton("确定", filled = true) {
                     val m = customMin.toIntOrNull()?.coerceIn(1, 600) ?: return@PillButton
+                    SiftkeepHaptics.confirm(view)
                     player.setSleepTimer(m)
                     showSleepDialog = false
                 }
@@ -280,37 +316,97 @@ fun PlayerOverlay(
 }
 
 @Composable
-private fun ThinSeekBar(fraction: Float, onSeek: (Float) -> Unit) {
+private fun ThinSeekBar(
+    fraction: Float,
+    durationMs: Long,
+    onMinuteTick: () -> Unit,
+    onSeek: (Float) -> Unit,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var lastMinuteMark by remember { mutableIntStateOf(-1) }
+    val trackHeight by animateDpAsState(if (dragging) 5.dp else 2.5.dp, label = "trackH")
+    val thumbSize by animateDpAsState(if (dragging) 14.dp else 10.dp, label = "thumbSz")
+
     BoxWithConstraints(
         Modifier
             .fillMaxWidth()
-            .height(22.dp)
-            .pointerInput(Unit) {
+            .height(26.dp)
+            .pointerInput(durationMs) {
                 detectTapGestures { offset ->
-                    if (size.width > 0) onSeek((offset.x / size.width).coerceIn(0f, 1f))
+                    if (size.width > 0) {
+                        val f = (offset.x / size.width).coerceIn(0f, 1f)
+                        onMinuteTick()
+                        onSeek(f)
+                    }
                 }
             }
-            .pointerInput(Unit) {
-                detectHorizontalDragGestures { change, _ ->
+            .pointerInput(durationMs) {
+                detectHorizontalDragGestures(
+                    onDragStart = { dragging = true; lastMinuteMark = -1 },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
+                ) { change, _ ->
                     change.consume()
-                    if (size.width > 0) onSeek((change.position.x / size.width).coerceIn(0f, 1f))
+                    if (size.width > 0) {
+                        val f = (change.position.x / size.width).coerceIn(0f, 1f)
+                        val curMin = ((f * durationMs) / 60_000L).toInt()
+                        if (lastMinuteMark >= 0 && curMin != lastMinuteMark) {
+                            onMinuteTick()
+                        }
+                        lastMinuteMark = curMin
+                        onSeek(f)
+                    }
                 }
             },
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
-            Modifier.fillMaxWidth().height(2.5.dp).background(Color(0x33EDEDEB), CircleShape),
+            Modifier.fillMaxWidth().height(trackHeight).background(Color(0x33F4F3EF), CircleShape),
         )
         Box(
-            Modifier.fillMaxWidth(fraction).height(2.5.dp).background(Color(0xFFEDEDEB), CircleShape),
+            Modifier.fillMaxWidth(fraction).height(trackHeight).background(Color(0xFFF4F3EF), CircleShape),
         )
         Box(
             Modifier
-                .padding(start = (maxWidth - 10.dp) * fraction)
-                .size(10.dp)
-                .background(Color(0xFFEDEDEB), CircleShape),
+                .padding(start = ((maxWidth - thumbSize) * fraction).coerceAtLeast(0.dp))
+                .size(thumbSize)
+                .background(Color(0xFFF4F3EF), CircleShape),
         )
     }
+}
+
+/** 轻量像素采样提取封面主色，压低饱和度并降至 22% 浓度做柔光背景（零第三方依赖） */
+private fun extractMutedAmbientColor(bmp: Bitmap?): Color {
+    if (bmp == null || bmp.width <= 0 || bmp.height <= 0) return Color(0xFF171A21)
+    var rSum = 0L
+    var gSum = 0L
+    var bSum = 0L
+    var count = 0
+    val stepX = (bmp.width / 8).coerceAtLeast(1)
+    val stepY = (bmp.height / 8).coerceAtLeast(1)
+    var y = 0
+    while (y < bmp.height) {
+        var x = 0
+        while (x < bmp.width) {
+            val px = bmp.getPixel(x, y)
+            rSum += (px shr 16) and 0xFF
+            gSum += (px shr 8) and 0xFF
+            bSum += px and 0xFF
+            count++
+            x += stepX
+        }
+        y += stepY
+    }
+    if (count == 0) return Color(0xFF171A21)
+    val r = (rSum / count) / 255f
+    val g = (gSum / count) / 255f
+    val b = (bSum / count) / 255f
+    val luma = 0.299f * r + 0.587f * g + 0.114f * b
+    // 压低饱和度到 25%，再与曜黑底混合成极克制微光
+    val mr = (luma + (r - luma) * 0.25f) * 0.26f + 0.04f
+    val mg = (luma + (g - luma) * 0.25f) * 0.26f + 0.045f
+    val mb = (luma + (b - luma) * 0.25f) * 0.26f + 0.055f
+    return Color(mr.coerceIn(0f, 1f), mg.coerceIn(0f, 1f), mb.coerceIn(0f, 1f), 1f)
 }
 
 /** 按 Android 系统 PiP 宽高比限制 clamp 在 [1/2.39, 2.39] */

@@ -49,8 +49,8 @@ android {
         versionName = versionProps.getProperty("VERSION_NAME")
         val feedbackEmail = versionProps.getProperty("FEEDBACK_EMAIL", "feedback@xiutanmu.example")
         buildConfigField("String", "FEEDBACK_EMAIL", "\"$feedbackEmail\"")
-        // 仅保留中文与英文资源，削减 AndroidX 带入的多语言字符串体积
-        resourceConfigurations += listOf("zh", "en")
+        // 仅保留英文与简体中文资源，削减 AndroidX 带入的多语言字符串体积
+        resourceConfigurations += listOf("en", "zh", "zh-rCN")
     }
 
     flavorDimensions += listOf("tier", "channel")
@@ -154,6 +154,7 @@ ksp {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

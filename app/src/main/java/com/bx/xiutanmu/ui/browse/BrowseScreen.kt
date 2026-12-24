@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -45,11 +47,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -74,6 +79,8 @@ import com.bx.xiutanmu.ui.common.BatchWorksDialog
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.SheetAction
+import com.bx.xiutanmu.ui.common.SiftkeepHaptics
+import com.bx.xiutanmu.ui.common.XiuBottomSheet
 import com.bx.xiutanmu.ui.common.XiuDialog
 import com.bx.xiutanmu.ui.common.XiuTextField
 import com.bx.xiutanmu.ui.common.hostOf
@@ -249,9 +256,15 @@ private fun HomePane(
     ) {
         Spacer(Modifier.height(22.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            XiuIcon(R.drawable.ic_aperture, size = 34.dp, contentDescription = null)
+            XiuIcon(R.drawable.ic_aperture, size = 32.dp, contentDescription = null)
             Spacer(Modifier.width(10.dp))
-            Text(if (browserState.incognito) "Siftkeep · 无痕" else "Siftkeep", color = p.ink, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text(
+                if (browserState.incognito) stringResource(R.string.browse_incognito_title) else stringResource(R.string.app_name),
+                color = p.ink,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.4).sp,
+            )
             Spacer(Modifier.weight(1f))
             ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
             ShieldButton(container.adBlocker)
@@ -302,13 +315,51 @@ private fun HomePane(
             onReorder = { list, movedId -> container.appScope.launch { container.bookmarks.reorder(list, movedId) } },
         )
         if (bookmarks.isEmpty()) {
-            Text(
-                "点「添加」把常用网站放到首页。长按书签可拖动排序，或置顶、改名、删除；在「我的」中可导入导出 JSON。",
-                color = p.inkSecondary,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp),
-            )
+            val view = LocalView.current
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp, start = 8.dp, end = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    Modifier
+                        .size(48.dp)
+                        .border(1.dp, p.hairline, RoundedCornerShape(16.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    XiuIcon(R.drawable.ic_aperture, size = 22.dp, tint = p.inkMuted, contentDescription = null)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.browse_empty_tagline),
+                    color = p.ink,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    stringResource(R.string.browse_empty_hint),
+                    color = p.inkSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PillButton(stringResource(R.string.browse_paste_link), filled = true) {
+                        SiftkeepHaptics.tick(view)
+                        val clip = clipboard.getText()?.text
+                        val target = LinkResolver.resolveInput(clip.orEmpty())
+                        if (target != null) onOpen(target) else context.toast("剪贴板中没有可识别的链接")
+                    }
+                    PillButton(stringResource(R.string.browse_try_sample), textOnly = true) {
+                        SiftkeepHaptics.tick(view)
+                        onOpen("https://m.bilibili.com/")
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(bottomReserve))
     }
@@ -486,15 +537,15 @@ private fun WebPane(
     }
 
     if (showAddressDialog) {
-        XiuDialog(onDismiss = { showAddressDialog = false }, title = "地址") {
-            XiuTextField(text, { text = it }, "输入网址或搜索词", KeyboardType.Uri)
+        XiuBottomSheet(onDismiss = { showAddressDialog = false }, title = stringResource(R.string.browse_address_sheet_title)) {
+            XiuTextField(text, { text = it }, stringResource(R.string.browse_address_placeholder), KeyboardType.Uri)
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("回首页") {
+                PillButton(stringResource(R.string.browse_home), textOnly = true) {
                     showAddressDialog = false
                     controller.close()
                 }
-                PillButton("粘贴并前往") {
+                PillButton(stringResource(R.string.browse_paste_go)) {
                     val clip = clipboard.getText()?.text
                     val target = LinkResolver.resolveInput(clip.orEmpty())
                     if (target == null) {
@@ -505,7 +556,7 @@ private fun WebPane(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                PillButton("前往", filled = true) {
+                PillButton(stringResource(R.string.browse_go), filled = true) {
                     LinkResolver.resolveInput(text)?.let {
                         showAddressDialog = false
                         controller.load(it)
@@ -518,15 +569,15 @@ private fun WebPane(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                PillButton("标签 (${state.tabCount})") {
+                PillButton(stringResource(R.string.browse_tabs, state.tabCount), outlined = true) {
                     showAddressDialog = false
                     showTabsDialog = true
                 }
-                PillButton("页内查找") {
+                PillButton(stringResource(R.string.browse_find_in_page), outlined = true) {
                     showAddressDialog = false
                     controller.setFindActive(true)
                 }
-                PillButton("提取当前页作品") {
+                PillButton(stringResource(R.string.browse_extract_works), outlined = true) {
                     showAddressDialog = false
                     controller.extractVisibleWorks { list ->
                         if (list.isEmpty()) context.toast("当前页未找到可见作品链接")
@@ -534,7 +585,7 @@ private fun WebPane(
                     }
                 }
                 if (currentHost != null) {
-                    PillButton("清Cookie") {
+                    PillButton(stringResource(R.string.browse_clear_cookies), outlined = true) {
                         val ok = controller.clearCookiesForHost(currentHost)
                         showAddressDialog = false
                         context.toast(if (ok) "已清除 $currentHost 的 Cookie" else "本站暂无 Cookie")
@@ -545,7 +596,7 @@ private fun WebPane(
     }
 
     if (showTabsDialog) {
-        XiuDialog(onDismiss = { showTabsDialog = false }, title = "标签页 (${tabs.size})") {
+        XiuBottomSheet(onDismiss = { showTabsDialog = false }, title = stringResource(R.string.browse_tabs, tabs.size)) {
             tabs.forEach { t ->
                 val mark = if (t.id == activeTabId) "● " else ""
                 val inc = if (t.incognito) "[无痕] " else ""

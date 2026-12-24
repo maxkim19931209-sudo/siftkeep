@@ -47,13 +47,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -62,11 +66,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.database.DownloadEntity
+import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.core.download.DownloadStatus
 import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.SheetAction
+import com.bx.xiutanmu.ui.common.SiftkeepHaptics
+import com.bx.xiutanmu.ui.common.XiuBottomSheet
 import com.bx.xiutanmu.ui.common.XiuDialog
 import com.bx.xiutanmu.ui.common.XiuTextField
 import com.bx.xiutanmu.ui.common.formatBytes
@@ -76,16 +83,17 @@ import com.bx.xiutanmu.ui.common.toast
 import com.bx.xiutanmu.ui.common.toastOnMain
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
+import com.bx.xiutanmu.ui.theme.XiuRadius
 import com.bx.xiutanmu.ui.theme.xiuSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class LibraryFilter(val label: String) {
-    ALL("全部"),
-    VIDEO("视频"),
-    AUDIO("音频"),
-    FAVORITE("收藏"),
+enum class LibraryFilter(val labelRes: Int) {
+    ALL(R.string.library_filter_all),
+    VIDEO(R.string.library_filter_video),
+    AUDIO(R.string.library_filter_audio),
+    FAVORITE(R.string.library_filter_fav),
 }
 
 enum class LibrarySort(val label: String) {
@@ -110,6 +118,7 @@ fun LibraryScreen(
 ) {
     val p = Xiu.palette
     val context = LocalContext.current
+    val view = LocalView.current
     val uiScope = rememberCoroutineScope()
     val storageGate = rememberStorageGate()
 
@@ -138,10 +147,12 @@ fun LibraryScreen(
 
     val authLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
+            SiftkeepHaptics.confirm(view)
             unlocked = true
             authError = null
         } else {
-            // 严格 fail-closed：取消或失败绝不解锁
+            // 严格 fail-closed：取消或失败绝不解锁，并给轻拒绝触感
+            SiftkeepHaptics.reject(view)
             unlocked = false
             authError = "验证未通过或已取消，无法访问「库」"
         }
@@ -169,13 +180,15 @@ fun LibraryScreen(
                         return@PillButton
                     }
                     @Suppress("DEPRECATION")
-                    val intent = km.createConfirmDeviceCredentialIntent("解锁嗅探目「库」", "验证身份以查看已存媒体")
+                    val intent = km.createConfirmDeviceCredentialIntent("解锁 Siftkeep「库」", "验证身份以查看已存媒体")
                     if (intent == null) {
+                        SiftkeepHaptics.reject(view)
                         authError = "系统未提供锁屏验证界面，已保持锁定"
                         return@PillButton
                     }
                     runCatching { authLauncher.launch(intent) }.onFailure {
-                        authError = "拉起系统验证失败（${it.javaClass.simpleName}），已保持锁定"
+                        SiftkeepHaptics.reject(view)
+                        authError = "拉起系统验证失败，已保持锁定"
                     }
                 }
             }
@@ -249,7 +262,13 @@ fun LibraryScreen(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("库", color = p.ink, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(R.string.library_title),
+                    color = p.ink,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.4).sp,
+                )
                 Spacer(Modifier.width(8.dp))
                 Text("${doneItems.size}", color = p.inkSecondary, fontSize = 15.sp)
                 Spacer(Modifier.weight(1f))
@@ -330,27 +349,70 @@ fun LibraryScreen(
         ) {
             LibraryFilter.entries.forEach { f ->
                 val active = filter == f && selectedTag == null
-                FilterChipPill(f.label, active) {
+                FilterChipPill(stringResource(f.labelRes), active) {
+                    SiftkeepHaptics.tick(view)
                     filter = f
                     selectedTag = null
                 }
             }
             allTags.forEach { tag ->
                 FilterChipPill("#$tag", selectedTag == tag) {
+                    SiftkeepHaptics.tick(view)
                     selectedTag = if (selectedTag == tag) null else tag
                 }
             }
         }
 
+        // 「继续观看」精选卡（仅在全部、无搜索词且有观看进度时呈现）
+        val continueItem = remember(doneItems, filter, query, selectedTag) {
+            if (filter == LibraryFilter.ALL && query.isBlank() && selectedTag == null) {
+                doneItems.filter { it.lastPlayedAt > 0L && it.lastPositionMs > 1_000L }
+                    .maxByOrNull { it.lastPlayedAt }
+            } else {
+                null
+            }
+        }
+        if (continueItem != null) {
+            ContinueWatchingCard(
+                rec = continueItem,
+                container = container,
+                onClick = { withExistingFile(continueItem) { onPlayItem(continueItem) } },
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
+            )
+        }
+
         Spacer(Modifier.height(10.dp))
 
         if (filtered.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
-                Text(
-                    if (doneItems.isEmpty()) "尚未保存媒体，点右上角「下载/嗅探」开始" else "没有匹配的条目",
-                    color = p.inkSecondary,
-                    fontSize = 13.sp,
-                )
+            Box(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp).padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .border(1.dp, p.hairline, RoundedCornerShape(18.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        XiuIcon(R.drawable.ic_nav_library, size = 24.dp, tint = p.inkMuted, contentDescription = null)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        if (doneItems.isEmpty()) stringResource(R.string.library_empty_tagline) else "没有匹配的条目",
+                        color = p.ink,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (doneItems.isEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.library_empty_hint),
+                            color = p.inkSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
             }
         } else {
             LazyVerticalGrid(
@@ -383,14 +445,15 @@ fun LibraryScreen(
         }
     }
 
-    // 单条操作菜单
+    // 单条操作底部抽屉（28dp 圆角 + 抓手条）
     actionItem?.let { rec ->
         val isMp4 = rec.fileName.endsWith(".mp4", ignoreCase = true) || rec.mimeType.equals("video/mp4", ignoreCase = true)
-        XiuDialog(onDismiss = { actionItem = null }, title = rec.fileName) {
+        XiuBottomSheet(onDismiss = { actionItem = null }, title = rec.fileName) {
             Text("${formatBytes(rec.totalBytes)}" + if (rec.tag.isNotBlank()) " · #${rec.tag}" else "", color = p.inkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
             SheetAction("内置播放") { actionItem = null; withExistingFile(rec) { onPlayItem(rec) } }
             SheetAction(if (rec.isFavorite) "取消收藏" else "收藏") {
+                SiftkeepHaptics.tick(view)
                 container.downloads.toggleFavorite(rec.id, !rec.isFavorite)
                 actionItem = null
             }
@@ -414,8 +477,8 @@ fun LibraryScreen(
                             extractingId = rec.id
                             container.appScope.launch {
                                 val msg = runCatching { container.audioExtractor.extractToM4a(uri, rec.fileName) }.fold(
-                                    { "已无损提取至 Music/Xiutanmu" },
-                                    { "提取失败：${it.message ?: it.javaClass.simpleName}" },
+                                    { "已无损提取至 Music/Siftkeep" },
+                                    { ErrorFormatter.toUserMessage(it) },
                                 )
                                 extractingId = null
                                 context.toastOnMain(msg)
@@ -428,7 +491,14 @@ fun LibraryScreen(
                 container.downloads.deleteRecord(rec.id)
                 actionItem = null
             }
-            SheetAction("取消", secondary = true) { actionItem = null }
+            Text(
+                stringResource(R.string.library_remove_keeps_file),
+                color = p.inkMuted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+            SheetAction(stringResource(R.string.action_cancel), secondary = true) { actionItem = null }
         }
     }
 
@@ -489,40 +559,68 @@ private fun AssetGridCard(
         Modifier
             .fillMaxWidth()
             .alpha(if (missing) 0.45f else 1f)
-            .then(if (selected) Modifier.border(2.dp, p.ink, RoundedCornerShape(18.dp)) else Modifier)
-            .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 3.dp)
+            .then(if (selected) Modifier.border(2.dp, p.ink, RoundedCornerShape(XiuRadius.Card)) else Modifier)
+            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 3.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 10f)
-                .background(p.background),
+                .clip(RoundedCornerShape(topStart = XiuRadius.Card, topEnd = XiuRadius.Card))
+                .background(p.surfaceMuted),
             contentAlignment = Alignment.Center,
         ) {
             val bmp = thumb
             if (bmp != null) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
-                    contentDescription = null,
+                    contentDescription = rec.fileName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
+            } else if (isAudio) {
+                // 极简暗灰唱片/波纹占位
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    if (p.isDark) Color(0xFF282B33) else Color(0xFFDAD8D1),
+                                    if (p.isDark) Color(0xFF131519) else Color(0xFFECEBE6),
+                                ),
+                            ),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier.size(64.dp).border(0.8.dp, p.hairline, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            Modifier.size(40.dp).border(0.8.dp, p.hairline, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            XiuIcon(R.drawable.ic_audio, size = 18.dp, tint = p.inkSecondary, contentDescription = null)
+                        }
+                    }
+                }
             } else {
-                XiuIcon(if (isAudio) R.drawable.ic_audio else R.drawable.ic_video, size = 28.dp, tint = p.inkSecondary)
+                XiuIcon(R.drawable.ic_video, size = 26.dp, tint = p.inkMuted, contentDescription = null)
             }
-            // 右下角等宽时长角标
+            // 右下角半透明毛玻璃黑底（#99000000 + tnum + 8dp 圆角）
             val durLabel = formatDuration(rec.durationMs / 1000.0)
             if (durLabel != null) {
                 Text(
                     durLabel,
-                    color = Color(0xFFEDEDEB),
+                    color = Color(0xFFF4F3EF),
                     fontSize = 10.sp,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
-                        .background(Color(0xB3111110), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                        .background(Color(0x99000000), RoundedCornerShape(XiuRadius.Badge))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
             if (rec.isFavorite) {
@@ -554,6 +652,58 @@ private fun AssetGridCard(
                 modifier = Modifier.clip(CircleShape).clickable(onClick = onMore).padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
+    }
+}
+
+/** 顶部「继续观看」精选卡 */
+@Composable
+private fun ContinueWatchingCard(
+    rec: DownloadEntity,
+    container: AppContainer,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = Xiu.palette
+    val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+    var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(rec.id, rec.contentUri) {
+        val uri = rec.contentUri ?: return@LaunchedEffect
+        thumb = container.thumbnails.load(rec.id, uri, isAudio)
+    }
+    val progress = if (rec.durationMs > 0L) (rec.lastPositionMs.toFloat() / rec.durationMs).coerceIn(0f, 1f) else 0f
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 3.dp)
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(width = 76.dp, height = 48.dp)
+                .clip(RoundedCornerShape(XiuRadius.Cover))
+                .background(p.surfaceMuted),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bmp = thumb
+            if (bmp != null) {
+                Image(bmp.asImageBitmap(), contentDescription = rec.fileName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                XiuIcon(if (isAudio) R.drawable.ic_audio else R.drawable.ic_video, size = 20.dp, tint = p.inkSecondary, contentDescription = null)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.library_continue_watching), color = p.inkMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text(rec.fileName, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(5.dp))
+            Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(p.surfaceMuted)) {
+                Box(Modifier.fillMaxWidth(progress).height(3.dp).background(p.ink, CircleShape))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        XiuIcon(R.drawable.ic_play, size = 18.dp, tint = p.ink, contentDescription = stringResource(R.string.library_continue_watching))
     }
 }
 

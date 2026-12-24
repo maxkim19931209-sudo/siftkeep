@@ -35,13 +35,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.resolver.AuthorWorkItem
 import com.bx.xiutanmu.ui.theme.Xiu
+import com.bx.xiutanmu.ui.theme.XiuRadius
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -140,14 +144,15 @@ fun BatchWorksDialog(
     loadingMore: Boolean = false,
 ) {
     val p = Xiu.palette
+    val view = LocalView.current
     var selectedIds by remember(items) { mutableStateOf(emptySet<String>()) }
     val allSelected = items.isNotEmpty() && selectedIds.size == items.size
 
-    XiuDialog(onDismiss = onDismiss, title = title) {
+    XiuBottomSheet(onDismiss = onDismiss, title = title) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 340.dp),
+                .heightIn(max = 360.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(items, key = { it.id + "_" + it.url }) { item ->
@@ -155,9 +160,10 @@ fun BatchWorksDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (checked) p.ink.copy(alpha = 0.06f) else p.background)
+                        .clip(RoundedCornerShape(XiuRadius.Control))
+                        .background(if (checked) p.surfaceMuted else p.background)
                         .clickable {
+                            SiftkeepHaptics.tick(view)
                             selectedIds = if (checked) selectedIds - item.id else selectedIds + item.id
                         }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -244,16 +250,21 @@ fun BatchWorksDialog(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            PillButton(if (allSelected) "取消全选" else "全选") {
+            PillButton(
+                text = stringResource(if (allSelected) R.string.action_deselect_all else R.string.action_select_all),
+                textOnly = true,
+            ) {
+                SiftkeepHaptics.tick(view)
                 selectedIds = if (allSelected) emptySet() else items.map { it.id }.toSet()
             }
             Spacer(Modifier.weight(1f))
-            PillButton("关闭") { onDismiss() }
+            PillButton(stringResource(R.string.action_close), textOnly = true) { onDismiss() }
             PillButton(
-                text = "下载已选 (${selectedIds.size})",
+                text = stringResource(R.string.action_download_selected, selectedIds.size),
                 filled = true,
                 enabled = selectedIds.isNotEmpty(),
                 onClick = {
+                    SiftkeepHaptics.confirm(view)
                     val chosen = items.filter { it.id in selectedIds }
                     onDownloadSelected(chosen)
                 },

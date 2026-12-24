@@ -2,50 +2,68 @@ package com.bx.xiutanmu.ui.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /**
- * 「光学极简」调色板：只有黑白灰，不包含任何黄色、琥珀色或高饱和强调色。
+ * Siftkeep Design System v1.0 色彩 Tokens：纯粹黑白灰双模式（素白 Chalk / 曜黑 Obsidian）。
  *
  * @property background 页面底色
- * @property surface 卡片、底栏、地址栏的底色
+ * @property surface 卡片与面板底色
+ * @property surfaceMuted 凹槽 / 次按钮底色
  * @property ink 主文字、主按钮、激活点
  * @property inkSecondary 次要文字与未激活图标
+ * @property inkMuted 弱提示文字与占位符
  * @property onInk 主按钮（ink 底色）上的前景色
- * @property hairline 极淡分隔线 / 进度条轨道
- * @property topGlow 卡片顶部微光边（仅黑夜模式，白 6%）
+ * @property hairline 发丝线分隔
+ * @property topGlow 卡片顶部微光边（仅曜黑模式）
  */
 @Immutable
 data class XiuPalette(
     val background: Color,
     val surface: Color,
+    val surfaceMuted: Color,
     val ink: Color,
     val inkSecondary: Color,
+    val inkMuted: Color,
     val onInk: Color,
     val hairline: Color,
     val topGlow: Color,
     val isDark: Boolean,
 )
 
-/** 白天模式 Token */
+/** 素白（Chalk）Tokens */
 val LightPalette = XiuPalette(
-    background = Color(0xFFF5F3EE),
-    surface = Color(0xFFFFFEFB),
-    ink = Color(0xFF1A1917),
-    inkSecondary = Color(0xFF6E6A63),
-    onInk = Color(0xFFFFFEFB),
-    hairline = Color(0x1A1A1917),
+    background = Color(0xFFF6F5F1),
+    surface = Color(0xFFFFFFFF),
+    surfaceMuted = Color(0xFFECEBE6),
+    ink = Color(0xFF111214),
+    inkSecondary = Color(0xFF6B6D72),
+    inkMuted = Color(0xFF9A9CA1),
+    onInk = Color(0xFFFFFFFF),
+    hairline = Color(0xFFE3E1DB),
     topGlow = Color.Transparent,
     isDark = false,
 )
 
-/** 黑夜模式 Token；topGlow = 白色 6% 透明度（0x0F ≈ 0.06 × 255） */
+/** 曜黑（Obsidian）Tokens */
 val DarkPalette = XiuPalette(
-    background = Color(0xFF111110),
-    surface = Color(0xFF1C1C1B),
-    ink = Color(0xFFEDEDEB),
-    inkSecondary = Color(0xFF8E8D89),
-    onInk = Color(0xFF111110),
-    hairline = Color(0x1FEDEDEB),
-    topGlow = Color(0x0FFFFFFF),
+    background = Color(0xFF0A0B0E),
+    surface = Color(0xFF131519),
+    surfaceMuted = Color(0xFF1D2026),
+    ink = Color(0xFFF4F3EF),
+    inkSecondary = Color(0xFF9A9DA4),
+    inkMuted = Color(0xFF666A72),
+    onInk = Color(0xFF0A0B0E),
+    hairline = Color(0xFF262A32),
+    topGlow = Color(0x14FFFFFF),
     isDark = true,
 )
+
+/** 统一圆角层级 Tokens */
+object XiuRadius {
+    val Card = 20.dp
+    val SheetTop = 28.dp
+    val Control = 14.dp
+    val Cover = 14.dp
+    val Badge = 8.dp
+}

@@ -12,11 +12,18 @@ import kotlinx.coroutines.flow.map
 
 private val Context.appSettingsStore by preferencesDataStore(name = "app_settings")
 
-/** 三段主题模式：跟随系统 / 纸白（Paper）/ 暗房（Darkroom） */
+/** 三段主题模式：跟随系统 / 素白（Chalk）/ 曜黑（Obsidian） */
 enum class ThemeMode(val label: String) {
     SYSTEM("跟随系统"),
-    PAPER("纸白"),
-    DARKROOM("暗房"),
+    PAPER("素白"),
+    DARKROOM("曜黑"),
+}
+
+/** 应用语言模式（配合 AppCompatDelegate.setApplicationLocales 与系统「应用语言」同步） */
+enum class AppLanguage(val tag: String) {
+    SYSTEM(""),
+    ZH_CN("zh-CN"),
+    EN("en"),
 }
 
 /** 内置搜索引擎 */

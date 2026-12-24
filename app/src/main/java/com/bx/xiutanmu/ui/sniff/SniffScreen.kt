@@ -34,6 +34,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -45,6 +47,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.browser.BrowserController
+import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.core.download.DownloadRequest
 import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
@@ -58,6 +61,8 @@ import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.RemoteCoverImage
 import com.bx.xiutanmu.ui.common.SheetAction
+import com.bx.xiutanmu.ui.common.SiftkeepHaptics
+import com.bx.xiutanmu.ui.common.XiuBottomSheet
 import com.bx.xiutanmu.ui.common.XiuDialog
 import com.bx.xiutanmu.ui.common.formatBytes
 import com.bx.xiutanmu.ui.common.formatDuration
@@ -89,6 +94,7 @@ fun SniffScreen(
 ) {
     val p = Xiu.palette
     val context = LocalContext.current
+    val view = LocalView.current
     val clipboard = LocalClipboardManager.current
     val items by container.sniffer.items.collectAsStateWithLifecycle()
     val page by container.sniffer.pageUrl.collectAsStateWithLifecycle()
@@ -130,7 +136,7 @@ fun SniffScreen(
                     context.toastOnMain("已解析并加入下载队列：$fileName")
                 },
                 onFailure = { err ->
-                    context.toastOnMain("yt-dlp 解析失败：${err.message ?: err.javaClass.simpleName}")
+                    context.toastOnMain(ErrorFormatter.toUserMessage(err))
                 },
             )
         }
@@ -162,6 +168,7 @@ fun SniffScreen(
         }
         storageGate {
             notifyGate {
+                SiftkeepHaptics.confirm(view)
                 container.downloads.enqueue(
                     DownloadRequest(
                         url = targetUrl,
@@ -184,7 +191,13 @@ fun SniffScreen(
             Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 22.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("嗅探", color = p.ink, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text(
+                stringResource(R.string.sniff_title),
+                color = p.ink,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.4).sp,
+            )
             Spacer(Modifier.width(8.dp))
             Text("${items.size}", color = p.inkSecondary, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
@@ -355,7 +368,7 @@ fun SniffScreen(
     }
 
     variantTarget?.let { media ->
-        XiuDialog(onDismiss = { variantTarget = null }, title = "选择清晰度") {
+        XiuBottomSheet(onDismiss = { variantTarget = null }, title = "选择清晰度") {
             media.variants.forEach { v ->
                 val detail = listOfNotNull(v.label, v.resolution?.takeIf { it != v.label }).joinToString(" · ")
                 SheetAction(detail) {
@@ -363,12 +376,12 @@ fun SniffScreen(
                     startDownload(media, v)
                 }
             }
-            SheetAction("取消", secondary = true, onClick = { variantTarget = null })
+            SheetAction(stringResource(R.string.action_cancel), secondary = true, onClick = { variantTarget = null })
         }
     }
 
     ytdlpTarget?.let { media ->
-        XiuDialog(onDismiss = { ytdlpTarget = null }, title = "yt-dlp 解析") {
+        XiuBottomSheet(onDismiss = { ytdlpTarget = null }, title = "yt-dlp 解析") {
             Text(
                 "选择要解析并入库的媒体格式（YouTube 公开视频/音频）",
                 color = p.inkSecondary,
@@ -377,27 +390,27 @@ fun SniffScreen(
             Spacer(Modifier.height(10.dp))
             SheetAction("下载视频（最优 MP4）") {
                 ytdlpTarget = null
-                storageGate { notifyGate { resolveWithYtDlp(media, audioOnly = false) } }
+                storageGate { notifyGate { SiftkeepHaptics.confirm(view); resolveWithYtDlp(media, audioOnly = false) } }
             }
             SheetAction("仅下载纯音频（最优 M4A）") {
                 ytdlpTarget = null
-                storageGate { notifyGate { resolveWithYtDlp(media, audioOnly = true) } }
+                storageGate { notifyGate { SiftkeepHaptics.confirm(view); resolveWithYtDlp(media, audioOnly = true) } }
             }
-            SheetAction("取消", secondary = true, onClick = { ytdlpTarget = null })
+            SheetAction(stringResource(R.string.action_cancel), secondary = true, onClick = { ytdlpTarget = null })
         }
     }
 
     externalWarnTarget?.let { media ->
-        XiuDialog(onDismiss = { externalWarnTarget = null }, title = "用外部播放器打开") {
+        XiuBottomSheet(onDismiss = { externalWarnTarget = null }, title = "用外部播放器打开") {
             Text(
                 "此站点校验请求头，外部播放器可能无法直接播放，建议用内置预览或下载后播放。",
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                PillButton("仍尝试外部打开") {
+                PillButton("仍尝试外部打开", textOnly = true) {
                     externalWarnTarget = null
                     ExternalShare.openLinkWith(
                         context,

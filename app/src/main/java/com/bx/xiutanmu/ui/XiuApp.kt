@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -31,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,6 +44,7 @@ import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import com.bx.xiutanmu.ui.browse.BrowseScreen
+import com.bx.xiutanmu.ui.common.SiftkeepHaptics
 import com.bx.xiutanmu.ui.library.LibraryFilter
 import com.bx.xiutanmu.ui.library.LibraryScreen
 import com.bx.xiutanmu.ui.mine.MineScreen
@@ -58,6 +62,7 @@ import kotlinx.coroutines.delay
 fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val p = Xiu.palette
     val context = LocalContext.current
+    val view = LocalView.current
     val controller = remember { BrowserController(context, container.adBlocker, container.sniffer) }
     DisposableEffect(controller) { onDispose { controller.destroy() } }
 
@@ -76,9 +81,10 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
 
     val processBadge = sniffed.size + activeDownloads
 
-    // 监听下载完成：顶部弹出轻提示「已存入库 · 打开」
+    // 监听下载完成：顶部弹出轻提示「已存入库 · 打开」并触发轻微成功触感
     LaunchedEffect(Unit) {
         container.downloads.completedEvents.collect { rec ->
+            SiftkeepHaptics.success(view)
             completedToast = rec
         }
     }
@@ -208,14 +214,20 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             )
         }
 
-        // 轻量内置原生播放器覆盖层
-        if (playerState.activeItem != null) {
-            PlayerOverlay(
-                container = container,
-                player = container.player,
-                inPip = inPip,
-                onClose = { container.player.close() },
-            )
+        // 轻量内置原生播放器覆盖层（丝滑缩放转场）
+        AnimatedVisibility(
+            visible = playerState.activeItem != null,
+            enter = fadeIn() + scaleIn(initialScale = 0.94f),
+            exit = fadeOut() + scaleOut(targetScale = 0.96f),
+        ) {
+            if (playerState.activeItem != null) {
+                PlayerOverlay(
+                    container = container,
+                    player = container.player,
+                    inPip = inPip,
+                    onClose = { container.player.close() },
+                )
+            }
         }
     }
 }

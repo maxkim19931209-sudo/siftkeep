@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,6 +46,7 @@ import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.ai.AiChatMessage
 import com.bx.xiutanmu.core.ai.SiftkeepToolExecutor
 import com.bx.xiutanmu.core.browser.BrowserController
+import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.XiuTextField
@@ -123,7 +125,7 @@ fun AiAssistantOverlay(
             busy = false
             res.fold(
                 onSuccess = { reply -> messages += AiChatMessage(role = "assistant", content = reply) },
-                onFailure = { err -> messages += AiChatMessage(role = "error", content = err.message ?: err.javaClass.simpleName) },
+                onFailure = { err -> messages += AiChatMessage(role = "error", content = ErrorFormatter.toUserMessage(err)) },
             )
         }
     }
@@ -145,11 +147,11 @@ fun AiAssistantOverlay(
             CircleIconButton(R.drawable.ic_back, "返回", onClick = onClose)
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
-                Text("AI 指令", color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.Bold)
-                Text("仅在当前会话调用本机功能，Key 仅存本地", color = p.inkSecondary, fontSize = 11.sp)
+                Text(stringResource(R.string.mine_ai_command), color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.ai_subtitle), color = p.inkSecondary, fontSize = 11.sp)
             }
             if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
-                PillButton("去配置") {
+                PillButton(stringResource(R.string.mine_settings)) {
                     onClose()
                     onOpenSettings()
                 }
@@ -163,9 +165,9 @@ fun AiAssistantOverlay(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             listOf(
-                "查库内音频" to "看看我库里存了哪些音频",
-                "诊断当前页" to "诊断一下刚才的页面",
-                "拉取主页" to "帮我解析一个公开视频或主页链接，先告诉我需要提供什么",
+                stringResource(R.string.ai_chip_audio) to "看看我库里存了哪些音频",
+                stringResource(R.string.ai_chip_diag) to "诊断一下刚才的页面",
+                stringResource(R.string.ai_chip_fetch) to "帮我解析一个公开视频或主页链接，先告诉我需要提供什么",
             ).forEach { (label, prompt) ->
                 Box(
                     Modifier
@@ -268,9 +270,13 @@ fun AiAssistantOverlay(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(Modifier.weight(1f)) {
-                XiuTextField(input, { input = it }, "输入指令，如：看看我库里存了哪些音频")
+                XiuTextField(input, { input = it }, stringResource(R.string.ai_input_hint))
             }
-            PillButton(if (busy) "思考中" else "发送", filled = true, enabled = !busy && input.isNotBlank()) {
+            PillButton(
+                text = if (busy) stringResource(R.string.ai_thinking) else stringResource(R.string.ai_send),
+                filled = true,
+                enabled = !busy && input.isNotBlank(),
+            ) {
                 send(input)
             }
         }

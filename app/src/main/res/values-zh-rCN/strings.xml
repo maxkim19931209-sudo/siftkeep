@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Siftkeep</string>
+    <string name="nav_browse">浏览</string>
+    <string name="nav_library">库</string>
+    <string name="nav_mine">我的</string>
+
+    <string name="theme_system">跟随系统</string>
+    <string name="theme_chalk">素白</string>
+    <string name="theme_obsidian">曜黑</string>
+
+    <string name="lang_label">语言</string>
+    <string name="lang_system">跟随系统</string>
+    <string name="lang_zh">中文</string>
+    <string name="lang_en">English</string>
+
+    <string name="browse_incognito_title">Siftkeep · 无痕</string>
+    <string name="browse_address_placeholder">输入网址或粘贴链接</string>
+    <string name="browse_empty_tagline">留住值得再看的东西。</string>
+    <string name="browse_empty_hint">点「添加」把常用网站放到首页，或直接粘贴链接开始浏览与嗅探。</string>
+    <string name="browse_paste_link">粘贴链接</string>
+    <string name="browse_try_sample">体验示例</string>
+    <string name="browse_address_sheet_title">地址</string>
+    <string name="browse_home">回首页</string>
+    <string name="browse_paste_go">粘贴并前往</string>
+    <string name="browse_go">前往</string>
+    <string name="browse_tabs">标签 (%1$d)</string>
+    <string name="browse_find_in_page">页内查找</string>
+    <string name="browse_extract_works">提取当前页作品</string>
+    <string name="browse_clear_cookies">清Cookie</string>
+
+    <string name="sniff_title">嗅探</string>
+    <string name="sniff_video">视频</string>
+    <string name="sniff_audio">音频</string>
+    <string name="sniff_other">其他/短片段(%1$d)</string>
+    <string name="sniff_download">下载</string>
+    <string name="sniff_preview">预览</string>
+    <string name="sniff_parse_ytdlp">yt-dlp 解析</string>
+
+    <string name="library_title">库</string>
+    <string name="library_continue_watching">继续观看</string>
+    <string name="library_filter_all">全部</string>
+    <string name="library_filter_video">视频</string>
+    <string name="library_filter_audio">音频</string>
+    <string name="library_filter_fav">收藏</string>
+    <string name="library_empty_tagline">留住值得再看的东西。</string>
+    <string name="library_empty_hint">保存的视频与音频全部归你本地所有；从库中移出仅删记录，绝不删相册原文件。</string>
+    <string name="library_remove_keeps_file">移出库仅删记录，绝不删相册或自选目录中的原文件。</string>
+
+    <string name="mine_title">我的</string>
+    <string name="mine_stat_saved">已存</string>
+    <string name="mine_stat_favorites">收藏</string>
+    <string name="mine_stat_history">历史</string>
+    <string name="mine_history">观看历史</string>
+    <string name="mine_favorites">我的收藏</string>
+    <string name="mine_author_batch">作者主页批量拉取</string>
+    <string name="mine_ai_command">AI 指令</string>
+    <string name="mine_bookmarks_json">书签 JSON 导入导出</string>
+    <string name="mine_feedback">意见反馈</string>
+    <string name="mine_settings">设置</string>
+    <string name="mine_about">关于与开源声明</string>
+
+    <string name="settings_title">设置</string>
+    <string name="settings_done">完成</string>
+    <string name="settings_group_appearance">1. 外观与浏览</string>
+    <string name="settings_group_privacy">2. 隐私与拦截</string>
+    <string name="settings_group_download">3. 下载与存储</string>
+    <string name="settings_group_library">4. 库与播放</string>
+    <string name="settings_group_nas">5. NAS 与远程推送</string>
+    <string name="settings_group_ai">6. AI 助手（可选）</string>
+
+    <string name="ownership_line_1">移出库仅删记录，绝不删相册或目录原文件。</string>
+    <string name="ownership_line_2">全部数据本地归你所有：支持一键导出 JSON 索引与 SAF 自选目录。</string>
+    <string name="ownership_line_3">隐私盾牌透明计数：仅展示本地已静音的追踪与唤端次数，零上传。</string>
+
+    <string name="about_license">开源协议</string>
+    <string name="about_engine">内置引擎</string>
+    <string name="about_build">构建说明</string>
+    <string name="about_build_value">独立实现</string>
+    <string name="about_privacy">隐私承诺</string>
+    <string name="about_privacy_value">零统计 · 零广告 · 不信用户 CA · 不绕过 DRM</string>
+
+    <string name="share_sheet_title">收进 Siftkeep</string>
+    <string name="share_sheet_parsing">正在解析链接信息…</string>
+    <string name="share_sheet_video">视频</string>
+    <string name="share_sheet_audio">纯音频</string>
+    <string name="share_sheet_save">收进库</string>
+    <string name="share_sheet_open_browser">在浏览器中打开</string>
+    <string name="share_sheet_retry">一键重试</string>
+    <string name="share_sheet_saved_toast">已加入后台下载队列</string>
+
+    <string name="action_close">关闭</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_retry">一键重试</string>
+    <string name="action_select_all">全选</string>
+    <string name="action_deselect_all">取消全选</string>
+    <string name="action_download_selected">下载已选 (%1$d)</string>
+
+    <string name="ai_subtitle">仅在当前会话调用本机功能，Key 仅存本地</string>
+    <string name="ai_chip_audio">查库内音频</string>
+    <string name="ai_chip_diag">诊断当前页</string>
+    <string name="ai_chip_fetch">拉取主页</string>
+    <string name="ai_send">发送</string>
+    <string name="ai_thinking">思考中</string>
+    <string name="ai_input_hint">输入指令，如：看看我库里存了哪些音频</string>
+</resources>

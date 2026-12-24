@@ -1,0 +1,228 @@
+package com.bx.xiutanmu.ui.mine
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.bx.xiutanmu.R
+import com.bx.xiutanmu.ui.common.CircleIconButton
+import com.bx.xiutanmu.ui.theme.MistBackdrop
+import com.bx.xiutanmu.ui.theme.Xiu
+import com.bx.xiutanmu.ui.theme.XiuRadius
+import com.bx.xiutanmu.ui.theme.xiuSurface
+
+internal enum class ChangeKind { NEW, IMPROVE, FIX }
+
+internal data class ChangeItem(val kind: ChangeKind, val text: String)
+
+internal data class ReleaseNotes(
+    val version: String,
+    val date: String,
+    val items: List<ChangeItem>,
+)
+
+internal val SIFTKEEP_CHANGELOG: List<ReleaseNotes> = listOf(
+    ReleaseNotes(
+        version = "v0.6.6",
+        date = "2026-12-24",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, "Design System v2.0 拟物毛玻璃：全局素白/曜黑弥散氛围底图、玻璃内描边卡片与微立体光学胶囊按钮"),
+            ChangeItem(ChangeKind.NEW, "新增「澄镜仪表卡」「更新日志」与商业级「我的」分组架构，支持全局震动反馈与皮肤切换预留"),
+            ChangeItem(ChangeKind.NEW, "库页升级 24dp 全出血继续观看精选卡、排序与网格/列表双视图抽屉、无封面唱片与棱镜空态插图"),
+            ChangeItem(ChangeKind.IMPROVE, "全站图标统一 1.75dp 圆头线性与棱镜媒体检测图标；AI 录音态升级 7 根呼吸声波条"),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v0.6.5",
+        date = "2026-12-24",
+        items = listOf(
+            ChangeItem(ChangeKind.FIX, "修复已登录抖音批量保存需登录态报错，新增标准 Netscape Cookie 透传与会话内自动兜底"),
+            ChangeItem(ChangeKind.NEW, "首页书签自动抓取并缓存网站真实 Favicon 图标，自动清洗冗长默认标题"),
+            ChangeItem(ChangeKind.IMPROVE, "库页顶部重构为固定分类与「全部标签」搜索/管理抽屉，卡片展示自动隐藏文件后缀"),
+            ChangeItem(ChangeKind.IMPROVE, "全仓文案中性合规收口，统一单一版本号与 GPL-3.0 开源协议"),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v0.6.4",
+        date = "2026-12-23",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, "AI 指令页重做浅凹槽无边框输入栏，支持系统 Photo Picker 选图发送与自动滚底"),
+            ChangeItem(ChangeKind.IMPROVE, "失败任务展示可读原因与一键重试，库内改标签支持 5 秒快捷撤销"),
+            ChangeItem(ChangeKind.IMPROVE, "播放器睡眠定时实时显示剩余倒计时，AI 达步数上限可一键继续执行"),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v0.6.3",
+        date = "2026-12-23",
+        items = listOf(
+            ChangeItem(ChangeKind.FIX, "修复 B 站下载假 MP4 问题，入库前强制校验有效音视频轨并同步拉取真实封面"),
+            ChangeItem(ChangeKind.FIX, "修复深色播放器顶栏图标不可见，AI 回复气泡支持长按选字与一键复制"),
+            ChangeItem(ChangeKind.IMPROVE, "完善脱敏错误日志环形缓冲区与自检诊断准确率"),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v0.6.2",
+        date = "2026-12-22",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, "AI 对话历史本地持久化、按需原生语音输入/播报与全套受控软件管家工具"),
+            ChangeItem(ChangeKind.NEW, "新增只读脱敏自我体检、字幕摘要与章节跳转"),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v0.6.0",
+        date = "2026-12-21",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, "支持跟随系统 / 素白 / 曜黑三段主题与中英文双语切换，系统分享面板半屏一键收进库"),
+            ChangeItem(ChangeKind.IMPROVE, "统一底部抽屉交互、按钮降噪与统一克制触感反馈"),
+        ),
+    ),
+)
+
+/**
+ * 「更新日志」全屏二级页（Design System v2.0 拟物毛玻璃）。
+ */
+@Composable
+fun ChangelogOverlay(onClose: () -> Unit) {
+    val p = Xiu.palette
+    BackHandler { onClose() }
+
+    Box(Modifier.fillMaxSize()) {
+        MistBackdrop()
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircleIconButton(R.drawable.ic_back, stringResource(R.string.action_close), onClick = onClose)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    stringResource(R.string.mine_changelog),
+                    color = p.ink,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                items(SIFTKEEP_CHANGELOG, key = { it.version }) { release ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 4.dp)
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = release.version,
+                                color = p.ink,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Box(
+                                Modifier
+                                    .clip(CircleShape)
+                                    .border(1.dp, p.hairline, CircleShape)
+                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                            ) {
+                                Text(
+                                    text = release.date,
+                                    color = p.inkSecondary,
+                                    fontSize = 11.sp,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                )
+                            }
+                        }
+                        release.items.forEach { item ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                ChangeBadge(item.kind)
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = item.text,
+                                    color = p.ink,
+                                    fontSize = 13.sp,
+                                    lineHeight = 19.sp,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChangeBadge(kind: ChangeKind) {
+    val p = Xiu.palette
+    val (labelRes, bg, fg) = when (kind) {
+        ChangeKind.NEW -> Triple(R.string.changelog_badge_new, p.ink, p.onInk)
+        ChangeKind.IMPROVE -> Triple(
+            R.string.changelog_badge_improve,
+            if (p.isDark) Color(0xFF282C34) else Color(0xFFE6E4DE),
+            p.ink,
+        )
+        ChangeKind.FIX -> Triple(
+            R.string.changelog_badge_fix,
+            if (p.isDark) Color(0xFF3A2527) else Color(0xFFECE2E0),
+            if (p.isDark) Color(0xFFE8C8C8) else Color(0xFF6B3A3A),
+        )
+    }
+    Box(
+        Modifier
+            .padding(top = 2.dp)
+            .clip(RoundedCornerShape(XiuRadius.Badge))
+            .background(bg)
+            .padding(horizontal = 7.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = stringResource(labelRes),
+            color = fg,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+        )
+    }
+}

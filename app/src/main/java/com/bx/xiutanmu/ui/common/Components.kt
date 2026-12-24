@@ -2,13 +2,19 @@ package com.bx.xiutanmu.ui.common
 
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,11 +39,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,8 +62,8 @@ import com.bx.xiutanmu.ui.theme.XiuRadius
 import com.bx.xiutanmu.ui.theme.xiuSurface
 
 /**
- * 底部抽屉容器（Design System v1.0）：
- * 顶部 `28dp` 圆角 + `36×4dp` 抓手条 + `20dp` 内边距 + 底部安全区。
+ * 底部毛玻璃抽屉容器（Design System v2.0）：
+ * 顶部 `28dp` 圆角 + `36×4dp` 抓手条 + 半透明毛玻璃底 + `20dp` 内边距 + 底部安全区。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,7 +77,7 @@ fun XiuBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = p.surface,
+        containerColor = if (p.isDark) Color(0xEB131519) else Color(0xEBFFFFFF),
         contentColor = p.ink,
         shape = RoundedCornerShape(topStart = XiuRadius.SheetTop, topEnd = XiuRadius.SheetTop),
         dragHandle = {
@@ -106,7 +118,7 @@ fun XiuBottomSheet(
     }
 }
 
-/** 极简对话框容器（用于紧凑确认框与关于页） */
+/** 极简毛玻璃对话框容器（用于紧凑确认框） */
 @Composable
 fun XiuDialog(
     onDismiss: () -> Unit,
@@ -118,7 +130,7 @@ fun XiuDialog(
         Column(
             Modifier
                 .fillMaxWidth()
-                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 0.dp)
+                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 12.dp, opaque = true)
                 .padding(horizontal = 20.dp, vertical = 18.dp),
         ) {
             if (!title.isNullOrBlank()) {
@@ -141,6 +153,7 @@ fun XiuDialog(
 @Composable
 fun SheetAction(text: String, secondary: Boolean = false, onClick: () -> Unit) {
     val p = Xiu.palette
+    val view = LocalView.current
     Text(
         text = text,
         color = if (secondary) p.inkSecondary else p.ink,
@@ -150,8 +163,11 @@ fun SheetAction(text: String, secondary: Boolean = false, onClick: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(XiuRadius.Control))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 14.dp),
+            .clickable {
+                SiftkeepHaptics.tick(view)
+                onClick()
+            }
+            .padding(horizontal = 8.dp, vertical = 14.dp),
     )
 }
 
@@ -185,11 +201,10 @@ fun XiuTextField(
 }
 
 /**
- * 统一按钮（按钮降噪原则）：
- * - `filled = true`：全屏/卡片唯一主按钮（高反差实心墨底）；
- * - `outlined = true`：幽灵描边次按钮；
- * - `textOnly = true`：纯文字弱按钮；
- * - 默认：浅凹槽底（`surfaceMuted` + 14dp 圆角）。
+ * 统一微立体光学胶囊按钮（Design System v2.0）：
+ * - `filled = true`：素白为深炭垂直微渐变（#25272C → #111214）+ 顶部 1dp 淡内高光（#FFFFFF26）+ 柔雾影；曜黑为柔白高光胶囊；
+ * - 次按钮 / outlined：半透明毛玻璃底 + 1dp 亮边，无粗黑边框；
+ * - 统一按压缩放 `0.96f` 弹性回弹 + 可开关轻量触感反馈。
  */
 @Composable
 fun PillButton(
@@ -203,6 +218,15 @@ fun PillButton(
     onClick: () -> Unit,
 ) {
     val p = Xiu.palette
+    val view = LocalView.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.96f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "pillScale",
+    )
+
     val fg = when {
         filled -> p.onInk
         textOnly -> p.inkSecondary
@@ -210,18 +234,39 @@ fun PillButton(
     }
     val shape = RoundedCornerShape(XiuRadius.Control)
     val bgMod = when {
-        filled -> Modifier.background(p.ink)
-        textOnly -> Modifier.background(Color.Transparent)
-        outlined -> Modifier.border(1.dp, p.hairline, shape)
-        else -> Modifier.background(p.surfaceMuted)
+        filled && !p.isDark -> Modifier
+            .shadow(6.dp, shape, clip = false, ambientColor = Color(0x28111214), spotColor = Color(0x22111214))
+            .clip(shape)
+            .background(Brush.verticalGradient(listOf(Color(0xFF25272C), Color(0xFF111214))))
+            .border(1.dp, Brush.verticalGradient(listOf(Color(0x26FFFFFF), Color.Transparent)), shape)
+        filled && p.isDark -> Modifier
+            .clip(shape)
+            .background(Color(0xFFF4F3EF))
+        textOnly -> Modifier.clip(shape).background(Color.Transparent)
+        outlined -> Modifier
+            .clip(shape)
+            .background(p.glassPill.copy(alpha = 0.65f))
+            .border(1.dp, p.glassBorder, shape)
+        else -> Modifier
+            .clip(shape)
+            .background(p.glassPill)
+            .border(1.dp, p.glassBorder, shape)
     }
+
     Row(
         modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .alpha(if (enabled) 1f else 0.36f)
             .height(38.dp)
-            .clip(shape)
             .then(bgMod)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+            ) {
+                SiftkeepHaptics.tick(view)
+                onClick()
+            }
             .padding(horizontal = if (textOnly) 10.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -242,27 +287,101 @@ fun PillButton(
     }
 }
 
-/** 圆形图标按钮（语义 contentDescription 适配 TalkBack；支持覆盖 tint 适配深色顶栏） */
+/** 圆润饱满的拟物玻璃滑块开关（Design System v2.0） */
+@Composable
+fun XiuSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = Xiu.palette
+    val view = LocalView.current
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 20.dp else 2.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "switchOffset",
+    )
+    val trackBg = when {
+        checked && !p.isDark -> Color(0xFF1A1C20)
+        checked && p.isDark -> Color(0xFFF4F3EF)
+        !checked && !p.isDark -> Color(0xFFDCDAD3)
+        else -> Color(0xFF282C34)
+    }
+    val thumbBg = when {
+        checked && p.isDark -> Color(0xFF111214)
+        else -> Color(0xFFFFFFFF)
+    }
+
+    Box(
+        modifier = modifier
+            .size(width = 46.dp, height = 28.dp)
+            .clip(CircleShape)
+            .background(trackBg)
+            .border(1.dp, p.glassBorder, CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {
+                SiftkeepHaptics.tick(view)
+                onCheckedChange(!checked)
+            }
+            .padding(2.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .offset(x = thumbOffset)
+                .size(22.dp)
+                .shadow(3.dp, CircleShape, clip = false, ambientColor = Color(0x28000000))
+                .clip(CircleShape)
+                .background(thumbBg),
+        )
+    }
+}
+
+/** 圆形图标按钮（语义 contentDescription 适配 TalkBack + 0.96f 按压缩放） */
 @Composable
 fun CircleIconButton(
     @DrawableRes icon: Int,
     contentDescription: String?,
     size: Dp = 40.dp,
-    iconSize: Dp = 20.dp,
+    iconSize: Dp = 22.dp,
     tint: Color = Color.Unspecified,
     filledBackground: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val p = Xiu.palette
+    val view = LocalView.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "circleScale",
+    )
     val resolvedTint = if (tint == Color.Unspecified) p.ink else tint
     Box(
         Modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .size(size)
             .alpha(if (enabled) 1f else 0.35f)
             .clip(CircleShape)
-            .then(if (filledBackground) Modifier.background(p.surfaceMuted) else Modifier)
-            .clickable(enabled = enabled, onClick = onClick),
+            .then(
+                if (filledBackground) {
+                    Modifier.background(p.glassPill).border(1.dp, p.glassBorder, CircleShape)
+                } else {
+                    Modifier
+                },
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = enabled,
+            ) {
+                SiftkeepHaptics.tick(view)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         XiuIcon(icon, size = iconSize, tint = resolvedTint, contentDescription = contentDescription)

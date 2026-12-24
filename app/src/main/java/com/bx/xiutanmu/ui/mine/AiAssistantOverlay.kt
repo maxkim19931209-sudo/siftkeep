@@ -12,7 +12,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
@@ -63,6 +68,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -89,6 +95,7 @@ import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.SiftkeepHaptics
 import com.bx.xiutanmu.ui.common.XiuDialog
 import com.bx.xiutanmu.ui.common.toast
+import com.bx.xiutanmu.ui.theme.MistBackdrop
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.XiuRadius
 import com.bx.xiutanmu.ui.theme.xiuSurface
@@ -324,12 +331,13 @@ fun AiAssistantOverlay(
 
     BackHandler { onClose() }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(p.background)
-            .statusBarsPadding(),
-    ) {
+    Box(Modifier.fillMaxSize()) {
+        MistBackdrop()
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+        ) {
         // 顶栏
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -442,14 +450,23 @@ fun AiAssistantOverlay(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 2.dp)
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 4.dp)
+                                .padding(18.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            Image(
+                                painter = painterResource(
+                                    if (p.isDark) R.drawable.empty_obsidian_prism else R.drawable.empty_chalk_prism,
+                                ),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)),
+                            )
                             Text(
                                 stringResource(R.string.ai_capabilities_title),
                                 color = p.ink,
-                                fontSize = 13.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
@@ -457,6 +474,7 @@ fun AiAssistantOverlay(
                                 color = p.inkSecondary,
                                 fontSize = 12.sp,
                                 lineHeight = 18.sp,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
@@ -673,6 +691,7 @@ fun AiAssistantOverlay(
             }
         }
     }
+    }
 
     // 清空对话二次确认弹窗（含本地保留 + 20 条上下文说明）
     if (showClearDialog) {
@@ -716,31 +735,63 @@ private fun compressImageToDataUrl(context: Context, uri: Uri): Pair<Bitmap, Str
     scaled to "data:image/jpeg;base64,$b64"
 }.getOrNull()
 
-/** 极简 5 条语音波形动效条 */
+/** 7 根极简竖向磨砂声波条（呼吸起伏 + 轻重字重对比文案「正在 聆听」） */
 @Composable
 private fun VoiceWaveformBar(level: Float) {
     val p = Xiu.palette
-    val multipliers = listOf(0.45f, 0.8f, 1.0f, 0.75f, 0.5f)
-    Row(
+    val transition = rememberInfiniteTransition(label = "voiceWave")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 6.283185f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "wavePhase",
+    )
+    val baseWeights = listOf(0.35f, 0.62f, 0.88f, 1.0f, 0.84f, 0.58f, 0.36f)
+    Column(
         Modifier
             .fillMaxWidth()
-            .background(p.surface)
-            .padding(top = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 4.dp)
+            .padding(vertical = 12.dp, horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        multipliers.forEach { mul ->
-            val h by animateDpAsState(targetValue = (6 + 18 * level * mul).dp, label = "waveH")
-            Box(
-                Modifier
-                    .width(3.dp)
-                    .height(h)
-                    .clip(CircleShape)
-                    .background(p.ink),
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.height(28.dp),
+        ) {
+            baseWeights.forEachIndexed { idx, w ->
+                val breath = 0.55f + 0.45f * kotlin.math.sin(phase + idx * 0.72f).toFloat()
+                val factor = (0.35f + 0.65f * maxOf(level, breath)) * w
+                val h by animateDpAsState(targetValue = (6 + 20 * factor).dp, label = "waveBar$idx")
+                Box(
+                    Modifier
+                        .width(3.5.dp)
+                        .height(h)
+                        .clip(CircleShape)
+                        .background(p.ink.copy(alpha = 0.55f + 0.45f * w)),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(R.string.ai_voice_listening_prefix),
+                color = p.inkSecondary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Light,
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(
+                stringResource(R.string.ai_voice_listening_main),
+                color = p.ink,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.ai_voice_listening), color = p.inkSecondary, fontSize = 11.sp)
     }
 }
 

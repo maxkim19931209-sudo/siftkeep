@@ -1,16 +1,21 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 嗅探：雷达靶环 -->
+<!-- 焕新媒体检测图标：极简「棱镜 / 播放检出」1.75dp 圆头线性 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 外棱镜菱形框架 -->
+    <path
+        android:pathData="M12,3 L20.5,12 L12,21 L3.5,12 Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.75"
         android:strokeLineCap="round"
-        android:pathData="M12,3A9,9 0,1 0,21 12" />
-    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6"
-        android:pathData="M7,12a5,5 0,1 0,10 0a5,5 0,1 0,-10 0" />
-    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6"
+        android:strokeLineJoin="round" />
+    <!-- 中心播放检出三角 -->
+    <path
+        android:pathData="M10.4,9.2 L15.2,12 L10.4,14.8 Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.75"
         android:strokeLineCap="round"
-        android:pathData="M12,12L18.5,5.5" />
-    <path android:fillColor="#FF000000"
-        android:pathData="M10.5,12a1.5,1.5 0,1 0,3 0a1.5,1.5 0,1 0,-3 0" />
+        android:strokeLineJoin="round" />
 </vector>

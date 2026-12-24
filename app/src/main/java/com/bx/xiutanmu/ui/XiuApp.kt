@@ -50,6 +50,7 @@ import com.bx.xiutanmu.ui.library.LibraryScreen
 import com.bx.xiutanmu.ui.mine.MineScreen
 import com.bx.xiutanmu.ui.player.PlayerOverlay
 import com.bx.xiutanmu.ui.sniff.ProcessOverlay
+import com.bx.xiutanmu.ui.theme.MistBackdrop
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
 import kotlinx.coroutines.delay
@@ -81,6 +82,22 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val defaultSpeed by container.settings.defaultPlaybackSpeed.collectAsStateWithLifecycle(initialValue = 1.0f)
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
     val aiAutoOrganize by container.settings.aiAutoOrganize.collectAsStateWithLifecycle(initialValue = false)
+    val hapticsEnabled by container.settings.hapticsEnabled.collectAsStateWithLifecycle(initialValue = true)
+
+    LaunchedEffect(hapticsEnabled) { SiftkeepHaptics.enabled = hapticsEnabled }
+    LaunchedEffect(Unit) { container.settings.ensureFirstLaunchRecorded() }
+
+    val pageBlocked by container.adBlocker.blockedOnPage.collectAsStateWithLifecycle()
+    val pageIntercepted by container.adBlocker.interceptedOnPage.collectAsStateWithLifecycle()
+    val pageOverlay by container.adBlocker.overlayBlockedOnPage.collectAsStateWithLifecycle()
+    var lastPageMutedTotal by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pageBlocked, pageIntercepted, pageOverlay) {
+        val nowTotal = pageBlocked + pageIntercepted + pageOverlay
+        if (nowTotal > lastPageMutedTotal) {
+            container.settings.addMutedCount((nowTotal - lastPageMutedTotal).toLong())
+        }
+        lastPageMutedTotal = nowTotal
+    }
 
     val processBadge = sniffed.size + activeDownloads
 
@@ -125,6 +142,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val reserve = NavBarReserve + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(Modifier.fillMaxSize().background(p.background)) {
+        MistBackdrop()
         when (tab) {
             XiuTab.Browse -> BrowseScreen(
                 container = container,

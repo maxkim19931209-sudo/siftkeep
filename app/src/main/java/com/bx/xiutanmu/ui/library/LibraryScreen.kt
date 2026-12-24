@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -101,6 +102,7 @@ enum class LibraryFilter(val labelRes: Int) {
 enum class LibrarySort(val labelRes: Int) {
     TIME(R.string.library_sort_time),
     NAME(R.string.library_sort_name),
+    DURATION(R.string.library_sort_duration),
     SIZE(R.string.library_sort_size),
 }
 
@@ -144,6 +146,8 @@ fun LibraryScreen(
     var filter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(LibrarySort.TIME) }
+    val viewMode by container.settings.libraryViewMode.collectAsStateWithLifecycle(initialValue = "grid")
+    var showSortSheet by remember { mutableStateOf(false) }
     var showTagsSheet by remember { mutableStateOf(false) }
 
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -241,6 +245,7 @@ fun LibraryScreen(
         when (sort) {
             LibrarySort.TIME -> list.sortedByDescending { it.createdAt }
             LibrarySort.NAME -> list.sortedBy { it.fileName.lowercase() }
+            LibrarySort.DURATION -> list.sortedByDescending { it.durationMs }
             LibrarySort.SIZE -> list.sortedByDescending { it.totalBytes }
         }
     }
@@ -303,9 +308,7 @@ fun LibraryScreen(
                 Text("${doneItems.size}", color = p.inkSecondary, fontSize = 15.sp)
                 Spacer(Modifier.weight(1f))
                 PillButton(stringResource(R.string.library_sort_prefix, stringResource(sort.labelRes))) {
-                    SiftkeepHaptics.tick(view)
-                    val entries = LibrarySort.entries
-                    sort = entries[(entries.indexOf(sort) + 1) % entries.size]
+                    showSortSheet = true
                 }
                 Spacer(Modifier.width(6.dp))
                 ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
@@ -412,14 +415,14 @@ fun LibraryScreen(
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp).padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier
-                            .size(56.dp)
-                            .border(1.dp, p.hairline, RoundedCornerShape(18.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        XiuIcon(R.drawable.ic_nav_library, size = 24.dp, tint = p.inkMuted, contentDescription = null)
-                    }
+                    Image(
+                        painter = painterResource(
+                            if (p.isDark) R.drawable.empty_obsidian_prism else R.drawable.empty_chalk_prism,
+                        ),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(116.dp).clip(RoundedCornerShape(26.dp)),
+                    )
                     Spacer(Modifier.height(14.dp))
                     Text(
                         if (doneItems.isEmpty()) stringResource(R.string.library_empty_tagline) else stringResource(R.string.library_no_match),
@@ -442,10 +445,10 @@ fun LibraryScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
+                columns = GridCells.Fixed(if (viewMode == "list") 1 else 2),
                 contentPadding = PaddingValues(
-                    start = 20.dp,
-                    end = 20.dp,
+                    start = 16.dp,
+                    end = 16.dp,
                     top = 4.dp,
                     bottom = maxOf(bottomReserve + 28.dp, 110.dp),
                 ),
@@ -454,23 +457,42 @@ fun LibraryScreen(
             ) {
                 items(filtered, key = { it.id }) { rec ->
                     val checked = rec.id in selectedIds
-                    AssetGridCard(
-                        rec = rec,
-                        container = container,
-                        selected = checked,
-                        missing = false,
-                        onClick = {
-                            if (multiSelect) {
+                    if (viewMode == "list") {
+                        AssetListRow(
+                            rec = rec,
+                            container = container,
+                            selected = checked,
+                            onClick = {
+                                if (multiSelect) {
+                                    selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
+                                } else {
+                                    withExistingFile(rec) { onPlayItem(rec) }
+                                }
+                            },
+                            onLongClick = {
                                 selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
-                            } else {
-                                withExistingFile(rec) { onPlayItem(rec) }
-                            }
-                        },
-                        onLongClick = {
-                            selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
-                        },
-                        onMore = { actionItem = rec },
-                    )
+                            },
+                            onMore = { actionItem = rec },
+                        )
+                    } else {
+                        AssetGridCard(
+                            rec = rec,
+                            container = container,
+                            selected = checked,
+                            missing = false,
+                            onClick = {
+                                if (multiSelect) {
+                                    selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
+                                } else {
+                                    withExistingFile(rec) { onPlayItem(rec) }
+                                }
+                            },
+                            onLongClick = {
+                                selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
+                            },
+                            onMore = { actionItem = rec },
+                        )
+                    }
                 }
             }
         }
@@ -563,6 +585,55 @@ fun LibraryScreen(
                     container.downloads.deleteRecord(rec.id)
                     missingRecord = null
                 }
+            }
+        }
+    }
+
+    // 排序与视图毛玻璃底抽屉（大号胶囊双段选择：排序字段 + 视图模式）
+    if (showSortSheet) {
+        XiuBottomSheet(
+            onDismiss = { showSortSheet = false },
+            title = stringResource(R.string.library_sort_sheet_title),
+        ) {
+            Text(stringResource(R.string.library_sort_field_label), color = p.inkSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(8.dp))
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                LibrarySort.entries.forEach { s ->
+                    val active = sort == s
+                    PillButton(
+                        text = stringResource(s.labelRes),
+                        filled = active,
+                    ) {
+                        sort = s
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(stringResource(R.string.library_view_mode_label), color = p.inkSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton(
+                    text = stringResource(R.string.library_view_grid),
+                    filled = viewMode != "list",
+                    modifier = Modifier.weight(1f),
+                ) {
+                    container.appScope.launch { container.settings.setLibraryViewMode("grid") }
+                }
+                PillButton(
+                    text = stringResource(R.string.library_view_list),
+                    filled = viewMode == "list",
+                    modifier = Modifier.weight(1f),
+                ) {
+                    container.appScope.launch { container.settings.setLibraryViewMode("list") }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                PillButton(stringResource(R.string.settings_done), filled = true) { showSortSheet = false }
             }
         }
     }
@@ -762,32 +833,12 @@ private fun AssetGridCard(
                     modifier = Modifier.fillMaxSize(),
                 )
             } else if (isAudio) {
-                // 极简暗灰唱片/波纹占位
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    if (p.isDark) Color(0xFF282B33) else Color(0xFFDAD8D1),
-                                    if (p.isDark) Color(0xFF131519) else Color(0xFFECEBE6),
-                                ),
-                            ),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier.size(64.dp).border(0.8.dp, p.hairline, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            Modifier.size(40.dp).border(0.8.dp, p.hairline, CircleShape),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            XiuIcon(R.drawable.ic_audio, size = 18.dp, tint = p.inkSecondary, contentDescription = null)
-                        }
-                    }
-                }
+                Image(
+                    painter = painterResource(R.drawable.cover_audio_disc),
+                    contentDescription = stripMediaExtension(rec.fileName),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
             } else {
                 XiuIcon(R.drawable.ic_video, size = 26.dp, tint = p.inkMuted, contentDescription = null)
             }
@@ -837,7 +888,70 @@ private fun AssetGridCard(
     }
 }
 
-/** 顶部「继续观看」精选卡 */
+/** 列表视图单行卡片 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AssetListRow(
+    rec: DownloadEntity,
+    container: AppContainer,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMore: () -> Unit,
+) {
+    val p = Xiu.palette
+    val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+    var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(rec.id, rec.contentUri) {
+        val uri = rec.contentUri ?: return@LaunchedEffect
+        thumb = container.thumbnails.load(rec.id, uri, isAudio)
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (selected) Modifier.border(2.dp, p.ink, RoundedCornerShape(XiuRadius.Card)) else Modifier)
+            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 3.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(width = 76.dp, height = 52.dp)
+                .clip(RoundedCornerShape(XiuRadius.Cover))
+                .background(p.surfaceMuted),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bmp = thumb
+            if (bmp != null) {
+                Image(bmp.asImageBitmap(), contentDescription = stripMediaExtension(rec.fileName), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else if (isAudio) {
+                Image(painterResource(R.drawable.cover_audio_disc), contentDescription = stripMediaExtension(rec.fileName), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                XiuIcon(R.drawable.ic_video, size = 20.dp, tint = p.inkMuted, contentDescription = null)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stripMediaExtension(rec.fileName), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            val sub = listOfNotNull(
+                formatDuration(rec.durationMs / 1000.0),
+                formatBytes(rec.totalBytes),
+                rec.tag.takeIf { it.isNotBlank() }?.let { "#$it" },
+            ).joinToString(" · ")
+            Text(sub, color = p.inkSecondary, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(
+            "⋯",
+            color = p.inkSecondary,
+            fontSize = 16.sp,
+            modifier = Modifier.clip(CircleShape).clickable(onClick = onMore).padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** 顶部「继续观看」精选卡（24dp 大圆角全出血封面图 + 底部柔和暗角渐变 + 细进度条与圆点光标） */
 @Composable
 private fun ContinueWatchingCard(
     rec: DownloadEntity,
@@ -852,40 +966,104 @@ private fun ContinueWatchingCard(
         val uri = rec.contentUri ?: return@LaunchedEffect
         thumb = container.thumbnails.load(rec.id, uri, isAudio)
     }
-    val progress = if (rec.durationMs > 0L) (rec.lastPositionMs.toFloat() / rec.durationMs).coerceIn(0f, 1f) else 0f
-    Row(
+    val progress = if (rec.durationMs > 0L) (rec.lastPositionMs.toFloat() / rec.durationMs).coerceIn(0.02f, 1f) else 0.05f
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 3.dp)
-            .clickable(onClick = onClick)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(148.dp)
+            .xiuSurface(p, RoundedCornerShape(XiuRadius.FeaturedCard), elevation = 6.dp)
+            .clickable(onClick = onClick),
     ) {
+        val bmp = thumb
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = stripMediaExtension(rec.fileName),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (isAudio) {
+            Image(
+                painter = painterResource(R.drawable.cover_audio_disc),
+                contentDescription = stripMediaExtension(rec.fileName),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(Modifier.fillMaxSize().background(Color(0xFF1A1D24)), contentAlignment = Alignment.Center) {
+                XiuIcon(R.drawable.ic_video, size = 32.dp, tint = Color(0x88F4F3EF), contentDescription = null)
+            }
+        }
+        // 底部柔和暗角渐变
         Box(
             Modifier
-                .size(width = 76.dp, height = 48.dp)
-                .clip(RoundedCornerShape(XiuRadius.Cover))
-                .background(p.surfaceMuted),
-            contentAlignment = Alignment.Center,
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.45f to Color(0x44000000),
+                        1f to Color(0xD80A0B0E),
+                    ),
+                ),
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            val bmp = thumb
-            if (bmp != null) {
-                Image(bmp.asImageBitmap(), contentDescription = rec.fileName, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else {
-                XiuIcon(if (isAudio) R.drawable.ic_audio else R.drawable.ic_video, size = 20.dp, tint = p.inkSecondary, contentDescription = null)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.library_continue_watching),
+                    color = Color(0xCCF4F3EF),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Light,
+                )
+                Spacer(Modifier.weight(1f))
+                formatDuration(rec.lastPositionMs / 1000.0)?.let { posStr ->
+                    Text(
+                        posStr,
+                        color = Color(0xCCF4F3EF),
+                        fontSize = 10.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
+            Spacer(Modifier.height(3.dp))
+            Text(
+                stripMediaExtension(rec.fileName),
+                color = Color(0xFFF4F3EF),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(8.dp))
+            // 极细进度条（带圆点光标）
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .weight(progress)
+                        .height(2.5.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFF4F3EF)),
+                )
+                Box(
+                    Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFFFFFFF)),
+                )
+                val remain = (1f - progress).coerceAtLeast(0.001f)
+                Box(
+                    Modifier
+                        .weight(remain)
+                        .height(2.5.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x44FFFFFF)),
+                )
             }
         }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.library_continue_watching), color = p.inkMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            Text(stripMediaExtension(rec.fileName), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(5.dp))
-            Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(p.surfaceMuted)) {
-                Box(Modifier.fillMaxWidth(progress).height(3.dp).background(p.ink, CircleShape))
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        XiuIcon(R.drawable.ic_play, size = 18.dp, tint = p.ink, contentDescription = stringResource(R.string.library_continue_watching))
     }
 }
 

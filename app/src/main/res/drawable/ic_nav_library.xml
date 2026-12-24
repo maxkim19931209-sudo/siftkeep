@@ -1,14 +1,24 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- 库：叠放的媒体卡 -->
+<!-- 库图标：统一 1.75dp 圆头线性 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M4,8.5 C4,7.4 4.9,6.5 6,6.5 L18,6.5 C19.1,6.5 20,7.4 20,8.5 L20,18.5 C20,19.6 19.1,20.5 18,20.5 L6,20.5 C4.9,20.5 4,19.6 4,18.5 Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.75"
         android:strokeLineCap="round"
-        android:pathData="M7,4H17 M5,7H19" />
-    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6"
-        android:strokeLineJoin="round"
-        android:pathData="M4,10H20V20H4Z" />
-    <path android:fillColor="#FF000000"
-        android:pathData="M10.5,12.6L14.8,15L10.5,17.4Z" />
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M7.5,3.5 L16.5,3.5"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M10.5,11.2 L14.8,13.5 L10.5,15.8 Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

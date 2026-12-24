@@ -1,5 +1,5 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Siftkeep 极简品牌图标：上宽下窄双条 + 底部方块 -->
+﻿<?xml version="1.0" encoding="utf-8"?>
+<!-- Siftkeep 鏋佺畝鍝佺墝鍥炬爣锛氫笂瀹戒笅绐勫弻鏉?+ 搴曢儴鏂瑰潡 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -14,6 +14,6 @@
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FF000000"
-        android:strokeWidth="1.6"
+        android:strokeWidth="1.75"
         android:pathData="M10,16h4a2,2 0,0 1,2 2v1a2,2 0,0 1,-2 2h-4a2,2 0,0 1,-2 -2v-1a2,2 0,0 1,2 -2z" />
 </vector>

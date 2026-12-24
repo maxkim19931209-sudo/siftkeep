@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -86,6 +87,13 @@ class AppSettings(private val context: Context) {
     val nasEndpoint: Flow<String> = context.appSettingsStore.data.map { it[KEY_NAS_ENDPOINT] ?: "" }
     val nasWifiOnly: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_NAS_WIFI_ONLY] ?: true }
 
+    // 0.6.6 体验与仪表偏好
+    val hapticsEnabled: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_HAPTICS_ENABLED] ?: true }
+    val appIconSkin: Flow<String> = context.appSettingsStore.data.map { it[KEY_APP_ICON_SKIN] ?: "titanium" }
+    val libraryViewMode: Flow<String> = context.appSettingsStore.data.map { it[KEY_LIBRARY_VIEW_MODE] ?: "grid" }
+    val firstLaunchAt: Flow<Long> = context.appSettingsStore.data.map { it[KEY_FIRST_LAUNCH_AT] ?: 0L }
+    val totalMutedCount: Flow<Long> = context.appSettingsStore.data.map { it[KEY_TOTAL_MUTED_COUNT] ?: 0L }
+
     suspend fun setThemeMode(mode: ThemeMode) = edit { it[KEY_THEME] = mode.name }
     suspend fun setSearchEngine(engine: SearchEngine) = edit { it[KEY_SEARCH_ENGINE] = engine.name }
     suspend fun setDesktopUa(enabled: Boolean) = edit { it[KEY_DESKTOP_UA] = enabled }
@@ -113,6 +121,16 @@ class AppSettings(private val context: Context) {
     suspend fun setNasProtocol(protocol: NasProtocol) = edit { it[KEY_NAS_PROTO] = protocol.name }
     suspend fun setNasEndpoint(endpoint: String) = edit { it[KEY_NAS_ENDPOINT] = endpoint.trim() }
     suspend fun setNasWifiOnly(enabled: Boolean) = edit { it[KEY_NAS_WIFI_ONLY] = enabled }
+    suspend fun setHapticsEnabled(enabled: Boolean) = edit { it[KEY_HAPTICS_ENABLED] = enabled }
+    suspend fun setAppIconSkin(skin: String) = edit { it[KEY_APP_ICON_SKIN] = skin }
+    suspend fun setLibraryViewMode(mode: String) = edit { it[KEY_LIBRARY_VIEW_MODE] = mode }
+    suspend fun ensureFirstLaunchRecorded(nowMs: Long = System.currentTimeMillis()) = edit {
+        if ((it[KEY_FIRST_LAUNCH_AT] ?: 0L) <= 0L) it[KEY_FIRST_LAUNCH_AT] = nowMs
+    }
+    suspend fun addMutedCount(delta: Long) {
+        if (delta <= 0L) return
+        edit { it[KEY_TOTAL_MUTED_COUNT] = (it[KEY_TOTAL_MUTED_COUNT] ?: 0L) + delta }
+    }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.appSettingsStore.edit(block)
@@ -140,5 +158,10 @@ class AppSettings(private val context: Context) {
         val KEY_NAS_PROTO = stringPreferencesKey("nas_protocol")
         val KEY_NAS_ENDPOINT = stringPreferencesKey("nas_placeholder_endpoint")
         val KEY_NAS_WIFI_ONLY = booleanPreferencesKey("nas_wifi_only")
+        val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val KEY_APP_ICON_SKIN = stringPreferencesKey("app_icon_skin")
+        val KEY_LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")
+        val KEY_FIRST_LAUNCH_AT = longPreferencesKey("first_launch_at")
+        val KEY_TOTAL_MUTED_COUNT = longPreferencesKey("total_muted_count")
     }
 }

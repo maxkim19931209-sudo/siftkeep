@@ -48,6 +48,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -232,17 +233,12 @@ fun PlayerOverlay(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {
-                            Box(
-                                Modifier.size(116.dp).border(1.dp, Color(0x22FFFFFF), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    Modifier.size(72.dp).border(1.dp, Color(0x22FFFFFF), CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    XiuIcon(R.drawable.ic_audio, size = 34.dp, tint = Color(0xFFF4F3EF), contentDescription = null)
-                                }
-                            }
+                            Image(
+                                painter = painterResource(R.drawable.cover_audio_disc),
+                                contentDescription = item.fileName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
                     }
                     if (!inPip) {

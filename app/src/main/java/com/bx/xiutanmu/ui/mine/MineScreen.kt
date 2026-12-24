@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -98,7 +99,11 @@ import com.bx.xiutanmu.ui.common.SheetAction
 import com.bx.xiutanmu.ui.common.SiftkeepHaptics
 import com.bx.xiutanmu.ui.common.XiuBottomSheet
 import com.bx.xiutanmu.ui.common.XiuDialog
+import com.bx.xiutanmu.ui.common.XiuSwitch
 import com.bx.xiutanmu.ui.common.XiuTextField
+import com.bx.xiutanmu.ui.components.XiuIcon
+import com.bx.xiutanmu.ui.theme.MistBackdrop
+import com.bx.xiutanmu.ui.theme.XiuRadius
 import com.bx.xiutanmu.ui.common.toast
 import com.bx.xiutanmu.ui.common.toastOnMain
 import com.bx.xiutanmu.ui.theme.Xiu
@@ -155,6 +160,10 @@ fun MineScreen(
     val aiAutoOrganize by container.settings.aiAutoOrganize.collectAsStateWithLifecycle(initialValue = false)
     val aiBaseUrl by container.settings.aiBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.openai.com/v1")
     val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
+    val hapticsEnabled by container.settings.hapticsEnabled.collectAsStateWithLifecycle(initialValue = true)
+    val appIconSkin by container.settings.appIconSkin.collectAsStateWithLifecycle(initialValue = "titanium")
+    val firstLaunchAt by container.settings.firstLaunchAt.collectAsStateWithLifecycle(initialValue = 0L)
+    val totalMutedCount by container.settings.totalMutedCount.collectAsStateWithLifecycle(initialValue = 0L)
     val clipAutoPreview by container.clipboardSettings.autoPreview.collectAsStateWithLifecycle(initialValue = false)
 
     val allowedHosts by container.adBlocker.allowedHosts.collectAsStateWithLifecycle()
@@ -162,14 +171,23 @@ fun MineScreen(
     val nasPending by container.nasPusher.pendingQueue.collectAsStateWithLifecycle()
 
     val saved = remember(records) { records.filter { it.status == DownloadStatus.DONE } }
+    val videoCount = remember(saved) { saved.count { it.kind == "VIDEO" || it.mimeType.startsWith("video/") } }
+    val audioCount = remember(saved) { saved.count { it.kind == "AUDIO" || it.mimeType.startsWith("audio/") } }
     val favorites = remember(saved) { saved.filter { it.isFavorite } }
     val history = remember(saved) { saved.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt } }
+    val guardDays = remember(firstLaunchAt) {
+        if (firstLaunchAt <= 0L) 1L
+        else ((System.currentTimeMillis() - firstLaunchAt) / 86_400_000L + 1L).coerceAtLeast(1L)
+    }
 
     var showHistory by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showAiAssistant by remember { mutableStateOf(false) }
     var showFeedback by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var showChangelog by remember { mutableStateOf(false) }
+    var showThemeSheet by remember { mutableStateOf(false) }
+    var showIconSheet by remember { mutableStateOf(false) }
     var showBookmarkSheet by remember { mutableStateOf(false) }
     var showDomainManager by remember { mutableStateOf(false) }
     var showAuthorBatch by remember { mutableStateOf(false) }
@@ -178,8 +196,8 @@ fun MineScreen(
     var brokenLibraryIds by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     // 任意二级页/抽屉打开时自动隐藏悬浮底栏，避免遮挡设置底部与 AI 输入框
-    val anySecondary = showSettings || showAiAssistant || showDomainManager ||
-        showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet
+    val anySecondary = showSettings || showAiAssistant || showDomainManager || showChangelog ||
+        showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet || showIconSheet
     LaunchedEffect(anySecondary) { onSecondaryPageChanged(anySecondary) }
     DisposableEffect(Unit) { onDispose { onSecondaryPageChanged(false) } }
 
@@ -269,92 +287,209 @@ fun MineScreen(
         showFeedback = true
     }
 
+    fun runLibrarySelfCheck() {
+        if (checkingLibrary) return
+        checkingLibrary = true
+        container.appScope.launch(Dispatchers.IO) {
+            val broken = saved.filter { rec ->
+                val u = rec.contentUri ?: return@filter true
+                val missing = !ExternalShare.fileExists(context, Uri.parse(u))
+                val fakeMp4 = (rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")) &&
+                    rec.durationMs <= 0L && rec.totalBytes in 1L..262_144L
+                missing || fakeMp4
+            }.map { it.id }
+            checkingLibrary = false
+            if (broken.isEmpty()) {
+                context.toastOnMain(context.getString(R.string.library_all_intact))
+            } else {
+                brokenLibraryIds = broken
+            }
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
+        val themeLabel = when (themeMode) {
+            ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+            ThemeMode.PAPER -> stringResource(R.string.theme_chalk)
+            ThemeMode.DARKROOM -> stringResource(R.string.theme_obsidian)
+        }
+        val skinLabel = stringResource(
+            if (appIconSkin == "glass") R.string.mine_icon_glass else R.string.mine_icon_titanium,
+        )
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = bottomReserve + 16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = bottomReserve + 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // 顶部标题与陪伴文案（轻重字重对比）
             item {
-                Text(
-                    stringResource(R.string.mine_title),
-                    color = p.ink,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.4).sp,
-                    modifier = Modifier.padding(start = 4.dp),
-                )
-            }
-            item {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .xiuSurface(p, RoundedCornerShape(20.dp), elevation = 4.dp)
-                        .padding(vertical = 18.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    StatCell("${saved.size}", stringResource(R.string.mine_stat_saved)) {}
-                    StatCell("${favorites.size}", stringResource(R.string.mine_stat_favorites), onJumpLibraryFavorites)
-                    StatCell("${history.size}", stringResource(R.string.mine_stat_history)) { showHistory = true }
+                Column(Modifier.padding(horizontal = 4.dp)) {
+                    Text(
+                        stringResource(R.string.mine_title),
+                        color = p.ink,
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.4).sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.mine_guard_prefix),
+                            color = p.inkSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Light,
+                        )
+                        Text(
+                            " $guardDays ",
+                            color = p.ink,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                        Text(
+                            stringResource(R.string.mine_guard_suffix),
+                            color = p.inkSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Light,
+                        )
+                    }
                 }
             }
+
+            // 「澄镜仪表卡」：34sp SemiBold tnum 已存总数 + 累计静音次数 + 视频/音频/收藏细线分段占比条
             item {
-                val themeLabel = when (themeMode) {
-                    ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
-                    ThemeMode.PAPER -> stringResource(R.string.theme_chalk)
-                    ThemeMode.DARKROOM -> stringResource(R.string.theme_obsidian)
-                }
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .xiuSurface(p, RoundedCornerShape(20.dp), elevation = 4.dp)
-                        .padding(horizontal = 18.dp, vertical = 6.dp),
+                        .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 6.dp)
+                        .padding(18.dp),
                 ) {
-                    MineRow(stringResource(R.string.mine_history), "${history.size}") { showHistory = true }
-                    HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow(stringResource(R.string.mine_favorites), "${favorites.size}", onJumpLibraryFavorites)
-                    if (BuildConfig.IS_FULL) {
-                        HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                        MineRow(stringResource(R.string.mine_author_batch), "Full") { showAuthorBatch = true }
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text(
+                            text = "${saved.size}",
+                            color = p.ink,
+                            fontSize = 34.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = stringResource(R.string.mine_stat_saved),
+                            color = p.inkSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Light,
+                            modifier = Modifier.padding(bottom = 5.dp),
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = stringResource(R.string.mine_muted_summary, totalMutedCount),
+                            color = p.inkSecondary,
+                            fontSize = 11.sp,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            modifier = Modifier.padding(bottom = 5.dp),
+                        )
                     }
-                    HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow(stringResource(R.string.mine_ai_command), if (aiEnabled) "ON" else "") { showAiAssistant = true }
-                    HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow(stringResource(R.string.mine_bookmarks_json), "") { showBookmarkSheet = true }
-                    HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow(
-                        stringResource(R.string.mine_library_check),
-                        if (checkingLibrary) stringResource(R.string.library_checking) else "",
+                    Spacer(Modifier.height(14.dp))
+                    // 细线分段占比条（视频 / 音频 / 收藏）
+                    val segTotal = (videoCount + audioCount + favorites.size).coerceAtLeast(1)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(5.dp)
+                            .clip(CircleShape)
+                            .background(p.surfaceMuted),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        if (checkingLibrary) return@MineRow
-                        checkingLibrary = true
-                        container.appScope.launch(Dispatchers.IO) {
-                            val broken = saved.filter { rec ->
-                                val u = rec.contentUri ?: return@filter true
-                                val missing = !ExternalShare.fileExists(context, Uri.parse(u))
-                                val fakeMp4 = (rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")) &&
-                                    rec.durationMs <= 0L && rec.totalBytes in 1L..262_144L
-                                missing || fakeMp4
-                            }.map { it.id }
-                            checkingLibrary = false
-                            if (broken.isEmpty()) {
-                                context.toastOnMain(context.getString(R.string.library_all_intact))
-                            } else {
-                                brokenLibraryIds = broken
-                            }
+                        if (videoCount > 0) {
+                            Box(Modifier.weight(videoCount.toFloat() / segTotal).fillMaxSize().background(p.ink))
+                        }
+                        if (audioCount > 0) {
+                            Box(Modifier.weight(audioCount.toFloat() / segTotal).fillMaxSize().background(p.inkSecondary))
+                        }
+                        if (favorites.size > 0) {
+                            Box(Modifier.weight(favorites.size.toFloat() / segTotal).fillMaxSize().background(p.inkMuted))
                         }
                     }
-                    HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow(stringResource(R.string.mine_feedback), "") { openFeedback() }
-                    HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow(stringResource(R.string.mine_settings), themeLabel) { showSettings = true }
-                    HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    MineRow(stringResource(R.string.mine_about), BuildConfig.VERSION_NAME) { showAbout = true }
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        StatCell("$videoCount", stringResource(R.string.library_filter_video)) {}
+                        StatCell("$audioCount", stringResource(R.string.library_filter_audio)) {}
+                        StatCell("${favorites.size}", stringResource(R.string.mine_stat_favorites), onJumpLibraryFavorites)
+                        StatCell("${history.size}", stringResource(R.string.mine_stat_history)) { showHistory = true }
+                    }
+                }
+            }
+
+            // 常用工具分组
+            item {
+                MineGroupCard(stringResource(R.string.mine_group_tools)) {
+                    MineIconRow(R.drawable.ic_aperture, stringResource(R.string.mine_ai_command), if (aiEnabled) "ON" else "") { showAiAssistant = true }
+                    if (BuildConfig.IS_FULL) {
+                        MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
+                    }
+                    MineIconRow(R.drawable.ic_play, stringResource(R.string.mine_history), "${history.size}") { showHistory = true }
+                    MineIconRow(R.drawable.ic_download, stringResource(R.string.mine_bookmarks_json), "") { showBookmarkSheet = true }
+                }
+            }
+
+            // 偏好设置分组
+            item {
+                MineGroupCard(stringResource(R.string.mine_group_preferences)) {
+                    MineIconRow(R.drawable.ic_aperture, stringResource(R.string.mine_theme_setting), themeLabel) { showThemeSheet = true }
+                    MineIconRow(R.drawable.ic_shield, stringResource(R.string.mine_app_icon), skinLabel) { showIconSheet = true }
+                    Row(
+                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        XiuIcon(R.drawable.ic_volume, size = 20.dp, tint = p.inkSecondary, contentDescription = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(stringResource(R.string.mine_haptics), color = p.ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        XiuSwitch(
+                            checked = hapticsEnabled,
+                            onCheckedChange = { v -> container.appScope.launch { container.settings.setHapticsEnabled(v) } },
+                        )
+                    }
+                    MineIconRow(R.drawable.ic_search, stringResource(R.string.mine_all_settings), "") { showSettings = true }
+                }
+            }
+
+            // 建议反馈分组
+            item {
+                MineGroupCard(stringResource(R.string.mine_group_feedback)) {
+                    MineIconRow(
+                        R.drawable.ic_shield,
+                        stringResource(R.string.mine_self_check),
+                        if (checkingLibrary) stringResource(R.string.library_checking) else "",
+                    ) { runLibrarySelfCheck() }
+                    MineIconRow(R.drawable.ic_share, stringResource(R.string.mine_xiaohongshu), "@Siftkeep") {
+                        clipboard.setText(AnnotatedString("@Siftkeep"))
+                        context.toast(context.getString(R.string.mine_xhs_copied))
+                    }
+                    MineIconRow(R.drawable.ic_open_external, stringResource(R.string.mine_feedback_email), "") { openFeedback() }
+                    MineIconRow(R.drawable.ic_add, stringResource(R.string.mine_issues_wish), "") { openFeedback() }
+                }
+            }
+
+            // 支持与关于分组
+            item {
+                MineGroupCard(stringResource(R.string.mine_group_support)) {
+                    MineIconRow(R.drawable.ic_share, stringResource(R.string.mine_share_app), "") {
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.mine_share_app_text, BuildConfig.VERSION_NAME))
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(share, context.getString(R.string.mine_share_app))) }
+                    }
+                    MineIconRow(R.drawable.ic_nav_browse, stringResource(R.string.mine_changelog), "v${BuildConfig.VERSION_NAME}") { showChangelog = true }
+                    MineIconRow(R.drawable.ic_refresh, stringResource(R.string.mine_check_update), "") {
+                        context.toast(context.getString(R.string.mine_latest_version_toast, BuildConfig.VERSION_NAME))
+                    }
+                    MineIconRow(R.drawable.ic_aperture, stringResource(R.string.mine_about_brand), "") { showAbout = true }
                 }
             }
         }
 
-        // 全高可滑动设置面板（彻底避免小屏 Dialog 截断）
+        // 全高可滑动设置面板（铺满弥散底图 + 彻底避免小屏 Dialog 截断）
         if (showSettings) {
             var nasExpanded by remember { mutableStateOf(false) }
             var nasInput by remember(nasEndpoint) { mutableStateOf(nasEndpoint) }
@@ -363,13 +498,14 @@ fun MineScreen(
 
             BackHandler { showSettings = false }
 
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .background(p.background)
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
-            ) {
+            Box(Modifier.fillMaxSize()) {
+                MistBackdrop()
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding(),
+                ) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -780,6 +916,7 @@ fun MineScreen(
                     Spacer(Modifier.height(28.dp))
                 }
             }
+            }
         }
 
         if (showAiAssistant) {
@@ -790,6 +927,10 @@ fun MineScreen(
                 onOpenSettings = { showSettings = true },
                 onClose = { showAiAssistant = false },
             )
+        }
+
+        if (showChangelog) {
+            ChangelogOverlay(onClose = { showChangelog = false })
         }
     }
 
@@ -1098,8 +1239,53 @@ fun MineScreen(
         }
     }
 
+    if (showThemeSheet) {
+        XiuBottomSheet(onDismiss = { showThemeSheet = false }, title = stringResource(R.string.mine_theme_setting)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemeMode.entries.forEach { m ->
+                    val label = when (m) {
+                        ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+                        ThemeMode.PAPER -> stringResource(R.string.theme_chalk)
+                        ThemeMode.DARKROOM -> stringResource(R.string.theme_obsidian)
+                    }
+                    PillButton(label, filled = m == themeMode, modifier = Modifier.weight(1f)) {
+                        container.appScope.launch { container.settings.setThemeMode(m) }
+                        showThemeSheet = false
+                    }
+                }
+            }
+        }
+    }
+
+    if (showIconSheet) {
+        XiuBottomSheet(onDismiss = { showIconSheet = false }, title = stringResource(R.string.mine_app_icon)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton(
+                    stringResource(R.string.mine_icon_titanium),
+                    filled = appIconSkin != "glass",
+                    modifier = Modifier.weight(1f),
+                ) {
+                    container.appScope.launch { container.settings.setAppIconSkin("titanium") }
+                    context.toast(context.getString(R.string.mine_icon_saved_hint))
+                    showIconSheet = false
+                }
+                PillButton(
+                    stringResource(R.string.mine_icon_glass),
+                    filled = appIconSkin == "glass",
+                    modifier = Modifier.weight(1f),
+                ) {
+                    container.appScope.launch { container.settings.setAppIconSkin("glass") }
+                    context.toast(context.getString(R.string.mine_icon_saved_hint))
+                    showIconSheet = false
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(stringResource(R.string.mine_icon_desc), color = p.inkSecondary, fontSize = 12.sp)
+        }
+    }
+
     if (showAbout) {
-        XiuDialog(onDismiss = { showAbout = false }, title = "") {
+        XiuBottomSheet(onDismiss = { showAbout = false }, title = null) {
             Column(
                 Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1108,50 +1294,47 @@ fun MineScreen(
                     painter = painterResource(R.drawable.ic_brand_logo),
                     contentDescription = "Siftkeep",
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)),
+                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)),
                 )
-                Spacer(Modifier.height(10.dp))
-                Text("Siftkeep", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    Modifier
-                        .clip(CircleShape)
-                        .background(p.background)
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
-                ) {
-                    Text(
-                        SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL),
-                        color = p.inkSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-            Spacer(Modifier.height(14.dp))
-            AboutInfoRow(stringResource(R.string.about_license), "GPL-3.0")
-            HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-            AboutInfoRow(stringResource(R.string.about_engine), if (BuildConfig.IS_FULL) "yt-dlp · ffmpeg" else "MediaCodec")
-            HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-            AboutInfoRow(stringResource(R.string.about_build), stringResource(R.string.about_build_value))
-            HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-            // Privacy / 隐私承诺改为上下结构左对齐，彻底消除右对齐孤行换行
-            Column(Modifier.fillMaxWidth().padding(vertical = 9.dp)) {
-                Text(stringResource(R.string.about_privacy), color = p.inkSecondary, fontSize = 12.sp)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    stringResource(R.string.about_brand_display),
+                    color = p.ink,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    stringResource(R.string.about_privacy_value),
-                    color = p.ink,
+                    "Version ${SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)}",
+                    color = p.inkSecondary,
                     fontSize = 12.sp,
-                    lineHeight = 18.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "${stringResource(R.string.ownership_line_1)}\n${stringResource(R.string.ownership_line_2)}",
-                color = p.inkMuted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-            )
+            Spacer(Modifier.height(16.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 2.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Text(stringResource(R.string.about_privacy), color = p.inkSecondary, fontSize = 12.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        stringResource(R.string.about_privacy_full),
+                        color = p.ink,
+                        fontSize = 12.5.sp,
+                        lineHeight = 19.sp,
+                    )
+                }
+                HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                AboutInfoRow(stringResource(R.string.about_license), "GPL-3.0")
+                HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                AboutInfoRow(stringResource(R.string.about_engine), "yt-dlp · ffmpeg")
+                HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                AboutInfoRow(stringResource(R.string.about_repo_support), stringResource(R.string.about_repo_placeholder))
+            }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 PillButton(stringResource(R.string.action_close), filled = true) { showAbout = false }
@@ -1233,19 +1416,74 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     val p = Xiu.palette
-    val view = LocalView.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, color = p.ink, fontSize = 13.sp)
             Text(subtitle, color = p.inkSecondary, fontSize = 11.sp)
         }
-        Switch(
+        XiuSwitch(
             checked = checked,
-            onCheckedChange = {
-                SiftkeepHaptics.tick(view)
-                onCheckedChange(it)
-            },
+            onCheckedChange = onCheckedChange,
         )
+    }
+}
+
+@Composable
+private fun MineGroupCard(title: String, content: @Composable () -> Unit) {
+    val p = Xiu.palette
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            color = p.inkSecondary,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(start = 6.dp, bottom = 6.dp),
+        )
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 4.dp)
+                .padding(horizontal = 18.dp, vertical = 6.dp),
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun MineIconRow(
+    @androidx.annotation.DrawableRes icon: Int,
+    title: String,
+    trailing: String,
+    onClick: () -> Unit,
+) {
+    val p = Xiu.palette
+    val view = LocalView.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable {
+                SiftkeepHaptics.tick(view)
+                onClick()
+            }
+            .padding(vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        XiuIcon(icon, size = 20.dp, tint = p.inkSecondary, contentDescription = null)
+        Spacer(Modifier.width(12.dp))
+        Text(title, color = p.ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        if (trailing.isNotEmpty()) {
+            Text(
+                trailing,
+                color = p.inkSecondary,
+                fontSize = 12.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Text("›", color = p.inkMuted, fontSize = 16.sp)
     }
 }
 
@@ -1253,12 +1491,18 @@ private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onC
 private fun StatCell(value: String, label: String, onClick: () -> Unit) {
     val p = Xiu.palette
     Column(
-        Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 4.dp),
+        Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(value, color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Text(
+            value,
+            color = p.ink,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+        )
         Spacer(Modifier.height(2.dp))
-        Text(label, color = p.inkSecondary, fontSize = 12.sp)
+        Text(label, color = p.inkSecondary, fontSize = 11.sp)
     }
 }
 

@@ -1,10 +1,19 @@
-<?xml version="1.0" encoding="utf-8"?>
+<!-- 我的图标：统一 1.75dp 圆头线性 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp" android:height="24dp"
-    android:viewportWidth="24" android:viewportHeight="24">
-    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6"
-        android:pathData="M8,8a4,4 0,1 0,8 0a4,4 0,1 0,-8 0" />
-    <path android:fillColor="#00000000" android:strokeColor="#FF000000" android:strokeWidth="1.6"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12,4.2 A3.8,3.8 0 1,0 12,11.8 A3.8,3.8 0 1,0 12,4.2 Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.75"
         android:strokeLineCap="round"
-        android:pathData="M4.5,20C5.3,16.5 8.3,14.5 12,14.5C15.7,14.5 18.7,16.5 19.5,20" />
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M5,19.8 C5,16.4 8.1,14.4 12,14.4 C15.9,14.4 19,16.4 19,19.8"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.75"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

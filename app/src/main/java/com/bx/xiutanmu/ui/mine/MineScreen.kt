@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -915,7 +916,16 @@ fun MineScreen(
                                             webDavUsername = nasWebDavUserInput,
                                         )
                                         nasTesting = false
-                                        context.toastOnMain(res.fold({ it }, { ErrorFormatter.toUserMessage(it) }))
+                                        // 直接展示 NAS / WebDAV 真实状态码与原因，不走下载器的 404 泛化文案映射
+                                        context.toastOnMain(
+                                            res.fold(
+                                                onSuccess = { it },
+                                                onFailure = { err ->
+                                                    val msg = err.message?.takeIf { m -> m.isNotBlank() }
+                                                    if (msg != null) ErrorFormatter.stripHtmlError(msg) else ErrorFormatter.toUserMessage(err)
+                                                },
+                                            ),
+                                        )
                                     }
                                 }
                                 if (nasPending.isNotEmpty()) {
@@ -1567,9 +1577,11 @@ fun MineScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                PillButton(stringResource(R.string.action_close), filled = true) { showAbout = false }
-            }
+            PillButton(
+                text = stringResource(R.string.action_close),
+                filled = true,
+                modifier = Modifier.fillMaxWidth(),
+            ) { showAbout = false }
         }
     }
 }
@@ -1579,16 +1591,18 @@ private fun AboutInfoRow(label: String, value: String) {
     val p = Xiu.palette
     Row(
         Modifier.fillMaxWidth().padding(vertical = 9.dp),
-        verticalAlignment = Alignment.Top,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
             color = p.inkSecondary,
             fontSize = 12.sp,
-            modifier = Modifier.width(64.dp),
+            modifier = Modifier.widthIn(min = 64.dp, max = 148.dp),
             maxLines = 1,
             softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
+        Spacer(Modifier.width(12.dp))
         Text(
             value,
             color = p.ink,

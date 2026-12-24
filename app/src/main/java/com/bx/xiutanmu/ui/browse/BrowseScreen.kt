@@ -430,6 +430,27 @@ private fun WebPane(
                 )
             }
             Spacer(Modifier.width(4.dp))
+            Box(
+                Modifier
+                    .height(30.dp)
+                    .xiuSurface(p, RoundedCornerShape(15.dp), elevation = 2.dp)
+                    .clickable {
+                        val nowDesktop = controller.toggleDesktopUaAndReload()
+                        context.toast(if (nowDesktop) "已切至桌面版并刷新" else "已切至移动版并刷新")
+                    }
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (state.desktopUa) "桌面" else "移动",
+                    color = p.ink,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            Spacer(Modifier.width(2.dp))
             CircleIconButton(
                 if (loading) R.drawable.ic_close else R.drawable.ic_refresh,
                 if (loading) "停止" else "刷新",
@@ -576,6 +597,14 @@ private fun WebPane(
                 PillButton(stringResource(R.string.browse_tabs, state.tabCount), outlined = true) {
                     showAddressDialog = false
                     showTabsDialog = true
+                }
+                PillButton(
+                    if (state.desktopUa) "切回移动版" else "切换桌面版",
+                    outlined = true,
+                ) {
+                    showAddressDialog = false
+                    val nowDesktop = controller.toggleDesktopUaAndReload()
+                    context.toast(if (nowDesktop) "已切至桌面版并刷新" else "已切至移动版并刷新")
                 }
                 PillButton(stringResource(R.string.browse_find_in_page), outlined = true) {
                     showAddressDialog = false

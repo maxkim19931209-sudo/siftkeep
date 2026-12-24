@@ -8,6 +8,7 @@ import android.net.Uri
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.database.MediaKnowledgeEntity
+import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -16,11 +17,13 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.util.Base64
 
 /** AI 整理风格（用于本地录音/视频提炼） */
 enum class DistillStyle(val label: String, val promptHint: String) {
@@ -167,15 +170,24 @@ object MediaKnowledgeEngine {
         val asrModel = container.settings.asrModel.first()
 
         val tempAudio = File(context.cacheDir, "asr_${System.currentTimeMillis()}.m4a")
+        val tempMp3 = File(context.cacheDir, "asr_${System.currentTimeMillis()}.mp3")
         try {
             extractAudioTrackToTempFile(context, Uri.parse(uriStr), tempAudio)
-            val transcript = callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, tempAudio)
+            val transcript = if (isMiMoAsrEndpoint(asrBaseUrl, asrModel)) {
+                val mp3File = YtDlpBridge.transcodeToLightMp3(context, tempAudio, tempMp3).getOrElse { err ->
+                    throw IOException("导出轻量音频失败：${err.message.orEmpty()}", err)
+                }
+                callMiMoChatAsr(container, asrBaseUrl, asrModel, asrKey, mp3File)
+            } else {
+                callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, tempAudio)
+            }
             if (transcript.isBlank()) {
                 throw IOException("语音转写未识别到有效人声内容")
             }
             return transcript to "asr"
         } finally {
             tempAudio.delete()
+            tempMp3.delete()
         }
     }
 
@@ -236,6 +248,92 @@ object MediaKnowledgeEngine {
         if (!copied) throw IOException("无法提取该视频的音频轨用于语音转写")
     }
 
+    /** 判断是否为小米 MiMo ASR（需走 `/v1/chat/completions` + `input_audio` Base64） */
+    internal fun isMiMoAsrEndpoint(baseUrl: String, model: String): Boolean {
+        val b = baseUrl.trim().lowercase()
+        val m = model.trim().lowercase()
+        return b.contains("xiaomimimo.com") || m.contains("mimo-v2.5-asr") || (m.contains("mimo") && m.contains("asr"))
+    }
+
+    /** 构造小米 MiMo `/v1/chat/completions` 音频转写端点 */
+    internal fun normalizeMiMoAsrUrl(baseUrl: String): String {
+        val cleanBase = baseUrl.trim().trimEnd('/')
+        return when {
+            cleanBase.endsWith("/chat/completions") -> cleanBase
+            cleanBase.endsWith("/v1") -> "$cleanBase/chat/completions"
+            else -> "$cleanBase/v1/chat/completions"
+        }
+    }
+
+    /** 小米 MiMo ASR：通过 `POST /v1/chat/completions` + `input_audio` Base64（轻量单声道 MP3 <= 10 MB） */
+    private fun callMiMoChatAsr(
+        container: AppContainer,
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        mp3File: File,
+    ): String {
+        val endpoint = normalizeMiMoAsrUrl(baseUrl)
+        val audioBytes = mp3File.readBytes()
+        if (audioBytes.size > 10 * 1024 * 1024) {
+            throw IOException("音频体积超过 10 MB，暂不支持 MiMo 单次转写")
+        }
+        val b64 = Base64.getEncoder().encodeToString(audioBytes)
+        val contentParts = JSONArray()
+            .put(
+                JSONObject()
+                    .put("type", "input_audio")
+                    .put(
+                        "input_audio",
+                        JSONObject()
+                            .put("data", b64)
+                            .put("format", "mp3"),
+                    ),
+            )
+            .put(
+                JSONObject()
+                    .put("type", "text")
+                    .put("text", "请完整、准确地转写这段音频中的全部语音内容，按语义自然分段输出纯文本，不要添加额外解释。"),
+            )
+        val payload = JSONObject()
+            .put("model", model.ifBlank { "mimo-v2.5-asr" })
+            .put(
+                "messages",
+                JSONArray().put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put("content", contentParts),
+                ),
+            )
+        val req = Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        container.http.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (resp.code == 401 || resp.code == 403) {
+                throw KnowledgeConfigException("MiMo ASR 鉴权失败（HTTP ${resp.code}），请检查 API Key。", needsAsr = true)
+            }
+            if (!resp.isSuccessful) {
+                val errMsg = runCatching {
+                    JSONObject(raw).optJSONObject("error")?.optString("message")
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: ErrorFormatter.stripHtmlError(raw, resp.code)
+                throw IOException("语音转写接口返回 HTTP ${resp.code}：$errMsg")
+            }
+            val text = runCatching {
+                JSONObject(raw).optJSONArray("choices")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("message")
+                    ?.optString("content")
+                    ?.trim()
+            }.getOrNull().orEmpty()
+            return if (text.isBlank()) "" else if (text.startsWith("[")) text else "[00:00] $text"
+        }
+    }
+
     private fun callAsrTranscription(
         container: AppContainer,
         baseUrl: String,
@@ -266,7 +364,11 @@ object MediaKnowledgeEngine {
                 throw KnowledgeConfigException("ASR 接口鉴权失败（HTTP ${resp.code}），请检查 ASR API Key。", needsAsr = true)
             }
             if (!resp.isSuccessful) {
-                throw IOException("语音转写接口返回 HTTP ${resp.code}：${raw.take(120)}")
+                val errMsg = runCatching {
+                    JSONObject(raw).optJSONObject("error")?.optString("message")
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: ErrorFormatter.stripHtmlError(raw, resp.code)
+                throw IOException("语音转写接口返回 HTTP ${resp.code}：$errMsg")
             }
             return parseAsrResponseToTimestamped(raw)
         }

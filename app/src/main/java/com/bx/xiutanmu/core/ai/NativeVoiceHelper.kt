@@ -18,6 +18,9 @@ class NativeVoiceHelper(private val context: Context) {
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    @Volatile
+    private var sessionActive = false
+    private var sessionToken = 0L
 
     fun isSpeechAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
 
@@ -34,18 +37,23 @@ class NativeVoiceHelper(private val context: Context) {
             onEnded()
             return
         }
+        val token = ++sessionToken
+        sessionActive = true
         val sr = SpeechRecognizer.createSpeechRecognizer(context)
         recognizer = sr
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = Unit
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) {
+                if (!sessionActive || token != sessionToken) return
                 val norm = ((rmsdB + 2f) / 12f).coerceIn(0.1f, 1f)
                 onRmsChanged(norm)
             }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() = Unit
             override fun onError(error: Int) {
+                if (!sessionActive || token != sessionToken) return
+                sessionActive = false
                 val msg = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "缺少录音权限"
@@ -56,12 +64,15 @@ class NativeVoiceHelper(private val context: Context) {
                 onEnded()
             }
             override fun onResults(results: Bundle?) {
+                if (!sessionActive || token != sessionToken) return
+                sessionActive = false
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()?.trim().orEmpty()
                 if (text.isNotEmpty()) onResult(text)
                 onEnded()
             }
             override fun onPartialResults(partialResults: Bundle?) {
+                if (!sessionActive || token != sessionToken) return
                 val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()?.trim().orEmpty()
                 if (text.isNotEmpty()) onPartial(text)
@@ -76,12 +87,15 @@ class NativeVoiceHelper(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
         runCatching { sr.startListening(intent) }.onFailure {
+            sessionActive = false
             onError("启动语音识别失败")
             onEnded()
         }
     }
 
     fun stopListening() {
+        sessionActive = false
+        sessionToken++
         runCatching {
             recognizer?.stopListening()
             recognizer?.destroy()

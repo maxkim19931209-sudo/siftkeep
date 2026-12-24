@@ -57,6 +57,7 @@ data class BrowserState(
     val findMatches: Int = 0,
     val findIndex: Int = 0,
     val barsHidden: Boolean = false,
+    val desktopUa: Boolean = false,
 )
 
 /** 网页内长按命中的图片 */
@@ -211,6 +212,24 @@ class BrowserController(
             useWideViewPort = true
             loadWithOverviewMode = true
         }
+        _state.update { it.copy(desktopUa = useDesktop) }
+    }
+
+    /** 一键切换当前站点的桌面版 / 移动版 UA 并自动刷新页面 */
+    fun toggleDesktopUaAndReload(): Boolean {
+        val targetDesktop = !isDesktopUaActive()
+        val host = currentPageHost
+        if (!host.isNullOrBlank()) {
+            // 若当前受全局桌面 UA 控制而用户想切回移动版，则同步关闭全局桌面 UA 以立即生效
+            if (!targetDesktop && globalDesktopUa) globalDesktopUa = false
+            setDesktopUaForHost(host, targetDesktop)
+        } else {
+            setDesktopUa(targetDesktop)
+        }
+        if (_state.value.active && !currentPageUrl.isNullOrBlank()) {
+            webView.reload()
+        }
+        return targetDesktop
     }
 
     fun goForward(): Boolean {
@@ -794,12 +813,22 @@ class BrowserController(
             var dEl=document.querySelector('[data-e2e="video-desc"],[class*="video-info-detail"],[class*="desc"],[class*="caption"]');
             var desc=dEl?(dEl.innerText||'').trim():'';
             var cover='';
+            var badCover=/license|beian|badge|icon|logo|avatar|favicon|gongshang|zhizhao|cert|footer|icp|police|营业执照|备案/i;
+            function okCover(u,el){
+              if(!u||u.indexOf('http')!==0||badCover.test(u))return false;
+              if(el){
+                if(el.closest&&el.closest('footer,header,nav,aside'))return false;
+                var meta=(el.className||'')+' '+(el.alt||'')+' '+(el.id||'');
+                if(badCover.test(meta))return false;
+              }
+              return true;
+            }
             var isMusic=location.hostname.indexOf('music.douyin.com')>=0||location.hostname.indexOf('music.')>=0;
             if(isMusic){
               var bestArea=0;var imgs=document.querySelectorAll('img');
               for(var i=0;i<imgs.length;i++){
                 var im=imgs[i];var src=im.currentSrc||im.src||'';
-                if(!src||/logo|icon|avatar/i.test(src+' '+(im.className||'')))continue;
+                if(!okCover(src,im))continue;
                 var r=im.getBoundingClientRect();
                 if(r.width>=100&&r.height>=100){
                   var ratio=r.width/r.height;
@@ -807,9 +836,9 @@ class BrowserController(
                 }
               }
             }
-            if(!cover){var cm=document.querySelector('meta[property="og:image"],meta[name="twitter:image"]');cover=cm&&cm.content?cm.content:'';}
-            if(!cover){var v=document.querySelector('video[poster]');if(v)cover=v.poster||'';}
-            if(!cover){var imgs2=document.querySelectorAll('img');for(var j=0;j<imgs2.length;j++){var im2=imgs2[j];if(im2.naturalWidth>=200&&im2.naturalHeight>=200&&(im2.currentSrc||im2.src)){cover=im2.currentSrc||im2.src;break;}}}
+            if(!cover){var v=document.querySelector('video[poster]');if(v&&okCover(v.poster,v))cover=v.poster||'';}
+            if(!cover){var cm=document.querySelector('meta[property="og:image"],meta[name="twitter:image"]');if(cm&&okCover(cm.content,null))cover=cm.content||'';}
+            if(!cover){var imgs2=document.querySelectorAll('img');for(var j=0;j<imgs2.length;j++){var im2=imgs2[j];var s2=im2.currentSrc||im2.src||'';if(!okCover(s2,im2))continue;var r2=im2.getBoundingClientRect();if(im2.naturalWidth>=240&&im2.naturalHeight>=180&&r2.width>=160&&r2.height>=120){cover=s2;break;}}}
             return JSON.stringify({urls:o,og:og,h1:h1,doc:doc,desc:desc,cover:cover});
             }catch(e){return '{"urls":[]}';}})();
         """

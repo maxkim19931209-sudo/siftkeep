@@ -256,6 +256,24 @@ fun PlayerOverlay(
                     item.contentUri?.let { ExternalShare.openFile(context, Uri.parse(it), item.mimeType) }
                 }
             }
+            state.missingTrackHint?.let { hint ->
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0x33FFFFFF))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        hint,
+                        color = Color(0xFFF4F3EF),
+                        fontSize = 11.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
 
         // 画面区：按视频真实 aspectRatio 居中留黑边等比渲染；纯音频为居中封面唱片卡片

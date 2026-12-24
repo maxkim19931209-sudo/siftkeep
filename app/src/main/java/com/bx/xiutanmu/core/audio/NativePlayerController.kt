@@ -34,6 +34,7 @@ data class PlayerState(
     val sleepAfterCurrent: Boolean = false,
     val firstFrameRendered: Boolean = false,
     val previewBlackoutHint: String? = null,
+    val missingTrackHint: String? = null,
     val previewHeaders: Map<String, String> = emptyMap(),
     val error: String? = null,
 )
@@ -148,6 +149,7 @@ class NativePlayerController(
                     ready.start()
                     AudioPlaybackService.start(context, title)
                     val isAudioOnlyTrack = !mimeType.startsWith("audio/") && (vw <= 0 || vh <= 0)
+                    val trackHint = detectMissingTrackHint(ready, isAudioExpected = mimeType.startsWith("audio/"), vw = vw, vh = vh, isPreview = true)
                     _state.update {
                         it.copy(
                             isPlaying = true,
@@ -155,6 +157,7 @@ class NativePlayerController(
                             videoWidth = if (vw > 0) vw else it.videoWidth,
                             videoHeight = if (vh > 0) vh else it.videoHeight,
                             previewBlackoutHint = if (isAudioOnlyTrack) "当前为纯音频轨或视频编码不支持，建议保存后在「库」里播放" else null,
+                            missingTrackHint = trackHint,
                             error = null,
                         )
                     }
@@ -193,6 +196,30 @@ class NativePlayerController(
             player = mp
         } catch (e: Throwable) {
             _state.update { it.copy(error = "无法预览：${e.message ?: e.javaClass.simpleName}") }
+        }
+    }
+
+    /** 检测 MediaPlayer 当前音视频轨是否缺轨，返回简洁顶栏提示（正常双轨返回 null） */
+    private fun detectMissingTrackHint(
+        mp: MediaPlayer,
+        isAudioExpected: Boolean,
+        vw: Int,
+        vh: Int,
+        isPreview: Boolean,
+    ): String? {
+        if (isAudioExpected) return null
+        val tracks = runCatching { mp.trackInfo }.getOrNull().orEmpty()
+        if (tracks.isEmpty()) {
+            return if (vw <= 0 || vh <= 0) {
+                if (isPreview) "当前流仅含音频轨，保存时将尝试自动合并" else "该视频缺少画面轨"
+            } else null
+        }
+        val hasVideo = (vw > 0 && vh > 0) || tracks.any { it.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_VIDEO }
+        val hasAudio = tracks.any { it.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO }
+        return when {
+            !hasVideo && hasAudio -> if (isPreview) "当前流缺少视频画面轨，保存时将自动合并" else "当前文件仅含音频轨"
+            hasVideo && !hasAudio -> if (isPreview) "当前流缺少音轨，保存时将尝试自动合并" else "当前视频无音轨（静音流）"
+            else -> null
         }
     }
 
@@ -245,9 +272,12 @@ class NativePlayerController(
                     runCatching { ready.playbackParams = ready.playbackParams.setSpeed(defaultSpeed) }
                     ready.start()
                     AudioPlaybackService.start(context, item.fileName)
+                    val localAudio = item.mimeType.startsWith("audio/") || item.kind == "AUDIO"
+                    val trackHint = detectMissingTrackHint(ready, isAudioExpected = localAudio, vw = vw, vh = vh, isPreview = false)
                     _state.update {
                         it.copy(
                             isPlaying = true,
+                            missingTrackHint = trackHint,
                             durationMs = dur,
                             videoWidth = if (vw > 0) vw else it.videoWidth,
                             videoHeight = if (vh > 0) vh else it.videoHeight,

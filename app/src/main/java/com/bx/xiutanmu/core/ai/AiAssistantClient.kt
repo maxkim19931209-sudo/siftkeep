@@ -104,7 +104,7 @@ class AiAssistantClient(
                     "2) 库整理与连播：search_library（务必以命中数汇报）、update_library_meta（仅改索引不动原文件）、play_library_item / play_queue、control_playback、set_sleep_timer；" +
                     "3) 字幕摘要：parse_url 读取公开字幕，输出 3 行核心摘要 + 带时间戳章节；" +
                     "4) 失效链接找替代源：parse_url 失败且已知标题时，在 B 站/YouTube 搜同名公开候选供确认（严禁碰 DRM/VIP）；" +
-                    "5) 自我体检：依次 get_diagnostics → run_self_check → get_recent_errors，按 P0 / P1 / P2 输出脱敏问题清单（搜索列表页无已识别媒体、自定义规则为 0、未配 SAF 属正常默认，勿误报）。"
+                    "5) 自我体检：依次 get_diagnostics → run_self_check → get_recent_errors，按 P0 / P1 / P2 输出脱敏问题清单（搜索列表页无可识别媒体、自定义规则为 0、未配 SAF 属正常默认，勿误报；NAS 与 AI 模型均为用户自带配置，按 run_self_check 返回状态如实汇报，勿误判为内置模型或无 NAS 入口）。"
             }
             val messages = JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", sysPrompt))
@@ -325,7 +325,8 @@ class AiAssistantClient(
             if (!resp.isSuccessful) {
                 val errDetail = runCatching {
                     JSONObject(raw).optJSONObject("error")?.optString("message")
-                }.getOrNull()?.takeIf { it.isNotBlank() } ?: raw.take(200)
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: com.bx.xiutanmu.core.diagnostics.ErrorFormatter.stripHtmlError(raw, resp.code)
                 throw IllegalStateException("HTTP ${resp.code}: $errDetail")
             }
             return JSONObject(raw)

@@ -88,9 +88,18 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val hapticsEnabled by container.settings.hapticsEnabled.collectAsStateWithLifecycle(initialValue = true)
     // 使用 null 作为初始未加载态，避免 DataStore 读取瞬间闪烁弹窗
     val complianceAccepted by container.settings.complianceAccepted.collectAsStateWithLifecycle(initialValue = null)
+    // 冷启动检查上次未捕获异常堆栈（写入 cache/last_crash.txt），支持一键复制定位新机问题
+    var pendingCrashLog by remember {
+        mutableStateOf(com.bx.xiutanmu.core.diagnostics.CrashReporter.readPendingCrash(context))
+    }
 
     LaunchedEffect(hapticsEnabled) { SiftkeepHaptics.enabled = hapticsEnabled }
     LaunchedEffect(Unit) { container.settings.ensureFirstLaunchRecorded() }
+    LaunchedEffect(Unit) {
+        container.downloads.duplicateEvents.collect { msg ->
+            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
 
     val pageBlocked by container.adBlocker.blockedOnPage.collectAsStateWithLifecycle()
     val pageIntercepted by container.adBlocker.interceptedOnPage.collectAsStateWithLifecycle()
@@ -313,6 +322,60 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         container.appScope.launch { container.settings.setComplianceAccepted(true) }
+                    }
+                }
+            }
+        }
+
+        // 若上次运行发生未捕获崩溃，弹出本地堆栈摘要支持一键复制与清除
+        pendingCrashLog?.let { crashText ->
+            val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            androidx.compose.ui.window.Dialog(onDismissRequest = {
+                com.bx.xiutanmu.core.diagnostics.CrashReporter.clearPendingCrash(context)
+                pendingCrashLog = null
+            }) {
+                androidx.compose.foundation.layout.Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .xiuSurface(p, RoundedCornerShape(22.dp), elevation = 8.dp, opaque = true)
+                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                ) {
+                    Text("检测到上次运行异常退出", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 6.dp))
+                    Text(
+                        "仅保存于本地缓存，可一键复制堆栈用于排查问题：",
+                        color = p.inkSecondary,
+                        fontSize = 12.sp,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
+                    Text(
+                        crashText.take(1500),
+                        color = p.inkSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 12,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 14.dp))
+                    Row(Modifier.fillMaxWidth()) {
+                        com.bx.xiutanmu.ui.common.PillButton(
+                            text = "复制堆栈",
+                            filled = true,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(crashText))
+                            android.widget.Toast.makeText(context, "已复制崩溃堆栈", android.widget.Toast.LENGTH_SHORT).show()
+                            com.bx.xiutanmu.core.diagnostics.CrashReporter.clearPendingCrash(context)
+                            pendingCrashLog = null
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        com.bx.xiutanmu.ui.common.PillButton(
+                            text = "关闭",
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            com.bx.xiutanmu.core.diagnostics.CrashReporter.clearPendingCrash(context)
+                            pendingCrashLog = null
+                        }
                     }
                 }
             }

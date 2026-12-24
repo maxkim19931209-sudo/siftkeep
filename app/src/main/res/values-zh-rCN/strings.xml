@@ -170,9 +170,9 @@
     <string name="setting_nas_endpoint_hint">端点（私网可 HTTP，公网强制 HTTPS）</string>
     <string name="setting_nas_webhook_endpoint_hint">端点示例：https://example.com/hook</string>
     <string name="setting_nas_webhook_secret_hint">Bearer Token / 校验密钥（可选）</string>
-    <string name="setting_nas_aria2_endpoint_hint">端点示例：http://192.168.1.x:6800/jsonrpc</string>
+    <string name="setting_nas_aria2_endpoint_hint">端点示例：http://nas-ip:6800/jsonrpc</string>
     <string name="setting_nas_aria2_secret_hint">rpc-secret</string>
-    <string name="setting_nas_webdav_endpoint_hint">端点示例：http://192.168.1.x:5005/目录名</string>
+    <string name="setting_nas_webdav_endpoint_hint">端点示例：http://nas-ip:5005/folder</string>
     <string name="setting_nas_webdav_user_hint">用户名</string>
     <string name="setting_nas_webdav_pass_hint">密码（Keystore 加密）</string>
     <string name="setting_nas_secret_hint">Token / 凭证（Keystore 加密）</string>
@@ -184,7 +184,7 @@
     <string name="library_action_push_nas">推送到 NAS</string>
 
     <string name="setting_ai_enable_title">启用 AI 助手</string>
-    <string name="setting_ai_enable_desc">默认关闭，关闭时零后台请求；支持 OpenAI 兼容接口</string>
+    <string name="setting_ai_enable_desc">默认关闭，零后台请求；兼容 OpenAI 接口</string>
     <string name="setting_ai_auto_organize_title">入库自动洗标题与打标签</string>
     <string name="setting_ai_auto_organize_desc">下载后自动去噪并补标签（仅改索引）</string>
     <string name="setting_ai_url_hint">API Base URL（如 https://api.openai.com/v1）</string>
@@ -245,14 +245,14 @@
     <string name="ai_chip_audio_prompt">看看我库里存了哪些音频</string>
     <string name="ai_chip_selfcheck">一键体检</string>
     <string name="ai_chip_selfcheck_prompt">帮我做一次自我体检，看看还有哪些要修的问题</string>
-    <string name="ai_chip_queue">看下载队列</string>
-    <string name="ai_chip_queue_prompt">看看当前下载队列里有哪些任务</string>
+    <string name="ai_chip_queue">看任务队列</string>
+    <string name="ai_chip_queue_prompt">看看当前任务队列里有哪些任务</string>
     <string name="ai_chip_diag">诊断当前页</string>
     <string name="ai_chip_diag_prompt">诊断一下刚才的页面</string>
     <string name="ai_chip_fetch">页面作品</string>
     <string name="ai_chip_fetch_prompt">帮我查看作者主页的公开作品列表，告诉我需要提供什么</string>
     <string name="ai_capabilities_title">可用本机能力</string>
-    <string name="ai_capabilities_body">· 查询本地「库」中的视频/音频（不暴露敏感路径）\n· 获取当前页脱敏诊断与盾牌拦截域名\n· 在内置浏览器打开链接、解析元数据或加入下载队列</string>
+    <string name="ai_capabilities_body">· 查询本地「库」中的视频/音频（不暴露敏感路径）\n· 获取当前页脱敏诊断与盾牌拦截域名\n· 在内置浏览器打开链接、识别可保存媒体或查看任务队列</string>
     <string name="ai_disabled_error">AI 助手当前处于关闭状态，请先在「设置 → AI 助手」中开启并配置 API Key。</string>
     <string name="ai_no_key_error">尚未配置 API Key，请先在「设置 → AI 助手」中填写并测试连接。</string>
     <string name="ai_tool_called">已调用 %1$s · %2$s</string>
@@ -317,7 +317,7 @@
     <string name="mine_about_brand">关于澄镜</string>
     <string name="about_brand_display">澄镜 · Siftkeep</string>
     <string name="about_privacy_full">零统计 · 零广告 · 不信用户 CA · 不绕过 DRM · 移出库绝不删原文件</string>
-    <string name="about_repo_support">开源仓库 / 支持开发</string>
+    <string name="about_repo_support">开源仓库 / 源码</string>
     <string name="about_repo_placeholder">GitHub 开源仓库</string>
     <string name="changelog_badge_new">新增</string>
     <string name="changelog_badge_improve">优化</string>

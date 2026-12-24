@@ -170,6 +170,115 @@ object YtDlpBridge {
         DiagnosticsLog.recordRuntimeError("yt-dlp", url, e.message ?: e.javaClass.simpleName)
     }
 
+    /**
+     * 使用内置 ffmpeg 将任意本地音视频转码为轻量单声道 MP3（用于 MiMo ASR `input_audio` 等接口）。
+     * 默认 16kHz / 单声道 / 32kbps，若输出仍超 [maxBytes] 自动降码率至 16kbps 重压一次。
+     */
+    fun transcodeToLightMp3(
+        context: Context,
+        inputFile: File,
+        outputMp3: File,
+        maxBytes: Long = 10L * 1024L * 1024L,
+    ): Result<File> = runCatching {
+        ensureInit(context)
+        val ok32 = runFfmpeg(
+            context,
+            listOf("-y", "-i", inputFile.absolutePath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "mp3", outputMp3.absolutePath),
+        )
+        if (ok32.isFailure || !outputMp3.exists() || outputMp3.length() <= 1024L) {
+            throw IllegalStateException("ffmpeg 转码轻量 MP3 失败：${ok32.exceptionOrNull()?.message.orEmpty()}")
+        }
+        if (outputMp3.length() > maxBytes) {
+            val ok16 = runFfmpeg(
+                context,
+                listOf("-y", "-i", inputFile.absolutePath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "16k", "-f", "mp3", outputMp3.absolutePath),
+            )
+            if (ok16.isFailure || !outputMp3.exists() || outputMp3.length() > maxBytes) {
+                throw IllegalStateException("音频压缩后仍超过 10 MB，请缩短视频时长或改用标准文件上传型 ASR")
+            }
+        }
+        outputMp3
+    }
+
+    /**
+     * 使用内置 ffmpeg 无损合并分离的视频轨与音频轨为标准兼容 MP4（修复 DASH 音画分离）。
+     */
+    fun muxVideoAndAudio(
+        context: Context,
+        videoFile: File,
+        audioFile: File,
+        outputMp4: File,
+    ): Result<File> = runCatching {
+        ensureInit(context)
+        val copyRes = runFfmpeg(
+            context,
+            listOf(
+                "-y",
+                "-i", videoFile.absolutePath,
+                "-i", audioFile.absolutePath,
+                "-c", "copy",
+                "-movflags", "+faststart",
+                outputMp4.absolutePath,
+            ),
+        )
+        if (copyRes.isSuccess && outputMp4.exists() && outputMp4.length() > 1024L) {
+            return@runCatching outputMp4
+        }
+        val aacRes = runFfmpeg(
+            context,
+            listOf(
+                "-y",
+                "-i", videoFile.absolutePath,
+                "-i", audioFile.absolutePath,
+                "-c:v", "copy",
+                "-c:a", "aac",
+                "-b:a", "128k",
+                "-movflags", "+faststart",
+                outputMp4.absolutePath,
+            ),
+        )
+        if (aacRes.isSuccess && outputMp4.exists() && outputMp4.length() > 1024L) {
+            return@runCatching outputMp4
+        }
+        throw IllegalStateException("ffmpeg 合并音视频轨失败：${aacRes.exceptionOrNull()?.message.orEmpty()}")
+    }
+
+    private fun runFfmpeg(context: Context, args: List<String>): Result<String> = runCatching {
+        val bin = resolveFfmpegExecutable(context)
+            ?: throw IllegalStateException("未找到内置 ffmpeg 可执行文件")
+        val libDir = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        val pb = ProcessBuilder(listOf(bin.absolutePath) + args).apply {
+            redirectErrorStream(true)
+            val env = environment()
+            val ldPaths = listOfNotNull(
+                libDir.takeIf { it.exists() }?.absolutePath,
+                context.applicationInfo.nativeLibraryDir,
+                env["LD_LIBRARY_PATH"],
+            ).joinToString(":")
+            if (ldPaths.isNotEmpty()) env["LD_LIBRARY_PATH"] = ldPaths
+        }
+        val proc = pb.start()
+        val output = proc.inputStream.bufferedReader().use { it.readText() }
+        val finished = proc.waitFor(90, java.util.concurrent.TimeUnit.SECONDS)
+        if (!finished) {
+            proc.destroyForcibly()
+            throw IllegalStateException("ffmpeg 执行超时")
+        }
+        if (proc.exitValue() != 0) {
+            throw IllegalStateException("ffmpeg exit ${proc.exitValue()}: ${output.takeLast(200)}")
+        }
+        output
+    }
+
+    private fun resolveFfmpegExecutable(context: Context): File? {
+        val candidates = listOf(
+            File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/bin/ffmpeg"),
+            File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so"),
+        )
+        return candidates.firstOrNull { it.exists() && it.canExecute() }
+            ?: candidates.firstOrNull { it.exists() }?.also { runCatching { it.setExecutable(true) } }
+    }
+
     private const val DESKTOP_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 

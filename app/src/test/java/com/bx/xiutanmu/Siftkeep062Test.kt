@@ -41,7 +41,7 @@ class Siftkeep062Test {
             "search_library", "update_library_meta", "play_library_item", "play_queue",
             "control_playback", "set_sleep_timer", "update_app_setting", "manage_shield_rule",
             "get_diagnostics", "run_self_check", "get_recent_errors", "inspect_current_page",
-            "extract_and_summarize_media", "inspect_video_frames",
+            "extract_and_summarize_media", "inspect_video_frames", "refresh_library_cover",
         )
         assertEquals(expected, names)
     }

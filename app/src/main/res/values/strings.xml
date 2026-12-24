@@ -170,9 +170,9 @@
     <string name="setting_nas_endpoint_hint">Endpoint (HTTP on LAN, HTTPS required on WAN)</string>
     <string name="setting_nas_webhook_endpoint_hint">https://example.com/hook</string>
     <string name="setting_nas_webhook_secret_hint">Bearer Token / Secret (optional)</string>
-    <string name="setting_nas_aria2_endpoint_hint">http://192.168.1.x:6800/jsonrpc</string>
+    <string name="setting_nas_aria2_endpoint_hint">http://nas-ip:6800/jsonrpc</string>
     <string name="setting_nas_aria2_secret_hint">rpc-secret</string>
-    <string name="setting_nas_webdav_endpoint_hint">http://192.168.1.x:5005/folder</string>
+    <string name="setting_nas_webdav_endpoint_hint">http://nas-ip:5005/folder</string>
     <string name="setting_nas_webdav_user_hint">Username</string>
     <string name="setting_nas_webdav_pass_hint">Password (Keystore encrypted)</string>
     <string name="setting_nas_secret_hint">Token / Credential (Keystore encrypted)</string>
@@ -245,8 +245,8 @@
     <string name="ai_chip_audio_prompt">Show me the audio files saved in my library</string>
     <string name="ai_chip_selfcheck">Self-Check</string>
     <string name="ai_chip_selfcheck_prompt">Run a self-check and list any issues to fix</string>
-    <string name="ai_chip_queue">Download Queue</string>
-    <string name="ai_chip_queue_prompt">Check my current download queue</string>
+    <string name="ai_chip_queue">Task Queue</string>
+    <string name="ai_chip_queue_prompt">Check my current task queue</string>
     <string name="ai_chip_diag">Diagnose page</string>
     <string name="ai_chip_diag_prompt">Diagnose the current web page and blocked domains</string>
     <string name="ai_chip_fetch">Page Works</string>
@@ -317,7 +317,7 @@
     <string name="mine_about_brand">About Siftkeep</string>
     <string name="about_brand_display">Siftkeep</string>
     <string name="about_privacy_full">Zero analytics · Zero ads · No user CA · No DRM bypass · Removing from Library never deletes original files</string>
-    <string name="about_repo_support">Repository / Support</string>
+    <string name="about_repo_support">Repository / Source</string>
     <string name="about_repo_placeholder">GitHub Open Source</string>
     <string name="changelog_badge_new">NEW</string>
     <string name="changelog_badge_improve">IMPROVED</string>

@@ -1,0 +1,56 @@
+package com.bx.xiutanmu
+
+import com.bx.xiutanmu.core.ai.MediaKnowledgeEngine
+import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
+import com.bx.xiutanmu.core.download.ThumbnailCache
+import com.bx.xiutanmu.core.sniffer.MediaSniffer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** v0.7.1 核心修复项单测：MiMo ASR 路由、裸 HTML 报错过滤、抖音预加载 LIVE 过滤与电子营业执照封面过滤 */
+class Siftkeep071Test {
+
+    @Test
+    fun detectsMiMoAsrAndNormalizesChatCompletionsEndpoint() {
+        assertTrue(MediaKnowledgeEngine.isMiMoAsrEndpoint("https://api.xiaomimimo.com/v1", "mimo-v2.5-asr"))
+        assertTrue(MediaKnowledgeEngine.isMiMoAsrEndpoint("https://custom.example/v1", "mimo-v2.5-asr"))
+        assertFalse(MediaKnowledgeEngine.isMiMoAsrEndpoint("https://api.siliconflow.cn/v1", "FunAudioLLM/SenseVoiceSmall"))
+
+        assertEquals(
+            "https://api.xiaomimimo.com/v1/chat/completions",
+            MediaKnowledgeEngine.normalizeMiMoAsrUrl("https://api.xiaomimimo.com/v1/"),
+        )
+        assertEquals(
+            "https://api.xiaomimimo.com/v1/chat/completions",
+            MediaKnowledgeEngine.normalizeMiMoAsrUrl("https://api.xiaomimimo.com"),
+        )
+    }
+
+    @Test
+    fun stripsOpenRestyAndNginxHtmlErrorsIntoReadableChinese() {
+        val rawHtml = "<html><head><title>404 Not Found</title></head><body><center><h1>404 Not Found</h1></center><hr><center>openresty</center></body></html>"
+        val cleaned = ErrorFormatter.stripHtmlError(rawHtml, 404)
+        assertFalse(cleaned.contains("<html", ignoreCase = true))
+        assertFalse(cleaned.contains("openresty", ignoreCase = true))
+        assertTrue(cleaned.contains("404"))
+    }
+
+    @Test
+    fun distinguishesDouyinLivePageAndPreloadedLiveStream() {
+        assertTrue(MediaSniffer.isLivePageUrl("https://live.douyin.com/123456"))
+        assertTrue(MediaSniffer.isLivePageUrl("https://webcast.amemv.com/douyin/webcast/reflow/123"))
+        assertFalse(MediaSniffer.isLivePageUrl("https://www.douyin.com/video/7456789012345"))
+        assertTrue(MediaSniffer.isPreloadedDouyinLiveUrl("https://pull-flv-l11.douyincdn.com/stage/stream-123.flv"))
+        assertFalse(MediaSniffer.isPreloadedDouyinLiveUrl("https://v26-web.douyinvod.com/abc/video.mp4"))
+    }
+
+    @Test
+    fun blocksLicenseBeianAndBadgeCoverUrls() {
+        assertTrue(ThumbnailCache.isBlockedCoverUrl("https://lf3-static.bytednsdoc.com/obj/eden-cn/beian_license_badge.png"))
+        assertTrue(ThumbnailCache.isBlockedCoverUrl("https://example.com/static/gongshang_zhizhao.jpg"))
+        assertTrue(ThumbnailCache.isBlockedCoverUrl("https://example.com/favicon.ico"))
+        assertFalse(ThumbnailCache.isBlockedCoverUrl("https://p3-sign.douyinpic.com/tos-cn-i-0813/video_poster_1080p.jpeg"))
+    }
+}

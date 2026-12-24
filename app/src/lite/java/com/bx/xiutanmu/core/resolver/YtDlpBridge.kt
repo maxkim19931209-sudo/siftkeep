@@ -43,4 +43,18 @@ object YtDlpBridge {
         audioOnly: Boolean = false,
         userAgent: String? = null,
     ): Result<YtDlpDownloadedFile> = Result.failure(UnsupportedOperationException("Lite 版未内置 yt-dlp"))
+
+    fun transcodeToLightMp3(
+        context: Context,
+        inputFile: File,
+        outputMp3: File,
+        maxBytes: Long = 10L * 1024L * 1024L,
+    ): Result<File> = Result.failure(UnsupportedOperationException("Lite 版未内置 ffmpeg"))
+
+    fun muxVideoAndAudio(
+        context: Context,
+        videoFile: File,
+        audioFile: File,
+        outputMp4: File,
+    ): Result<File> = Result.failure(UnsupportedOperationException("Lite 版未内置 ffmpeg"))
 }

@@ -118,6 +118,9 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun getById(id: Long): DownloadEntity?
 
+    @Query("SELECT * FROM downloads WHERE status IN ('QUEUED','RUNNING','DONE') AND (url = :url OR (fileName = :fileName AND referer = :referer)) ORDER BY createdAt DESC LIMIT 1")
+    suspend fun findDuplicateActiveOrDone(url: String, fileName: String, referer: String?): DownloadEntity?
+
     @Query("SELECT id FROM downloads WHERE status IN ('QUEUED','RUNNING','PAUSED','FAILED')")
     suspend fun getRetainableTempIds(): List<Long>
 

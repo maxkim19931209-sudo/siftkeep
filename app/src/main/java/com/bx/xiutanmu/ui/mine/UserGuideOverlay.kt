@@ -119,9 +119,9 @@ fun UserGuideOverlay(
                     }
                 }
 
-                // 章节 2：私人媒体库、本地导入、逐字稿与多作品对比
+                // 章节 2：媒体库、本地导入与逐字稿
                 item {
-                    GuideSectionCard("2. 私人媒体库、本地导入、逐字稿与多作品对比", ch2, { ch2 = !ch2 }) {
+                    GuideSectionCard("2. 媒体库、本地导入与逐字稿", ch2, { ch2 = !ch2 }) {
                         GuideBullet("分类与导入：支持 全部 / 视频 / 音频 / 收藏 / 标签 筛选；除「库」页右上角「+」导入本地音视频或录音外，也支持在手机录音机、文件管理器或聊天软件里点「分享 → 澄镜」直接入库。")
                         GuideBullet("作品管理：点作品卡片右上「…」可收藏、改标签、提取无损音频 (.m4a)、外部打开、分享、推送 NAS 或移出库；本地录音或视频提炼时可切换「会议纪要 / 灵感速记 / 学习要点」三种风格。")
                         GuideBullet("安全承诺：「移出库」仅移除本软件内的索引记录，不会删除手机相册或自选目录中的原文件。")
@@ -132,9 +132,9 @@ fun UserGuideOverlay(
                     }
                 }
 
-                // 章节 3：免费 AI、视频提炼与看画面问答
+                // 章节 3：免费 AI、摘要与看画面问答
                 item {
-                    GuideSectionCard("3. 免费 AI、视频提炼与看画面问答（一键填入）", ch3, { ch3 = !ch3 }) {
+                    GuideSectionCard("3. 免费 AI、摘要与看画面问答", ch3, { ch3 = !ch3 }) {
                         Text(
                             "说明：本软件不内置云端 AI，不代收模型费用。API Key 仅加密保存在本机 Keystore 中，直连你自选的服务商。",
                             color = p.inkSecondary,
@@ -142,10 +142,10 @@ fun UserGuideOverlay(
                             lineHeight = 18.sp,
                         )
                         Spacer(Modifier.height(4.dp))
-                        GuideBullet("第 1 步（对话模型 LLM，总结与对话）：智谱开放平台 glm-4.5-flash（Base URL：https://open.bigmodel.cn/api/paas/v4，以平台最新免费额度政策为准）。注册/登录后新建复制 Key → 点下方一键填入 → 粘贴 Key（默认掩码，小眼睛核对）→ 保存。")
-                        GuideBullet("第 2 步（语音转写 ASR，无字幕视频与本地录音提炼）：硅基流动 FunAudioLLM/SenseVoiceSmall（Base URL：https://api.siliconflow.cn/v1，以平台最新免费额度政策为准）。新建复制 Key → 点下方一键填入 → 粘贴 Key → 保存。")
-                        GuideBullet("第 3 步（视觉模型 VLM，看视频画面问答）：默认可勾选复用 LLM 地址与 Key，智谱免费预设 glm-4v-flash（https://open.bigmodel.cn/api/paas/v4）。开启后点播放器「问画面」可选「看当前帧」（适合 PPT / 报错 / 参数）或「分析整段视频」（适合毛坯房装修建议、找细节或统计数量）。整段抽帧会尽量跨帧去重，如遇遮挡或模糊请以原视频为准。")
-                        GuideBullet("第 4 步（开始使用）：播放器点「摘要 → 一键重新提炼」或「问画面」，也可在「AI 指令」语音/文字直接提问。已提取文稿与摘要本地缓存，不重复扣额度。")
+                        GuideBullet("方案 A（免费组合）：对话模型用智谱 glm-4.5-flash（https://open.bigmodel.cn/api/paas/v4），语音转写 ASR 用硅基流动 FunAudioLLM/SenseVoiceSmall（https://api.siliconflow.cn/v1），视觉模型用智谱 glm-4v-flash（以上均以平台最新免费额度政策为准）。")
+                        GuideBullet("方案 B（小米 MiMo 一站式）：对话与视觉全模态统一填 mimo-v2.6-flash（Base URL 填小米 MiMo 官方 v1 地址），无字幕音频转写 ASR 填 mimo-v2.5-asr（自动走 /v1/chat/completions + input_audio 轻量 MP3 上传，无需单独换平台）。")
+                        GuideBullet("重要提醒：视觉模型中的「复用上方 LLM 的地址与 API Key」仅在 LLM 与 VLM 属于同一平台时开启；跨平台请关闭复用并分别填写。")
+                        GuideBullet("开始使用：播放器点「摘要 → 一键重新提炼」或「问画面」（看当前帧 / 分析整段视频），也可在「AI 指令」语音或文字直接提问。已提取文稿与摘要本地缓存，不重复扣额度。")
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             PillButton("打开 LLM 申请页") {
@@ -193,12 +193,12 @@ fun UserGuideOverlay(
 
                 // 章节 4：连接家用 NAS / WebDAV
                 item {
-                    GuideSectionCard("4. 连接家用 NAS / WebDAV（以绿联等为例）", ch4, { ch4 = !ch4 }) {
-                        GuideBullet("NAS 后台打开「控制面板 → 文件服务 → 开启 WebDAV 服务」，记下 HTTP 端口（通常 5005）与局域网 IP（如 192.168.1.x）。")
-                        GuideBullet("打开「设置 → 5. NAS 与远程推送」→ 选「WebDAV」，端点填 http://你的NAS局域网IP:5005/目标文件夹名（http:// 后无空格；公网访问强制 HTTPS）。")
+                    GuideSectionCard("4. 连接家用 NAS / WebDAV", ch4, { ch4 = !ch4 }) {
+                        GuideBullet("NAS 后台打开「控制面板 → 文件服务 → 开启 WebDAV 服务」，记下 HTTP 端口（通常 5005）与设备局域网地址。")
+                        GuideBullet("打开「设置 → 5. NAS 与远程推送」→ 选「WebDAV」，端点填 http://nas-ip:5005/folder（http:// 后无空格；私网支持 HTTP，公网强制 HTTPS）。")
                         GuideBullet("分别填「用户名」与「密码」（默认掩码，小眼睛核对），建议开启「仅 Wi-Fi 推送」。")
-                        GuideBullet("点「测试连接」：200/207 成功；401/403 账号密码有误；超时请确认手机与 NAS 在同一局域网。保存后在「库」作品菜单点「推送到 NAS」即可上传。")
-                        GuideBullet("附：Aria2 RPC（http://IP:6800/jsonrpc + rpc-secret）与 Webhook（HTTPS 地址 + 可选 Token）填写示例。")
+                        GuideBullet("点「测试连接」：200/207 成功；401/403 账号密码或权限有误；404 请核对目标文件夹是否已创建、路径拼写与大小写是否正确（末尾有无斜杠均可）；405 请确认端口为 WebDAV 服务；超时请确认手机与 NAS 在同一局域网。")
+                        GuideBullet("附：Aria2 RPC（http://nas-ip:6800/jsonrpc + rpc-secret）与 Webhook（https://example.com/hook + 可选 Token）填写示例。")
                         Spacer(Modifier.height(6.dp))
                         PillButton("去配置 NAS 推送", filled = true) { onClose(); onOpenSettings() }
                     }

@@ -120,6 +120,9 @@ class SiftkeepToolExecutor(
                 mode = args.optString("mode", "full").trim().lowercase(),
                 question = args.optString("question").trim(),
             )
+            "refresh_library_cover" -> refreshLibraryCover(
+                itemId = args.optLong("item_id", -1L),
+            )
             else -> JSONObject().put("ok", false).put("error", "不支持的工具：$name").toString()
         }
     }
@@ -294,8 +297,53 @@ class SiftkeepToolExecutor(
                     p.endsWith(".m3u8") || p.endsWith(".flv") || p.endsWith(".webm")
             }
             if (!isDirectMedia) {
-                // 网页视频页（如 B 站 BV / YouTube / 抖音）强制走 yt-dlp + ffmpeg 合并兼容 MP4 + 拉封面 + 入库强校验，严禁存成假 HTML
-                container.downloads.enqueueYtDlpDownload(clean, title, audioOnly)
+                // 优先检查当前已登录浏览器是否已在目标页识别出可下载直链（如抖音），直接与手动保存共用同一套 Cookie/UA/Referer 链路
+                val currentPage = controller.state.value.url
+                val samePageSniffed = if (!audioOnly && currentPage.isNotBlank() &&
+                    (currentPage.contains(clean.substringBefore('?'), true) || clean.contains(currentPage.substringBefore('?'), true))
+                ) {
+                    container.sniffer.items.value.firstOrNull { m ->
+                        !m.isSegmentFallback && !m.isLive && !m.isEncrypted && m.source != "ytdlp" &&
+                            m.kind == MediaKind.VIDEO
+                    }
+                } else {
+                    null
+                }
+                if (samePageSniffed != null) {
+                    val directName = TitleCleaner.toFileName(title ?: samePageSniffed.fileName, ext, "siftkeep.$ext")
+                    container.downloads.enqueue(
+                        DownloadRequest(
+                            url = samePageSniffed.url,
+                            fileName = directName,
+                            mimeType = samePageSniffed.mimeType,
+                            kind = MediaKind.VIDEO,
+                            referer = currentPage,
+                            isHls = samePageSniffed.isHls,
+                            coverUrl = samePageSniffed.coverUrl,
+                            headers = container.webHeaders.forUrl(samePageSniffed.url, currentPage),
+                        ),
+                    )
+                    delay(150L)
+                    val latest = container.downloads.records.first().firstOrNull { it.url == samePageSniffed.url }
+                    return@withContext JSONObject()
+                        .put("ok", true)
+                        .put("mode", "session_direct")
+                        .put("task_id", latest?.id ?: -1L)
+                        .put("title", title ?: directName)
+                        .put("enqueued_file", latest?.fileName ?: directName)
+                        .put("status", latest?.status ?: DownloadStatus.QUEUED)
+                        .put("audio_only", false)
+                        .toString()
+                }
+                // 网页视频页（如 B 站 BV / YouTube / 抖音）：走 yt-dlp + ffmpeg 合并，并透传当前 WebView UA 与已登录会话直链兜底
+                val currentUa = withContext(Dispatchers.Main) { controller.currentUserAgent() }
+                container.downloads.enqueueYtDlpDownload(
+                    pageUrl = clean,
+                    titleHint = title,
+                    audioOnly = audioOnly,
+                    userAgent = currentUa,
+                    webViewFallback = { url -> controller.resolvePlayableStreamInSession(url) },
+                )
                 delay(150L)
                 val latest = container.downloads.records.first().firstOrNull { it.url == clean }
                 val fileName = latest?.fileName ?: TitleCleaner.toFileName(title, ext, "siftkeep.$ext")
@@ -413,6 +461,7 @@ class SiftkeepToolExecutor(
 
         val arr = JSONArray()
         filtered.forEach { item ->
+            val hasCover = container.thumbnails.hasCachedCover(item.id)
             arr.put(
                 JSONObject()
                     .put("item_id", item.id)
@@ -421,7 +470,9 @@ class SiftkeepToolExecutor(
                     .put("size_bytes", item.totalBytes.takeIf { it > 0 } ?: item.downloadedBytes)
                     .put("duration_ms", item.durationMs)
                     .put("favorite", item.isFavorite)
-                    .put("tag", item.tag),
+                    .put("tag", item.tag)
+                    .put("hasCover", hasCover)
+                    .put("cover_status", if (hasCover) "cached" else "missing"),
             )
         }
         JSONObject()
@@ -671,6 +722,18 @@ class SiftkeepToolExecutor(
             true
         }
 
+        // 脱敏读取 NAS 与 AI（LLM / ASR / VLM）配置状态：仅返回布尔值与协议/模型名，绝不暴露凭证、Key 或 IP
+        val nasEndpoint = container.settings.nasEndpoint.first()
+        val nasProtocol = container.settings.nasProtocol.first().name.lowercase()
+        val aiEnabled = container.settings.aiEnabled.first()
+        val aiLlmConfigured = aiEnabled && container.aiKeyStore.hasApiKey()
+        val aiLlmModel = container.settings.aiModel.first().ifBlank { "" }
+        val aiAsrConfigured = container.aiKeyStore.hasAsrApiKey()
+        val aiAsrModel = container.settings.asrModel.first().ifBlank { "" }
+        val vlmReuse = container.settings.vlmReuseLlm.first()
+        val aiVlmConfigured = if (vlmReuse) aiLlmConfigured else container.aiKeyStore.hasVlmApiKey()
+        val aiVlmModel = container.settings.vlmModel.first().ifBlank { "" }
+
         JSONObject()
             .put("ok", true)
             .put("app_version", formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL))
@@ -689,6 +752,14 @@ class SiftkeepToolExecutor(
             .put("library_broken_index", brokenIndex)
             .put("permission_record_audio", micGranted)
             .put("permission_notifications", notifGranted)
+            .put("nas_configured", nasEndpoint.isNotBlank())
+            .put("nas_protocol", nasProtocol)
+            .put("ai_llm_configured", aiLlmConfigured)
+            .put("ai_llm_model", if (aiLlmConfigured) aiLlmModel else "")
+            .put("ai_asr_configured", aiAsrConfigured)
+            .put("ai_asr_model", if (aiAsrConfigured) aiAsrModel else "")
+            .put("ai_vlm_configured", aiVlmConfigured)
+            .put("ai_vlm_model", if (aiVlmConfigured) aiVlmModel else "")
             .toString()
     }
 
@@ -876,6 +947,24 @@ class SiftkeepToolExecutor(
                     .toString()
             },
         )
+    }
+
+    /** 为缺图或误取徽章封面的库内条目重新提取本地缩略图 */
+    private suspend fun refreshLibraryCover(itemId: Long): String = withContext(Dispatchers.IO) {
+        if (itemId <= 0L) return@withContext JSONObject().put("ok", false).put("error", "无效的 item_id").toString()
+        val item = container.downloads.records.first().firstOrNull { it.id == itemId }
+            ?: return@withContext JSONObject().put("ok", false).put("error", "库中未找到该条目").toString()
+        val uri = item.contentUri
+            ?: return@withContext JSONObject().put("ok", false).put("error", "条目缺少本地文件 Uri").toString()
+        val isAudio = item.kind == "AUDIO" || item.mimeType.startsWith("audio/")
+        val bmp = container.thumbnails.forceRefreshThumbnail(item.id, uri, isAudio)
+        JSONObject()
+            .put("ok", bmp != null)
+            .put("item_id", item.id)
+            .put("file_name", item.fileName)
+            .put("hasCover", bmp != null)
+            .apply { if (bmp == null) put("error", "未能从本地媒体提取到有效画面帧") }
+            .toString()
     }
 
     companion object {
@@ -1117,6 +1206,14 @@ class SiftkeepToolExecutor(
                         .put("mode", prop("string", "current（当前帧）或 full（整段均匀关键帧，默认）"))
                         .put("question", prop("string", "用户对画面的提问")),
                     listOf("question"),
+                ),
+            )
+            put(
+                toolDef(
+                    "refresh_library_cover",
+                    "为缺封面或误取徽章封面的库内视频/音频强制重新提取本地缩略图",
+                    JSONObject().put("item_id", prop("integer", "库条目 item_id")),
+                    listOf("item_id"),
                 ),
             )
             put(

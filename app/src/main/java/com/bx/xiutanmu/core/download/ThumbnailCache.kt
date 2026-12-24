@@ -76,20 +76,40 @@ class ThumbnailCache(
         }
     }
 
-    /** 入库时把页面封面（专辑封面 / og:image）异步缓存到本地磁盘，跳过明显通用 Logo */
+    /** 入库时把页面封面（专辑封面 / og:image）异步缓存到本地磁盘，跳过通用 Logo 与电子营业执照/备案徽章 */
     suspend fun cacheRemoteCover(id: Long, coverUrl: String) = withContext(Dispatchers.IO) {
         if (id <= 0L || !coverUrl.startsWith("http")) return@withContext
-        val lower = coverUrl.lowercase()
-        if (lower.contains("qishui_logo") || lower.contains("/logo.") || lower.contains("favicon")) return@withContext
+        if (isBlockedCoverUrl(coverUrl)) return@withContext
         val file = File(diskDir, "$id.jpg")
         runCatching {
             val raw = java.net.URL(coverUrl).openStream().use { BitmapFactory.decodeStream(it) } ?: return@withContext
+            // 排除过小图标/徽章或极端细长条幅
+            if (raw.width < 120 || raw.height < 120) {
+                raw.recycle()
+                return@withContext
+            }
             val scaled = scaleDown(raw, TARGET_WIDTH)
             if (scaled !== raw) raw.recycle()
             file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 82, it) }
             memCache.put(id, scaled)
         }
     }
+
+    /** 检查本地是否已有缓存封面 */
+    fun hasCachedCover(id: Long): Boolean {
+        if (id <= 0L) return false
+        if (memCache.get(id) != null) return true
+        val file = File(diskDir, "$id.jpg")
+        return file.exists() && file.length() > 512L
+    }
+
+    /** 强制清除旧封面缓存并从本地视频/音频重新提取缩略图（修复缺图或误取徽章封面的条目） */
+    suspend fun forceRefreshThumbnail(id: Long, contentUri: String, isAudio: Boolean): Bitmap? =
+        withContext(Dispatchers.IO) {
+            memCache.remove(id)
+            runCatching { File(diskDir, "$id.jpg").delete() }
+            load(id, contentUri, isAudio)
+        }
 
     /** 供纯音频播放器加载封面：优先本地内嵌封面，其次远程封面 URL */
     suspend fun loadCover(id: Long, contentUri: String?, coverUrl: String?): Bitmap? {
@@ -114,5 +134,17 @@ class ThumbnailCache(
     companion object {
         private const val MAX_MEM_ENTRIES = 48
         private const val TARGET_WIDTH = 360
+
+        /** 排除页脚、备案、电子营业执照、通用 Logo 与小徽章图标 URL */
+        fun isBlockedCoverUrl(url: String?): Boolean {
+            val lower = url?.trim()?.lowercase().orEmpty()
+            if (lower.isEmpty()) return true
+            val blockedKeywords = listOf(
+                "qishui_logo", "/logo.", "logo_", "favicon",
+                "license", "beian", "badge", "/icon", "icon_",
+                "gongshang", "zhizhao", "cert", "footer", "icp", "police",
+            )
+            return blockedKeywords.any { lower.contains(it) }
+        }
     }
 }

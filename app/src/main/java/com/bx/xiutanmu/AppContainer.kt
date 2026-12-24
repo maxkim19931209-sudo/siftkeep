@@ -81,7 +81,18 @@ class AppContainer(context: Context) {
     }
     val sniffer: MediaSniffer by lazy { MediaSniffer(http, appScope, webHeaders::forUrl) }
     val downloads: DownloadRepository by lazy {
-        DownloadRepository(app, database.downloadDao(), http, mediaStore, webHeaders, appScope, thumbnails)
+        DownloadRepository(
+            app,
+            database.downloadDao(),
+            http,
+            mediaStore,
+            webHeaders,
+            appScope,
+            thumbnails,
+            companionTrackProvider = { pageUrl, needAudio, excludeUrl ->
+                sniffer.findCompanionTrack(pageUrl, needAudio, excludeUrl)
+            },
+        )
     }
     val imageSaver: ImageSaver by lazy { ImageSaver(http, mediaStore, webHeaders) }
     val audioExtractor: AudioExtractor by lazy { AudioExtractor(app, mediaStore) }

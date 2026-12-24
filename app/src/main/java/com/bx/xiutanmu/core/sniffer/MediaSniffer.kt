@@ -77,7 +77,7 @@ class MediaSniffer(
         }
     }
 
-    /** 更新当前页面的候选标题与封面（og:title → h1 → document.title → 描述；og:image → poster → 大图） */
+    /** 更新当前页面的候选标题与封面（og:title → h1 → document.title → 描述；video poster → og:image → 大图） */
     fun onPageTitle(
         ogTitle: String?,
         h1Title: String?,
@@ -85,20 +85,42 @@ class MediaSniffer(
         descFallback: String? = null,
         coverUrl: String? = null,
     ) {
-        if (!coverUrl.isNullOrBlank() && coverUrl.startsWith("http")) {
+        if (!coverUrl.isNullOrBlank() && coverUrl.startsWith("http") &&
+            !com.bx.xiutanmu.core.download.ThumbnailCache.isBlockedCoverUrl(coverUrl)
+        ) {
             currentPageCover = coverUrl
         }
         val cleaned = TitleCleaner.pickAndClean(ogTitle, h1Title, docTitle, descFallback)
         if (cleaned != null) currentPageTitle = cleaned
         if (cleaned == null && currentPageCover == null) return
+        val pageIsLive = isLivePageUrl(_pageUrl.value)
         _items.update { list ->
             list.map { item ->
-                if (item.isSegmentFallback || item.kind == MediaKind.IMAGE) item
+                // 非直播间页面的预加载直播流绝不套用当前点播视频标题
+                if (item.isSegmentFallback || item.kind == MediaKind.IMAGE || (item.isLive && !pageIsLive)) item
                 else item.copy(
                     fileName = if (cleaned != null) TitleCleaner.toFileName(cleaned, null, item.fileName) else item.fileName,
                     coverUrl = item.coverUrl ?: currentPageCover,
                 )
             }
+        }
+    }
+
+    /** 查找同页面下的互补音/视频轨（供 DASH 分离流自动合并使用） */
+    fun findCompanionTrack(pageUrl: String?, needAudio: Boolean, excludeUrl: String): SniffedMedia? {
+        val list = _items.value
+        val samePage = if (!pageUrl.isNullOrBlank()) {
+            list.filter { it.pageUrl == pageUrl && it.url != excludeUrl && !it.isLive && !it.isEncrypted }
+        } else {
+            list.filter { it.url != excludeUrl && !it.isLive && !it.isEncrypted }
+        }
+        return if (needAudio) {
+            samePage.firstOrNull { it.kind == MediaKind.AUDIO || it.mimeType.startsWith("audio/") }
+                ?: samePage.filter { !it.isSegmentFallback && (it.sizeBytes ?: Long.MAX_VALUE) < 5L * 1024 * 1024 }
+                    .minByOrNull { it.sizeBytes ?: Long.MAX_VALUE }
+        } else {
+            samePage.filter { it.kind == MediaKind.VIDEO && !it.isSegmentFallback }
+                .maxByOrNull { it.sizeBytes ?: 0L }
         }
     }
 
@@ -178,13 +200,19 @@ class MediaSniffer(
         val key = url.substringBefore('#')
         if (!seen.add(key)) return
         val looksLive = isLiveStreamUrl(key)
+        val pageIsLive = isLivePageUrl(pageUrl ?: _pageUrl.value)
+        // 当前为点播视频页且非直播间页时，直接过滤 pull-flv-*.douyincdn.com 等预加载直播流，不混入识别列表也不套用当前视频标题
+        if (looksLive && !pageIsLive && isPreloadedDouyinLiveUrl(key)) {
+            return
+        }
+        val effectiveSegmentFallback = isSegmentFallback || (looksLive && !pageIsLive)
         val rawName = if (skipProbe) {
             fileName
         } else if (looksLive && !fileName.contains("直播")) {
             val ext = fileName.substringAfterLast('.', "flv")
-            val base = currentPageTitle?.takeIf { it.isNotBlank() } ?: "直播流"
+            val base = if (pageIsLive) (currentPageTitle?.takeIf { it.isNotBlank() } ?: "直播流") else "预加载直播流"
             FileNames.sanitize("${base}_直播.$ext")
-        } else if (!isSegmentFallback && kind != MediaKind.IMAGE) {
+        } else if (!effectiveSegmentFallback && kind != MediaKind.IMAGE) {
             val cleaned = currentPageTitle?.takeIf { it.isNotBlank() }
             if (cleaned != null) {
                 TitleCleaner.toFileName(cleaned, null, fileName)
@@ -205,8 +233,8 @@ class MediaSniffer(
             source = source,
             sizeBytes = size,
             isLive = looksLive,
-            isSegmentFallback = isSegmentFallback,
-            coverUrl = if (!isSegmentFallback) currentPageCover else null,
+            isSegmentFallback = effectiveSegmentFallback,
+            coverUrl = if (!effectiveSegmentFallback) currentPageCover else null,
         )
         _items.update { list -> mergeWithMirrorDedup(list, item).take(MAX_ITEMS) }
 
@@ -424,6 +452,21 @@ class MediaSniffer(
             val mb = sizeBytes / (1024.0 * 1024.0)
             val label = if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb) else "${(sizeBytes / 1024).coerceAtLeast(1)} KB"
             return "抖音视频 · $label.mp4"
+        }
+
+        internal fun isLivePageUrl(pageUrl: String?): Boolean {
+            val l = pageUrl?.lowercase(Locale.US).orEmpty()
+            if (l.isEmpty()) return false
+            return l.contains("live.douyin.com") ||
+                l.contains("webcast.amemv.com") ||
+                l.contains("live.bilibili.com") ||
+                l.contains("/live/") ||
+                l.contains("/webcast/")
+        }
+
+        internal fun isPreloadedDouyinLiveUrl(url: String): Boolean {
+            val l = url.lowercase(Locale.US)
+            return l.contains("douyincdn.com") && (l.contains("pull-flv") || l.contains("pull-hls") || l.contains("flive."))
         }
 
         private fun isLiveStreamUrl(url: String): Boolean {

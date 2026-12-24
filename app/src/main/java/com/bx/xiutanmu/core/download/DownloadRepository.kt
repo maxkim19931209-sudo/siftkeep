@@ -1,6 +1,8 @@
 package com.bx.xiutanmu.core.download
 
 import android.content.Context
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import com.bx.xiutanmu.core.browser.WebHeaders
@@ -10,6 +12,7 @@ import com.bx.xiutanmu.core.diagnostics.DiagnosticsLog
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
 import com.bx.xiutanmu.core.sniffer.MediaClassifier
 import com.bx.xiutanmu.core.sniffer.MediaKind
+import com.bx.xiutanmu.core.sniffer.SniffedMedia
 import com.bx.xiutanmu.core.sniffer.TitleCleaner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -98,6 +101,7 @@ class DownloadRepository(
     private val webHeaders: WebHeaders,
     private val scope: CoroutineScope,
     private val thumbnails: ThumbnailCache? = null,
+    private val companionTrackProvider: ((pageUrl: String?, needAudio: Boolean, excludeUrl: String) -> SniffedMedia?)? = null,
 ) {
     val records: Flow<List<DownloadEntity>> = dao.observeAll()
 
@@ -112,6 +116,10 @@ class DownloadRepository(
     /** 下载完成事件（用于顶部轻提示「已存入库 · 打开」） */
     val completedEvents: SharedFlow<DownloadEntity> = _completedEvents.asSharedFlow()
 
+    private val _duplicateEvents = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** 重复任务拦截提示事件（避免反复保存同一文件） */
+    val duplicateEvents: SharedFlow<String> = _duplicateEvents.asSharedFlow()
+
     private val hlsDownloader = HlsDownloader(http, writer)
     private val jobs = ConcurrentHashMap<Long, Job>()
     private val pauseFlags = ConcurrentHashMap.newKeySet<Long>()
@@ -125,9 +133,21 @@ class DownloadRepository(
         }
     }
 
-    /** 加入下载队列并立即启动 */
-    fun enqueue(req: DownloadRequest) {
+    /** 加入下载队列并立即启动（内置去重保护：已在队列中或已入库时跳过并提示） */
+    fun enqueue(req: DownloadRequest, allowDuplicate: Boolean = false) {
         scope.launch(Dispatchers.IO) {
+            if (!allowDuplicate) {
+                val dup = dao.findDuplicateActiveOrDone(req.url, req.fileName, req.referer)
+                if (dup != null) {
+                    val tip = if (dup.status == DownloadStatus.DONE) {
+                        "「${dup.fileName}」已在库中，已跳过重复保存"
+                    } else {
+                        "「${dup.fileName}」正在任务队列中，请勿重复添加"
+                    }
+                    _duplicateEvents.tryEmit(tip)
+                    return@launch
+                }
+            }
             val isHls = req.isHls || (req.kind == MediaKind.STREAM && MediaClassifier.isM3u8(req.url, req.mimeType))
             val id = dao.insert(
                 DownloadEntity(
@@ -146,12 +166,32 @@ class DownloadRepository(
 
     /**
      * 通过 yt-dlp + ffmpeg 下载并合并网页视频（如 B 站 DASH / YouTube / 抖音），
-     * 完成后执行真实音视频轨强校验，并缓存真实封面图；校验失败绝不写入「库」。
+     * 完成后执行真实音视频轨双向校验，并缓存真实封面图；
+     * 若遇需要新鲜 Cookie / 风控且提供了 [webViewFallback]，自动切入已登录 WebView 会话直链兜底，与手动保存共用同一套 Cookie/UA/Referer。
      */
-    fun enqueueYtDlpDownload(pageUrl: String, titleHint: String?, audioOnly: Boolean) {
+    fun enqueueYtDlpDownload(
+        pageUrl: String,
+        titleHint: String?,
+        audioOnly: Boolean,
+        userAgent: String? = null,
+        allowDuplicate: Boolean = false,
+        webViewFallback: (suspend (String) -> Pair<String, String?>?)? = null,
+    ) {
         scope.launch(Dispatchers.IO) {
             val ext = if (audioOnly) "m4a" else "mp4"
             val initialName = TitleCleaner.toFileName(titleHint, ext, "siftkeep.$ext")
+            if (!allowDuplicate) {
+                val dup = dao.findDuplicateActiveOrDone(pageUrl, initialName, pageUrl)
+                if (dup != null) {
+                    val tip = if (dup.status == DownloadStatus.DONE) {
+                        "「${dup.fileName}」已在库中，已跳过重复保存"
+                    } else {
+                        "「${dup.fileName}」正在任务队列中，请勿重复添加"
+                    }
+                    _duplicateEvents.tryEmit(tip)
+                    return@launch
+                }
+            }
             val kind = if (audioOnly) MediaKind.AUDIO else MediaKind.VIDEO
             val id = dao.insert(
                 DownloadEntity(
@@ -166,9 +206,53 @@ class DownloadRepository(
             val job = scope.launch(Dispatchers.IO) {
                 val workDir = File(context.cacheDir, "ytdlp_job_$id")
                 try {
-                    val dl = YtDlpBridge.downloadMediaToFile(context, pageUrl, workDir, audioOnly = audioOnly).getOrThrow()
-                    val durMs = validatePlayableMedia(dl.file, kind)
-                        ?: throw IOException("下载产物缺少有效音视频轨或时长异常，已丢弃")
+                    val ytdlpRes = YtDlpBridge.downloadMediaToFile(
+                        context = context,
+                        url = pageUrl,
+                        workDir = workDir,
+                        audioOnly = audioOnly,
+                        userAgent = userAgent,
+                    )
+                    if (ytdlpRes.isFailure && webViewFallback != null) {
+                        val errMsg = ytdlpRes.exceptionOrNull()?.message.orEmpty().lowercase()
+                        val isAuthOrCookieErr = errMsg.contains("cookie") || errMsg.contains("fresh") ||
+                            errMsg.contains("login") || errMsg.contains("sign") || errMsg.contains("403") ||
+                            errMsg.contains("douyin") || errMsg.contains("风控")
+                        if (isAuthOrCookieErr) {
+                            val fallback = runCatching { webViewFallback(pageUrl) }.getOrNull()
+                            if (fallback != null && fallback.first.startsWith("http")) {
+                                val (directUrl, coverUrl) = fallback
+                                val directReq = DownloadRequest(
+                                    url = directUrl,
+                                    fileName = initialName,
+                                    mimeType = if (audioOnly) "audio/mp4" else "video/mp4",
+                                    kind = kind,
+                                    referer = pageUrl,
+                                    isHls = directUrl.contains(".m3u8", true),
+                                    coverUrl = coverUrl,
+                                    headers = webHeaders.forUrl(directUrl, pageUrl),
+                                )
+                                runTask(id, directReq)
+                                return@launch
+                            }
+                        }
+                    }
+                    val dl = ytdlpRes.getOrThrow()
+                    val tracks = inspectMediaTracks(dl.file)
+                    val valid = when (kind) {
+                        MediaKind.AUDIO -> tracks.hasAudio && tracks.durationMs > 0L
+                        MediaKind.VIDEO -> tracks.hasVideo && tracks.hasAudio && tracks.durationMs > 0L
+                        else -> tracks.durationMs > 0L
+                    }
+                    if (!valid) {
+                        // 允许确实无声轨的静音短视频仅在有画面且时长>0时保留，但拒绝纯音频伪装视频
+                        if (kind == MediaKind.VIDEO && (!tracks.hasVideo || tracks.durationMs <= 0L)) {
+                            throw IOException("下载产物缺少视频画面轨或时长异常，已丢弃")
+                        }
+                        if (tracks.durationMs <= 0L) {
+                            throw IOException("下载产物缺少有效音视频轨或时长异常，已丢弃")
+                        }
+                    }
                     val finalExt = dl.file.extension.lowercase().ifBlank { ext }
                     val finalName = TitleCleaner.toFileName(titleHint ?: dl.title, finalExt, initialName)
                     val published = writer.publishFile(dl.file, finalName, dl.mimeType, kind)
@@ -183,7 +267,7 @@ class DownloadRepository(
                             mimeType = dl.mimeType,
                             downloadedBytes = size,
                             totalBytes = size,
-                            durationMs = durMs,
+                            durationMs = tracks.durationMs,
                             contentUri = published.uri.toString(),
                             error = null,
                         )
@@ -376,25 +460,93 @@ class DownloadRepository(
                     throw IOException("服务器返回网页或非媒体响应（${probe.contentType}），已拒绝保存假文件")
                 }
                 var verifiedDurationMs = 0L
+                var finalPartFile = part
+                var extraTempDir: File? = null
                 if (req.kind == MediaKind.VIDEO || req.kind == MediaKind.AUDIO) {
-                    verifiedDurationMs = validatePlayableMedia(part, req.kind) ?: run {
+                    var tracks = inspectMediaTracks(part)
+                    if (tracks.durationMs <= 0L || (!tracks.hasVideo && !tracks.hasAudio)) {
                         part.delete()
                         rangeMeta.delete()
                         DiagnosticsLog.recordRuntimeError("download_verify", req.url, "invalid media track or duration=0")
                         throw IOException("文件缺少有效音视频轨或时长为 0，已拦截假文件入库")
                     }
+                    // 双向 DASH 缺轨校验：用户保存视频却只拿到纯视频（无声）或纯音频（无画面）时，自动合并同页互补轨或回退 yt-dlp 合并
+                    if (req.kind == MediaKind.VIDEO && (!tracks.hasVideo || !tracks.hasAudio)) {
+                        val needAudio = !tracks.hasAudio
+                        val mergeDir = File(context.cacheDir, "dash_merge_$id").apply { mkdirs() }
+                        extraTempDir = mergeDir
+                        var repaired: File? = null
+
+                        // 优先尝试 1：查找同页互补音/视频轨并用内置 ffmpeg 无损合并
+                        val companion = companionTrackProvider?.invoke(req.referer, needAudio, req.url)
+                        if (companion != null) {
+                            val compFile = File(mergeDir, "companion.part")
+                            val compDownloaded = runCatching {
+                                val cReq = Request.Builder().url(companion.url).apply {
+                                    webHeaders.forUrl(companion.url, req.referer).forEach { (k, v) -> header(k, v) }
+                                }.build()
+                                http.newCall(cReq).execute().use { resp ->
+                                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                                    resp.body?.byteStream()?.use { inp ->
+                                        compFile.outputStream().use { out -> inp.copyTo(out) }
+                                    }
+                                }
+                                compFile.exists() && compFile.length() > 4096L
+                            }.getOrDefault(false)
+                            if (compDownloaded) {
+                                val videoSrc = if (needAudio) part else compFile
+                                val audioSrc = if (needAudio) compFile else part
+                                val mergedOut = File(mergeDir, "merged.mp4")
+                                val muxed = YtDlpBridge.muxVideoAndAudio(context, videoSrc, audioSrc, mergedOut).getOrNull()
+                                if (muxed != null) {
+                                    val mTracks = inspectMediaTracks(muxed)
+                                    if (mTracks.hasVideo && mTracks.hasAudio && mTracks.durationMs > 0L) {
+                                        repaired = muxed
+                                        tracks = mTracks
+                                    }
+                                }
+                            }
+                        }
+
+                        // 优先尝试 2：同页未配对成功且存在原网页 URL 时，回退 yt-dlp + ffmpeg 合并下载完整视频
+                        if (repaired == null && !req.referer.isNullOrBlank() && req.referer.startsWith("http")) {
+                            val ytdlpDir = File(mergeDir, "ytdlp").apply { mkdirs() }
+                            val fallback = YtDlpBridge.downloadMediaToFile(context, req.referer, ytdlpDir, audioOnly = false).getOrNull()
+                            if (fallback != null) {
+                                val fTracks = inspectMediaTracks(fallback.file)
+                                if (fTracks.hasVideo && fTracks.hasAudio && fTracks.durationMs > 0L) {
+                                    repaired = fallback.file
+                                    tracks = fTracks
+                                }
+                            }
+                        }
+
+                        if (repaired != null) {
+                            finalPartFile = repaired
+                        } else if (!tracks.hasVideo) {
+                            // 绝不把纯音频（无画面）静默存为 .mp4 视频导致“有声音没画面”
+                            part.delete()
+                            rangeMeta.delete()
+                            mergeDir.deleteRecursively()
+                            DiagnosticsLog.recordRuntimeError("download_dash", req.url, "audio-only DASH stream rejected for video")
+                            throw IOException("识别到纯音频分离流（缺少视频画面轨），请在视频页重新识别或用页面链接解析合并")
+                        }
+                    }
+                    verifiedDurationMs = tracks.durationMs
                 }
-                val published = writer.publishFile(part, req.fileName, mime, req.kind)
+                val published = writer.publishFile(finalPartFile, req.fileName, mime, req.kind)
+                val finalSize = finalPartFile.length().takeIf { it > 0L } ?: downloaded.get()
                 part.delete()
                 rangeMeta.delete()
+                extraTempDir?.deleteRecursively()
                 req.coverUrl?.let { url ->
                     scope.launch(Dispatchers.IO) { thumbnails?.cacheRemoteCover(id, url) }
                 }
                 updateRecord(id) {
                     it.copy(
                         status = DownloadStatus.DONE,
-                        downloadedBytes = it.totalBytes.takeIf { b -> b > 0 } ?: downloaded.get(),
-                        totalBytes = it.totalBytes.takeIf { b -> b > 0 } ?: downloaded.get(),
+                        downloadedBytes = finalSize,
+                        totalBytes = finalSize,
                         durationMs = if (verifiedDurationMs > 0L) verifiedDurationMs else it.durationMs,
                         mimeType = mime,
                         contentUri = published.uri.toString(),
@@ -758,26 +910,54 @@ class DownloadRepository(
             return ct == "text/html" || ct == "application/json" || ct == "text/plain" || ct == "application/xhtml+xml"
         }
 
-        /** 用 MediaMetadataRetriever 验证本地媒体文件至少含有效音/视频轨且时长 > 0，返回时长毫秒；无效返回 null */
-        fun validatePlayableMedia(file: File, kind: MediaKind): Long? {
-            if (!file.exists() || file.length() < 4096L) return null
+        /** 媒体轨道双向检测结果 */
+        data class MediaTrackInfo(
+            val hasVideo: Boolean,
+            val hasAudio: Boolean,
+            val durationMs: Long,
+        )
+
+        /** 结合 MediaMetadataRetriever 与 MediaExtractor 双向检测文件是否同时包含视频轨与音频轨 */
+        fun inspectMediaTracks(file: File): MediaTrackInfo {
+            if (!file.exists() || file.length() < 4096L) return MediaTrackInfo(false, false, 0L)
+            var hasVideo = false
+            var hasAudio = false
+            var dur = 0L
             val retriever = MediaMetadataRetriever()
-            return try {
+            try {
                 retriever.setDataSource(file.absolutePath)
-                val dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                val hasVideo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes"
-                val hasAudio = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
-                val validTrack = when (kind) {
-                    MediaKind.VIDEO -> hasVideo || hasAudio
-                    MediaKind.AUDIO -> hasAudio
-                    else -> true
-                }
-                if (validTrack && dur > 0L) dur else null
+                dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                hasVideo = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes"
+                hasAudio = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
             } catch (_: Throwable) {
-                null
             } finally {
                 runCatching { retriever.release() }
             }
+            // 用 MediaExtractor 做二次轨扫描兜底，防止某些 DASH 分片元数据缺失导致漏判
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(file.absolutePath)
+                for (i in 0 until extractor.trackCount) {
+                    val mime = extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME).orEmpty()
+                    if (mime.startsWith("video/")) hasVideo = true
+                    if (mime.startsWith("audio/")) hasAudio = true
+                }
+            } catch (_: Throwable) {
+            } finally {
+                runCatching { extractor.release() }
+            }
+            return MediaTrackInfo(hasVideo = hasVideo, hasAudio = hasAudio, durationMs = dur)
+        }
+
+        /** 用 MediaMetadataRetriever 验证本地媒体文件至少含有效音/视频轨且时长 > 0，返回时长毫秒；无效返回 null */
+        fun validatePlayableMedia(file: File, kind: MediaKind): Long? {
+            val info = inspectMediaTracks(file)
+            val validTrack = when (kind) {
+                MediaKind.VIDEO -> info.hasVideo
+                MediaKind.AUDIO -> info.hasAudio
+                else -> true
+            }
+            return if (validTrack && info.durationMs > 0L) info.durationMs else null
         }
 
         private const val BUFFER = 64 * 1024

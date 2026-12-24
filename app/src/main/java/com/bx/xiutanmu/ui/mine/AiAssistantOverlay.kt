@@ -224,6 +224,11 @@ fun AiAssistantOverlay(
     fun send(prompt: String, attachedImageDataUrl: String? = pendingImageDataUrl) {
         val trimmed = prompt.trim()
         if ((trimmed.isEmpty() && attachedImageDataUrl == null) || busy) return
+        // 发送前立即终止语音识别并屏蔽滞后流式回调，避免完整句子反写回输入框
+        if (listening) {
+            voiceHelper.stopListening()
+            listening = false
+        }
         if (!aiEnabled) {
             messages += AiChatMessage(role = "error", content = disabledErr)
             persistMessages()
@@ -303,13 +308,15 @@ fun AiAssistantOverlay(
         SiftkeepHaptics.confirm(view)
         listening = true
         voiceHelper.startListening(
-            onPartial = { partial -> if (partial.isNotBlank()) input = partial },
+            onPartial = { partial ->
+                if (listening && partial.isNotBlank()) input = partial
+            },
             onRmsChanged = { lvl -> voiceLevel = lvl },
             onResult = { text ->
+                // 等待最终识别回调后将完整文本写入输入框，由用户确认或补充后再点发送，杜绝半截提前发送
                 listening = false
                 SiftkeepHaptics.tick(view)
-                input = text
-                send(text)
+                if (text.isNotBlank()) input = text
             },
             onError = { msg ->
                 // 识别失败或取消时保留已识别文字，绝不清空 input

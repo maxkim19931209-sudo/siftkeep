@@ -21,7 +21,7 @@ import java.util.Locale
 private val Context.adblockStore by preferencesDataStore(name = "adblock")
 
 /**
- * 离线广告拦截器（支持按域名记忆放行、抖音纯净去边框、单页强力净化与本地纯声明式规则导入）。
+ * 离线广告拦截器（0.5.0：三分类开关与计数、本页已拦域名明细、自定义黑白名单持久化）。
  */
 class AdBlocker(
     private val context: Context,
@@ -37,6 +37,15 @@ class AdBlocker(
     private var enabledCache = true
 
     @Volatile
+    private var blockAdsCache = true
+
+    @Volatile
+    private var blockAppJumpCache = true
+
+    @Volatile
+    private var blockOverlayCache = true
+
+    @Volatile
     private var douyinCleanCache = true
 
     @Volatile
@@ -44,6 +53,9 @@ class AdBlocker(
 
     @Volatile
     private var allowedHostsCache: Set<String> = emptySet()
+
+    @Volatile
+    private var userBlockHostsCache: Set<String> = emptySet()
 
     @Volatile
     private var cosmeticCss: String = ""
@@ -54,28 +66,52 @@ class AdBlocker(
     @Volatile
     private var customCss: String = ""
 
+    /** 纯净阅读总开关 */
     private val _enabled = MutableStateFlow(true)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
+    /** 分类 1：广告与追踪 */
+    private val _blockAds = MutableStateFlow(true)
+    val blockAds: StateFlow<Boolean> = _blockAds.asStateFlow()
+
+    /** 分类 2：App 唤起与跳转 */
+    private val _blockAppJump = MutableStateFlow(true)
+    val blockAppJump: StateFlow<Boolean> = _blockAppJump.asStateFlow()
+
+    /** 分类 3：弹窗遮罩 */
+    private val _blockOverlay = MutableStateFlow(true)
+    val blockOverlay: StateFlow<Boolean> = _blockOverlay.asStateFlow()
+
     private val _douyinClean = MutableStateFlow(true)
-    /** 抖音纯净去边框模式开关（默认开启，可在盾牌弹窗临时恢复） */
     val douyinClean: StateFlow<Boolean> = _douyinClean.asStateFlow()
 
     private val _strictPurify = MutableStateFlow(false)
-    /** 强力净化单页开关（拦第三方域名图片和脚本，仅放行视频流；切页自动重置） */
     val strictPurify: StateFlow<Boolean> = _strictPurify.asStateFlow()
 
+    /** 自定义白名单（放行域名） */
     private val _allowedHosts = MutableStateFlow<Set<String>>(emptySet())
     val allowedHosts: StateFlow<Set<String>> = _allowedHosts.asStateFlow()
+
+    /** 自定义黑名单（强制拦截域名） */
+    private val _userBlockHosts = MutableStateFlow<Set<String>>(emptySet())
+    val userBlockHosts: StateFlow<Set<String>> = _userBlockHosts.asStateFlow()
 
     private val _ruleCount = MutableStateFlow(0)
     val ruleCount: StateFlow<Int> = _ruleCount.asStateFlow()
 
+    /** 本页三分类实时计数 */
     private val _blockedOnPage = MutableStateFlow(0)
     val blockedOnPage: StateFlow<Int> = _blockedOnPage.asStateFlow()
 
     private val _interceptedOnPage = MutableStateFlow(0)
     val interceptedOnPage: StateFlow<Int> = _interceptedOnPage.asStateFlow()
+
+    private val _overlayBlockedOnPage = MutableStateFlow(0)
+    val overlayBlockedOnPage: StateFlow<Int> = _overlayBlockedOnPage.asStateFlow()
+
+    /** 本页已拦域名明细（去重，最多保留 40 条） */
+    private val _blockedDomainsOnPage = MutableStateFlow<List<String>>(emptyList())
+    val blockedDomainsOnPage: StateFlow<List<String>> = _blockedDomainsOnPage.asStateFlow()
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -92,43 +128,56 @@ class AdBlocker(
         }
         scope.launch {
             context.adblockStore.data.collect { prefs ->
-                val en = prefs[KEY_ENABLED] ?: true
-                val dy = prefs[KEY_DOUYIN_CLEAN] ?: true
-                val allowed = prefs[KEY_ALLOWED_HOSTS] ?: emptySet()
-                enabledCache = en
-                douyinCleanCache = dy
-                allowedHostsCache = allowed
-                _enabled.value = en
-                _douyinClean.value = dy
-                _allowedHosts.value = allowed
+                enabledCache = prefs[KEY_ENABLED] ?: true
+                blockAdsCache = prefs[KEY_BLOCK_ADS] ?: true
+                blockAppJumpCache = prefs[KEY_BLOCK_APP_JUMP] ?: true
+                blockOverlayCache = prefs[KEY_BLOCK_OVERLAY] ?: true
+                douyinCleanCache = prefs[KEY_DOUYIN_CLEAN] ?: true
+                allowedHostsCache = prefs[KEY_ALLOWED_HOSTS] ?: emptySet()
+                val newUserBlocks = prefs[KEY_USER_BLOCK_HOSTS] ?: emptySet()
+                val blockChanged = newUserBlocks != userBlockHostsCache
+                userBlockHostsCache = newUserBlocks
+
+                _enabled.value = enabledCache
+                _blockAds.value = blockAdsCache
+                _blockAppJump.value = blockAppJumpCache
+                _blockOverlay.value = blockOverlayCache
+                _douyinClean.value = douyinCleanCache
+                _allowedHosts.value = allowedHostsCache
+                _userBlockHosts.value = userBlockHostsCache
+                if (blockChanged) {
+                    launch(Dispatchers.IO) { reloadCombinedRules() }
+                }
             }
         }
     }
 
-    /**
-     * 供 WebView 网络线程调用：判断该子资源是否应被拦截。
-     * 开启「强力净化」时额外拦截第三方域名的图片与脚本，放行视频/音频/HLS 流。
-     */
+    fun shouldBlockAppJump(pageHost: String?): Boolean {
+        if (!enabledCache || !blockAppJumpCache) return false
+        val norm = normalizeHost(pageHost)
+        return norm == null || norm !in allowedHostsCache
+    }
+
     fun shouldBlock(host: String?, pageHost: String? = null, requestUrl: String? = null): Boolean {
-        if (!enabledCache) return false
+        if (!enabledCache || !blockAdsCache) return false
         val normalizedPage = normalizeHost(pageHost)
         if (normalizedPage != null && normalizedPage in allowedHostsCache) return false
 
-        if (matcher.matches(host)) {
+        val hit = matcher.matches(host) ||
+            (strictPurifyCache && requestUrl != null && shouldStrictPurifyBlock(requestUrl, host, pageHost))
+        if (hit) {
             _blockedOnPage.update { it + 1 }
-            return true
+            normalizeHost(host)?.let { h ->
+                _blockedDomainsOnPage.update { list ->
+                    if (h in list || list.size >= 40) list else list + h
+                }
+            }
         }
-        if (strictPurifyCache && requestUrl != null && shouldStrictPurifyBlock(requestUrl, host, pageHost)) {
-            _blockedOnPage.update { it + 1 }
-            return true
-        }
-        return false
+        return hit
     }
 
-    /** 强力净化：拦截第三方域名的图片与脚本，放行视频/音频/HLS 流 */
     private fun shouldStrictPurifyBlock(requestUrl: String, requestHost: String?, pageHost: String?): Boolean {
         if (requestHost.isNullOrBlank() || pageHost.isNullOrBlank()) return false
-        // 放行音视频/流媒体直链
         if (MediaClassifier.classify(requestUrl) != null) return false
         val reqRoot = MediaSniffer.rootDomainOf(requestUrl) ?: return false
         val pageRoot = MediaSniffer.rootDomainOf("https://$pageHost/") ?: return false
@@ -139,9 +188,8 @@ class AdBlocker(
         return ext in STRICT_BLOCK_EXTS
     }
 
-    /** 当前页面应注入的声明式 CSS 隐藏规则 */
     fun cosmeticCssFor(pageHost: String?): String? {
-        if (!enabledCache) return null
+        if (!enabledCache || !blockOverlayCache) return null
         val normalizedPage = normalizeHost(pageHost)
         if (normalizedPage != null && normalizedPage in allowedHostsCache) return null
 
@@ -151,6 +199,9 @@ class AdBlocker(
             parts += douyinCleanCss
         }
         if (customCss.isNotBlank()) parts += customCss
+        if (parts.isNotEmpty()) {
+            _overlayBlockedOnPage.update { if (it == 0) 1 else it }
+        }
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
@@ -163,10 +214,11 @@ class AdBlocker(
         _interceptedOnPage.update { it + 1 }
     }
 
-    /** 新页面开始加载时重置计数与单页强力净化开关 */
     fun onNewPage() {
         _blockedOnPage.value = 0
         _interceptedOnPage.value = 0
+        _overlayBlockedOnPage.value = 0
+        _blockedDomainsOnPage.value = emptyList()
         strictPurifyCache = false
         _strictPurify.value = false
     }
@@ -180,6 +232,24 @@ class AdBlocker(
         enabledCache = value
         _enabled.value = value
         context.adblockStore.edit { it[KEY_ENABLED] = value }
+    }
+
+    suspend fun setBlockAds(value: Boolean) {
+        blockAdsCache = value
+        _blockAds.value = value
+        context.adblockStore.edit { it[KEY_BLOCK_ADS] = value }
+    }
+
+    suspend fun setBlockAppJump(value: Boolean) {
+        blockAppJumpCache = value
+        _blockAppJump.value = value
+        context.adblockStore.edit { it[KEY_BLOCK_APP_JUMP] = value }
+    }
+
+    suspend fun setBlockOverlay(value: Boolean) {
+        blockOverlayCache = value
+        _blockOverlay.value = value
+        context.adblockStore.edit { it[KEY_BLOCK_OVERLAY] = value }
     }
 
     suspend fun setDouyinClean(value: Boolean) {
@@ -207,7 +277,42 @@ class AdBlocker(
         return nowAllowed
     }
 
-    /** 导入本地纯声明式规则文本（严禁可执行 JS），持久化并立即生效 */
+    suspend fun addAllowedHost(host: String) {
+        val norm = normalizeHost(host) ?: return
+        context.adblockStore.edit { prefs ->
+            val cur = prefs[KEY_ALLOWED_HOSTS]?.toMutableSet() ?: mutableSetOf()
+            cur.add(norm)
+            prefs[KEY_ALLOWED_HOSTS] = cur
+        }
+    }
+
+    suspend fun removeAllowedHost(host: String) {
+        val norm = normalizeHost(host) ?: return
+        context.adblockStore.edit { prefs ->
+            val cur = prefs[KEY_ALLOWED_HOSTS]?.toMutableSet() ?: mutableSetOf()
+            cur.remove(norm)
+            prefs[KEY_ALLOWED_HOSTS] = cur
+        }
+    }
+
+    suspend fun addUserBlockHost(host: String) {
+        val norm = normalizeHost(host) ?: return
+        context.adblockStore.edit { prefs ->
+            val cur = prefs[KEY_USER_BLOCK_HOSTS]?.toMutableSet() ?: mutableSetOf()
+            cur.add(norm)
+            prefs[KEY_USER_BLOCK_HOSTS] = cur
+        }
+    }
+
+    suspend fun removeUserBlockHost(host: String) {
+        val norm = normalizeHost(host) ?: return
+        context.adblockStore.edit { prefs ->
+            val cur = prefs[KEY_USER_BLOCK_HOSTS]?.toMutableSet() ?: mutableSetOf()
+            cur.remove(norm)
+            prefs[KEY_USER_BLOCK_HOSTS] = cur
+        }
+    }
+
     suspend fun importCustomRules(rawText: String): ParsedCustomRules = withContext(Dispatchers.IO) {
         val parsed = CustomRuleImporter.parse(rawText)
         val file = customRulesFile()
@@ -221,7 +326,9 @@ class AdBlocker(
         val customText = runCatching { customRulesFile().takeIf { it.exists() }?.readText() }.getOrNull().orEmpty()
         val parsed = if (customText.isNotBlank()) CustomRuleImporter.parse(customText) else null
         customCss = parsed?.toCosmeticCss().orEmpty()
-        val allLines = builtinLines.asSequence() + (parsed?.domains?.asSequence() ?: emptySequence())
+        val allLines = builtinLines.asSequence() +
+            userBlockHostsCache.asSequence() +
+            (parsed?.domains?.asSequence() ?: emptySequence())
         val loaded = DomainSuffixMatcher.fromLines(allLines)
         matcher = loaded
         _ruleCount.value = loaded.size
@@ -234,8 +341,12 @@ class AdBlocker(
         const val COSMETIC_PATH = "adblock/cosmetic.css"
         const val DOUYIN_CSS_PATH = "adblock/douyin_clean.css"
         private val KEY_ENABLED = booleanPreferencesKey("enabled")
+        private val KEY_BLOCK_ADS = booleanPreferencesKey("block_ads")
+        private val KEY_BLOCK_APP_JUMP = booleanPreferencesKey("block_app_jump")
+        private val KEY_BLOCK_OVERLAY = booleanPreferencesKey("block_overlay")
         private val KEY_DOUYIN_CLEAN = booleanPreferencesKey("douyin_clean")
         private val KEY_ALLOWED_HOSTS = stringSetPreferencesKey("allowed_hosts")
+        private val KEY_USER_BLOCK_HOSTS = stringSetPreferencesKey("user_block_hosts")
         private val STRICT_BLOCK_EXTS = setOf("js", "mjs", "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico")
 
         fun isDouyinHost(host: String?): Boolean {

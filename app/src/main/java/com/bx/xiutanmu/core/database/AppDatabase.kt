@@ -99,6 +99,9 @@ interface BookmarkDao {
     @Query("DELETE FROM bookmarks WHERE id = :id")
     suspend fun delete(id: Long)
 
+    @Query("DELETE FROM bookmarks")
+    suspend fun deleteAll()
+
     /** 按给定顺序整体重排（事务内一次写入） */
     @Transaction
     suspend fun applyOrder(ordered: List<BookmarkEntity>) {

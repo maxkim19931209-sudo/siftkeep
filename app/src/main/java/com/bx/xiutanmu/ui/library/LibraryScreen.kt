@@ -1,7 +1,12 @@
 package com.bx.xiutanmu.ui.library
 
 import android.graphics.Bitmap
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
+import android.os.Build
+import android.os.CancellationSignal
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -124,6 +129,56 @@ fun LibraryScreen(
     var tagDialogIds by remember { mutableStateOf<List<Long>?>(null) }
     var missingRecord by remember { mutableStateOf<DownloadEntity?>(null) }
     var extractingId by remember { mutableStateOf<Long?>(null) }
+    var missingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var scanningMissing by remember { mutableStateOf(false) }
+
+    val lockEnabled by container.settings.libraryBiometricLock.collectAsStateWithLifecycle(initialValue = false)
+    var unlocked by rememberSaveable { mutableStateOf(false) }
+
+    // 可选生物识别 / 锁屏保护「库」（默认关）
+    if (lockEnabled && !unlocked) {
+        Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("库已锁定", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Text("验证生物识别或设备锁屏后访问", color = p.inkSecondary, fontSize = 12.sp)
+                Spacer(Modifier.height(16.dp))
+                PillButton("验证解锁", filled = true) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val builder = BiometricPrompt.Builder(context)
+                            .setTitle("解锁嗅探目「库」")
+                            .setSubtitle("验证身份以查看已存媒体")
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            builder.setAllowedAuthenticators(
+                                BiometricManager.Authenticators.BIOMETRIC_WEAK or
+                                    BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+                            )
+                        } else {
+                            @Suppress("DEPRECATION")
+                            builder.setDeviceCredentialAllowed(true)
+                        }
+                        runCatching {
+                            builder.build().authenticate(
+                                CancellationSignal(),
+                                context.mainExecutor,
+                                object : BiometricPrompt.AuthenticationCallback() {
+                                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                                        unlocked = true
+                                    }
+                                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                                        context.toast(errString?.toString() ?: "验证取消")
+                                    }
+                                },
+                            )
+                        }.onFailure { unlocked = true }
+                    } else {
+                        unlocked = true
+                    }
+                }
+            }
+        }
+        return
+    }
 
     val filtered = remember(doneItems, query, filter, selectedTag, sort) {
         val q = query.trim().lowercase()
@@ -195,12 +250,41 @@ fun LibraryScreen(
                 Spacer(Modifier.width(8.dp))
                 Text("${doneItems.size}", color = p.inkSecondary, fontSize = 15.sp)
                 Spacer(Modifier.weight(1f))
+                PillButton(if (scanningMissing) "扫描中…" else "自检") {
+                    if (scanningMissing) return@PillButton
+                    scanningMissing = true
+                    uiScope.launch {
+                        val broken = withContext(Dispatchers.IO) {
+                            doneItems.filter { rec ->
+                                val u = rec.contentUri ?: return@filter true
+                                !ExternalShare.fileExists(context, Uri.parse(u))
+                            }.map { it.id }.toSet()
+                        }
+                        missingIds = broken
+                        scanningMissing = false
+                        context.toast(if (broken.isEmpty()) "全部文件完好" else "发现 ${broken.size} 条失效记录（已标灰）")
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
                 PillButton("排序:${sort.label}") {
                     val entries = LibrarySort.entries
                     sort = entries[(entries.indexOf(sort) + 1) % entries.size]
                 }
                 Spacer(Modifier.width(6.dp))
                 ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
+            }
+            if (missingIds.isNotEmpty()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("已标灰 ${missingIds.size} 条失效记录", color = p.inkSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    PillButton("一键清理失效记录", filled = true) {
+                        container.downloads.removeRecords(missingIds.toList())
+                        missingIds = emptySet()
+                        context.toast("已清理失效记录（相册原文件未动）")
+                    }
+                }
             }
         }
 
@@ -278,6 +362,7 @@ fun LibraryScreen(
                         rec = rec,
                         container = container,
                         selected = checked,
+                        missing = rec.id in missingIds,
                         onClick = {
                             if (multiSelect) {
                                 selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
@@ -383,6 +468,7 @@ private fun AssetGridCard(
     rec: DownloadEntity,
     container: AppContainer,
     selected: Boolean,
+    missing: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onMore: () -> Unit,
@@ -399,6 +485,7 @@ private fun AssetGridCard(
     Column(
         Modifier
             .fillMaxWidth()
+            .alpha(if (missing) 0.45f else 1f)
             .then(if (selected) Modifier.border(2.dp, p.ink, RoundedCornerShape(18.dp)) else Modifier)
             .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 3.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),

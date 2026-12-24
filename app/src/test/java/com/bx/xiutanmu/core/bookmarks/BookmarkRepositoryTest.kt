@@ -50,6 +50,11 @@ private class FakeBookmarkDao(private val writeDelayMs: Long = 0) : BookmarkDao 
         delay(writeDelayMs)
         rows.value = rows.value.filterNot { it.id == id }
     }
+
+    override suspend fun deleteAll() {
+        delay(writeDelayMs)
+        rows.value = emptyList()
+    }
 }
 
 class BookmarkRepositoryTest {

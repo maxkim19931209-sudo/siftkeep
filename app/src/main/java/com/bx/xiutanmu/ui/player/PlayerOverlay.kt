@@ -1,5 +1,7 @@
 package com.bx.xiutanmu.ui.player
 
+import android.app.Activity
+import android.app.PictureInPictureParams
 import android.net.Uri
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -85,6 +87,15 @@ fun PlayerOverlay(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (!isAudio) {
+                PillButton("小窗") {
+                    val act = context as? Activity
+                    runCatching {
+                        act?.enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+            }
             CircleIconButton(R.drawable.ic_open_external, "外部播放器打开") {
                 item.contentUri?.let { ExternalShare.openFile(context, Uri.parse(it), item.mimeType) }
             }

@@ -5,6 +5,9 @@ import com.bx.xiutanmu.core.adblock.AdBlocker
 import com.bx.xiutanmu.core.audio.AudioExtractor
 import com.bx.xiutanmu.core.audio.NativePlayerController
 import com.bx.xiutanmu.core.download.ThumbnailCache
+import com.bx.xiutanmu.core.nas.NasCredentialStore
+import com.bx.xiutanmu.core.nas.NasPusher
+import kotlinx.coroutines.launch
 import com.bx.xiutanmu.core.settings.AppSettings
 import com.bx.xiutanmu.core.bookmarks.BookmarkRepository
 import com.bx.xiutanmu.core.browser.ImageSaver
@@ -32,6 +35,9 @@ class AppContainer(context: Context) {
     /** 应用级协程作用域：下载、存图等任务不随界面销毁而中断 */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    @Volatile
+    private var nasAllowedHost: String? = null
+
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -40,15 +46,17 @@ class AppContainer(context: Context) {
             .followSslRedirects(true)
             // 每一跳按目标 URL 取 WebView Cookie，302 跨域不泄漏原站 Cookie
             .cookieJar(WebViewCookieJar())
-            // 每一跳检查实际连接 IP：阻止公网→内网跳转与后台自动请求内网（SSRF）
-            .addNetworkInterceptor(NetworkGuard())
+            // SSRF 拆分：拦截公网→内网跳转与后台自动探测内网，放行用户自配 NAS 端点
+            .addNetworkInterceptor(NetworkGuard(userAllowedHosts = { setOfNotNull(nasAllowedHost) }))
             .build()
     }
 
     val database: AppDatabase by lazy { AppDatabase.build(app) }
     val webHeaders: WebHeaders by lazy { WebHeaders(app) }
     val adBlocker: AdBlocker by lazy { AdBlocker(app, appScope) }
-    val bookmarks: BookmarkRepository by lazy { BookmarkRepository(database.bookmarkDao()) }
+    val bookmarks: BookmarkRepository by lazy {
+        BookmarkRepository(database.bookmarkDao(), java.io.File(app.filesDir, "bookmarks_backup"))
+    }
     val mediaStore: MediaStoreWriter by lazy { MediaStoreWriter(app) }
     val sniffer: MediaSniffer by lazy { MediaSniffer(http, appScope, webHeaders::forUrl) }
     val downloads: DownloadRepository by lazy {
@@ -57,7 +65,15 @@ class AppContainer(context: Context) {
     val imageSaver: ImageSaver by lazy { ImageSaver(http, mediaStore, webHeaders) }
     val audioExtractor: AudioExtractor by lazy { AudioExtractor(app, mediaStore) }
     val clipboardSettings: ClipboardSettings by lazy { ClipboardSettings(app) }
-    val settings: AppSettings by lazy { AppSettings(app) }
+    val settings: AppSettings by lazy {
+        AppSettings(app).also { s ->
+            appScope.launch {
+                s.nasEndpoint.collect { ep -> nasAllowedHost = NasPusher.extractHost(ep) }
+            }
+        }
+    }
+    val nasCredentials: NasCredentialStore by lazy { NasCredentialStore(app) }
+    val nasPusher: NasPusher by lazy { NasPusher(app, http, nasCredentials) }
     val thumbnails: ThumbnailCache by lazy { ThumbnailCache(app, database.downloadDao()) }
     val player: NativePlayerController by lazy { NativePlayerController(app, database.downloadDao(), appScope) }
 

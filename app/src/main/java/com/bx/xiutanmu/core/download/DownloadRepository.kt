@@ -45,6 +45,12 @@ data class DownloadRequest(
     val kind: MediaKind,
     val referer: String? = null,
     val isHls: Boolean = false,
+    /** 并发线程上限（1 / 3 / 5，默认 3） */
+    val maxThreads: Int = 3,
+    /** 仅 Wi-Fi 下载 */
+    val wifiOnly: Boolean = false,
+    /** 下载 .mp4 完成后自动提取纯音频 .m4a */
+    val autoExtractAudio: Boolean = false,
     /** 与网页一致的 UA / Referer / Cookie，只为保持同一会话，不做任何鉴权绕过 */
     val headers: Map<String, String> = emptyMap(),
 )
@@ -255,8 +261,9 @@ class DownloadRepository(
                 val probe = probe(req)
                 total = probe.total
                 val canResumeSegmented = probe.rangeSupported && total >= MULTI_THREAD_THRESHOLD
-                threads = if (canResumeSegmented) {
-                    (total / SEGMENT_TARGET).toInt().coerceIn(2, MAX_THREADS)
+                val cap = req.maxThreads.coerceIn(1, 5)
+                threads = if (canResumeSegmented && cap > 1) {
+                    (total / SEGMENT_TARGET).toInt().coerceIn(2, cap)
                 } else {
                     1
                 }

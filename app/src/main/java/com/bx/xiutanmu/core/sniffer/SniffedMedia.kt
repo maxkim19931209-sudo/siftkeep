@@ -35,11 +35,12 @@ data class SniffedMedia(
 ) {
     /**
      * 是否属于 `<60s` 视频短片段：
-     * - 仅对视频与视频流生效，默认折叠不删；
-     * - 音频（[MediaKind.AUDIO]）自动绕过 60s 规则，永远返回 false。
+     * - 仅对非直播视频与视频流生效，默认折叠不删；
+     * - 直播流（[isLive]）与音频（[MediaKind.AUDIO]）均自动绕过 60s 规则，永远返回 false。
      */
     val isShortVideo: Boolean
-        get() = (kind == MediaKind.VIDEO || kind == MediaKind.STREAM) &&
+        get() = !isLive &&
+            (kind == MediaKind.VIDEO || kind == MediaKind.STREAM) &&
             durationSeconds != null &&
             durationSeconds > 0.0 &&
             durationSeconds < SHORT_VIDEO_THRESHOLD_SEC

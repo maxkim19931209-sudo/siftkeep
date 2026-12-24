@@ -47,8 +47,31 @@ android {
         targetSdk = 35
         versionCode = versionProps.getProperty("VERSION_CODE").toInt()
         versionName = versionProps.getProperty("VERSION_NAME")
+        val feedbackEmail = versionProps.getProperty("FEEDBACK_EMAIL", "feedback@xiutanmu.example")
+        buildConfigField("String", "FEEDBACK_EMAIL", "\"$feedbackEmail\"")
         // 仅保留中文与英文资源，削减 AndroidX 带入的多语言字符串体积
         resourceConfigurations += listOf("zh", "en")
+    }
+
+    flavorDimensions += listOf("tier", "channel")
+    productFlavors {
+        create("lite") {
+            dimension = "tier"
+            buildConfigField("Boolean", "IS_FULL", "false")
+        }
+        create("full") {
+            dimension = "tier"
+            versionNameSuffix = "-full"
+            buildConfigField("Boolean", "IS_FULL", "true")
+        }
+        create("github") {
+            dimension = "channel"
+            buildConfigField("Boolean", "ALLOW_RULE_UPDATE", "true")
+        }
+        create("fdroid") {
+            dimension = "channel"
+            buildConfigField("Boolean", "ALLOW_RULE_UPDATE", "false")
+        }
     }
 
     signingConfigs {

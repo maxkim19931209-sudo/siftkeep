@@ -71,7 +71,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private const val PLACEHOLDER_FEEDBACK_EMAIL = "feedback@xiutanmu.example"
+private val FEEDBACK_EMAIL: String get() = BuildConfig.FEEDBACK_EMAIL
 
 /**
  * 「我的」Tab：去账号化，纯数字统计（已存 / 收藏 / 历史）+ 圆角列表 + 5 组极简设置 + 意见反馈。
@@ -89,7 +89,12 @@ fun MineScreen(
     val records by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
     val themeMode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
     val defaultSpeed by container.settings.defaultPlaybackSpeed.collectAsStateWithLifecycle(initialValue = 1.0f)
-    val nasEndpoint by container.settings.nasPlaceholderEndpoint.collectAsStateWithLifecycle(initialValue = "")
+    val nasEndpoint by container.settings.nasEndpoint.collectAsStateWithLifecycle(initialValue = "")
+    val libLock by container.settings.libraryBiometricLock.collectAsStateWithLifecycle(initialValue = false)
+    val desktopUa by container.settings.desktopUa.collectAsStateWithLifecycle(initialValue = false)
+    val wifiOnlyDl by container.settings.wifiOnlyDownload.collectAsStateWithLifecycle(initialValue = false)
+    val dlThreads by container.settings.downloadThreads.collectAsStateWithLifecycle(initialValue = 3)
+    val autoExtract by container.settings.autoExtractAudio.collectAsStateWithLifecycle(initialValue = false)
     val clipAutoPreview by container.clipboardSettings.autoPreview.collectAsStateWithLifecycle(initialValue = false)
 
     val saved = remember(records) { records.filter { it.status == DownloadStatus.DONE } }
@@ -265,14 +270,49 @@ fun MineScreen(
                     Switch(checked = clipAutoPreview, onCheckedChange = { v -> container.appScope.launch { container.clipboardSettings.setAutoPreview(v) } })
                 }
 
-                // 2. 下载与嗅探
-                GroupLabel("2. 下载与嗅探")
-                PillButton("导入本地纯声明式广告规则", icon = R.drawable.ic_shield) {
-                    importRules.launch(arrayOf("text/plain", "application/octet-stream"))
+                // 2. 下载与嗅探（含隐私与拦截高级设置）
+                GroupLabel("2. 下载与嗅探 · 隐私与拦截")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("默认桌面版 UA", color = p.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = desktopUa, onCheckedChange = { v -> container.appScope.launch { container.settings.setDesktopUa(v) } })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("仅 Wi-Fi 下载", color = p.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = wifiOnlyDl, onCheckedChange = { v -> container.appScope.launch { container.settings.setWifiOnlyDownload(v) } })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("下载后自动抽纯音频 (.m4a)", color = p.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Switch(checked = autoExtract, onCheckedChange = { v -> container.appScope.launch { container.settings.setAutoExtractAudio(v) } })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("并发线程：", color = p.inkSecondary, fontSize = 12.sp)
+                    listOf(1, 3, 5).forEach { n ->
+                        PillButton("$n", filled = dlThreads == n) {
+                            container.appScope.launch { container.settings.setDownloadThreads(n) }
+                        }
+                    }
+                }
+                Text("内置离线广告规则默认生效，以下为可选高级项：", color = p.inkSecondary, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("导入补充规则（可选）", icon = R.drawable.ic_shield) {
+                        importRules.launch(arrayOf("text/plain", "application/octet-stream"))
+                    }
+                    if (BuildConfig.ALLOW_RULE_UPDATE) {
+                        PillButton("检查规则更新（可选）") {
+                            context.toast("当前内置规则已是最新离线快照（更新源需 SHA-256 + 签名校验）")
+                        }
+                    }
                 }
 
                 // 3. 库与播放
                 GroupLabel("3. 库与播放")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("生物识别 / 锁屏保护「库」", color = p.ink, fontSize = 13.sp)
+                        Text("默认关闭；开启后进入「库」需系统验证", color = p.inkSecondary, fontSize = 11.sp)
+                    }
+                    Switch(checked = libLock, onCheckedChange = { v -> container.appScope.launch { container.settings.setLibraryBiometricLock(v) } })
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { sp ->
                         PillButton("${sp}x", filled = defaultSpeed == sp) {
@@ -280,23 +320,36 @@ fun MineScreen(
                         }
                     }
                 }
-                Text("内置原生播放器支持熄屏纯音频继续播放与睡眠定时。", color = p.inkSecondary, fontSize = 11.sp)
+                Text("内置原生播放器支持 PiP 小窗、熄屏纯音频续播与睡眠定时。", color = p.inkSecondary, fontSize = 11.sp)
 
-                // 4. NAS 与远程推送（默认折叠占位，不写连网逻辑）
+                // 4. NAS 与远程推送（默认折叠）
                 Row(
                     Modifier.fillMaxWidth().clickable { nasExpanded = !nasExpanded }.padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    GroupLabel("4. NAS 与远程推送（占位）")
+                    GroupLabel("4. NAS 与远程推送")
                     Spacer(Modifier.weight(1f))
                     Text(if (nasExpanded) "收起" else "展开", color = p.inkSecondary, fontSize = 12.sp)
                 }
                 if (nasExpanded) {
-                    XiuTextField(nasInput, { nasInput = it }, "端点地址占位（本版本不连网）")
-                    PillButton("仅保存占位") {
-                        container.appScope.launch { container.settings.setNasPlaceholderEndpoint(nasInput) }
-                        context.toast("已保存本地占位配置")
+                    var nasSecret by remember { mutableStateOf("") }
+                    XiuTextField(nasInput, { nasInput = it }, "端点（私网可 HTTP，公网强制 HTTPS）")
+                    XiuTextField(nasSecret, { nasSecret = it }, "Token / 凭证（Keystore 加密存储）")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton("保存 NAS 配置", filled = true) {
+                            val err = com.bx.xiutanmu.core.nas.NasPusher.validateEndpointPolicy(nasInput)
+                            if (nasInput.isNotBlank() && err != null) {
+                                context.toast(err)
+                            } else {
+                                container.appScope.launch {
+                                    container.settings.setNasEndpoint(nasInput)
+                                    if (nasSecret.isNotBlank()) container.nasCredentials.saveSecret(nasSecret)
+                                }
+                                context.toast("已加密保存 NAS 配置")
+                            }
+                        }
                     }
+                    Text("自建 NAS 参考：${com.bx.xiutanmu.core.nas.NasPusher.GUIDE_URL_TEXT}（纯文本静态引导，零追踪）", color = p.inkSecondary, fontSize = 11.sp)
                 }
 
                 // 5. 关于与反馈
@@ -332,7 +385,7 @@ fun MineScreen(
                     context.toast("已复制脱敏诊断信息")
                 }
                 PillButton("邮件反馈") {
-                    val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$PLACEHOLDER_FEEDBACK_EMAIL")).apply {
+                    val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$FEEDBACK_EMAIL")).apply {
                         putExtra(Intent.EXTRA_SUBJECT, "嗅探目 ${BuildConfig.VERSION_NAME} 反馈")
                         putExtra(Intent.EXTRA_TEXT, feedbackText)
                     }

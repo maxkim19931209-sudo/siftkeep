@@ -13,7 +13,10 @@ import kotlinx.coroutines.withContext
  * 即使在写入途中被取消（切 Tab、关闭对话框、Activity 销毁），已开始的数据库写入也会完整提交，
  * 不会因取消而丢失书签。
  */
-class BookmarkRepository(private val dao: BookmarkDao) {
+class BookmarkRepository(
+    private val dao: BookmarkDao,
+    private val backupDir: java.io.File? = null,
+) {
 
     val bookmarks: Flow<List<BookmarkEntity>> = dao.observeAll()
 
@@ -72,9 +75,42 @@ class BookmarkRepository(private val dao: BookmarkDao) {
     suspend fun exportJson(): String =
         BookmarkJson.encode(dao.getAll().map { PortableBookmark(it.title, it.url, it.pinned) })
 
-    /** 合并导入，跳过已存在的相同网址，返回新增条数 */
-    suspend fun importJson(text: String): Int = write {
+    /** 导入前预览：返回（待导入条数，当前已有条数） */
+    suspend fun previewImport(text: String): Pair<Int, Int> {
         val incoming = BookmarkJson.decode(text)
+        return incoming.size to dao.getAll().size
+    }
+
+    /**
+     * 导入书签 JSON：
+     * - 导入前自动本地快照备份（防止误操作丢书签）；
+     * - 支持「合并去重」（overwrite=false）与「覆盖」（overwrite=true）双模式；
+     * 返回最终写入条数。
+     */
+    suspend fun importJson(text: String, overwrite: Boolean = false): Int = write {
+        val incoming = BookmarkJson.decode(text)
+        // 导入前自动本地快照备份
+        val dir = backupDir
+        if (dir != null) {
+            runCatching {
+                val current = dao.getAll()
+                if (current.isNotEmpty()) {
+                    dir.mkdirs()
+                    val snapshot = BookmarkJson.encode(current.map { PortableBookmark(it.title, it.url, it.pinned) })
+                    java.io.File(dir, "bookmarks_backup_${System.currentTimeMillis()}.json").writeText(snapshot)
+                }
+            }
+        }
+        if (overwrite) {
+            dao.deleteAll()
+            val dedup = LinkedHashSet<String>()
+            var pos = 0
+            val toInsert = incoming
+                .filter { dedup.add(it.url.trimEnd('/')) }
+                .map { BookmarkEntity(title = it.title, url = it.url, position = pos++, pinned = it.pinned) }
+            if (toInsert.isNotEmpty()) dao.insertAll(toInsert)
+            return@write toInsert.size
+        }
         val existing = dao.getAll().map { it.url.trimEnd('/') }.toHashSet()
         var pos = dao.maxPosition() + 1
         val toInsert = incoming

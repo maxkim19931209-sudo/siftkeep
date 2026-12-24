@@ -9,20 +9,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,7 +47,9 @@ import com.bx.xiutanmu.ui.theme.Xiu
 import kotlinx.coroutines.launch
 
 /**
- * 右上角盾牌：全局广告拦截开关 + 按域名记忆放行状态并一键刷新重载。
+ * 右上角盾牌（0.5.0）：
+ * 纯净阅读总开关 + 三分类独立开关与实时计数（广告与追踪 / App 唤起与跳转 / 弹窗遮罩）
+ * + 本页已拦域名明细 + 强力净化 + 抖音纯净去边框 + 单站临时放行并刷新。
  */
 @Composable
 fun ShieldButton(
@@ -54,17 +59,23 @@ fun ShieldButton(
 ) {
     val p = Xiu.palette
     val enabled by adBlocker.enabled.collectAsStateWithLifecycle()
+    val blockAds by adBlocker.blockAds.collectAsStateWithLifecycle()
+    val blockAppJump by adBlocker.blockAppJump.collectAsStateWithLifecycle()
+    val blockOverlay by adBlocker.blockOverlay.collectAsStateWithLifecycle()
     val douyinClean by adBlocker.douyinClean.collectAsStateWithLifecycle()
     val strictPurify by adBlocker.strictPurify.collectAsStateWithLifecycle()
     val allowedHosts by adBlocker.allowedHosts.collectAsStateWithLifecycle()
     val blocked by adBlocker.blockedOnPage.collectAsStateWithLifecycle()
     val intercepted by adBlocker.interceptedOnPage.collectAsStateWithLifecycle()
+    val overlayBlocked by adBlocker.overlayBlockedOnPage.collectAsStateWithLifecycle()
+    val blockedDomains by adBlocker.blockedDomainsOnPage.collectAsStateWithLifecycle()
     val rules by adBlocker.ruleCount.collectAsStateWithLifecycle()
+
     var open by remember { mutableStateOf(false) }
+    var showDomains by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val blink = remember { Animatable(1f) }
 
-    // 静默拦截外跳/弹窗时不弹提示条，只让角标闪烁两下
     LaunchedEffect(intercepted) {
         if (intercepted > 0) {
             repeat(2) {
@@ -77,20 +88,18 @@ fun ShieldButton(
     val normalizedHost = remember(currentHost) { AdBlocker.normalizeHost(currentHost) }
     val isCurrentAllowed = normalizedHost != null && normalizedHost in allowedHosts
     val activeOnCurrent = enabled && !isCurrentAllowed
+    val totalPageBlocked = blocked + intercepted + overlayBlocked
 
     Box {
         Box(
-            Modifier
-                .size(40.dp)
-                .clip(CircleShape)
-                .clickable { open = true },
+            Modifier.size(40.dp).clip(CircleShape).clickable { open = true },
             contentAlignment = Alignment.Center,
         ) {
             XiuIcon(
                 R.drawable.ic_shield,
                 size = 22.dp,
                 tint = if (activeOnCurrent) p.ink else p.inkSecondary.copy(alpha = 0.45f),
-                contentDescription = "广告拦截",
+                contentDescription = "纯净盾牌",
             )
             if (intercepted > 0) {
                 Box(
@@ -111,7 +120,7 @@ fun ShieldButton(
                         fontWeight = FontWeight.Medium,
                     )
                 }
-            } else if (activeOnCurrent && blocked > 0) {
+            } else if (activeOnCurrent && totalPageBlocked > 0) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
@@ -127,89 +136,105 @@ fun ShieldButton(
             shape = RoundedCornerShape(18.dp),
             containerColor = p.surface,
         ) {
-            Column(Modifier.width(256.dp).padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Column(
+                Modifier
+                    .width(276.dp)
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("广告拦截", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text("纯净阅读总开关", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
-                    Switch(
-                        checked = enabled,
-                        onCheckedChange = { v -> scope.launch { adBlocker.setEnabled(v) } },
-                    )
+                    Switch(checked = enabled, onCheckedChange = { v -> scope.launch { adBlocker.setEnabled(v) } })
                 }
-                Text(
-                    when {
-                        !enabled -> "已全局关闭"
-                        isCurrentAllowed -> "当前域名已放行"
-                        else -> "本页已拦截 $blocked 个请求"
-                    },
-                    color = p.inkSecondary,
-                    fontSize = 12.sp,
-                )
-                Text("内置离线规则 $rules 条 · 已放行 ${allowedHosts.size} 个域名", color = p.inkSecondary, fontSize = 11.sp)
-                if (intercepted > 0) {
-                    Text("本页已静默拦截外部跳转/弹窗 $intercepted 次", color = p.inkSecondary, fontSize = 11.sp)
-                }
+                Text("内置规则 $rules 条 · 已放行 ${allowedHosts.size} 站", color = p.inkSecondary, fontSize = 11.sp)
 
-                if (normalizedHost != null && enabled) {
-                    Spacer(Modifier.height(10.dp))
-                    HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
+                if (enabled) {
                     Spacer(Modifier.height(8.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("强力净化（本页）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                            Text("拦第三方图/脚本，放行视频流", color = p.inkSecondary, fontSize = 11.sp)
+                    HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
+                    CategorySwitchRow("广告与追踪", blocked, blockAds) { v -> scope.launch { adBlocker.setBlockAds(v) } }
+                    CategorySwitchRow("App 唤起与跳转", intercepted, blockAppJump) { v -> scope.launch { adBlocker.setBlockAppJump(v) } }
+                    CategorySwitchRow("弹窗遮罩", overlayBlocked, blockOverlay) { v -> scope.launch { adBlocker.setBlockOverlay(v) } }
+
+                    if (blockedDomains.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Row(
+                            Modifier.fillMaxWidth().clickable { showDomains = !showDomains }.padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("本页已拦域名明细 (${blockedDomains.size})", color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.weight(1f))
+                            Text(if (showDomains) "收起" else "展开", color = p.inkSecondary, fontSize = 11.sp)
                         }
-                        Switch(
-                            checked = strictPurify,
-                            onCheckedChange = { v ->
-                                adBlocker.setStrictPurify(v)
-                                open = false
-                                onReload?.invoke()
-                            },
-                        )
+                        if (showDomains) {
+                            blockedDomains.take(15).forEach { d ->
+                                Text("· $d", color = p.inkSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
                     }
-                    if (AdBlocker.isDouyinHost(normalizedHost)) {
+
+                    if (normalizedHost != null) {
+                        Spacer(Modifier.height(8.dp))
+                        HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
+                        Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("抖音纯净去边框", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                Text("隐藏唤端条、侧栏与遮罩", color = p.inkSecondary, fontSize = 11.sp)
+                                Text("强力净化（本页）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text("拦第三方图/脚本，放行视频流", color = p.inkSecondary, fontSize = 11.sp)
                             }
                             Switch(
-                                checked = douyinClean,
+                                checked = strictPurify,
                                 onCheckedChange = { v ->
+                                    adBlocker.setStrictPurify(v)
                                     open = false
-                                    scope.launch {
-                                        adBlocker.setDouyinClean(v)
-                                        onReload?.invoke()
-                                    }
+                                    onReload?.invoke()
                                 },
                             )
                         }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        normalizedHost,
-                        color = p.ink,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    PillButton(
-                        text = if (isCurrentAllowed) "恢复拦截并刷新" else "放行此域名并刷新",
-                        filled = !isCurrentAllowed,
-                        icon = R.drawable.ic_refresh,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        open = false
-                        scope.launch {
-                            adBlocker.toggleHostAllowed(normalizedHost)
-                            onReload?.invoke()
+                        if (AdBlocker.isDouyinHost(normalizedHost)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("抖音纯净去边框", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text("隐藏唤端条、侧栏与遮罩", color = p.inkSecondary, fontSize = 11.sp)
+                                }
+                                Switch(
+                                    checked = douyinClean,
+                                    onCheckedChange = { v ->
+                                        open = false
+                                        scope.launch {
+                                            adBlocker.setDouyinClean(v)
+                                            onReload?.invoke()
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        PillButton(
+                            text = if (isCurrentAllowed) "恢复拦截并刷新 ($normalizedHost)" else "单站放行并刷新",
+                            filled = !isCurrentAllowed,
+                            icon = R.drawable.ic_refresh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            open = false
+                            scope.launch {
+                                adBlocker.toggleHostAllowed(normalizedHost)
+                                onReload?.invoke()
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CategorySwitchRow(label: String, count: Int, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val p = Xiu.palette
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text("$label ($count)", color = p.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

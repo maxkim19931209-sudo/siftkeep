@@ -25,6 +25,14 @@
 div[style*="position: fixed"][style*="z-index: 9999"][class*="ad"],
 div[style*="position:fixed"][style*="z-index:9999"][class*="ad"],
 div[style*="position: fixed"][style*="bottom: 0"][class*="banner"],
-div[style*="position:fixed"][style*="bottom:0"][class*="banner"] {
+div[style*="position:fixed"][style*="bottom:0"][class*="banner"],
+/* 海外站点（Reddit / X / TikTok / Instagram）Open in App 悬浮条与半屏遮罩 */
+xpromo-app-selector, shreddit-experience-tree [slot="xpromo"], [class*="XPromo"],
+[data-testid="app-banner"], [data-testid="xMigrationBottomBar"],
+[class*="tiktok-open-app"], [class*="DivOpenAppBanner"], [class*="DivBottomBanner"],
+[class*="ig-open-app"], [class*="OpenInAppBanner"],
+/* 国内站点（B站 / 小红书 / 抖音）打开 App 悬浮条与半屏遮罩 */
+.m-navbar-download, .open-app-btn, .launch-app-btn, .bili-open-app,
+.reds-modal-mask, [class*="xhs-open-app"], [class*="note-open-app"], [class*="open-app-drawer"] {
     display: none !important;
 }

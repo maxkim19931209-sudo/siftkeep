@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.URLUtil
+import android.webkit.WebStorage
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -53,6 +54,7 @@ data class BrowserState(
     val findActive: Boolean = false,
     val findMatches: Int = 0,
     val findIndex: Int = 0,
+    val barsHidden: Boolean = false,
 )
 
 /** 网页内长按命中的图片 */
@@ -142,6 +144,29 @@ class BrowserController(
         setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
             _state.update { it.copy(findIndex = activeMatchOrdinal, findMatches = numberOfMatches) }
         }
+        setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            val dy = scrollY - oldScrollY
+            if (dy > 24 && scrollY > 120) {
+                if (!_state.value.barsHidden) _state.update { it.copy(barsHidden = true) }
+            } else if (dy < -16 || scrollY <= 40) {
+                if (_state.value.barsHidden) _state.update { it.copy(barsHidden = false) }
+            }
+        }
+    }
+
+    private val defaultUa: String = webView.settings.userAgentString
+
+    /** 切换桌面版 UA */
+    fun setDesktopUa(enabled: Boolean) {
+        webView.settings.userAgentString = if (enabled) DESKTOP_UA else defaultUa
+    }
+
+    fun goForward(): Boolean {
+        if (webView.canGoForward()) {
+            webView.goForward()
+            return true
+        }
+        return false
     }
 
     /** 新建普通或无痕标签页 */
@@ -200,12 +225,14 @@ class BrowserController(
         }
     }
 
-    /** 按单站一键清 Cookie（不影响其他站点） */
+    /** 按单站一键清数据（Cookie + WebStorage），不影响其他站点 */
     fun clearCookiesForHost(host: String): Boolean = runCatching {
         val cm = CookieManager.getInstance()
+        val ws = WebStorage.getInstance()
         val urls = listOf("https://$host/", "http://$host/", "https://www.$host/")
         var cleared = false
         for (u in urls) {
+            ws.deleteOrigin(u)
             val raw = cm.getCookie(u) ?: continue
             raw.split(';').forEach { part ->
                 val name = part.substringBefore('=').trim()
@@ -419,8 +446,15 @@ class BrowserController(
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             if (url == "about:blank") return
+            val prev = currentPageUrl
             updatePageMeta(url)
+            syncActiveTab(url = url, title = view.title)
             _state.update { it.copy(url = url, canGoBack = view.canGoBack()) }
+            // SPA 切页（如抖音/B站/小红书前端路由跳转）自动刷新当前嗅探结果
+            if (prev != null && prev.substringBefore('#') != url.substringBefore('#')) {
+                sniffer.onPageStarted(url)
+                rescan(force = true)
+            }
         }
     }
 
@@ -457,6 +491,8 @@ class BrowserController(
     companion object {
         private const val MIN_SCAN_INTERVAL_MS = 1_500L
         private const val DELAYED_SCAN_MS = 3_000L
+        private const val DESKTOP_UA =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
         /**
          * 只读扫描：

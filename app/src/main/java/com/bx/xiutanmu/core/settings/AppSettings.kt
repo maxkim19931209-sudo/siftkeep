@@ -1,8 +1,10 @@
 package com.bx.xiutanmu.core.settings
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -17,40 +19,88 @@ enum class ThemeMode(val label: String) {
     DARKROOM("暗房"),
 }
 
+/** 内置搜索引擎 */
+enum class SearchEngine(val label: String, val template: String) {
+    BING("Bing", "https://www.bing.com/search?q=%s"),
+    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
+    BAIDU("百度", "https://www.baidu.com/s?wd=%s"),
+    GOOGLE("Google", "https://www.google.com/search?q=%s"),
+}
+
+/** NAS 推送协议 */
+enum class NasProtocol(val label: String) {
+    WEBHOOK("Webhook"),
+    ARIA2("Aria2 RPC"),
+    WEBDAV("WebDAV"),
+}
+
 /**
  * 全局极简设置（DataStore 本地持久化，零遥测）。
  */
 class AppSettings(private val context: Context) {
 
     val themeMode: Flow<ThemeMode> = context.appSettingsStore.data.map { prefs ->
-        runCatching { ThemeMode.valueOf(prefs[KEY_THEME] ?: ThemeMode.SYSTEM.name) }
-            .getOrDefault(ThemeMode.SYSTEM)
+        runCatching { ThemeMode.valueOf(prefs[KEY_THEME] ?: ThemeMode.SYSTEM.name) }.getOrDefault(ThemeMode.SYSTEM)
     }
 
-    val defaultPlaybackSpeed: Flow<Float> = context.appSettingsStore.data.map { prefs ->
-        prefs[KEY_PLAYBACK_SPEED] ?: 1.0f
+    val searchEngine: Flow<SearchEngine> = context.appSettingsStore.data.map { prefs ->
+        runCatching { SearchEngine.valueOf(prefs[KEY_SEARCH_ENGINE] ?: SearchEngine.BING.name) }.getOrDefault(SearchEngine.BING)
     }
 
-    /** NAS 远程推送占位地址（0.4.0 仅本地保存占位，不发起网络连接） */
-    val nasPlaceholderEndpoint: Flow<String> = context.appSettingsStore.data.map { prefs ->
-        prefs[KEY_NAS_ENDPOINT] ?: ""
-    }
+    val desktopUa: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_DESKTOP_UA] ?: false }
+    val silentInterceptNotice: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_SILENT_NOTICE] ?: true }
+    val defaultPlaybackSpeed: Flow<Float> = context.appSettingsStore.data.map { it[KEY_PLAYBACK_SPEED] ?: 1.0f }
 
-    suspend fun setThemeMode(mode: ThemeMode) {
-        context.appSettingsStore.edit { it[KEY_THEME] = mode.name }
-    }
+    // 下载设置
+    val wifiOnlyDownload: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_WIFI_ONLY_DL] ?: false }
+    val downloadThreads: Flow<Int> = context.appSettingsStore.data.map { (it[KEY_DL_THREADS] ?: 3).coerceIn(1, 5) }
+    val dedupDownloadPrompt: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_DEDUP_PROMPT] ?: true }
+    val autoExtractAudio: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AUTO_EXTRACT_AUDIO] ?: false }
+    val namingRule: Flow<String> = context.appSettingsStore.data.map { it[KEY_NAMING_RULE] ?: "{title}" }
 
-    suspend fun setDefaultPlaybackSpeed(speed: Float) {
-        context.appSettingsStore.edit { it[KEY_PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f) }
-    }
+    // 库锁屏/生物识别保护（默认关）
+    val libraryBiometricLock: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_LIB_LOCK] ?: false }
 
-    suspend fun setNasPlaceholderEndpoint(endpoint: String) {
-        context.appSettingsStore.edit { it[KEY_NAS_ENDPOINT] = endpoint.trim() }
+    // NAS 配置（凭证由 NasCredentialStore 加密存储，此处只存非敏感端点/协议/开关）
+    val nasProtocol: Flow<NasProtocol> = context.appSettingsStore.data.map { prefs ->
+        runCatching { NasProtocol.valueOf(prefs[KEY_NAS_PROTO] ?: NasProtocol.WEBHOOK.name) }.getOrDefault(NasProtocol.WEBHOOK)
+    }
+    val nasEndpoint: Flow<String> = context.appSettingsStore.data.map { it[KEY_NAS_ENDPOINT] ?: "" }
+    val nasWifiOnly: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_NAS_WIFI_ONLY] ?: true }
+
+    suspend fun setThemeMode(mode: ThemeMode) = edit { it[KEY_THEME] = mode.name }
+    suspend fun setSearchEngine(engine: SearchEngine) = edit { it[KEY_SEARCH_ENGINE] = engine.name }
+    suspend fun setDesktopUa(enabled: Boolean) = edit { it[KEY_DESKTOP_UA] = enabled }
+    suspend fun setSilentInterceptNotice(silent: Boolean) = edit { it[KEY_SILENT_NOTICE] = silent }
+    suspend fun setDefaultPlaybackSpeed(speed: Float) = edit { it[KEY_PLAYBACK_SPEED] = speed.coerceIn(0.5f, 2.0f) }
+    suspend fun setWifiOnlyDownload(enabled: Boolean) = edit { it[KEY_WIFI_ONLY_DL] = enabled }
+    suspend fun setDownloadThreads(threads: Int) = edit { it[KEY_DL_THREADS] = threads.coerceIn(1, 5) }
+    suspend fun setDedupDownloadPrompt(enabled: Boolean) = edit { it[KEY_DEDUP_PROMPT] = enabled }
+    suspend fun setAutoExtractAudio(enabled: Boolean) = edit { it[KEY_AUTO_EXTRACT_AUDIO] = enabled }
+    suspend fun setNamingRule(rule: String) = edit { it[KEY_NAMING_RULE] = rule.ifBlank { "{title}" } }
+    suspend fun setLibraryBiometricLock(enabled: Boolean) = edit { it[KEY_LIB_LOCK] = enabled }
+    suspend fun setNasProtocol(protocol: NasProtocol) = edit { it[KEY_NAS_PROTO] = protocol.name }
+    suspend fun setNasEndpoint(endpoint: String) = edit { it[KEY_NAS_ENDPOINT] = endpoint.trim() }
+    suspend fun setNasWifiOnly(enabled: Boolean) = edit { it[KEY_NAS_WIFI_ONLY] = enabled }
+
+    private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        context.appSettingsStore.edit(block)
     }
 
     private companion object {
         val KEY_THEME = stringPreferencesKey("theme_mode")
+        val KEY_SEARCH_ENGINE = stringPreferencesKey("search_engine")
+        val KEY_DESKTOP_UA = booleanPreferencesKey("desktop_ua")
+        val KEY_SILENT_NOTICE = booleanPreferencesKey("silent_intercept_notice")
         val KEY_PLAYBACK_SPEED = floatPreferencesKey("default_playback_speed")
+        val KEY_WIFI_ONLY_DL = booleanPreferencesKey("wifi_only_download")
+        val KEY_DL_THREADS = intPreferencesKey("download_threads")
+        val KEY_DEDUP_PROMPT = booleanPreferencesKey("dedup_download_prompt")
+        val KEY_AUTO_EXTRACT_AUDIO = booleanPreferencesKey("auto_extract_audio")
+        val KEY_NAMING_RULE = stringPreferencesKey("naming_rule")
+        val KEY_LIB_LOCK = booleanPreferencesKey("library_biometric_lock")
+        val KEY_NAS_PROTO = stringPreferencesKey("nas_protocol")
         val KEY_NAS_ENDPOINT = stringPreferencesKey("nas_placeholder_endpoint")
+        val KEY_NAS_WIFI_ONLY = booleanPreferencesKey("nas_wifi_only")
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,6 +63,9 @@ import com.bx.xiutanmu.core.database.BookmarkEntity
 import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.core.resolver.LinkResolver
 import com.bx.xiutanmu.ui.common.CircleIconButton
+import com.bx.xiutanmu.ui.common.PillButton
+import com.bx.xiutanmu.ui.common.XiuDialog
+import com.bx.xiutanmu.ui.common.XiuTextField
 import com.bx.xiutanmu.ui.common.hostOf
 import com.bx.xiutanmu.ui.common.rememberStorageGate
 import com.bx.xiutanmu.ui.common.toast
@@ -93,23 +97,13 @@ fun BrowseScreen(
     var imageHit by remember { mutableStateOf<ImageHit?>(null) }
     var menuTarget by remember { mutableStateOf<BookmarkEntity?>(null) }
     var editTarget by remember { mutableStateOf<EditTarget?>(null) }
-    var blockedBanner by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(controller) {
         controller.events.collect { e ->
             when (e) {
                 is BrowserEvent.Image -> imageHit = e.hit
                 is BrowserEvent.DownloadOffered -> context.toast("已加入嗅探列表：${e.fileName}")
-                is BrowserEvent.BlockedNotice -> blockedBanner = e.message
             }
-        }
-    }
-
-    // 底部轻提示条 2.6 秒自动淡出，不打断浏览
-    LaunchedEffect(blockedBanner) {
-        if (blockedBanner != null) {
-            delay(2_600)
-            blockedBanner = null
         }
     }
 
@@ -135,32 +129,21 @@ fun BrowseScreen(
                 onAdd = { prefill -> editTarget = EditTarget(0, "", prefill.orEmpty()) },
             )
         }
-
-        // 拦截非手势弹窗/外跳时的底部轻提示条（位于悬浮胶囊导航上方）
-        AnimatedVisibility(
-            visible = blockedBanner != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(start = 24.dp, end = 24.dp, bottom = bottomReserve + 8.dp),
-        ) {
-            blockedBanner?.let { msg ->
-                BlockedNoticeBar(message = msg, onDismiss = { blockedBanner = null })
-            }
-        }
     }
+
+    // 书签写入统一走应用级作用域：界面离开组合（切 Tab、关闭页面）不会取消写入
+    val appScope = container.appScope
 
     menuTarget?.let { item ->
         BookmarkMenuDialog(
             item = item,
             onDismiss = { menuTarget = null },
-            onTogglePin = { scope.launch { container.bookmarks.togglePin(item.id) } },
+            onTogglePin = { appScope.launch { container.bookmarks.togglePin(item.id) } },
             onEdit = {
                 menuTarget = null
                 editTarget = EditTarget(item.id, item.title, item.url)
             },
-            onDelete = { scope.launch { container.bookmarks.delete(item.id) } },
+            onDelete = { appScope.launch { container.bookmarks.delete(item.id) } },
         )
     }
 
@@ -171,7 +154,7 @@ fun BrowseScreen(
             isNew = t.id == 0L,
             onDismiss = { editTarget = null },
             onSave = { title, url ->
-                scope.launch {
+                appScope.launch {
                     if (t.id == 0L) container.bookmarks.add(title, url) else container.bookmarks.edit(t.id, title, url)
                     context.toastOnMain(if (t.id == 0L) "已添加到首页" else "已保存")
                 }
@@ -205,29 +188,8 @@ fun BrowseScreen(
     }
 }
 
-@Composable
-private fun BlockedNoticeBar(message: String, onDismiss: () -> Unit) {
-    val p = Xiu.palette
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 8.dp)
-            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        XiuIcon(R.drawable.ic_shield, size = 16.dp, tint = p.inkSecondary)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = message,
-            color = p.ink,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        CircleIconButton(R.drawable.ic_close, "关闭提示", size = 30.dp, iconSize = 14.dp, onClick = onDismiss)
-    }
-}
+/** 剪贴板横幅状态：link 为 null 表示尚未读取内容 */
+private data class ClipHint(val link: String?, val stamp: Long?)
 
 @Composable
 private fun HomePane(
@@ -238,18 +200,20 @@ private fun HomePane(
     onAdd: (prefillUrl: String?) -> Unit,
 ) {
     val p = Xiu.palette
+    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val scope = rememberCoroutineScope()
     val bookmarks by container.bookmarks.bookmarks.collectAsStateWithLifecycle(initialValue = emptyList())
+    val autoPreview by container.clipboardSettings.autoPreview.collectAsStateWithLifecycle(initialValue = false)
     var input by rememberSaveable { mutableStateOf("") }
-    var clipLink by remember { mutableStateOf<String?>(null) }
+    var clipHint by remember { mutableStateOf<ClipHint?>(null) }
     var dismissedClip by rememberSaveable { mutableStateOf<String?>(null) }
+    var dismissedStamp by rememberSaveable { mutableStateOf<Long?>(null) }
 
     fun submit() {
-        val target = LinkResolver.resolveInput(input) ?: clipLink
+        val target = LinkResolver.resolveInput(input) ?: clipHint?.link
         if (target != null) {
             input = ""
-            clipLink = null
+            clipHint = null
             onOpen(target)
         }
     }
@@ -275,22 +239,32 @@ private fun HomePane(
             onValueChange = { input = it },
             onSubmit = ::submit,
             onFocused = {
-                // 仅在用户聚焦地址栏时读取剪贴板，减少系统「已读取剪贴板」提示
-                val link = LinkResolver.detectLink(clipboard.getText()?.text)
-                clipLink = link?.takeIf { it != dismissedClip }
+                clipHint = if (autoPreview) {
+                    // 用户已开启自动预览：读取内容并在本地识别链接
+                    LinkResolver.detectLink(clipboard.getText()?.text)
+                        ?.takeIf { it != dismissedClip }
+                        ?.let { ClipHint(it, null) }
+                } else {
+                    // 默认：只看描述信息，不读取内容，不触发系统剪贴板提示
+                    container.clipboardSettings.peekTextStamp()
+                        ?.takeIf { it != dismissedStamp }
+                        ?.let { ClipHint(null, it) }
+                }
             },
         )
-        AnimatedVisibility(visible = clipLink != null && input.isEmpty()) {
-            clipLink?.let { link ->
+        AnimatedVisibility(visible = clipHint != null && input.isEmpty()) {
+            clipHint?.let { hint ->
                 ClipboardHint(
-                    link = link,
+                    link = hint.link,
                     onOpen = {
-                        clipLink = null
-                        onOpen(link)
+                        val target = hint.link ?: LinkResolver.detectLink(clipboard.getText()?.text)
+                        clipHint = null
+                        if (target != null) onOpen(target) else context.toast("剪贴板中没有可识别的链接")
                     },
                     onDismiss = {
-                        dismissedClip = link
-                        clipLink = null
+                        hint.link?.let { dismissedClip = it }
+                        hint.stamp?.let { dismissedStamp = it }
+                        clipHint = null
                     },
                 )
             }
@@ -299,9 +273,10 @@ private fun HomePane(
         BookmarkGrid(
             items = bookmarks,
             onOpen = { onOpen(it.url) },
-            onAdd = { onAdd(clipLink) },
+            onAdd = { onAdd(clipHint?.link) },
             onMenu = onMenu,
-            onReorder = { list, movedId -> scope.launch { container.bookmarks.reorder(list, movedId) } },
+            // 排序写入走应用级作用域：拖完立刻点开网页也不会中断写入
+            onReorder = { list, movedId -> container.appScope.launch { container.bookmarks.reorder(list, movedId) } },
         )
         if (bookmarks.isEmpty()) {
             Text(
@@ -325,13 +300,12 @@ private fun WebPane(
     onAddBookmark: () -> Unit,
 ) {
     val p = Xiu.palette
-    var editing by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var showAddressDialog by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
-    val focus = remember { FocusRequester() }
     val loading = state.progress in 0..99
     val currentHost = hostOf(state.url).ifEmpty { null }
-
-    LaunchedEffect(editing) { if (editing) focus.requestFocus() }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(
@@ -349,37 +323,18 @@ private fun WebPane(
                     .xiuSurface(p, RoundedCornerShape(21.dp), elevation = 4.dp)
                     .clickable {
                         text = state.url
-                        editing = true
+                        showAddressDialog = true
                     }
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (editing) {
-                    BasicTextField(
-                        value = text,
-                        onValueChange = { text = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = p.ink, fontSize = 14.sp),
-                        cursorBrush = SolidColor(p.ink),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = {
-                            LinkResolver.resolveInput(text)?.let(controller::load)
-                            editing = false
-                        }),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focus)
-                            .onFocusChanged { if (!it.isFocused && editing) editing = false },
-                    )
-                } else {
-                    Text(
-                        currentHost ?: state.url,
-                        color = p.ink,
-                        fontSize = 14.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    currentHost ?: state.url,
+                    color = p.ink,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Spacer(Modifier.width(4.dp))
             CircleIconButton(
@@ -415,5 +370,35 @@ private fun WebPane(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
         Spacer(Modifier.height(bottomReserve))
+    }
+
+    if (showAddressDialog) {
+        XiuDialog(onDismiss = { showAddressDialog = false }, title = "地址") {
+            XiuTextField(text, { text = it }, "输入网址或搜索词", KeyboardType.Uri)
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("回首页") {
+                    showAddressDialog = false
+                    controller.close()
+                }
+                PillButton("粘贴并前往") {
+                    val clip = clipboard.getText()?.text
+                    val target = LinkResolver.resolveInput(clip.orEmpty())
+                    if (target == null) {
+                        context.toast("剪贴板为空")
+                    } else {
+                        showAddressDialog = false
+                        controller.load(target)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                PillButton("前往", filled = true) {
+                    LinkResolver.resolveInput(text)?.let {
+                        showAddressDialog = false
+                        controller.load(it)
+                    }
+                }
+            }
+        }
     }
 }

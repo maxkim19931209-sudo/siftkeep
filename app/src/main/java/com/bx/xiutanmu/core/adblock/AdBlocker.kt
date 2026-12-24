@@ -17,9 +17,9 @@ import java.util.Locale
 private val Context.adblockStore by preferencesDataStore(name = "adblock")
 
 /**
- * 离线广告拦截器（支持按域名记忆放行）。
+ * 离线广告拦截器（支持按域名记忆放行 + 纯声明式 CSS 隐藏规则）。
  *
- * 规则来自 `assets/adblock/domains.txt` 内置快照，应用启动时在 IO 线程一次性加载；
+ * 规则来自 `assets/adblock/domains.txt` 与 `assets/adblock/cosmetic.css` 内置快照，应用启动时在 IO 线程一次性加载；
  * 加载完成前不拦截任何请求（宁可漏拦，不可误拦导致白屏）。
  * 只对子资源请求生效，用户主动打开的主框架页面永不拦截。
  */
@@ -36,6 +36,9 @@ class AdBlocker(
     @Volatile
     private var allowedHostsCache: Set<String> = emptySet()
 
+    @Volatile
+    private var cosmeticCss: String = ""
+
     private val _enabled = MutableStateFlow(true)
     val enabled: StateFlow<Boolean> = _enabled.asStateFlow()
 
@@ -47,8 +50,12 @@ class AdBlocker(
     val ruleCount: StateFlow<Int> = _ruleCount.asStateFlow()
 
     private val _blockedOnPage = MutableStateFlow(0)
-    /** 当前页面已拦截的请求数 */
+    /** 当前页面已拦截的子资源请求数 */
     val blockedOnPage: StateFlow<Int> = _blockedOnPage.asStateFlow()
+
+    private val _interceptedOnPage = MutableStateFlow(0)
+    /** 当前页面已静默拦截的外部跳转 / 非手势弹窗 / 内网重定向次数（盾牌角标计数） */
+    val interceptedOnPage: StateFlow<Int> = _interceptedOnPage.asStateFlow()
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -57,6 +64,9 @@ class AdBlocker(
             }.getOrDefault(DomainSuffixMatcher.EMPTY)
             matcher = loaded
             _ruleCount.value = loaded.size
+            cosmeticCss = runCatching {
+                context.assets.open(COSMETIC_PATH).bufferedReader().use { it.readText() }
+            }.getOrDefault("")
         }
         scope.launch {
             context.adblockStore.data.collect { prefs ->
@@ -84,14 +94,30 @@ class AdBlocker(
         return hit
     }
 
+    /**
+     * 当前页面应注入的声明式 CSS 隐藏规则；拦截关闭或该域名已放行时返回 null。
+     */
+    fun cosmeticCssFor(pageHost: String?): String? {
+        if (!enabledCache) return null
+        val normalizedPage = normalizeHost(pageHost)
+        if (normalizedPage != null && normalizedPage in allowedHostsCache) return null
+        return cosmeticCss.takeIf { it.isNotBlank() }
+    }
+
     fun isHostAllowed(host: String?): Boolean {
         val norm = normalizeHost(host) ?: return false
         return norm in allowedHostsCache
     }
 
+    /** 记录一次静默拦截（外跳 / 弹窗 / 内网重定向），只更新盾牌角标，不弹提示条 */
+    fun onIntercepted() {
+        _interceptedOnPage.update { it + 1 }
+    }
+
     /** 新页面开始加载时重置计数 */
     fun onNewPage() {
         _blockedOnPage.value = 0
+        _interceptedOnPage.value = 0
     }
 
     suspend fun setEnabled(value: Boolean) {
@@ -122,6 +148,7 @@ class AdBlocker(
 
     companion object {
         const val ASSET_PATH = "adblock/domains.txt"
+        const val COSMETIC_PATH = "adblock/cosmetic.css"
         private val KEY_ENABLED = booleanPreferencesKey("enabled")
         private val KEY_ALLOWED_HOSTS = stringSetPreferencesKey("allowed_hosts")
 

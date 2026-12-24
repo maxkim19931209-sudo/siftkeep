@@ -1,5 +1,6 @@
 package com.bx.xiutanmu.core.sniffer
 
+import com.bx.xiutanmu.core.browser.autoTagged
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -13,6 +14,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.URI
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -49,11 +52,27 @@ class MediaSniffer(
     @Volatile
     private var pageJob: Job = SupervisorJob()
 
+    @Volatile
+    private var currentPageTitle: String? = null
+
     /** 主框架开始加载新页面：页面（忽略 #锚点）变化时清空列表并取消旧页探测 */
     fun onPageStarted(url: String) {
         val old = _pageUrl.value
         _pageUrl.value = url
         if (old == null || old.substringBefore('#') != url.substringBefore('#')) clear()
+    }
+
+    /** 更新当前页面的候选标题（由 JS 抓取 og:title → h1 → document.title） */
+    fun onPageTitle(ogTitle: String?, h1Title: String?, docTitle: String?) {
+        val cleaned = TitleCleaner.pickAndClean(ogTitle, h1Title, docTitle) ?: return
+        currentPageTitle = cleaned
+        // 回填当前页已嗅探但尚未命名的常规视频/音频条目
+        _items.update { list ->
+            list.map { item ->
+                if (item.isSegmentFallback || item.kind == MediaKind.IMAGE) item
+                else item.copy(fileName = TitleCleaner.toFileName(cleaned, null, item.fileName))
+            }
+        }
     }
 
     /** 来自网络请求观察 */
@@ -89,6 +108,7 @@ class MediaSniffer(
 
     /** 来自网页触发的下载 */
     fun onDownloadOffered(url: String, fileName: String, mimeType: String?, size: Long, pageUrl: String?) {
+        if (MediaClassifier.isExcludedPackage(url, mimeType, fileName)) return
         val kind = MediaClassifier.kindForMime(mimeType)
             ?: MediaClassifier.classify(url)?.kind
             ?: MediaKind.FILE
@@ -110,6 +130,7 @@ class MediaSniffer(
         seen.clear()
         probesInPage.set(0)
         segmentsInPage.set(0)
+        currentPageTitle = null
         _items.value = emptyList()
     }
 
@@ -125,17 +146,22 @@ class MediaSniffer(
     ) {
         val key = url.substringBefore('#')
         if (!seen.add(key)) return
+        val displayName = if (!isSegmentFallback && kind != MediaKind.IMAGE) {
+            TitleCleaner.toFileName(currentPageTitle, null, fileName)
+        } else {
+            fileName
+        }
         val item = SniffedMedia(
             url = key,
             kind = kind,
             mimeType = mime,
-            fileName = fileName,
+            fileName = displayName,
             pageUrl = pageUrl,
             source = source,
             sizeBytes = size,
             isSegmentFallback = isSegmentFallback,
         )
-        _items.update { (listOf(item) + it).take(MAX_ITEMS) }
+        _items.update { list -> mergeWithMirrorDedup(list, item).take(MAX_ITEMS) }
 
         if (isSegmentFallback) return
         if (probesInPage.incrementAndGet() > MAX_PROBES_PER_PAGE) return
@@ -184,7 +210,7 @@ class MediaSniffer(
     }
 
     private fun fetchM3u8(url: String, referer: String?): M3u8Manifest? = runCatching {
-        val builder = Request.Builder().url(url).get()
+        val builder = Request.Builder().url(url).get().autoTagged()
         headersProvider(url, referer).forEach { (k, v) -> builder.header(k, v) }
         http.newCall(builder.build()).execute().use { resp ->
             if (!resp.isSuccessful) return@use null
@@ -212,15 +238,17 @@ class MediaSniffer(
         parentScope.launch(job + Dispatchers.IO) {
             probeLimiter.withPermit {
                 runCatching {
-                    val builder = Request.Builder().url(item.url).head()
+                    val builder = Request.Builder().url(item.url).head().autoTagged()
                     headersProvider(item.url, item.pageUrl).forEach { (k, v) -> builder.header(k, v) }
                     http.newCall(builder.build()).execute().use { resp ->
                         if (!resp.isSuccessful) return@use
                         val len = resp.header("Content-Length")?.toLongOrNull()
                         val type = resp.header("Content-Type")?.substringBefore(';')?.trim()
                         val realKind = MediaClassifier.kindForMime(type)
-                        // 明确为网页/文本的误判项直接移除
-                        if (type != null && (type.startsWith("text/html") || type.startsWith("application/json"))) {
+                        // 明确为网页/文本/安装包的误判项直接移除
+                        if (MediaClassifier.isExcludedPackage(item.url, type) ||
+                            (type != null && (type.startsWith("text/html") || type.startsWith("application/json")))
+                        ) {
                             _items.update { list -> list.filterNot { it.url == item.url } }
                             return@use
                         }
@@ -243,7 +271,13 @@ class MediaSniffer(
     }
 
     private fun updateItem(url: String, transform: (SniffedMedia) -> SniffedMedia) {
-        _items.update { list -> list.map { if (it.url == url) transform(it) else it } }
+        _items.update { list ->
+            val updated = list.map { if (it.url == url) transform(it) else it }
+            val target = updated.firstOrNull { it.url == url } ?: return@update updated
+            // HEAD 探测拿到 Content-Length 后再执行一次跨 CDN 镜像去重（保留最新项）
+            val others = updated.filterNot { it.url == url }
+            mergeWithMirrorDedup(others, target)
+        }
     }
 
     companion object {
@@ -252,5 +286,111 @@ class MediaSniffer(
         private const val MAX_PROBES_PER_PAGE = 40
         private const val MAX_SEGMENTS_PER_PAGE = 12
         private const val MAX_M3U8_BYTES = 2 * 1024 * 1024
+
+        private val VIDEO_ID_KEYS = setOf("video_id", "vid", "file_id", "item_id", "media_id")
+        private val MULTI_PART_TLDS = setOf("com.cn", "net.cn", "org.cn", "gov.cn", "co.uk", "co.jp")
+
+        /**
+         * 跨 CDN 镜像去重：同一根域名、相同文件类型，且 Content-Length 完全一致或 path/核心 video_id 相同，
+         * 直接合并为一条（保留最新项，继承已有探测元数据）。
+         */
+        internal fun mergeWithMirrorDedup(existing: List<SniffedMedia>, incoming: SniffedMedia): List<SniffedMedia> {
+            val dupIndex = existing.indexOfFirst { isMirrorDuplicate(it, incoming) }
+            if (dupIndex < 0) return listOf(incoming) + existing
+            val old = existing[dupIndex]
+            val merged = incoming.copy(
+                sizeBytes = incoming.sizeBytes ?: old.sizeBytes,
+                durationSeconds = incoming.durationSeconds ?: old.durationSeconds,
+                resolution = incoming.resolution ?: old.resolution,
+                variants = incoming.variants.ifEmpty { old.variants },
+                segmentCount = incoming.segmentCount ?: old.segmentCount,
+                isEncrypted = incoming.isEncrypted || old.isEncrypted,
+                isLive = incoming.isLive || old.isLive,
+            )
+            val rest = existing.filterIndexed { index, _ -> index != dupIndex }
+            return listOf(merged) + rest
+        }
+
+        internal fun isMirrorDuplicate(a: SniffedMedia, b: SniffedMedia): Boolean {
+            if (a.url == b.url) return true
+            if (a.kind != b.kind) return false
+            if (a.isSegmentFallback || b.isSegmentFallback) return false
+
+            val rootA = rootDomainOf(a.url) ?: return false
+            val rootB = rootDomainOf(b.url) ?: return false
+            if (rootA != rootB) return false
+
+            // 条件 1：Content-Length 完全一致
+            if (a.sizeBytes != null && a.sizeBytes > 0L && a.sizeBytes == b.sizeBytes) {
+                return true
+            }
+            // 条件 1b：同根域的「不同 CDN 节点」、扩展名相同、体积相近（误差 ≤ 0.5%，且均 ≥ 512 KB）
+            if (isNearSizeMirror(a, b)) {
+                return true
+            }
+            // 条件 2：核心 video_id 查询参数相同
+            val idA = extractCoreVideoId(a.url)
+            val idB = extractCoreVideoId(b.url)
+            if (idA != null && idA == idB) {
+                return true
+            }
+            // 条件 3：URL path 完全相同（忽略主机与签名 query）
+            val pathA = normalizedPathOf(a.url)
+            val pathB = normalizedPathOf(b.url)
+            return pathA != null && pathA == pathB
+        }
+
+        private const val NEAR_SIZE_MIN_BYTES = 512L * 1024
+        private const val NEAR_SIZE_RATIO = 0.005
+
+        private fun isNearSizeMirror(a: SniffedMedia, b: SniffedMedia): Boolean {
+            val sa = a.sizeBytes ?: return false
+            val sb = b.sizeBytes ?: return false
+            if (sa < NEAR_SIZE_MIN_BYTES || sb < NEAR_SIZE_MIN_BYTES) return false
+            val hostA = runCatching { URI(a.url).host }.getOrNull() ?: return false
+            val hostB = runCatching { URI(b.url).host }.getOrNull() ?: return false
+            if (hostA.equals(hostB, ignoreCase = true)) return false // 同一节点的不同文件不视为镜像
+            if (extOf(a.url) != extOf(b.url)) return false
+            val diff = kotlin.math.abs(sa - sb).toDouble()
+            return diff <= maxOf(sa, sb) * NEAR_SIZE_RATIO
+        }
+
+        private fun extOf(url: String): String =
+            url.substringBefore('#').substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase(Locale.US)
+
+        internal fun rootDomainOf(url: String): String? {
+            val host = runCatching { URI(url).host?.lowercase(Locale.US)?.trimEnd('.') }.getOrNull()
+                ?: return null
+            val parts = host.split('.').filter { it.isNotEmpty() }
+            if (parts.size < 2) return host
+            val lastTwo = "${parts[parts.size - 2]}.${parts[parts.size - 1]}"
+            return if (lastTwo in MULTI_PART_TLDS && parts.size >= 3) {
+                "${parts[parts.size - 3]}.$lastTwo"
+            } else {
+                lastTwo
+            }
+        }
+
+        private fun extractCoreVideoId(url: String): String? {
+            val query = url.substringBefore('#').substringAfter('?', "")
+            if (query.isEmpty()) return null
+            for (pair in query.split('&')) {
+                val eq = pair.indexOf('=')
+                if (eq <= 0) continue
+                val k = pair.substring(0, eq).lowercase(Locale.US)
+                if (k in VIDEO_ID_KEYS) {
+                    val v = pair.substring(eq + 1).trim()
+                    if (v.isNotEmpty()) return "$k=$v"
+                }
+            }
+            return null
+        }
+
+        private fun normalizedPathOf(url: String): String? {
+            val path = runCatching { URI(url).path }.getOrNull()?.trimEnd('/') ?: return null
+            // 过滤掉过短的通用路径（如 /play 或 /video）以免误合并不同视频
+            if (path.length < 8 || path.count { it == '/' } < 1) return null
+            return path
+        }
     }
 }

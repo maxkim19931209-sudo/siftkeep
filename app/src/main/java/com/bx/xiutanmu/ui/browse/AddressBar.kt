@@ -91,9 +91,12 @@ fun AddressBar(
     }
 }
 
-/** 剪贴板 / 分享文案识别出的链接提示 */
+/**
+ * 剪贴板轻横幅（地址栏下方、非侵入式圆角）。
+ * @param link 已在本地识别出的链接；为 null 表示尚未读取剪贴板内容（默认关闭自动预览时）
+ */
 @Composable
-fun ClipboardHint(link: String, onOpen: () -> Unit, onDismiss: () -> Unit) {
+fun ClipboardHint(link: String?, onOpen: () -> Unit, onDismiss: () -> Unit) {
     val p = Xiu.palette
     Row(
         Modifier
@@ -106,16 +109,22 @@ fun ClipboardHint(link: String, onOpen: () -> Unit, onDismiss: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("检测到剪贴板链接", color = p.inkSecondary, fontSize = 11.sp)
             Text(
-                hostOf(link).ifEmpty { link },
+                if (link != null) "检测到剪贴板链接 · 仅本地读取，不上传" else "剪贴板有内容 · 仅本地读取，不上传",
+                color = p.inkSecondary,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (link != null) hostOf(link).ifEmpty { link } else "点「前往」读取并打开",
                 color = p.ink,
                 fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text("打开", color = p.ink, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 10.dp))
+        Text("前往", color = p.ink, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 10.dp))
         Box(
             Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onDismiss),
             contentAlignment = Alignment.Center,
@@ -124,3 +133,4 @@ fun ClipboardHint(link: String, onOpen: () -> Unit, onDismiss: () -> Unit) {
         }
     }
 }
+

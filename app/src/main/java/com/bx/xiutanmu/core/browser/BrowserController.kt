@@ -17,6 +17,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.bx.xiutanmu.core.adblock.AdBlocker
+import com.bx.xiutanmu.core.diagnostics.DiagnosticsLog
+import com.bx.xiutanmu.core.sniffer.MediaClassifier
 import com.bx.xiutanmu.core.sniffer.MediaSniffer
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import org.json.JSONArray
+import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
 
@@ -45,18 +48,18 @@ data class ImageHit(val imageUrl: String, val pageUrl: String?)
 sealed interface BrowserEvent {
     data class Image(val hit: ImageHit) : BrowserEvent
     data class DownloadOffered(val fileName: String) : BrowserEvent
-    /** 拦截非手势弹窗或外部应用跳转时的底部轻提示 */
-    data class BlockedNotice(val message: String) : BrowserEvent
 }
 
 /**
  * 单实例 WebView 控制器（Activity 作用域）。
  *
  * - 子资源请求先过 [AdBlocker]（支持按当前页面域名放行），再交给 [MediaSniffer] 只读观察；
- * - 非 http(s) 协议外跳与非手势弹窗默认拦截，并发出 [BrowserEvent.BlockedNotice] 轻提示；
+ * - 非 http(s) 协议外跳、非手势弹窗、公网→内网重定向默认静默拦截，仅更新盾牌角标计数；
+ * - 盾牌开启时注入纯声明式 CSS 隐藏唤端悬浮条；
  * - JS 媒体元素扫描内置节流（最小间隔 1500ms）与切页自动取消；
  * - SSL 错误沿用系统默认行为（取消加载），不提供「继续访问」；
- * - 不开放 file:// 访问，不注入 JS 接口对象，仅用 evaluateJavascript 只读扫描媒体元素。
+ * - 不开放 file:// 访问（allowFileAccessFromFileURLs / allowUniversalAccessFromFileURLs 保持系统默认关闭），
+ *   不注入 JS 接口对象，仅用 evaluateJavascript 只读扫描。
  */
 class BrowserController(
     context: Context,
@@ -77,7 +80,6 @@ class BrowserController(
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastScanUptimeMs = 0L
-    private var lastNoticeUptimeMs = 0L
     private val delayedScanRunnable = Runnable { rescan(force = false) }
 
     /** 接收 requestImageRef 回传的图片地址 */
@@ -109,6 +111,8 @@ class BrowserController(
         webChromeClient = Chrome()
         setDownloadListener { url, _, contentDisposition, mimeType, contentLength ->
             val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
+            // 安装包不进入嗅探列表，也不提示「已加入」
+            if (MediaClassifier.isExcludedPackage(url, mimeType, name)) return@setDownloadListener
             sniffer.onDownloadOffered(url, name, mimeType, contentLength, currentPageUrl)
             _events.tryEmit(BrowserEvent.DownloadOffered(name))
         }
@@ -160,7 +164,13 @@ class BrowserController(
             if (pageAtScan != currentPageUrl) return@evaluateJavascript
             runCatching {
                 val json = JSONTokener(result).nextValue() as? String ?: return@runCatching
-                val arr = JSONArray(json)
+                val obj = JSONObject(json)
+                sniffer.onPageTitle(
+                    ogTitle = obj.optString("og").takeIf { it.isNotBlank() },
+                    h1Title = obj.optString("h1").takeIf { it.isNotBlank() },
+                    docTitle = obj.optString("doc").takeIf { it.isNotBlank() },
+                )
+                val arr = obj.optJSONArray("urls") ?: JSONArray()
                 if (arr.length() > 0) {
                     sniffer.onDomSources((0 until arr.length()).map { arr.getString(it) }, pageAtScan)
                 }
@@ -179,11 +189,18 @@ class BrowserController(
         currentPageHost = runCatching { Uri.parse(url).host }.getOrNull()
     }
 
-    private fun emitBlockedNotice(message: String) {
-        val now = SystemClock.uptimeMillis()
-        if (now - lastNoticeUptimeMs < MIN_NOTICE_INTERVAL_MS) return
-        lastNoticeUptimeMs = now
-        _events.tryEmit(BrowserEvent.BlockedNotice(message))
+    /** 静默拦截：不弹底部提示条，只让右上角盾牌角标计数并闪烁 */
+    private fun noteIntercepted() {
+        adBlocker.onIntercepted()
+    }
+
+    /** 注入纯声明式 CSS 隐藏规则（唤端悬浮条/遮罩）；同一文档只注入一次 */
+    private fun injectCosmeticCss(view: WebView) {
+        val css = adBlocker.cosmeticCssFor(currentPageHost) ?: return
+        val js = "(function(){try{if(document.getElementById('xiu-cosmetic'))return;" +
+            "var s=document.createElement('style');s.id='xiu-cosmetic';s.textContent=" + JSONObject.quote(css) + ";" +
+            "(document.head||document.documentElement).appendChild(s);}catch(e){}})();"
+        view.evaluateJavascript(js, null)
     }
 
     private fun handleLongPress(): Boolean {
@@ -214,11 +231,28 @@ class BrowserController(
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val scheme = request.url.scheme?.lowercase()
             if (scheme != "http" && scheme != "https" && scheme != "about") {
-                val label = scheme?.takeIf { it.isNotBlank() } ?: "外部协议"
-                emitBlockedNotice("已拦截外部跳转（$label）")
+                noteIntercepted()
+                return true
+            }
+            // SSRF 防护：公网页面通过服务端重定向把主框架跳到内网字面地址时拦截（用户主动输入内网地址不受影响）
+            if (request.isRedirect && request.isForMainFrame &&
+                NetworkGuard.isPrivateLiteralHost(request.url.host) &&
+                !NetworkGuard.isPrivateLiteralHost(currentPageHost)
+            ) {
+                noteIntercepted()
                 return true
             }
             return false
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+            // 仅记录主框架错误的域名与状态码，用于脱敏诊断信息
+            if (request.isForMainFrame) DiagnosticsLog.recordWebError(request.url.toString(), errorResponse.statusCode)
+        }
+
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            if (url == "about:blank") return
+            injectCosmeticCss(view)
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
@@ -233,6 +267,7 @@ class BrowserController(
         override fun onPageFinished(view: WebView, url: String) {
             if (url == "about:blank") return
             updatePageMeta(url)
+            injectCosmeticCss(view)
             _state.update { it.copy(url = url, canGoBack = view.canGoBack(), title = view.title ?: it.title) }
             rescan(force = false)
             // 播放器常在首帧后挂载 src，延迟再扫一次（可被切页取消）
@@ -263,7 +298,7 @@ class BrowserController(
             resultMsg: Message?,
         ): Boolean {
             if (!isUserGesture) {
-                emitBlockedNotice("已拦截非手势弹窗")
+                noteIntercepted()
                 return false
             }
             // 用户主动点击新窗口链接：在当前标签页内打开，不弹出多余窗口
@@ -271,7 +306,7 @@ class BrowserController(
             if (!target.isNullOrBlank() && (target.startsWith("http://", true) || target.startsWith("https://", true))) {
                 view.loadUrl(target)
             } else {
-                emitBlockedNotice("已拦截弹窗请求")
+                noteIntercepted()
             }
             return false
         }
@@ -280,13 +315,19 @@ class BrowserController(
     companion object {
         private const val MIN_SCAN_INTERVAL_MS = 1_500L
         private const val DELAYED_SCAN_MS = 3_000L
-        private const val MIN_NOTICE_INTERVAL_MS = 1_200L
 
-        /** 只读扫描 video/audio/source 元素的地址，忽略 blob: */
+        /** 只读扫描 video/audio/source 元素及页面候选标题（og:title → h1 → document.title） */
         private const val SCAN_JS = """
-            (function(){try{var o=[];document.querySelectorAll('video,audio,source').forEach(function(e){
+            (function(){try{
+            var o=[];document.querySelectorAll('video,audio,source').forEach(function(e){
             var s=e.currentSrc||e.src;if(s&&s.indexOf('blob:')!==0&&o.indexOf(s)<0)o.push(s);});
-            return JSON.stringify(o);}catch(e){return '[]';}})();
+            var m=document.querySelector('meta[property="og:title"],meta[name="og:title"]');
+            var og=m&&m.content?m.content:'';
+            var h=document.querySelector('h1');
+            var h1=h&&h.innerText?h.innerText.trim():'';
+            var doc=document.title||'';
+            return JSON.stringify({urls:o,og:og,h1:h1,doc:doc});
+            }catch(e){return '{"urls":[]}';}})();
         """
     }
 }

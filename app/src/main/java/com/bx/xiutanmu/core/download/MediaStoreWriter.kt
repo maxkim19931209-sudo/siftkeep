@@ -75,8 +75,9 @@ class MediaStoreWriter(private val context: Context) {
             Target.DOWNLOAD -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
         val relative = "${target.publicDir}/$FOLDER"
+        val finalName = uniqueScopedName(collection, relative, displayName)
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, finalName)
             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
             put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -131,12 +132,34 @@ class MediaStoreWriter(private val context: Context) {
         }
     }.getOrNull()
 
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun uniqueScopedName(collection: Uri, relativePath: String, name: String): String {
+        val base = name.substringBeforeLast('.')
+        val ext = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
+        var candidate = name
+        var index = 2
+        while (scopedExists(collection, relativePath, candidate) && index < 100) {
+            candidate = "$base ($index)$ext"
+            index++
+        }
+        return candidate
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private fun scopedExists(collection: Uri, relativePath: String, displayName: String): Boolean = runCatching {
+        val sel = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
+        val args = arrayOf(displayName, "$relativePath%")
+        context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), sel, args, null)?.use {
+            it.moveToFirst()
+        } ?: false
+    }.getOrDefault(false)
+
     private fun uniqueFile(dir: File, name: String): File {
         var f = File(dir, name)
         if (!f.exists()) return f
         val base = name.substringBeforeLast('.')
         val ext = name.substringAfterLast('.', "").let { if (it.isEmpty()) "" else ".$it" }
-        var i = 1
+        var i = 2
         while (f.exists()) f = File(dir, "$base ($i)$ext").also { i++ }
         return f
     }

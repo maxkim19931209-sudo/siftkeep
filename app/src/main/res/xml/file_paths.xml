@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    FileProvider 可分享路径：仅用于 Android 8–9 上把已下载到公共目录的 file:// 文件分享给其他应用。
+    只暴露本应用归档目录 Xiutanmu，不暴露整个外部存储。
+-->
+<paths>
+    <external-path name="movies" path="Movies/Xiutanmu/" />
+    <external-path name="music" path="Music/Xiutanmu/" />
+    <external-path name="pictures" path="Pictures/Xiutanmu/" />
+    <external-path name="download" path="Download/Xiutanmu/" />
+</paths>

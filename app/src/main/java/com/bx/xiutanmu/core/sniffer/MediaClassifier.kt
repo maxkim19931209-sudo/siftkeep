@@ -50,7 +50,18 @@ object MediaClassifier {
         "cmfa" to "audio/mp4",
     )
 
-    private val IGNORED_EXT = setOf("key")
+    private val IGNORED_EXT = setOf("key", "apk")
+    private const val APK_MIME = "application/vnd.android.package-archive"
+
+    /** 是否为应排除的安装包（.apk 或 APK MIME） */
+    fun isExcludedPackage(url: String, mimeType: String? = null, fileName: String? = null): Boolean {
+        val m = mimeType?.lowercase()?.substringBefore(';')?.trim()
+        if (m == APK_MIME) return true
+        val pathExt = url.substringBefore('#').substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase()
+        if (pathExt == "apk") return true
+        val nameExt = fileName?.substringAfterLast('.', "")?.lowercase()
+        return nameExt == "apk"
+    }
 
     fun classify(url: String): Classified? {
         val lower = url.lowercase()

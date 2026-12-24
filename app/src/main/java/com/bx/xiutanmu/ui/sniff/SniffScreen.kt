@@ -436,7 +436,7 @@ private fun SniffCard(
                 onClick = onDownload,
             )
             Spacer(Modifier.weight(1f))
-            CircleIconButton(R.drawable.ic_share, "分享到外部工具", size = 38.dp, iconSize = 18.dp, filledBackground = true, onClick = onShare)
+            CircleIconButton(R.drawable.ic_share, "分享链接", size = 38.dp, iconSize = 18.dp, filledBackground = true, onClick = onShare)
             Spacer(Modifier.width(8.dp))
             CircleIconButton(R.drawable.ic_open_external, "用外部应用打开", size = 38.dp, iconSize = 18.dp, filledBackground = true, onClick = onOpenExternal)
             Spacer(Modifier.width(8.dp))

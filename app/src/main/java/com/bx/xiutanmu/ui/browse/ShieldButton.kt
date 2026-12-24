@@ -1,11 +1,16 @@
 package com.bx.xiutanmu.ui.browse
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -51,9 +56,21 @@ fun ShieldButton(
     val enabled by adBlocker.enabled.collectAsStateWithLifecycle()
     val allowedHosts by adBlocker.allowedHosts.collectAsStateWithLifecycle()
     val blocked by adBlocker.blockedOnPage.collectAsStateWithLifecycle()
+    val intercepted by adBlocker.interceptedOnPage.collectAsStateWithLifecycle()
     val rules by adBlocker.ruleCount.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val blink = remember { Animatable(1f) }
+
+    // 静默拦截外跳/弹窗时不弹提示条，只让角标闪烁两下
+    LaunchedEffect(intercepted) {
+        if (intercepted > 0) {
+            repeat(2) {
+                blink.animateTo(0.2f, tween(140))
+                blink.animateTo(1f, tween(160))
+            }
+        }
+    }
 
     val normalizedHost = remember(currentHost) { AdBlocker.normalizeHost(currentHost) }
     val isCurrentAllowed = normalizedHost != null && normalizedHost in allowedHosts
@@ -73,7 +90,26 @@ fun ShieldButton(
                 tint = if (activeOnCurrent) p.ink else p.inkSecondary.copy(alpha = 0.45f),
                 contentDescription = "广告拦截",
             )
-            if (activeOnCurrent && blocked > 0) {
+            if (intercepted > 0) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 3.dp, end = 2.dp)
+                        .graphicsLayer { alpha = blink.value }
+                        .defaultMinSize(minWidth = 15.dp, minHeight = 15.dp)
+                        .background(p.ink, CircleShape)
+                        .padding(horizontal = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (intercepted > 9) "9+" else "$intercepted",
+                        color = p.onInk,
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            } else if (activeOnCurrent && blocked > 0) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
@@ -108,6 +144,9 @@ fun ShieldButton(
                     fontSize = 12.sp,
                 )
                 Text("内置离线规则 $rules 条 · 已放行 ${allowedHosts.size} 个域名", color = p.inkSecondary, fontSize = 11.sp)
+                if (intercepted > 0) {
+                    Text("本页已静默拦截外部跳转/弹窗 $intercepted 次", color = p.inkSecondary, fontSize = 11.sp)
+                }
 
                 if (normalizedHost != null && enabled) {
                     Spacer(Modifier.height(10.dp))

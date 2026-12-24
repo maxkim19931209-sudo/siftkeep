@@ -2,9 +2,13 @@ package com.bx.xiutanmu
 
 import android.content.Context
 import com.bx.xiutanmu.core.adblock.AdBlocker
+import com.bx.xiutanmu.core.audio.AudioExtractor
 import com.bx.xiutanmu.core.bookmarks.BookmarkRepository
 import com.bx.xiutanmu.core.browser.ImageSaver
+import com.bx.xiutanmu.core.browser.NetworkGuard
 import com.bx.xiutanmu.core.browser.WebHeaders
+import com.bx.xiutanmu.core.browser.WebViewCookieJar
+import com.bx.xiutanmu.core.resolver.ClipboardSettings
 import com.bx.xiutanmu.core.database.AppDatabase
 import com.bx.xiutanmu.core.download.DownloadRepository
 import com.bx.xiutanmu.core.download.MediaStoreWriter
@@ -31,6 +35,10 @@ class AppContainer(context: Context) {
             .readTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
+            // 每一跳按目标 URL 取 WebView Cookie，302 跨域不泄漏原站 Cookie
+            .cookieJar(WebViewCookieJar())
+            // 每一跳检查实际连接 IP：阻止公网→内网跳转与后台自动请求内网（SSRF）
+            .addNetworkInterceptor(NetworkGuard())
             .build()
     }
 
@@ -44,6 +52,8 @@ class AppContainer(context: Context) {
         DownloadRepository(app, database.downloadDao(), http, mediaStore, webHeaders, appScope)
     }
     val imageSaver: ImageSaver by lazy { ImageSaver(http, mediaStore, webHeaders) }
+    val audioExtractor: AudioExtractor by lazy { AudioExtractor(app, mediaStore) }
+    val clipboardSettings: ClipboardSettings by lazy { ClipboardSettings(app) }
 
     /** 来自分享/外部打开的待处理链接，由界面消费后置空 */
     val pendingLink = MutableStateFlow<String?>(null)

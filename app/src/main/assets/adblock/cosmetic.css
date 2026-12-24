@@ -1,0 +1,20 @@
+/*
+ * 嗅探目 纯声明式 CSS 隐藏规则（自行整理，2026-12-23）
+ * 目标：隐藏常见「Open in App / 打开 App / 打开看看」悬浮条、顶栏引导条、半屏引导遮罩，以及直播间底部唤端悬浮条。
+ * 原则：只用属性子串选择器 + display:none，不执行任何脚本逻辑；仅在盾牌开启且当前域名未放行时注入。
+ */
+[class*="open-app-banner"], [class*="openAppBanner"], [class*="open_app_banner"],
+[class*="open-app-bar"], [class*="openAppBar"], [class*="open-in-app"], [class*="openInApp"],
+[class*="open-app-btn-fixed"], [class*="open-app-float"], [class*="openAppFloat"],
+[class*="app-open-guide"], [class*="openAppGuide"], [class*="open-app-guide"],
+[class*="download-app-bar"], [class*="downloadAppBar"], [class*="download-app-banner"],
+[class*="app-download-bar"], [class*="appDownloadBar"], [class*="app-download-banner"],
+[class*="call-app-bar"], [class*="callAppBar"], [class*="launch-app-bar"], [class*="launchAppBar"],
+[class*="smart-app-banner"], [class*="smartbanner"], [class*="smart-banner"],
+[class*="app-guide-mask"], [class*="appGuideMask"], [class*="open-app-mask"], [class*="openAppMask"],
+[class*="open-app-dialog"], [class*="openAppDialog"], [class*="open-app-popup"], [class*="openAppPopup"],
+[class*="live-open-app"], [class*="liveOpenApp"], [class*="live-bottom-open"], [class*="live-app-guide"],
+[id*="open-app-banner"], [id*="openAppBanner"], [id*="smartbanner"], [id*="app-download-bar"],
+[id*="openAppMask"], [id*="open-app-mask"] {
+    display: none !important;
+}

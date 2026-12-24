@@ -165,6 +165,11 @@ fun LibraryScreen(
     var tagDialogIds by remember { mutableStateOf<List<Long>?>(null) }
     var missingRecord by remember { mutableStateOf<DownloadEntity?>(null) }
     var extractingId by remember { mutableStateOf<Long?>(null) }
+    var nasPushLabel by remember { mutableStateOf<String?>(null) }
+    val nasProtocol by container.settings.nasProtocol.collectAsStateWithLifecycle(initialValue = com.bx.xiutanmu.core.settings.NasProtocol.WEBHOOK)
+    val nasEndpoint by container.settings.nasEndpoint.collectAsStateWithLifecycle(initialValue = "")
+    val nasWebDavUser by container.settings.nasWebDavUsername.collectAsStateWithLifecycle(initialValue = "")
+    val nasWifiOnly by container.settings.nasWifiOnly.collectAsStateWithLifecycle(initialValue = true)
     // 批量/单条改标签短暂撤销快照（5 秒后自动消失，仅操作索引绝不动原文件）
     var undoTagSnapshot by remember { mutableStateOf<List<Pair<Long, String>>?>(null) }
 
@@ -347,6 +352,25 @@ fun LibraryScreen(
                         snapshot.forEach { (id, oldTag) -> container.downloads.setTag(listOf(id), oldTag) }
                         undoTagSnapshot = null
                     }
+                }
+            }
+            nasPushLabel?.let { statusText ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .xiuSurface(p, RoundedCornerShape(XiuRadius.Control), elevation = 1.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        statusText,
+                        color = p.ink,
+                        fontSize = 12.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -539,6 +563,32 @@ fun LibraryScreen(
             SheetAction(stringResource(R.string.library_action_share_file)) {
                 actionItem = null
                 withExistingFile(rec) { ExternalShare.shareFile(context, it, rec.mimeType) }
+            }
+            if (nasEndpoint.isNotBlank()) {
+                SheetAction(stringResource(R.string.library_action_push_nas)) {
+                    actionItem = null
+                    withExistingFile(rec) { uri ->
+                        val titleClean = stripMediaExtension(rec.fileName)
+                        nasPushLabel = "正在推送至 ${nasProtocol.label}：$titleClean…"
+                        container.appScope.launch {
+                            val res = container.nasPusher.pushLocalFile(
+                                protocol = nasProtocol,
+                                endpoint = nasEndpoint,
+                                fileUri = uri,
+                                fileName = rec.fileName,
+                                mimeType = rec.mimeType,
+                                sourceUrl = rec.url,
+                                wifiOnly = nasWifiOnly,
+                                webDavUsername = nasWebDavUser,
+                                onProgress = { pct ->
+                                    nasPushLabel = "正在上传至 ${nasProtocol.label}：$titleClean ($pct%)"
+                                },
+                            )
+                            nasPushLabel = null
+                            context.toastOnMain(res.fold({ it }, { ErrorFormatter.toUserMessage(it) }))
+                        }
+                    }
+                }
             }
             if (isMp4) {
                 SheetAction(stringResource(if (extractingId == rec.id) R.string.library_action_extracting else R.string.library_action_extract_audio)) {

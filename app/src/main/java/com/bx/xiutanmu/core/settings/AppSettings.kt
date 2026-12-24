@@ -80,11 +80,24 @@ class AppSettings(private val context: Context) {
     val aiAutoOrganize: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AI_AUTO_ORGANIZE] ?: false }
     val aiTtsEnabled: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AI_TTS_ENABLED] ?: false }
 
-    // NAS 配置（凭证由 NasCredentialStore 加密存储，此处只存非敏感端点/协议/开关）
+    // NAS 配置（按 Webhook / Aria2 / WebDAV 三模式独立存储端点，凭证由 NasCredentialStore 分模式 Keystore 加密存储）
     val nasProtocol: Flow<NasProtocol> = context.appSettingsStore.data.map { prefs ->
         runCatching { NasProtocol.valueOf(prefs[KEY_NAS_PROTO] ?: NasProtocol.WEBHOOK.name) }.getOrDefault(NasProtocol.WEBHOOK)
     }
-    val nasEndpoint: Flow<String> = context.appSettingsStore.data.map { it[KEY_NAS_ENDPOINT] ?: "" }
+    val nasWebhookEndpoint: Flow<String> = context.appSettingsStore.data.map { prefs ->
+        prefs[KEY_NAS_WEBHOOK_ENDPOINT] ?: prefs[KEY_NAS_ENDPOINT] ?: ""
+    }
+    val nasAria2Endpoint: Flow<String> = context.appSettingsStore.data.map { it[KEY_NAS_ARIA2_ENDPOINT] ?: "" }
+    val nasWebDavEndpoint: Flow<String> = context.appSettingsStore.data.map { it[KEY_NAS_WEBDAV_ENDPOINT] ?: "" }
+    val nasWebDavUsername: Flow<String> = context.appSettingsStore.data.map { it[KEY_NAS_WEBDAV_USER] ?: "" }
+    val nasEndpoint: Flow<String> = context.appSettingsStore.data.map { prefs ->
+        val proto = runCatching { NasProtocol.valueOf(prefs[KEY_NAS_PROTO] ?: NasProtocol.WEBHOOK.name) }.getOrDefault(NasProtocol.WEBHOOK)
+        when (proto) {
+            NasProtocol.WEBHOOK -> prefs[KEY_NAS_WEBHOOK_ENDPOINT] ?: prefs[KEY_NAS_ENDPOINT] ?: ""
+            NasProtocol.ARIA2 -> prefs[KEY_NAS_ARIA2_ENDPOINT] ?: ""
+            NasProtocol.WEBDAV -> prefs[KEY_NAS_WEBDAV_ENDPOINT] ?: ""
+        }
+    }
     val nasWifiOnly: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_NAS_WIFI_ONLY] ?: true }
 
     // 0.6.6 体验与仪表偏好
@@ -120,6 +133,15 @@ class AppSettings(private val context: Context) {
     suspend fun setAiTtsEnabled(enabled: Boolean) = edit { it[KEY_AI_TTS_ENABLED] = enabled }
     suspend fun setNasProtocol(protocol: NasProtocol) = edit { it[KEY_NAS_PROTO] = protocol.name }
     suspend fun setNasEndpoint(endpoint: String) = edit { it[KEY_NAS_ENDPOINT] = endpoint.trim() }
+    suspend fun setNasEndpointFor(protocol: NasProtocol, endpoint: String) = edit {
+        val clean = endpoint.trim()
+        when (protocol) {
+            NasProtocol.WEBHOOK -> it[KEY_NAS_WEBHOOK_ENDPOINT] = clean
+            NasProtocol.ARIA2 -> it[KEY_NAS_ARIA2_ENDPOINT] = clean
+            NasProtocol.WEBDAV -> it[KEY_NAS_WEBDAV_ENDPOINT] = clean
+        }
+    }
+    suspend fun setNasWebDavUsername(username: String) = edit { it[KEY_NAS_WEBDAV_USER] = username.trim() }
     suspend fun setNasWifiOnly(enabled: Boolean) = edit { it[KEY_NAS_WIFI_ONLY] = enabled }
     suspend fun setHapticsEnabled(enabled: Boolean) = edit { it[KEY_HAPTICS_ENABLED] = enabled }
     suspend fun setAppIconSkin(skin: String) = edit { it[KEY_APP_ICON_SKIN] = skin }
@@ -157,6 +179,10 @@ class AppSettings(private val context: Context) {
         val KEY_AI_TTS_ENABLED = booleanPreferencesKey("ai_tts_enabled")
         val KEY_NAS_PROTO = stringPreferencesKey("nas_protocol")
         val KEY_NAS_ENDPOINT = stringPreferencesKey("nas_placeholder_endpoint")
+        val KEY_NAS_WEBHOOK_ENDPOINT = stringPreferencesKey("nas_webhook_endpoint")
+        val KEY_NAS_ARIA2_ENDPOINT = stringPreferencesKey("nas_aria2_endpoint")
+        val KEY_NAS_WEBDAV_ENDPOINT = stringPreferencesKey("nas_webdav_endpoint")
+        val KEY_NAS_WEBDAV_USER = stringPreferencesKey("nas_webdav_username")
         val KEY_NAS_WIFI_ONLY = booleanPreferencesKey("nas_wifi_only")
         val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val KEY_APP_ICON_SKIN = stringPreferencesKey("app_icon_skin")

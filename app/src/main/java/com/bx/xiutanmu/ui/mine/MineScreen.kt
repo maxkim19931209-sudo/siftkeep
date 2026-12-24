@@ -146,6 +146,10 @@ fun MineScreen(
     val searchEngine by container.settings.searchEngine.collectAsStateWithLifecycle(initialValue = SearchEngine.BING)
     val defaultSpeed by container.settings.defaultPlaybackSpeed.collectAsStateWithLifecycle(initialValue = 1.0f)
     val nasProtocol by container.settings.nasProtocol.collectAsStateWithLifecycle(initialValue = NasProtocol.WEBHOOK)
+    val nasWebhookEndpoint by container.settings.nasWebhookEndpoint.collectAsStateWithLifecycle(initialValue = "")
+    val nasAria2Endpoint by container.settings.nasAria2Endpoint.collectAsStateWithLifecycle(initialValue = "")
+    val nasWebDavEndpoint by container.settings.nasWebDavEndpoint.collectAsStateWithLifecycle(initialValue = "")
+    val nasWebDavUsername by container.settings.nasWebDavUsername.collectAsStateWithLifecycle(initialValue = "")
     val nasEndpoint by container.settings.nasEndpoint.collectAsStateWithLifecycle(initialValue = "")
     val nasWifiOnly by container.settings.nasWifiOnly.collectAsStateWithLifecycle(initialValue = true)
     val libLock by container.settings.libraryBiometricLock.collectAsStateWithLifecycle(initialValue = false)
@@ -505,8 +509,15 @@ fun MineScreen(
         // 全高可滑动设置面板（铺满弥散底图 + 彻底避免小屏 Dialog 截断）
         if (showSettings) {
             var nasExpanded by remember { mutableStateOf(false) }
-            var nasInput by remember(nasEndpoint) { mutableStateOf(nasEndpoint) }
-            var nasSecret by remember { mutableStateOf("") }
+            val savedEndpointForProto = when (nasProtocol) {
+                NasProtocol.WEBHOOK -> nasWebhookEndpoint
+                NasProtocol.ARIA2 -> nasAria2Endpoint
+                NasProtocol.WEBDAV -> nasWebDavEndpoint
+            }
+            var nasInput by remember(nasProtocol, savedEndpointForProto) { mutableStateOf(savedEndpointForProto) }
+            var nasWebDavUserInput by remember(nasProtocol, nasWebDavUsername) { mutableStateOf(nasWebDavUsername) }
+            var nasSecret by remember(nasProtocol) { mutableStateOf("") }
+            var nasTesting by remember { mutableStateOf(false) }
             var namingInput by remember(namingRule) { mutableStateOf(namingRule) }
 
             BackHandler { showSettings = false }
@@ -811,8 +822,43 @@ fun MineScreen(
                                     }
                                 }
                             }
-                            XiuTextField(nasInput, { nasInput = it }, stringResource(R.string.setting_nas_endpoint_hint))
-                            XiuTextField(nasSecret, { nasSecret = it }, stringResource(R.string.setting_nas_secret_hint))
+                            val endpointHint = when (nasProtocol) {
+                                NasProtocol.WEBHOOK -> stringResource(R.string.setting_nas_webhook_endpoint_hint)
+                                NasProtocol.ARIA2 -> stringResource(R.string.setting_nas_aria2_endpoint_hint)
+                                NasProtocol.WEBDAV -> stringResource(R.string.setting_nas_webdav_endpoint_hint)
+                            }
+                            val secretHint = when (nasProtocol) {
+                                NasProtocol.WEBHOOK -> stringResource(R.string.setting_nas_webhook_secret_hint)
+                                NasProtocol.ARIA2 -> stringResource(R.string.setting_nas_aria2_secret_hint)
+                                NasProtocol.WEBDAV -> stringResource(R.string.setting_nas_webdav_pass_hint)
+                            }
+                            XiuTextField(nasInput, { nasInput = it }, endpointHint)
+                            if (nasProtocol == NasProtocol.WEBDAV) {
+                                XiuTextField(nasWebDavUserInput, { nasWebDavUserInput = it }, stringResource(R.string.setting_nas_webdav_user_hint))
+                            }
+                            OutlinedTextField(
+                                value = nasSecret,
+                                onValueChange = { nasSecret = it },
+                                placeholder = {
+                                    Text(
+                                        if (container.nasCredentials.hasSecret(nasProtocol)) {
+                                            stringResource(R.string.setting_ai_key_saved)
+                                        } else {
+                                            secretHint
+                                        },
+                                        color = p.inkSecondary,
+                                        fontSize = 12.sp,
+                                    )
+                                },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                textStyle = TextStyle(color = p.ink, fontSize = 13.sp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = p.ink,
+                                    unfocusedBorderColor = p.hairline,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             SettingSwitch(
                                 stringResource(R.string.setting_nas_wifi_title),
                                 stringResource(R.string.setting_nas_wifi_desc),
@@ -820,24 +866,56 @@ fun MineScreen(
                             ) { v ->
                                 container.appScope.launch { container.settings.setNasWifiOnly(v) }
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 PillButton(stringResource(R.string.setting_nas_save), filled = true) {
                                     val err = NasPusher.validateEndpointPolicy(nasInput)
                                     if (nasInput.isNotBlank() && err != null) {
                                         context.toast(err)
                                     } else {
                                         container.appScope.launch {
-                                            container.settings.setNasEndpoint(nasInput)
-                                            if (nasSecret.isNotBlank()) container.nasCredentials.saveSecret(nasSecret)
+                                            container.settings.setNasEndpointFor(nasProtocol, nasInput)
+                                            if (nasProtocol == NasProtocol.WEBDAV) {
+                                                container.settings.setNasWebDavUsername(nasWebDavUserInput)
+                                            }
+                                            if (nasSecret.isNotBlank()) {
+                                                container.nasCredentials.saveSecret(nasSecret, nasProtocol)
+                                                nasSecret = ""
+                                            }
                                         }
-                                        context.toast("Saved")
+                                        context.toast("已保存 ${nasProtocol.label} 配置")
+                                    }
+                                }
+                                PillButton(
+                                    if (nasTesting) stringResource(R.string.setting_ai_testing) else stringResource(R.string.setting_ai_test),
+                                    enabled = !nasTesting,
+                                ) {
+                                    val err = NasPusher.validateEndpointPolicy(nasInput)
+                                    if (err != null) {
+                                        context.toast(err)
+                                        return@PillButton
+                                    }
+                                    nasTesting = true
+                                    container.allowTemporaryNasHost(nasInput)
+                                    container.appScope.launch {
+                                        val res = container.nasPusher.testConnection(
+                                            protocol = nasProtocol,
+                                            endpoint = nasInput,
+                                            overrideSecret = nasSecret.ifBlank { null },
+                                            webDavUsername = nasWebDavUserInput,
+                                        )
+                                        nasTesting = false
+                                        context.toastOnMain(res.fold({ it }, { ErrorFormatter.toUserMessage(it) }))
                                     }
                                 }
                                 if (nasPending.isNotEmpty()) {
                                     PillButton(stringResource(R.string.setting_nas_retry, nasPending.size)) {
                                         container.appScope.launch {
-                                            val ok = container.nasPusher.retryOfflineQueue(nasProtocol, nasEndpoint, nasWifiOnly)
-                                            context.toastOnMain("Pushed $ok")
+                                            val ok = container.nasPusher.retryOfflineQueue(nasProtocol, nasEndpoint, nasWifiOnly, nasWebDavUsername)
+                                            context.toastOnMain("已推送 $ok 条")
                                         }
                                     }
                                 }

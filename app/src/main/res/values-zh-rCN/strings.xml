@@ -168,12 +168,20 @@
     <string name="setting_expand">展开</string>
     <string name="setting_collapse">收起</string>
     <string name="setting_nas_endpoint_hint">端点（私网可 HTTP，公网强制 HTTPS）</string>
+    <string name="setting_nas_webhook_endpoint_hint">端点示例：https://example.com/hook</string>
+    <string name="setting_nas_webhook_secret_hint">Bearer Token / 校验密钥（可选）</string>
+    <string name="setting_nas_aria2_endpoint_hint">端点示例：http://192.168.1.x:6800/jsonrpc</string>
+    <string name="setting_nas_aria2_secret_hint">rpc-secret</string>
+    <string name="setting_nas_webdav_endpoint_hint">端点示例：http://192.168.1.x:5005/目录名</string>
+    <string name="setting_nas_webdav_user_hint">用户名</string>
+    <string name="setting_nas_webdav_pass_hint">密码（Keystore 加密）</string>
     <string name="setting_nas_secret_hint">Token / 凭证（Keystore 加密）</string>
     <string name="setting_nas_wifi_title">仅 Wi-Fi 推送</string>
     <string name="setting_nas_wifi_desc">非 Wi-Fi 时自动进入离线重试队列</string>
     <string name="setting_nas_save">保存 NAS 配置</string>
     <string name="setting_nas_retry">重试离线队列 (%1$d)</string>
-    <string name="setting_nas_footer">支持 Webhook / Aria2 RPC / WebDAV；仅私网允许 HTTP，公网强制 HTTPS。</string>
+    <string name="setting_nas_footer">私网支持 HTTP，公网强制 HTTPS。</string>
+    <string name="library_action_push_nas">推送到 NAS</string>
 
     <string name="setting_ai_enable_title">启用 AI 助手</string>
     <string name="setting_ai_enable_desc">默认关闭，关闭时零后台请求；支持 OpenAI 兼容接口</string>

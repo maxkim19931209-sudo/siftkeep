@@ -78,4 +78,16 @@ class Siftkeep066Test {
         )
         assertTrue(summary.contains("1") && summary.contains("12"))
     }
+
+    @Test
+    fun `WebDAV 目标 URL 拼接与私网公网策略校验正确`() {
+        val target = com.bx.xiutanmu.core.nas.NasPusher.buildWebDavTargetUrl(
+            "http://192.168.1.10:5005/videos/",
+            "test clip.mp4",
+        )
+        assertEquals("http://192.168.1.10:5005/videos/test%20clip.mp4", target)
+        assertEquals(null, com.bx.xiutanmu.core.nas.NasPusher.validateEndpointPolicy("http://192.168.1.10:5005/videos"))
+        assertTrue(com.bx.xiutanmu.core.nas.NasPusher.validateEndpointPolicy("http://example.com/dav") != null)
+        assertEquals(null, com.bx.xiutanmu.core.nas.NasPusher.validateEndpointPolicy("https://example.com/dav"))
+    }
 }

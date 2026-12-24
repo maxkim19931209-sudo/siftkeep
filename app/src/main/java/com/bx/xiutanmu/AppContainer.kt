@@ -43,6 +43,14 @@ class AppContainer(context: Context) {
     private var nasAllowedHost: String? = null
 
     @Volatile
+    private var nasTempAllowedHost: String? = null
+
+    /** 测试连接前临时放行用户输入的 NAS 主机（仅用于用户主动点击测试） */
+    fun allowTemporaryNasHost(endpoint: String) {
+        nasTempAllowedHost = NasPusher.extractHost(endpoint)
+    }
+
+    @Volatile
     private var aiAllowedHost: String? = null
 
     @Volatile
@@ -57,7 +65,7 @@ class AppContainer(context: Context) {
             // 每一跳按目标 URL 取 WebView Cookie，302 跨域不泄漏原站 Cookie
             .cookieJar(WebViewCookieJar())
             // SSRF 拆分：拦截公网→内网跳转与后台自动探测内网，放行用户自配 NAS / 本地 AI（如 Ollama）端点
-            .addNetworkInterceptor(NetworkGuard(userAllowedHosts = { setOfNotNull(nasAllowedHost, aiAllowedHost) }))
+            .addNetworkInterceptor(NetworkGuard(userAllowedHosts = { setOfNotNull(nasAllowedHost, nasTempAllowedHost, aiAllowedHost) }))
             .build()
     }
 

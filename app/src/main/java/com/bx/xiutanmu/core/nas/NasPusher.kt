@@ -3,6 +3,8 @@ package com.bx.xiutanmu.core.nas
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Uri
+import android.provider.OpenableColumns
 import com.bx.xiutanmu.core.browser.NetworkGuard
 import com.bx.xiutanmu.core.settings.NasProtocol
 import kotlinx.coroutines.Dispatchers
@@ -11,14 +13,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.URI
+import java.net.URLEncoder
 import java.util.Base64
 
 /** 离线重试队列条目 */
@@ -29,12 +36,10 @@ data class NasPendingTask(
 )
 
 /**
- * NAS 最小可用推送器（默认带 Token Webhook，可选 Aria2 RPC / WebDAV，零私有网盘 SDK）。
- *
- * 安全策略：
+ * NAS 推送器（Webhook / Aria2 RPC / WebDAV，零私有网盘 SDK）：
  * - 仅私网地址允许 HTTP，公网端点强制 HTTPS；
- * - 凭证由 [NasCredentialStore] 经 Android Keystore AES-GCM 加密存储；
- * - 支持仅 Wi-Fi 推送与离线重试队列。
+ * - 凭证由 [NasCredentialStore] 经 Android Keystore AES-GCM 分模式加密存储；
+ * - 支持三模式真实连接测试、WebDAV 流式 HTTP PUT 文件上传（带进度回调）与仅 Wi-Fi 推送。
  */
 class NasPusher(
     private val context: Context,
@@ -44,12 +49,39 @@ class NasPusher(
     private val _pendingQueue = MutableStateFlow<List<NasPendingTask>>(emptyList())
     val pendingQueue: StateFlow<List<NasPendingTask>> = _pendingQueue.asStateFlow()
 
+    /**
+     * 测试三模式连接：
+     * - WebDAV：发 OPTIONS（若 405 则回退 PROPFIND），区分 200/207 成功、401/403 鉴权失败与其他网络错误；
+     * - Aria2 RPC：发 aria2.getVersion；
+     * - Webhook：发轻量 JSON 测试请求。
+     */
+    suspend fun testConnection(
+        protocol: NasProtocol,
+        endpoint: String,
+        overrideSecret: String? = null,
+        webDavUsername: String = "",
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val policyErr = validateEndpointPolicy(endpoint)
+        if (policyErr != null) return@withContext Result.failure(IOException(policyErr))
+
+        val secret = overrideSecret?.takeIf { it.isNotBlank() } ?: credentialStore.loadSecret(protocol).orEmpty()
+        runCatching {
+            when (protocol) {
+                NasProtocol.WEBDAV -> testWebDav(endpoint.trim(), webDavUsername.trim(), secret)
+                NasProtocol.ARIA2 -> testAria2(endpoint.trim(), secret)
+                NasProtocol.WEBHOOK -> testWebhook(endpoint.trim(), secret)
+            }
+        }
+    }
+
+    /** 推送远程链接（直播流 / 媒体 URL）至 NAS */
     suspend fun push(
         protocol: NasProtocol,
         endpoint: String,
         mediaUrl: String,
         title: String,
         wifiOnly: Boolean,
+        webDavUsername: String = "",
     ): Result<String> = withContext(Dispatchers.IO) {
         val policyErr = validateEndpointPolicy(endpoint)
         if (policyErr != null) return@withContext Result.failure(IOException(policyErr))
@@ -59,14 +91,15 @@ class NasPusher(
             return@withContext Result.failure(IOException("当前非 Wi-Fi，已加入离线重试队列"))
         }
 
-        val secret = credentialStore.loadSecret().orEmpty()
+        val secret = credentialStore.loadSecret(protocol).orEmpty()
         runCatching {
             val req = when (protocol) {
                 NasProtocol.WEBHOOK -> buildWebhookRequest(endpoint, mediaUrl, title, secret)
                 NasProtocol.ARIA2 -> buildAria2Request(endpoint, mediaUrl, secret)
-                NasProtocol.WEBDAV -> buildWebDavRequest(endpoint, mediaUrl, title, secret)
+                NasProtocol.WEBDAV -> buildWebDavUrlShortcutRequest(endpoint, mediaUrl, title, webDavUsername, secret)
             }
             http.newCall(req).execute().use { resp ->
+                if (resp.code == 401 || resp.code == 403) throw IOException("鉴权失败（HTTP ${resp.code}）")
                 if (!resp.isSuccessful) throw IOException("NAS 返回 HTTP ${resp.code}")
                 "已推送至 ${protocol.label}"
             }
@@ -75,17 +108,167 @@ class NasPusher(
         }
     }
 
-    suspend fun retryOfflineQueue(protocol: NasProtocol, endpoint: String, wifiOnly: Boolean): Int {
+    /**
+     * 推送本地「库」文件至 NAS：
+     * - WebDAV：流式 HTTP PUT 上传真实媒体文件到端点目录，回调上传进度 0..100；
+     * - Webhook / Aria2 RPC：推送该条目的源链接与文件名；
+     * 严格遵守「仅 Wi-Fi 推送」开关。
+     */
+    suspend fun pushLocalFile(
+        protocol: NasProtocol,
+        endpoint: String,
+        fileUri: Uri,
+        fileName: String,
+        mimeType: String,
+        sourceUrl: String,
+        wifiOnly: Boolean,
+        webDavUsername: String = "",
+        onProgress: (percent: Int) -> Unit = {},
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val policyErr = validateEndpointPolicy(endpoint)
+        if (policyErr != null) return@withContext Result.failure(IOException(policyErr))
+
+        if (wifiOnly && !isWifiConnected()) {
+            return@withContext Result.failure(IOException("已开启仅 Wi-Fi 推送，当前非 Wi-Fi 网络"))
+        }
+
+        if (protocol != NasProtocol.WEBDAV) {
+            if (sourceUrl.isBlank()) {
+                return@withContext Result.failure(IOException("${protocol.label} 模式需条目包含远程链接"))
+            }
+            return@withContext push(protocol, endpoint, sourceUrl, fileName, wifiOnly, webDavUsername)
+        }
+
+        val password = credentialStore.loadSecret(NasProtocol.WEBDAV).orEmpty()
+        runCatching {
+            val totalSize = queryFileSize(fileUri)
+            val targetUrl = buildWebDavTargetUrl(endpoint, fileName)
+            val contentType = (mimeType.ifBlank { "application/octet-stream" }).toMediaTypeOrNull()
+                ?: "application/octet-stream".toMediaType()
+            val body = object : RequestBody() {
+                override fun contentType(): MediaType = contentType
+                override fun contentLength(): Long = totalSize
+                override fun writeTo(sink: BufferedSink) {
+                    val input = context.contentResolver.openInputStream(fileUri)
+                        ?: throw IOException("无法读取本地文件")
+                    input.use { stream ->
+                        val buf = ByteArray(64 * 1024)
+                        var sent = 0L
+                        var lastPct = -1
+                        while (true) {
+                            val read = stream.read(buf)
+                            if (read <= 0) break
+                            sink.write(buf, 0, read)
+                            sent += read
+                            if (totalSize > 0L) {
+                                val pct = ((sent * 100L) / totalSize).toInt().coerceIn(0, 100)
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    onProgress(pct)
+                                }
+                            }
+                        }
+                        onProgress(100)
+                    }
+                }
+            }
+            val b = Request.Builder().url(targetUrl).put(body)
+            applyBasicAuth(b, webDavUsername, password)
+            http.newCall(b.build()).execute().use { resp ->
+                when (resp.code) {
+                    in 200..299 -> "已上传至 WebDAV：$fileName"
+                    401, 403 -> throw IOException("WebDAV 鉴权失败（HTTP ${resp.code}）")
+                    404, 409 -> throw IOException("WebDAV 目标目录不存在（HTTP ${resp.code}）")
+                    else -> throw IOException("WebDAV 上传失败（HTTP ${resp.code}）")
+                }
+            }
+        }
+    }
+
+    suspend fun retryOfflineQueue(
+        protocol: NasProtocol,
+        endpoint: String,
+        wifiOnly: Boolean,
+        webDavUsername: String = "",
+    ): Int {
         val snapshot = _pendingQueue.value
         var ok = 0
         for (task in snapshot) {
-            val res = push(protocol, endpoint, task.mediaUrl, task.title, wifiOnly)
+            val res = push(protocol, endpoint, task.mediaUrl, task.title, wifiOnly, webDavUsername)
             if (res.isSuccess) {
                 ok++
                 _pendingQueue.update { list -> list.filterNot { it.id == task.id } }
             }
         }
         return ok
+    }
+
+    private fun testWebDav(endpoint: String, username: String, password: String): String {
+        val optReq = Request.Builder().url(endpoint).method("OPTIONS", null).also {
+            applyBasicAuth(it, username, password)
+        }.build()
+        http.newCall(optReq).execute().use { resp ->
+            when (resp.code) {
+                200, 204, 207 -> return "WebDAV 连接成功（HTTP ${resp.code}）"
+                401, 403 -> throw IOException("鉴权失败（HTTP ${resp.code}），请检查用户名与密码")
+                405 -> { /* 回退 PROPFIND */ }
+                else -> throw IOException("WebDAV 返回 HTTP ${resp.code}")
+            }
+        }
+        val propReq = Request.Builder()
+            .url(endpoint)
+            .header("Depth", "0")
+            .method("PROPFIND", ByteArray(0).toRequestBody("application/xml; charset=utf-8".toMediaType()))
+            .also { applyBasicAuth(it, username, password) }
+            .build()
+        http.newCall(propReq).execute().use { resp ->
+            return when (resp.code) {
+                200, 207 -> "WebDAV 连接成功（HTTP ${resp.code}）"
+                401, 403 -> throw IOException("鉴权失败（HTTP ${resp.code}），请检查用户名与密码")
+                else -> throw IOException("WebDAV 返回 HTTP ${resp.code}")
+            }
+        }
+    }
+
+    private fun testAria2(endpoint: String, rpcSecret: String): String {
+        val params = JSONArray()
+        if (rpcSecret.isNotBlank()) params.put("token:$rpcSecret")
+        val body = JSONObject()
+            .put("jsonrpc", "2.0")
+            .put("id", "siftkeep_test")
+            .put("method", "aria2.getVersion")
+            .put("params", params)
+            .toString()
+        val req = Request.Builder()
+            .url(endpoint)
+            .post(body.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (resp.code == 401 || resp.code == 403) throw IOException("Aria2 鉴权失败（HTTP ${resp.code}）")
+            if (!resp.isSuccessful) throw IOException("Aria2 返回 HTTP ${resp.code}")
+            val json = runCatching { JSONObject(raw) }.getOrNull()
+            val errMsg = json?.optJSONObject("error")?.optString("message")
+            if (!errMsg.isNullOrBlank()) throw IOException("Aria2 错误：$errMsg")
+            val ver = json?.optJSONObject("result")?.optString("version").orEmpty()
+            return if (ver.isNotBlank()) "Aria2 连接成功（v$ver）" else "Aria2 连接成功"
+        }
+    }
+
+    private fun testWebhook(endpoint: String, token: String): String {
+        val payload = JSONObject()
+            .put("event", "siftkeep_test")
+            .put("ping", true)
+            .toString()
+        val b = Request.Builder()
+            .url(endpoint)
+            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+        if (token.isNotBlank()) b.header("Authorization", "Bearer $token")
+        http.newCall(b.build()).execute().use { resp ->
+            if (resp.code == 401 || resp.code == 403) throw IOException("Webhook 鉴权失败（HTTP ${resp.code}）")
+            if (!resp.isSuccessful) throw IOException("Webhook 返回 HTTP ${resp.code}")
+            return "Webhook 连接成功（HTTP ${resp.code}）"
+        }
     }
 
     private fun enqueueOffline(mediaUrl: String, title: String) {
@@ -109,7 +292,7 @@ class NasPusher(
         params.put(JSONArray().put(mediaUrl))
         val body = JSONObject()
             .put("jsonrpc", "2.0")
-            .put("id", "xiutanmu")
+            .put("id", "siftkeep")
             .put("method", "aria2.addUri")
             .put("params", params)
             .toString()
@@ -119,18 +302,34 @@ class NasPusher(
             .build()
     }
 
-    private fun buildWebDavRequest(endpoint: String, mediaUrl: String, title: String, basicCred: String): Request {
-        val target = endpoint.trimEnd('/') + "/xiutanmu_${System.currentTimeMillis()}.url"
+    private fun buildWebDavUrlShortcutRequest(
+        endpoint: String,
+        mediaUrl: String,
+        title: String,
+        username: String,
+        password: String,
+    ): Request {
+        val target = buildWebDavTargetUrl(endpoint, "siftkeep_${System.currentTimeMillis()}.url")
         val body = "[InternetShortcut]\nURL=$mediaUrl\n# $title\n"
         val b = Request.Builder()
             .url(target)
             .put(body.toRequestBody("text/plain; charset=utf-8".toMediaType()))
-        if (basicCred.isNotBlank()) {
-            val encoded = Base64.getEncoder().encodeToString(basicCred.toByteArray(Charsets.UTF_8))
-            b.header("Authorization", "Basic $encoded")
-        }
+        applyBasicAuth(b, username, password)
         return b.build()
     }
+
+    private fun applyBasicAuth(builder: Request.Builder, username: String, password: String) {
+        if (username.isBlank() && password.isBlank()) return
+        val raw = if (username.isNotBlank()) "$username:$password" else password
+        val encoded = Base64.getEncoder().encodeToString(raw.toByteArray(Charsets.UTF_8))
+        builder.header("Authorization", "Basic $encoded")
+    }
+
+    private fun queryFileSize(uri: Uri): Long = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getLong(0) else -1L
+        } ?: -1L
+    }.getOrDefault(-1L)
 
     private fun isWifiConnected(): Boolean = runCatching {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
@@ -156,6 +355,14 @@ class NasPusher(
                 return "公网 NAS 端点强制使用 HTTPS，仅私网允许 HTTP"
             }
             return null
+        }
+
+        fun buildWebDavTargetUrl(endpoint: String, fileName: String): String {
+            val safeName = fileName.trim().ifEmpty { "media.mp4" }
+                .replace('/', '_')
+                .replace('\\', '_')
+            val encoded = URLEncoder.encode(safeName, "UTF-8").replace("+", "%20")
+            return endpoint.trimEnd('/') + "/" + encoded
         }
 
         fun extractHost(endpoint: String): String? =

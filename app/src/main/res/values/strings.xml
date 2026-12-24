@@ -167,6 +167,8 @@
 
     <string name="setting_ai_enable_title">Enable AI Assistant</string>
     <string name="setting_ai_enable_desc">Off by default with zero background requests; OpenAI-compatible API</string>
+    <string name="setting_ai_auto_organize_title">Auto-Clean Titles &amp; Tags</string>
+    <string name="setting_ai_auto_organize_desc">Strip noise and tag on save (index only, never renames files)</string>
     <string name="setting_ai_url_hint">API Base URL (e.g. https://api.openai.com/v1)</string>
     <string name="setting_ai_key_saved">Encrypted &amp; saved (leave blank to keep)</string>
     <string name="setting_ai_key_hint">API Key (Keystore encrypted)</string>
@@ -235,8 +237,12 @@
     <string name="ai_tool_running">Running…</string>
     <string name="ai_notice_title">Notice</string>
     <string name="ai_send">Send</string>
+    <string name="ai_stop">Stop</string>
     <string name="ai_thinking">Thinking</string>
     <string name="ai_clear_chat">Clear chat</string>
     <string name="ai_cleared_toast">Chat history cleared</string>
+    <string name="ai_voice_input">Voice input</string>
+    <string name="ai_voice_listening">Listening…</string>
+    <string name="ai_tts_toggle">Voice reply</string>
     <string name="ai_input_hint">Ask Siftkeep, e.g. list my saved audio</string>
 </resources>

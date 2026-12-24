@@ -1,6 +1,11 @@
 package com.bx.xiutanmu.ui.mine
 
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,8 +30,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -47,11 +55,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.ai.AiAssistantClient
 import com.bx.xiutanmu.core.ai.AiChatMessage
+import com.bx.xiutanmu.core.ai.NativeVoiceHelper
 import com.bx.xiutanmu.core.ai.SiftkeepToolExecutor
 import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
@@ -63,16 +73,19 @@ import com.bx.xiutanmu.ui.common.toast
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.XiuRadius
 import com.bx.xiutanmu.ui.theme.xiuSurface
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * 极简「AI 指令」对话覆盖层（BYOK + Function Calling，默认关闭）。
- * - 底部输入栏独立 `navigationBarsPadding().imePadding()`，软键盘弹出时自动顶起；
- * - 工具执行卡片默认折叠为单行状态条，点击展开原始 JSON；
- * - AI 回复支持轻量富文本（渲染 `**粗体**` 并剥离行内反引号）。
+ * Siftkeep 语音/文字软件管家对话覆盖层（BYOK + Function Calling，零第三方语音 SDK）：
+ * - 对话历史本地持久化 + 多轮记忆（最近 20 条）；
+ * - 原生 SpeechRecognizer 语音输入（按需申请 RECORD_AUDIO，波形动效 + 识别完自动发送）+ 原生 TTS 播报开关；
+ * - 最多 6 步连续 Tool Calling，过程展示步骤条 + 「停止」按钮；
+ * - 折叠态工具卡片彻底去 JSON 化，点击展开原始脱敏 JSON。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,12 +104,25 @@ fun AiAssistantOverlay(
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
     val aiBaseUrl by container.settings.aiBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.openai.com/v1")
     val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
+    val ttsEnabled by container.settings.aiTtsEnabled.collectAsStateWithLifecycle(initialValue = false)
 
     val messages = remember { mutableStateListOf<AiChatMessage>() }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var stepLabel by remember { mutableStateOf("") }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
 
-    // 启动或重进时自动恢复本地持久化对话历史
+    var listening by remember { mutableStateOf(false) }
+    var voiceLevel by remember { mutableFloatStateOf(0.2f) }
+    val voiceHelper = remember(context) { NativeVoiceHelper(context) }
+
+    DisposableEffect(voiceHelper) {
+        onDispose {
+            activeJob?.cancel()
+            voiceHelper.release()
+        }
+    }
+
     LaunchedEffect(Unit) {
         val saved = withContext(Dispatchers.IO) { container.aiChatStore.load() }
         if (messages.isEmpty() && saved.isNotEmpty()) {
@@ -145,34 +171,85 @@ fun AiAssistantOverlay(
         messages += AiChatMessage(role = "user", content = trimmed)
         persistMessages()
         busy = true
-        scope.launch {
-            val res = container.aiClient.runInstruction(
-                baseUrl = aiBaseUrl,
-                model = aiModel,
-                userPrompt = trimmed,
-                executor = executor,
-                history = priorHistory,
-                onToolEvent = { toolName, rawJson ->
-                    scope.launch {
-                        val existingIdx = messages.indexOfLast {
-                            it.role == "tool" && it.toolName == toolName && it.content == AiAssistantClient.TOOL_RUNNING_MARKER
+        stepLabel = ""
+        voiceHelper.stopSpeaking()
+
+        activeJob = scope.launch {
+            try {
+                val res = container.aiClient.runInstruction(
+                    baseUrl = aiBaseUrl,
+                    model = aiModel,
+                    userPrompt = trimmed,
+                    executor = executor,
+                    history = priorHistory,
+                    onStepProgress = { step, max, label ->
+                        scope.launch { stepLabel = "$step/$max · $label" }
+                    },
+                    onToolEvent = { toolName, rawJson ->
+                        scope.launch {
+                            val existingIdx = messages.indexOfLast {
+                                it.role == "tool" && it.toolName == toolName && it.content == AiAssistantClient.TOOL_RUNNING_MARKER
+                            }
+                            if (existingIdx >= 0 && rawJson != AiAssistantClient.TOOL_RUNNING_MARKER) {
+                                messages[existingIdx] = messages[existingIdx].copy(content = rawJson)
+                            } else {
+                                messages += AiChatMessage(role = "tool", content = rawJson, toolName = toolName)
+                            }
+                            persistMessages()
                         }
-                        if (existingIdx >= 0 && rawJson != AiAssistantClient.TOOL_RUNNING_MARKER) {
-                            messages[existingIdx] = messages[existingIdx].copy(content = rawJson)
-                        } else {
-                            messages += AiChatMessage(role = "tool", content = rawJson, toolName = toolName)
+                    },
+                )
+                res.fold(
+                    onSuccess = { reply ->
+                        messages += AiChatMessage(role = "assistant", content = reply)
+                        if (ttsEnabled) voiceHelper.speakShortReply(reply)
+                    },
+                    onFailure = { err ->
+                        if (err !is CancellationException) {
+                            messages += AiChatMessage(role = "error", content = ErrorFormatter.toUserMessage(err))
                         }
-                        persistMessages()
-                    }
-                },
-            )
-            busy = false
-            res.fold(
-                onSuccess = { reply -> messages += AiChatMessage(role = "assistant", content = reply) },
-                onFailure = { err -> messages += AiChatMessage(role = "error", content = ErrorFormatter.toUserMessage(err)) },
-            )
-            persistMessages()
+                    },
+                )
+            } finally {
+                busy = false
+                stepLabel = ""
+                activeJob = null
+                persistMessages()
+            }
         }
+    }
+
+    fun startVoice() {
+        SiftkeepHaptics.confirm(view)
+        listening = true
+        voiceHelper.startListening(
+            onPartial = { partial -> input = partial },
+            onRmsChanged = { lvl -> voiceLevel = lvl },
+            onResult = { text ->
+                listening = false
+                SiftkeepHaptics.tick(view)
+                input = text
+                // 识别完成自动发送
+                send(text)
+            },
+            onError = { msg -> context.toast(msg) },
+            onEnded = { listening = false },
+        )
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startVoice() else context.toast("未授予录音权限")
+    }
+
+    fun toggleVoice() {
+        if (listening) {
+            voiceHelper.stopListening()
+            listening = false
+            SiftkeepHaptics.tick(view)
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (granted) startVoice() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     BackHandler { onClose() }
@@ -193,7 +270,21 @@ fun AiAssistantOverlay(
                 Text(stringResource(R.string.mine_ai_command), color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.ai_subtitle), color = p.inkSecondary, fontSize = 11.sp)
             }
+            // 原生 TTS 语音播报开关（默认关闭）
+            Box(Modifier.alpha(if (ttsEnabled) 1f else 0.38f)) {
+                CircleIconButton(
+                    icon = R.drawable.ic_volume,
+                    contentDescription = stringResource(R.string.ai_tts_toggle),
+                    filledBackground = ttsEnabled,
+                ) {
+                    SiftkeepHaptics.tick(view)
+                    val next = !ttsEnabled
+                    if (!next) voiceHelper.stopSpeaking()
+                    container.appScope.launch { container.settings.setAiTtsEnabled(next) }
+                }
+            }
             if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
+                Spacer(Modifier.width(4.dp))
                 PillButton(stringResource(R.string.mine_settings)) {
                     onClose()
                     onOpenSettings()
@@ -208,7 +299,7 @@ fun AiAssistantOverlay(
             }
         }
 
-        // 快捷示例胶囊（严格走双语资源）
+        // 快捷示例胶囊
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -228,6 +319,42 @@ fun AiAssistantOverlay(
                 ) {
                     Text(label, color = p.ink, fontSize = 12.sp)
                 }
+            }
+        }
+
+        // 多步执行状态栏 + 「停止」按钮
+        if (busy && stepLabel.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(XiuRadius.Control))
+                    .background(p.surfaceMuted)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stepLabel,
+                    color = p.inkSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    stringResource(R.string.ai_stop),
+                    color = p.ink,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clickable {
+                            SiftkeepHaptics.tick(view)
+                            activeJob?.cancel()
+                            busy = false
+                            stepLabel = ""
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
             }
         }
 
@@ -311,29 +438,83 @@ fun AiAssistantOverlay(
             }
         }
 
-        // 底部输入栏：独立 navigationBarsPadding + imePadding，软键盘弹出自动顶起
+        // 录音波形条（仅录音中展示）
+        if (listening) {
+            VoiceWaveformBar(level = voiceLevel)
+        }
+
+        // 底部输入栏：左麦克风按钮 + 输入框 + 右发送/停止按钮（独立 navigationBarsPadding + imePadding）
         Row(
             Modifier
                 .fillMaxWidth()
                 .background(p.surface)
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.weight(1f)) {
-                XiuTextField(input, { input = it }, stringResource(R.string.ai_input_hint))
-            }
-            val canSend = !busy && input.isNotBlank()
-            PillButton(
-                text = if (busy) stringResource(R.string.ai_thinking) else stringResource(R.string.ai_send),
-                filled = canSend,
-                enabled = canSend,
+            CircleIconButton(
+                icon = R.drawable.ic_mic,
+                contentDescription = stringResource(R.string.ai_voice_input),
+                filledBackground = listening,
+                enabled = !busy,
             ) {
-                send(input)
+                toggleVoice()
+            }
+            Box(Modifier.weight(1f)) {
+                XiuTextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    label = stringResource(if (listening) R.string.ai_voice_listening else R.string.ai_input_hint),
+                )
+            }
+            if (busy) {
+                PillButton(stringResource(R.string.ai_stop), outlined = true) {
+                    SiftkeepHaptics.tick(view)
+                    activeJob?.cancel()
+                    busy = false
+                    stepLabel = ""
+                }
+            } else {
+                val canSend = input.isNotBlank()
+                PillButton(
+                    text = stringResource(R.string.ai_send),
+                    filled = canSend,
+                    enabled = canSend,
+                ) {
+                    send(input)
+                }
             }
         }
+    }
+}
+
+/** 极简 5 条语音波形动效条 */
+@Composable
+private fun VoiceWaveformBar(level: Float) {
+    val p = Xiu.palette
+    val multipliers = listOf(0.45f, 0.8f, 1.0f, 0.75f, 0.5f)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(p.surface)
+            .padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        multipliers.forEach { mul ->
+            val h by animateDpAsState(targetValue = (6 + 18 * level * mul).dp, label = "waveH")
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(h)
+                    .clip(CircleShape)
+                    .background(p.ink),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.ai_voice_listening), color = p.inkSecondary, fontSize = 11.sp)
     }
 }
 
@@ -387,7 +568,7 @@ private fun CollapsibleToolCard(toolName: String, rawResult: String) {
     }
 }
 
-/** 将工具原始 JSON 彻底去 JSON 化为干净的中/英文短状态，绝不截断暴露原始大括号 */
+/** 将全部 17 个工具的原始 JSON 彻底去 JSON 化为干净的中/英文短状态，绝不截断暴露大括号 */
 internal fun summarizeToolJson(toolName: String, raw: String): String {
     val isEn = java.util.Locale.getDefault().language == "en"
     val obj = runCatching { JSONObject(raw) }.getOrNull()
@@ -398,34 +579,40 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
             val matched = obj!!.optInt("matched", 0)
             if (isEn) "$matched matched" else "命中 $matched 条"
         }
-        "get_diagnostics" -> {
-            if (failed) return if (isEn) "diagnostics failed" else "诊断失败"
-            if (isEn) "diagnostics ready" else "已获取诊断"
-        }
+        "get_diagnostics" -> if (failed) (if (isEn) "failed" else "诊断失败") else (if (isEn) "ready" else "已获取诊断")
         "extract_page_links" -> {
             if (failed) return if (isEn) "extract failed" else "提取失败"
             val count = obj!!.optInt("count", 0)
             if (count > 0) (if (isEn) "$count works found" else "找到 $count 条作品")
-            else (if (isEn) "no works found" else "未找到作品")
+            else (if (isEn) "none found" else "未找到作品")
         }
         "parse_url" -> {
             if (failed) return if (isEn) "parse failed" else "解析失败"
             val count = obj!!.optInt("count", 0)
-            if (count > 0) (if (isEn) "$count items parsed" else "解析 $count 条")
+            if (count > 0) (if (isEn) "$count items" else "解析 $count 条")
             else (if (isEn) "parsed" else "已解析")
         }
-        "download_url" -> {
-            if (failed) (if (isEn) "queue failed" else "入队失败")
-            else (if (isEn) "queued" else "已入队")
+        "download_url" -> if (failed) (if (isEn) "queue failed" else "入队失败") else (if (isEn) "queued" else "已入队")
+        "batch_download" -> {
+            if (failed) return if (isEn) "batch failed" else "批量入队失败"
+            val n = obj!!.optInt("enqueued", 0)
+            if (isEn) "$n queued" else "已入队 $n 条"
         }
-        "open_url" -> {
-            if (failed) (if (isEn) "open failed" else "打开失败")
-            else (if (isEn) "opened" else "已打开")
+        "get_download_queue" -> {
+            if (failed) return if (isEn) "query failed" else "查询失败"
+            val n = obj!!.optInt("count", 0)
+            if (isEn) "$n active" else "队列 $n 条"
         }
-        else -> {
-            if (failed) (if (isEn) "failed" else "未完成")
-            else (if (isEn) "done" else "已完成")
-        }
+        "control_download" -> if (failed) (if (isEn) "failed" else "操作失败") else (if (isEn) "updated" else "已更新任务")
+        "open_url" -> if (failed) (if (isEn) "open failed" else "打开失败") else (if (isEn) "opened" else "已打开")
+        "reload_current_page" -> if (failed) (if (isEn) "reload failed" else "刷新失败") else (if (isEn) "reloaded" else "已刷新")
+        "update_library_meta" -> if (failed) (if (isEn) "update failed" else "更新失败") else (if (isEn) "updated" else "已更新索引")
+        "play_library_item", "play_queue" -> if (failed) (if (isEn) "play failed" else "播放失败") else (if (isEn) "playing" else "开始播放")
+        "control_playback" -> if (failed) (if (isEn) "failed" else "控制失败") else (if (isEn) "applied" else "已切换播放")
+        "set_sleep_timer" -> if (failed) (if (isEn) "failed" else "设置失败") else (if (isEn) "timer set" else "已设睡眠定时")
+        "update_app_setting" -> if (failed) (if (isEn) "failed" else "修改失败") else (if (isEn) "setting updated" else "已更新设置")
+        "manage_shield_rule" -> if (failed) (if (isEn) "failed" else "规则失败") else (if (isEn) "rule updated" else "已更新盾牌规则")
+        else -> if (failed) (if (isEn) "failed" else "未完成") else (if (isEn) "done" else "已完成")
     }
 }
 

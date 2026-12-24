@@ -50,6 +50,46 @@ class NativePlayerController(
     private var player: MediaPlayer? = null
     private var tickJob: Job? = null
     private var sleepJob: Job? = null
+    private var queue: List<DownloadEntity> = emptyList()
+    private var queueIndex: Int = -1
+
+    /** 按场景连播多条本地媒体 */
+    fun openQueue(items: List<DownloadEntity>, defaultSpeed: Float = 1.0f) {
+        if (items.isEmpty()) return
+        queue = items
+        queueIndex = 0
+        openInternal(items[0], defaultSpeed, keepQueue = true)
+    }
+
+    fun next(): Boolean {
+        if (queue.isEmpty() || queueIndex + 1 >= queue.size) return false
+        queueIndex++
+        openInternal(queue[queueIndex], _state.value.speed, keepQueue = true)
+        return true
+    }
+
+    fun prev(): Boolean {
+        if (queue.isEmpty() || queueIndex - 1 < 0) return false
+        queueIndex--
+        openInternal(queue[queueIndex], _state.value.speed, keepQueue = true)
+        return true
+    }
+
+    fun play() {
+        val mp = player ?: return
+        if (!mp.isPlaying) {
+            runCatching { mp.start() }
+            _state.update { it.copy(isPlaying = true) }
+        }
+    }
+
+    fun pause() {
+        val mp = player ?: return
+        if (mp.isPlaying) {
+            runCatching { mp.pause() }
+            _state.update { it.copy(isPlaying = false) }
+        }
+    }
 
     /** 直接带请求头预览嗅探到的网络流/直链（解决部分系统播放器丢弃请求头报错问题） */
     fun openRemoteStream(
@@ -121,6 +161,14 @@ class NativePlayerController(
     }
 
     fun open(item: DownloadEntity, defaultSpeed: Float = 1.0f) {
+        openInternal(item, defaultSpeed, keepQueue = false)
+    }
+
+    private fun openInternal(item: DownloadEntity, defaultSpeed: Float, keepQueue: Boolean) {
+        if (!keepQueue) {
+            queue = emptyList()
+            queueIndex = -1
+        }
         releasePlayer(saveProgress = true)
         val uriStr = item.contentUri ?: run {
             _state.value = PlayerState(activeItem = item, error = "找不到本地文件")
@@ -167,10 +215,16 @@ class NativePlayerController(
                     startTicker()
                 }
                 setOnCompletionListener {
-                    if (_state.value.sleepAfterCurrent || !_state.value.looping) {
+                    if (_state.value.sleepAfterCurrent) {
                         _state.update { it.copy(isPlaying = false, positionMs = it.durationMs, sleepAfterCurrent = false) }
                         AudioPlaybackService.stop(context)
                         saveProgressNow(0L)
+                    } else if (!_state.value.looping) {
+                        saveProgressNow(0L)
+                        if (!next()) {
+                            _state.update { it.copy(isPlaying = false, positionMs = it.durationMs) }
+                            AudioPlaybackService.stop(context)
+                        }
                     }
                 }
                 setOnErrorListener { _, what, extra ->

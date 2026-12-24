@@ -17,6 +17,8 @@ data class YtDlpDirectMedia(
     val mimeType: String,
     val isAudio: Boolean,
     val coverUrl: String?,
+    val subtitleLangs: List<String> = emptyList(),
+    val subtitleTrackUrl: String? = null,
 )
 
 /**
@@ -101,14 +103,48 @@ object YtDlpBridge {
                 ?: throw IllegalStateException("未解析出可下载直链")
             val title = obj.optString("title").ifBlank { "video" }
             val thumb = obj.optString("thumbnail").takeIf { it.startsWith("http") }
+            val (subLangs, subUrl) = extractSubtitleInfo(obj)
             YtDlpDirectMedia(
                 title = title,
                 directUrl = directUrl,
                 mimeType = if (audioOnly) "audio/mp4" else "video/mp4",
                 isAudio = audioOnly,
                 coverUrl = thumb,
+                subtitleLangs = subLangs,
+                subtitleTrackUrl = subUrl,
             )
         }
+    }
+
+    /** 从 yt-dlp `-J` 输出中提取公开字幕轨语言列表及最佳 VTT/SRT 字幕 URL（严禁碰 DRM/VIP） */
+    private fun extractSubtitleInfo(obj: JSONObject): Pair<List<String>, String?> {
+        val langs = LinkedHashSet<String>()
+        var bestUrl: String? = null
+        val preferred = listOf("zh-Hans", "zh-CN", "zh", "ai-zh", "en", "en-US")
+        val containers = listOfNotNull(obj.optJSONObject("subtitles"), obj.optJSONObject("automatic_captions"))
+        for (c in containers) {
+            val keys = c.keys()
+            while (keys.hasNext()) {
+                val lang = keys.next()
+                langs.add(lang)
+            }
+        }
+        val orderedLangs = preferred.filter { it in langs } + langs.filterNot { it in preferred }
+        outer@ for (lang in orderedLangs) {
+            for (c in containers) {
+                val arr = c.optJSONArray(lang) ?: continue
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val ext = item.optString("ext").lowercase()
+                    val u = item.optString("url")
+                    if (u.startsWith("http") && (ext == "vtt" || ext == "srt" || ext == "json3")) {
+                        bestUrl = u
+                        break@outer
+                    }
+                }
+            }
+        }
+        return langs.take(8) to bestUrl
     }
 
     /**

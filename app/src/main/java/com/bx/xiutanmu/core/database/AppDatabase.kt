@@ -138,6 +138,10 @@ interface DownloadDao {
     @Query("UPDATE downloads SET tag = :tag WHERE id IN (:ids)")
     suspend fun setTag(ids: List<Long>, tag: String)
 
+    /** 仅更新库索引显示标题，绝不修改相册或磁盘原文件 */
+    @Query("UPDATE downloads SET fileName = :title WHERE id = :id")
+    suspend fun updateDisplayTitle(id: Long, title: String)
+
     @Query("UPDATE downloads SET durationMs = :durationMs WHERE id = :id AND durationMs <= 0")
     suspend fun updateDurationIfMissing(id: Long, durationMs: Long)
 

@@ -2,6 +2,8 @@ package com.bx.xiutanmu.core.ai
 
 import android.content.Context
 import android.os.Build
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.BuildConfig
 import com.bx.xiutanmu.core.browser.BrowserController
@@ -9,6 +11,8 @@ import com.bx.xiutanmu.core.download.DownloadRequest
 import com.bx.xiutanmu.core.download.DownloadStatus
 import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
+import com.bx.xiutanmu.core.settings.SearchEngine
+import com.bx.xiutanmu.core.settings.ThemeMode
 import com.bx.xiutanmu.core.sniffer.MediaKind
 import com.bx.xiutanmu.core.sniffer.TitleCleaner
 import kotlinx.coroutines.Dispatchers
@@ -23,12 +27,12 @@ import java.net.URI
 import kotlin.coroutines.resume
 
 /**
- * 受控本地工具执行器（5 个白名单函数），供 BYOK AI 助手通过 Function Calling 调用。
+ * 全套 17 个受控「软件管家」本地工具执行器，供 BYOK AI 助手通过 Function Calling 调用。
  *
- * 安全红线：
- * - 绝不返回 Cookie 明文、API Key、NAS Token 或本机绝对路径；
- * - 绝不提供删除相册原文件能力；
- * - 所有诊断信息均经过脱敏处理。
+ * 硬红线：
+ * - 绝不暴露 Cookie 明文、API Key、Keystore、NAS Token 或私密磁盘路径；
+ * - 绝不删除相册/磁盘原文件；
+ * - 设置项与拦截规则严格走白名单，本地可随时撤回。
  */
 class SiftkeepToolExecutor(
     private val context: Context,
@@ -36,7 +40,7 @@ class SiftkeepToolExecutor(
     private val controller: BrowserController,
     private val onSwitchToBrowse: () -> Unit,
 ) {
-    /** 执行单个工具调用，返回脱敏 JSON 字符串 */
+    /** 执行单个受控工具调用，返回脱敏 JSON 字符串 */
     suspend fun execute(name: String, argumentsJson: String): String {
         val args = runCatching { JSONObject(argumentsJson.ifBlank { "{}" }) }.getOrDefault(JSONObject())
         return when (name) {
@@ -44,6 +48,9 @@ class SiftkeepToolExecutor(
                 url = args.optString("url").trim(),
                 desktopUa = if (args.has("desktop_ua")) args.optBoolean("desktop_ua") else null,
                 switchToBrowser = args.optBoolean("switch_to_browser", false),
+            )
+            "reload_current_page" -> reloadCurrentPage(
+                desktopUa = if (args.has("desktop_ua")) args.optBoolean("desktop_ua") else null,
             )
             "extract_page_links" -> extractPageLinks(
                 limit = args.optInt("limit", 15).coerceIn(1, 30),
@@ -54,15 +61,50 @@ class SiftkeepToolExecutor(
                 title = args.optString("title").trim().ifBlank { null },
                 audioOnly = args.optBoolean("audio_only", false),
             )
+            "batch_download" -> batchDownload(
+                urlsArr = args.optJSONArray("urls"),
+                audioOnly = args.optBoolean("audio_only", false),
+            )
+            "get_download_queue" -> getDownloadQueue()
+            "control_download" -> controlDownload(
+                taskId = args.optLong("task_id", -1L),
+                action = args.optString("action").trim().lowercase(),
+            )
             "search_library" -> searchLibrary(
-                keyword = args.optString("keyword").trim().ifBlank { null },
-                type = args.optString("type").trim().ifBlank { null },
+                query = args.optString("query").ifBlank { args.optString("keyword") }.trim().ifBlank { null },
+                mediaType = args.optString("media_type").ifBlank { args.optString("type") }.trim().ifBlank { null },
+                tag = args.optString("tag").trim().ifBlank { null },
+                favorite = if (args.has("favorite")) args.optBoolean("favorite") else null,
                 limit = args.optInt("limit", 15).coerceIn(1, 30),
             )
+            "update_library_meta" -> updateLibraryMeta(args)
+            "play_library_item" -> playLibraryItem(
+                itemId = args.optLong("item_id", -1L),
+                query = args.optString("query").trim().ifBlank { null },
+            )
+            "play_queue" -> playQueue(args.optJSONArray("item_ids"))
+            "control_playback" -> controlPlayback(
+                action = args.optString("action").trim().lowercase(),
+                speed = if (args.has("speed")) args.optDouble("speed", 1.0).toFloat() else null,
+            )
+            "set_sleep_timer" -> setSleepTimer(
+                mode = args.optString("mode").trim().lowercase(),
+                minutes = args.optInt("minutes", 30),
+            )
+            "update_app_setting" -> updateAppSetting(
+                key = args.optString("key").trim().lowercase(),
+                value = args.optString("value").trim(),
+            )
+            "manage_shield_rule" -> manageShieldRule(
+                action = args.optString("action").trim().lowercase(),
+                domain = args.optString("domain").trim(),
+            )
             "get_diagnostics" -> getDiagnostics()
-            else -> JSONObject().put("error", "不支持的工具：$name").toString()
+            else -> JSONObject().put("ok", false).put("error", "不支持的工具：$name").toString()
         }
     }
+
+    // ---------- 1. 浏览器与提取 ----------
 
     private suspend fun openUrl(url: String, desktopUa: Boolean?, switchToBrowser: Boolean): String {
         val clean = AuthorFeedFetcher.cleanSharedUrl(url)
@@ -87,19 +129,32 @@ class SiftkeepToolExecutor(
             .toString()
     }
 
-    /**
-     * 读取当前 WebView 页面的可见视频链接（复用通道 B DOM 提取逻辑）。
-     * 若页面仍在加载，短暂等待至 DOM 就绪（最多 8 秒），严禁暴露 Cookie 或本地路径。
-     */
+    private suspend fun reloadCurrentPage(desktopUa: Boolean?): String {
+        val url = controller.state.value.url
+        if (url.isBlank()) {
+            return JSONObject().put("ok", false).put("error", "当前浏览器尚未打开网页").toString()
+        }
+        withContext(Dispatchers.Main) {
+            if (desktopUa != null) {
+                val host = runCatching { URI(url).host.orEmpty() }.getOrDefault("")
+                if (host.isNotEmpty()) controller.setDesktopUaForHost(host, desktopUa)
+            }
+            controller.reload()
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("url", sanitizeUrlForAi(url))
+            .put("desktop_ua", controller.isDesktopUaActive())
+            .toString()
+    }
+
     private suspend fun extractPageLinks(limit: Int): String {
         val deadline = System.currentTimeMillis() + 8_000L
-        // 1. 等待主框架加载进度达到 100%（最多 5.5 秒）
         while (System.currentTimeMillis() < deadline - 2_500L) {
             val st = controller.state.value
             if (st.active && st.progress >= 100 && st.url.startsWith("http")) break
             delay(250L)
         }
-        // 2. 给 SPA 页面（如 search.bilibili.com / douyin）短暂渲染时间并重试提取
         var works = emptyList<com.bx.xiutanmu.core.resolver.AuthorWorkItem>()
         while (System.currentTimeMillis() < deadline) {
             works = withContext(Dispatchers.Main) {
@@ -139,8 +194,23 @@ class SiftkeepToolExecutor(
         if (AuthorFeedFetcher.isDouyinUserPage(normalized)) {
             return@withContext JSONObject()
                 .put("ok", false)
-                .put("hint", "抖音主页需用通道 B 提取，建议调用 open_url 打开桌面版后在浏览器点击「提取当前页作品」。")
+                .put("hint", "抖音主页需用通道 B 提取，建议调用 open_url 打开桌面版后再调用 extract_page_links。")
                 .put("normalized_url", sanitizeUrlForAi(normalized))
+                .toString()
+        }
+        // 单条视频优先走 resolveDirectMedia，顺带提取公开字幕轨
+        val single = YtDlpBridge.resolveDirectMedia(context, normalized, audioOnly = false)
+        if (single.isSuccess) {
+            val m = single.getOrThrow()
+            val subText = m.subtitleTrackUrl?.let { SubtitleSummaryHelper.fetchAndFormatSubtitles(container.http, it) }
+            return@withContext JSONObject()
+                .put("ok", true)
+                .put("single", true)
+                .put("title", m.title)
+                .put("mime_type", m.mimeType)
+                .put("subtitle_langs", JSONArray(m.subtitleLangs))
+                .put("has_subtitles", !subText.isNullOrBlank())
+                .apply { if (!subText.isNullOrBlank()) put("subtitles_excerpt", subText.take(2600)) }
                 .toString()
         }
         val playlist = YtDlpBridge.fetchPlaylistMetadata(context, normalized, 1, 10)
@@ -163,27 +233,15 @@ class SiftkeepToolExecutor(
                     .toString()
             },
             onFailure = { err ->
-                // 列表失败时尝试单条解析
-                val single = YtDlpBridge.resolveDirectMedia(context, normalized, audioOnly = false)
-                single.fold(
-                    onSuccess = { m ->
-                        JSONObject()
-                            .put("ok", true)
-                            .put("single", true)
-                            .put("title", m.title)
-                            .put("mime_type", m.mimeType)
-                            .toString()
-                    },
-                    onFailure = {
-                        JSONObject()
-                            .put("ok", false)
-                            .put("error", err.message?.take(200) ?: err.javaClass.simpleName)
-                            .toString()
-                    },
-                )
+                JSONObject()
+                    .put("ok", false)
+                    .put("error", err.message?.take(200) ?: err.javaClass.simpleName)
+                    .toString()
             },
         )
     }
+
+    // ---------- 2. 下载与队列 ----------
 
     private suspend fun downloadUrl(rawUrl: String, title: String?, audioOnly: Boolean): String =
         withContext(Dispatchers.IO) {
@@ -217,42 +275,268 @@ class SiftkeepToolExecutor(
                 .toString()
         }
 
-    private suspend fun searchLibrary(keyword: String?, type: String?, limit: Int): String =
+    private suspend fun batchDownload(urlsArr: JSONArray?, audioOnly: Boolean): String =
         withContext(Dispatchers.IO) {
-            val all = container.downloads.records.first()
-            val completed = all.filter { it.status == DownloadStatus.DONE }
-            val filtered = completed.filter { item ->
-                val matchType = when (type?.lowercase()) {
-                    "audio", "音频" -> item.mimeType.startsWith("audio/") || item.fileName.endsWith(".m4a", true) || item.fileName.endsWith(".mp3", true)
-                    "video", "视频" -> item.mimeType.startsWith("video/") || item.fileName.endsWith(".mp4", true) || item.fileName.endsWith(".ts", true)
-                    else -> true
-                }
-                val matchKw = keyword.isNullOrBlank() ||
-                    item.fileName.contains(keyword, ignoreCase = true) ||
-                    item.tag.contains(keyword, ignoreCase = true)
-                matchType && matchKw
-            }.take(limit)
-
-            val arr = JSONArray()
-            filtered.forEach { item ->
-                // 严禁返回本地绝对路径（contentUri / url 敏感参数）
-                arr.put(
-                    JSONObject()
-                        .put("file_name", item.fileName)
-                        .put("mime_type", item.mimeType)
-                        .put("size_bytes", item.totalBytes.takeIf { it > 0 } ?: item.downloadedBytes)
-                        .put("duration_ms", item.durationMs)
-                        .put("favorite", item.isFavorite)
-                        .put("tag", item.tag),
-                )
+            if (urlsArr == null || urlsArr.length() == 0) {
+                return@withContext JSONObject().put("ok", false).put("error", "urls 列表为空").toString()
+            }
+            val limit = urlsArr.length().coerceAtMost(10)
+            var okCount = 0
+            for (i in 0 until limit) {
+                val u = urlsArr.optString(i).trim()
+                if (u.isEmpty()) continue
+                if (i > 0) delay(800L)
+                val res = runCatching { JSONObject(downloadUrl(u, null, audioOnly)).optBoolean("ok") }.getOrDefault(false)
+                if (res) okCount++
             }
             JSONObject()
-                .put("filter_type", type ?: "all")
-                .put("matched", filtered.size)
-                .put("total_items_in_library", completed.size)
-                .put("items", arr)
+                .put("ok", okCount > 0)
+                .put("enqueued", okCount)
+                .put("requested", limit)
                 .toString()
         }
+
+    private suspend fun getDownloadQueue(): String = withContext(Dispatchers.IO) {
+        val all = container.downloads.records.first()
+        val active = all.filter { it.status != DownloadStatus.DONE }.take(20)
+        val arr = JSONArray()
+        active.forEach { t ->
+            arr.put(
+                JSONObject()
+                    .put("task_id", t.id)
+                    .put("file_name", t.fileName)
+                    .put("status", t.status)
+                    .put("downloaded_bytes", t.downloadedBytes)
+                    .put("total_bytes", t.totalBytes),
+            )
+        }
+        JSONObject()
+            .put("ok", true)
+            .put("count", arr.length())
+            .put("tasks", arr)
+            .toString()
+    }
+
+    private fun controlDownload(taskId: Long, action: String): String {
+        if (taskId <= 0L) return JSONObject().put("ok", false).put("error", "无效的 task_id").toString()
+        when (action) {
+            "pause" -> container.downloads.pause(taskId)
+            "resume", "retry" -> container.downloads.resume(taskId)
+            else -> return JSONObject().put("ok", false).put("error", "不支持的动作：$action").toString()
+        }
+        return JSONObject().put("ok", true).put("task_id", taskId).put("action", action).toString()
+    }
+
+    // ---------- 3. 库整理与智能播放 ----------
+
+    private suspend fun searchLibrary(
+        query: String?,
+        mediaType: String?,
+        tag: String?,
+        favorite: Boolean?,
+        limit: Int,
+    ): String = withContext(Dispatchers.IO) {
+        val all = container.downloads.records.first()
+        val completed = all.filter { it.status == DownloadStatus.DONE }
+        val filtered = completed.filter { item ->
+            val matchType = when (mediaType?.lowercase()) {
+                "audio", "音频" -> item.mimeType.startsWith("audio/") || item.fileName.endsWith(".m4a", true) || item.fileName.endsWith(".mp3", true)
+                "video", "视频" -> item.mimeType.startsWith("video/") || item.fileName.endsWith(".mp4", true) || item.fileName.endsWith(".ts", true)
+                else -> true
+            }
+            val matchTag = tag.isNullOrBlank() || item.tag.contains(tag, ignoreCase = true)
+            val matchFav = favorite == null || item.isFavorite == favorite
+            val matchKw = query.isNullOrBlank() ||
+                item.fileName.contains(query, ignoreCase = true) ||
+                item.tag.contains(query, ignoreCase = true)
+            matchType && matchTag && matchFav && matchKw
+        }.take(limit)
+
+        val arr = JSONArray()
+        filtered.forEach { item ->
+            arr.put(
+                JSONObject()
+                    .put("item_id", item.id)
+                    .put("file_name", item.fileName)
+                    .put("mime_type", item.mimeType)
+                    .put("size_bytes", item.totalBytes.takeIf { it > 0 } ?: item.downloadedBytes)
+                    .put("duration_ms", item.durationMs)
+                    .put("favorite", item.isFavorite)
+                    .put("tag", item.tag),
+            )
+        }
+        JSONObject()
+            .put("ok", true)
+            .put("filter_type", mediaType ?: "all")
+            .put("matched", filtered.size)
+            .put("total_items_in_library", completed.size)
+            .put("items", arr)
+            .toString()
+    }
+
+    private suspend fun updateLibraryMeta(args: JSONObject): String = withContext(Dispatchers.IO) {
+        val itemId = args.optLong("item_id", -1L)
+        if (itemId <= 0L) return@withContext JSONObject().put("ok", false).put("error", "无效的 item_id").toString()
+        val existing = container.downloads.records.first().firstOrNull { it.id == itemId }
+            ?: return@withContext JSONObject().put("ok", false).put("error", "库中未找到该条目").toString()
+
+        if (args.has("favorite")) {
+            container.downloads.toggleFavorite(itemId, args.optBoolean("favorite"))
+        }
+        val displayTitle = args.optString("display_title").trim()
+        if (displayTitle.isNotEmpty()) {
+            container.downloads.updateDisplayTitle(itemId, displayTitle)
+        }
+        val currentTags = existing.tag.split(',', ' ').map { it.trim() }.filter { it.isNotEmpty() }.toMutableSet()
+        args.optJSONArray("add_tags")?.let { arr ->
+            for (i in 0 until arr.length()) arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let { currentTags.add(it) }
+        }
+        args.optJSONArray("remove_tags")?.let { arr ->
+            for (i in 0 until arr.length()) currentTags.remove(arr.optString(i).trim())
+        }
+        if (args.has("add_tags") || args.has("remove_tags")) {
+            container.downloads.setTag(listOf(itemId), currentTags.joinToString(","))
+        }
+        JSONObject().put("ok", true).put("item_id", itemId).toString()
+    }
+
+    private suspend fun playLibraryItem(itemId: Long, query: String?): String = withContext(Dispatchers.IO) {
+        val done = container.downloads.records.first().filter { it.status == DownloadStatus.DONE }
+        val target = when {
+            itemId > 0L -> done.firstOrNull { it.id == itemId }
+            !query.isNullOrBlank() -> done.firstOrNull { it.fileName.contains(query, true) || it.tag.contains(query, true) }
+            else -> done.firstOrNull()
+        } ?: return@withContext JSONObject().put("ok", false).put("error", "未找到可播放条目").toString()
+        val speed = container.settings.defaultPlaybackSpeed.first()
+        withContext(Dispatchers.Main) {
+            container.player.open(target, speed)
+        }
+        JSONObject().put("ok", true).put("playing", target.fileName).toString()
+    }
+
+    private suspend fun playQueue(idsArr: JSONArray?): String = withContext(Dispatchers.IO) {
+        if (idsArr == null || idsArr.length() == 0) {
+            return@withContext JSONObject().put("ok", false).put("error", "item_ids 为空").toString()
+        }
+        val doneMap = container.downloads.records.first()
+            .filter { it.status == DownloadStatus.DONE }
+            .associateBy { it.id }
+        val items = mutableListOf<com.bx.xiutanmu.core.database.DownloadEntity>()
+        for (i in 0 until idsArr.length()) {
+            val id = idsArr.optString(i).toLongOrNull() ?: idsArr.optLong(i, -1L)
+            doneMap[id]?.let { items += it }
+        }
+        if (items.isEmpty()) return@withContext JSONObject().put("ok", false).put("error", "未匹配到库中条目").toString()
+        val speed = container.settings.defaultPlaybackSpeed.first()
+        withContext(Dispatchers.Main) {
+            container.player.openQueue(items, speed)
+        }
+        JSONObject().put("ok", true).put("count", items.size).put("first", items[0].fileName).toString()
+    }
+
+    private suspend fun controlPlayback(action: String, speed: Float?): String {
+        withContext(Dispatchers.Main) {
+            when (action) {
+                "play" -> container.player.play()
+                "pause" -> container.player.pause()
+                "next" -> container.player.next()
+                "prev" -> container.player.prev()
+                "set_speed" -> speed?.let { container.player.setSpeed(it.coerceIn(0.5f, 2.0f)) }
+            }
+        }
+        return JSONObject().put("ok", true).put("action", action).toString()
+    }
+
+    private suspend fun setSleepTimer(mode: String, minutes: Int): String {
+        withContext(Dispatchers.Main) {
+            when (mode) {
+                "off" -> container.player.setSleepTimer(0)
+                "after_current" -> container.player.setSleepAfterCurrent()
+                "minutes" -> container.player.setSleepTimer(minutes.coerceIn(1, 600))
+            }
+        }
+        return JSONObject().put("ok", true).put("mode", mode).put("minutes", minutes).toString()
+    }
+
+    // ---------- 4. 设置与规则管家（严格白名单） ----------
+
+    private suspend fun updateAppSetting(key: String, value: String): String {
+        val v = value.lowercase()
+        val ok = when (key) {
+            "theme" -> {
+                val mode = when (v) {
+                    "system", "跟随系统" -> ThemeMode.SYSTEM
+                    "chalk", "paper", "素白" -> ThemeMode.PAPER
+                    "obsidian", "darkroom", "dark", "曜黑" -> ThemeMode.DARKROOM
+                    else -> null
+                } ?: return JSONObject().put("ok", false).put("error", "无效主题值：$value").toString()
+                container.settings.setThemeMode(mode)
+                true
+            }
+            "language" -> {
+                val tag = when (v) {
+                    "system", "跟随系统" -> ""
+                    "zh", "zh-cn", "中文" -> "zh-CN"
+                    "en", "english", "英语", "英文" -> "en"
+                    else -> return JSONObject().put("ok", false).put("error", "无效语言值：$value").toString()
+                }
+                withContext(Dispatchers.Main) {
+                    val locales = if (tag.isEmpty()) LocaleListCompat.getEmptyLocaleList()
+                    else LocaleListCompat.forLanguageTags(tag)
+                    AppCompatDelegate.setApplicationLocales(locales)
+                }
+                true
+            }
+            "search_engine" -> {
+                val se = when (v) {
+                    "bing" -> SearchEngine.BING
+                    "ddg", "duckduckgo" -> SearchEngine.DUCKDUCKGO
+                    "baidu", "百度" -> SearchEngine.BAIDU
+                    "google" -> SearchEngine.GOOGLE
+                    else -> return JSONObject().put("ok", false).put("error", "无效搜索引擎：$value").toString()
+                }
+                container.settings.setSearchEngine(se)
+                true
+            }
+            "default_desktop_ua" -> {
+                container.settings.setDesktopUa(v == "true" || v == "1" || v == "on")
+                true
+            }
+            "wifi_only_download" -> {
+                container.settings.setWifiOnlyDownload(v == "true" || v == "1" || v == "on")
+                true
+            }
+            "shield_mute" -> {
+                container.settings.setSilentInterceptNotice(v == "true" || v == "1" || v == "on")
+                true
+            }
+            "clipboard_preview" -> {
+                container.clipboardSettings.setAutoPreview(v == "true" || v == "1" || v == "on")
+                true
+            }
+            else -> return JSONObject().put("ok", false).put("error", "不在白名单内的设置项：$key").toString()
+        }
+        return JSONObject().put("ok", ok).put("key", key).put("value", value).toString()
+    }
+
+    private suspend fun manageShieldRule(action: String, domain: String): String {
+        val host = domain.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore('/')
+        if (host.isBlank() || !host.contains('.')) {
+            return JSONObject().put("ok", false).put("error", "无效域名：$domain").toString()
+        }
+        when (action) {
+            "add_block" -> container.adBlocker.addUserBlockHost(host)
+            "add_allow" -> container.adBlocker.addAllowedHost(host)
+            "remove_custom" -> {
+                container.adBlocker.removeUserBlockHost(host)
+                container.adBlocker.removeAllowedHost(host)
+            }
+            else -> return JSONObject().put("ok", false).put("error", "不支持的动作：$action").toString()
+        }
+        return JSONObject().put("ok", true).put("action", action).put("domain", host).toString()
+    }
+
+    // ---------- 5. 诊断 ----------
 
     private fun getDiagnostics(): String {
         val st = controller.state.value
@@ -283,12 +567,13 @@ class SiftkeepToolExecutor(
     }
 
     companion object {
-        /** 规范化版本号，避免 `0.6.1-full-full` 重复拼接后缀 */
+        /** 规范化版本号，避免 `0.6.2-full-full` 重复拼接后缀 */
         fun formatAppVersion(versionName: String, isFull: Boolean): String {
             val clean = versionName.trim()
             if (clean.endsWith("-full") || clean.endsWith("-lite")) return clean
             return if (isFull) "$clean-full" else "$clean-lite"
         }
+
         /** 脱敏 URL：去除 query 中的敏感参数（token/key/cookie/auth/sig 等） */
         fun sanitizeUrlForAi(url: String): String {
             if (url.isBlank()) return ""
@@ -333,68 +618,164 @@ class SiftkeepToolExecutor(
                 .toString()
         }
 
-        /** OpenAI Function Calling 工具定义列表 */
+        /** OpenAI Function Calling 全部 17 个受控工具定义 */
         fun toolDefinitionsJson(): JSONArray = JSONArray().apply {
             put(
                 toolDef(
-                    name = "open_url",
-                    description = "在内置浏览器加载指定网页链接（例如搜索页或作者主页），可选择是否启用桌面版 UA",
-                    properties = JSONObject()
-                        .put("url", JSONObject().put("type", "string").put("description", "要打开的 http/https 链接"))
-                        .put("desktop_ua", JSONObject().put("type", "boolean").put("description", "可选，是否使用桌面版 UA"))
-                        .put("switch_to_browser", JSONObject().put("type", "boolean").put("description", "可选，是否立即切换到浏览页（连续提取下载时建议 false）")),
-                    required = listOf("url"),
+                    "open_url",
+                    "在内置浏览器加载指定网页链接（如搜索页、作者主页），可选择是否启用桌面版 UA",
+                    JSONObject()
+                        .put("url", prop("string", "http/https 链接"))
+                        .put("desktop_ua", prop("boolean", "可选，是否启用桌面版 UA"))
+                        .put("switch_to_browser", prop("boolean", "可选，是否立即切换至浏览页，连续提取下载时建议 false")),
+                    listOf("url"),
                 ),
             )
             put(
                 toolDef(
-                    name = "extract_page_links",
-                    description = "等待当前内置浏览器页面 DOM 就绪并提取可见视频标题与真实 URL 列表（支持 B站搜索页/空间页、抖音主页等）",
-                    properties = JSONObject()
-                        .put("limit", JSONObject().put("type", "integer").put("description", "返回条数上限，默认 15")),
-                    required = emptyList(),
+                    "reload_current_page",
+                    "刷新当前浏览器页面，可选切换当前站点桌面版 UA",
+                    JSONObject().put("desktop_ua", prop("boolean", "可选，切换当前站点桌面版 UA")),
+                    emptyList(),
                 ),
             )
             put(
                 toolDef(
-                    name = "parse_url",
-                    description = "解析给定链接（视频/合集/作者主页），返回脱敏元数据或真实错误信息",
-                    properties = JSONObject()
-                        .put("url", JSONObject().put("type", "string").put("description", "待解析的网页或短链")),
-                    required = listOf("url"),
+                    "extract_page_links",
+                    "等待当前内置浏览器 DOM 就绪（最多 8s）并提取可见视频标题与真实 URL 列表（支持 B站搜索/空间、抖音主页等）",
+                    JSONObject().put("limit", prop("integer", "返回条数上限，默认 15")),
+                    emptyList(),
                 ),
             )
             put(
                 toolDef(
-                    name = "download_url",
-                    description = "将指定视频或音频链接加入下载队列（遵循应用内 Wi-Fi 与并发设置）",
-                    properties = JSONObject()
-                        .put("url", JSONObject().put("type", "string").put("description", "媒体或视频页链接"))
-                        .put("title", JSONObject().put("type", "string").put("description", "可选文件名标题"))
-                        .put("audio_only", JSONObject().put("type", "boolean").put("description", "是否仅下载纯音频 m4a")),
-                    required = listOf("url"),
+                    "parse_url",
+                    "解析公开视频或列表元数据，同时返回可用的公开字幕轨与节选文本（严禁碰 DRM/VIP）",
+                    JSONObject().put("url", prop("string", "待解析链接")),
+                    listOf("url"),
                 ),
             )
             put(
                 toolDef(
-                    name = "search_library",
-                    description = "查询本地「库」中已保存的视频或音频元数据列表（不含敏感路径）",
-                    properties = JSONObject()
-                        .put("keyword", JSONObject().put("type", "string").put("description", "可选标题或标签关键字"))
-                        .put("type", JSONObject().put("type", "string").put("description", "可选类型：audio 或 video"))
-                        .put("limit", JSONObject().put("type", "integer").put("description", "返回条数上限，默认 15")),
-                    required = emptyList(),
+                    "download_url",
+                    "将单条公开视频或音频链接加入下载队列",
+                    JSONObject()
+                        .put("url", prop("string", "视频或媒体链接"))
+                        .put("title", prop("string", "可选文件名标题"))
+                        .put("audio_only", prop("boolean", "是否仅下载纯音频 m4a")),
+                    listOf("url"),
                 ),
             )
             put(
                 toolDef(
-                    name = "get_diagnostics",
-                    description = "获取当前页面与应用的脱敏诊断信息（版本、当前 URL、UA 模式、盾牌拦截域名、嗅探条目与最近跳转日志）",
-                    properties = JSONObject(),
-                    required = emptyList(),
+                    "batch_download",
+                    "批量限速加入下载队列（单次最多 10 条）",
+                    JSONObject()
+                        .put("urls", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))
+                        .put("audio_only", prop("boolean", "是否仅下载纯音频")),
+                    listOf("urls"),
                 ),
             )
+            put(toolDef("get_download_queue", "查看当前进行中/排队/暂停/失败的下载任务列表", JSONObject(), emptyList()))
+            put(
+                toolDef(
+                    "control_download",
+                    "暂停、恢复或重试指定下载任务",
+                    JSONObject()
+                        .put("task_id", prop("integer", "下载任务 ID"))
+                        .put("action", prop("string", "pause | resume | retry")),
+                    listOf("task_id", "action"),
+                ),
+            )
+            put(
+                toolDef(
+                    "search_library",
+                    "查询本地「库」中已保存的视频或音频（返回 matched 命中数与 total_items_in_library 总数）",
+                    JSONObject()
+                        .put("query", prop("string", "可选标题或标签关键词"))
+                        .put("media_type", prop("string", "可选：audio 或 video"))
+                        .put("tag", prop("string", "可选分类标签"))
+                        .put("favorite", prop("boolean", "可选是否仅查收藏"))
+                        .put("limit", prop("integer", "返回上限，默认 15")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "update_library_meta",
+                    "更新库中条目的标签、收藏状态或显示标题（仅改索引元数据，绝不动磁盘原文件）",
+                    JSONObject()
+                        .put("item_id", prop("integer", "库条目 item_id"))
+                        .put("add_tags", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))
+                        .put("remove_tags", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))
+                        .put("favorite", prop("boolean", "是否收藏"))
+                        .put("display_title", prop("string", "新的索引显示标题")),
+                    listOf("item_id"),
+                ),
+            )
+            put(
+                toolDef(
+                    "play_library_item",
+                    "在内置播放器打开库中的单条媒体",
+                    JSONObject()
+                        .put("item_id", prop("integer", "可选 item_id"))
+                        .put("query", prop("string", "可选标题关键词")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "play_queue",
+                    "按顺序连播多条库内媒体（如晚间助眠音频连播）",
+                    JSONObject().put("item_ids", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))),
+                    listOf("item_ids"),
+                ),
+            )
+            put(
+                toolDef(
+                    "control_playback",
+                    "控制内置播放器播放、暂停、下一首、上一首或调整倍速",
+                    JSONObject()
+                        .put("action", prop("string", "play | pause | next | prev | set_speed"))
+                        .put("speed", prop("number", "倍速 0.5–2.0")),
+                    listOf("action"),
+                ),
+            )
+            put(
+                toolDef(
+                    "set_sleep_timer",
+                    "设置播放器睡眠定时关闭",
+                    JSONObject()
+                        .put("mode", prop("string", "off | after_current | minutes"))
+                        .put("minutes", prop("integer", "定时分钟数")),
+                    listOf("mode"),
+                ),
+            )
+            put(
+                toolDef(
+                    "update_app_setting",
+                    "修改受控白名单内的应用设置（theme/language/search_engine/default_desktop_ua/wifi_only_download/shield_mute/clipboard_preview）",
+                    JSONObject()
+                        .put("key", prop("string", "白名单设置键"))
+                        .put("value", prop("string", "目标值，如 obsidian / en / true")),
+                    listOf("key", "value"),
+                ),
+            )
+            put(
+                toolDef(
+                    "manage_shield_rule",
+                    "管理本地自定义黑白域名名单（不改内置 15000 条规则）",
+                    JSONObject()
+                        .put("action", prop("string", "add_block | add_allow | remove_custom"))
+                        .put("domain", prop("string", "目标域名")),
+                    listOf("action", "domain"),
+                ),
+            )
+            put(toolDef("get_diagnostics", "获取脱敏应用与页面诊断信息", JSONObject(), emptyList()))
         }
+
+        private fun prop(type: String, desc: String): JSONObject =
+            JSONObject().put("type", type).put("description", desc)
 
         private fun toolDef(
             name: String,

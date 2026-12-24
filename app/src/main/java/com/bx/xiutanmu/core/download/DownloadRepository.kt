@@ -166,6 +166,13 @@ class DownloadRepository(
         }
     }
 
+    /** 仅更新库索引的显示标题（绝不改磁盘原文件） */
+    fun updateDisplayTitle(id: Long, title: String) {
+        val clean = title.trim()
+        if (clean.isEmpty()) return
+        scope.launch(Dispatchers.IO) { dao.updateDisplayTitle(id, clean) }
+    }
+
     /** 取消任务并删除临时文件 */
     fun cancel(id: Long) {
         pauseFlags.remove(id)

@@ -79,14 +79,27 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val pending by container.pendingLink.collectAsStateWithLifecycle()
     val playerState by container.player.state.collectAsStateWithLifecycle()
     val defaultSpeed by container.settings.defaultPlaybackSpeed.collectAsStateWithLifecycle(initialValue = 1.0f)
+    val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val aiAutoOrganize by container.settings.aiAutoOrganize.collectAsStateWithLifecycle(initialValue = false)
 
     val processBadge = sniffed.size + activeDownloads
 
-    // 监听下载完成：顶部弹出轻提示「已存入库 · 打开」并触发轻微成功触感
-    LaunchedEffect(Unit) {
+    // 监听下载完成：顶部弹出轻提示「已存入库 · 打开」+ 轻触感 + 可选入库自动洗标题/打标签（仅改索引）
+    LaunchedEffect(aiEnabled, aiAutoOrganize) {
         container.downloads.completedEvents.collect { rec ->
             SiftkeepHaptics.success(view)
             completedToast = rec
+            if (aiEnabled && aiAutoOrganize && rec.id > 0L) {
+                val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+                val (cleanTitle, suggestedTag) = com.bx.xiutanmu.core.ai.SubtitleSummaryHelper
+                    .cleanIndexTitleAndSuggestTag(rec.fileName, isAudio)
+                if (cleanTitle != rec.fileName) {
+                    container.downloads.updateDisplayTitle(rec.id, cleanTitle)
+                }
+                if (rec.tag.isBlank() && suggestedTag.isNotEmpty()) {
+                    container.downloads.setTag(listOf(rec.id), suggestedTag)
+                }
+            }
         }
     }
     LaunchedEffect(completedToast) {

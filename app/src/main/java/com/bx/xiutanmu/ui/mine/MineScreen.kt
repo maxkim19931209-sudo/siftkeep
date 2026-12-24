@@ -150,6 +150,7 @@ fun MineScreen(
     val namingRule by container.settings.namingRule.collectAsStateWithLifecycle(initialValue = "{title}")
     val customStorageLabel by container.settings.customStorageLabel.collectAsStateWithLifecycle(initialValue = "")
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val aiAutoOrganize by container.settings.aiAutoOrganize.collectAsStateWithLifecycle(initialValue = false)
     val aiBaseUrl by container.settings.aiBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.openai.com/v1")
     val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
     val clipAutoPreview by container.clipboardSettings.autoPreview.collectAsStateWithLifecycle(initialValue = false)
@@ -685,6 +686,13 @@ fun MineScreen(
                             container.appScope.launch { container.settings.setAiEnabled(v) }
                         }
                         if (aiEnabled) {
+                            SettingSwitch(
+                                stringResource(R.string.setting_ai_auto_organize_title),
+                                stringResource(R.string.setting_ai_auto_organize_desc),
+                                aiAutoOrganize,
+                            ) { v ->
+                                container.appScope.launch { container.settings.setAiAutoOrganize(v) }
+                            }
                             XiuTextField(aiUrlInput, { aiUrlInput = it }, stringResource(R.string.setting_ai_url_hint))
                             OutlinedTextField(
                                 value = aiKeyInput,

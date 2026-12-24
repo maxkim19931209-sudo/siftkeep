@@ -57,9 +57,19 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
+import com.bx.xiutanmu.core.ai.SubtitleSummaryHelper
+import com.bx.xiutanmu.core.ai.SubtitleSummaryResult
 import com.bx.xiutanmu.core.audio.NativePlayerController
 import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.core.download.ExternalShare
+import com.bx.xiutanmu.core.resolver.YtDlpBridge
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.SheetAction
@@ -91,8 +101,51 @@ fun PlayerOverlay(
     val context = LocalContext.current
     val view = LocalView.current
     val isAudio = item.mimeType.startsWith("audio/") || item.kind == "AUDIO"
+    val scope = rememberCoroutineScope()
+    val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val aiBaseUrl by container.settings.aiBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.openai.com/v1")
+    val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
     var showSleepDialog by remember { mutableStateOf(false) }
+    var showSummarySheet by remember { mutableStateOf(false) }
+    var summaryLoading by remember { mutableStateOf(false) }
+    var summaryResult by remember { mutableStateOf<SubtitleSummaryResult?>(null) }
+    var summaryError by remember { mutableStateOf<String?>(null) }
     var coverBitmap by remember(item.id, state.coverUrl) { mutableStateOf<Bitmap?>(null) }
+
+    fun loadSubtitleSummary() {
+        showSummarySheet = true
+        if (summaryResult != null || summaryLoading) return
+        val sourceUrl = item.referer?.takeIf { it.startsWith("http") } ?: item.url.takeIf { it.startsWith("http") }
+        if (sourceUrl == null) {
+            summaryError = "该条目暂无来源链接，无法获取公开字幕"
+            return
+        }
+        if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
+            summaryError = "请先在「设置 → AI 助手」开启并配置 API Key"
+            return
+        }
+        summaryLoading = true
+        summaryError = null
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                val media = YtDlpBridge.resolveDirectMedia(context, sourceUrl, audioOnly = false).getOrNull()
+                val trackUrl = media?.subtitleTrackUrl
+                if (trackUrl.isNullOrBlank()) {
+                    return@withContext Result.failure<SubtitleSummaryResult>(IllegalStateException("当前视频未提供可用公开字幕轨"))
+                }
+                val excerpt = SubtitleSummaryHelper.fetchAndFormatSubtitles(container.http, trackUrl)
+                if (excerpt.isNullOrBlank()) {
+                    return@withContext Result.failure<SubtitleSummaryResult>(IllegalStateException("未能读取到字幕内容"))
+                }
+                container.aiClient.summarizeSubtitles(aiBaseUrl, aiModel, item.fileName, excerpt)
+            }
+            summaryLoading = false
+            res.fold(
+                onSuccess = { summaryResult = it },
+                onFailure = { summaryError = ErrorFormatter.toUserMessage(it) },
+            )
+        }
+    }
 
     LaunchedEffect(item.id, item.contentUri, state.coverUrl) {
         coverBitmap = if (isAudio) {
@@ -136,6 +189,8 @@ fun PlayerOverlay(
                     modifier = Modifier.weight(1f),
                 )
                 if (!isAudio) {
+                    PillButton("摘要") { loadSubtitleSummary() }
+                    Spacer(Modifier.width(4.dp))
                     PillButton("小窗") {
                         val act = context as? Activity
                         val ratio = clampPipRatio(state.videoWidth, state.videoHeight)
@@ -278,6 +333,51 @@ fun PlayerOverlay(
                         else -> "睡眠定时"
                     }
                     PillButton(sleepLabel) { showSleepDialog = true }
+                }
+            }
+        }
+    }
+
+    if (showSummarySheet && !inPip) {
+        val sheetP = com.bx.xiutanmu.ui.theme.Xiu.palette
+        XiuBottomSheet(onDismiss = { showSummarySheet = false }, title = "字幕摘要与章节") {
+            when {
+                summaryLoading -> {
+                    Text("正在提取公开字幕并生成摘要…", color = sheetP.inkSecondary, fontSize = 13.sp)
+                }
+                summaryError != null -> {
+                    Text(summaryError!!, color = sheetP.inkSecondary, fontSize = 13.sp, lineHeight = 19.sp)
+                }
+                summaryResult != null -> {
+                    val sr = summaryResult!!
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        sr.bullets.forEach { b ->
+                            Text("· $b", color = sheetP.ink, fontSize = 13.sp, lineHeight = 20.sp)
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        if (sr.chapters.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            sr.chapters.forEach { ch ->
+                                val stamp = "%02d:%02d".format(ch.timeSec / 60, ch.timeSec % 60)
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            SiftkeepHaptics.tick(view)
+                                            player.seekTo(ch.timeSec * 1000L)
+                                            showSummarySheet = false
+                                        }
+                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(stamp, color = sheetP.inkSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(ch.label, color = sheetP.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

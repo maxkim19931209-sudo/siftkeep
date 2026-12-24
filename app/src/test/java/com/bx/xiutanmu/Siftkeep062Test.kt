@@ -2,14 +2,18 @@ package com.bx.xiutanmu
 
 import com.bx.xiutanmu.core.ai.AiChatMessage
 import com.bx.xiutanmu.core.ai.AiChatStore
+import com.bx.xiutanmu.core.ai.NativeVoiceHelper
 import com.bx.xiutanmu.core.ai.SiftkeepToolExecutor
+import com.bx.xiutanmu.core.ai.SubtitleSummaryHelper
 import com.bx.xiutanmu.ui.mine.summarizeToolJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 0.6.2-full 核心回归单测：AI 对话持久化编解码、extract_page_links 工具注册、折叠摘要彻底去 JSON 化 */
+/** 0.6.2-full 核心回归单测：AI 持久化、17 个软件管家工具、TTS 过滤、字幕解析与自动洗标题 */
 class Siftkeep062Test {
 
     @Test
@@ -28,14 +32,17 @@ class Siftkeep062Test {
     }
 
     @Test
-    fun toolDefinitionsIncludeExtractPageLinks() {
+    fun allSeventeenConciergeToolsRegistered() {
         val defs = SiftkeepToolExecutor.toolDefinitionsJson()
-        val names = (0 until defs.length()).map { defs.getJSONObject(it).getJSONObject("function").getString("name") }
-        assertTrue(names.contains("open_url"))
-        assertTrue(names.contains("extract_page_links"))
-        assertTrue(names.contains("download_url"))
-        assertTrue(names.contains("search_library"))
-        assertTrue(names.contains("get_diagnostics"))
+        val names = (0 until defs.length()).map { defs.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
+        val expected = setOf(
+            "open_url", "reload_current_page", "extract_page_links", "parse_url",
+            "download_url", "batch_download", "get_download_queue", "control_download",
+            "search_library", "update_library_meta", "play_library_item", "play_queue",
+            "control_playback", "set_sleep_timer", "update_app_setting", "manage_shield_rule",
+            "get_diagnostics",
+        )
+        assertEquals(expected, names)
     }
 
     @Test
@@ -45,11 +52,45 @@ class Siftkeep062Test {
         assertFalse(parseSummary.contains("{"))
         assertFalse(parseSummary.contains("YoutubeDLExcept"))
 
-        val diagSummary = summarizeToolJson("get_diagnostics", """{"app_version":"0.6.2-full"}""")
-        assertFalse(diagSummary.contains("{"))
+        val settingSummary = summarizeToolJson("update_app_setting", """{"ok":true,"key":"theme","value":"obsidian"}""")
+        assertFalse(settingSummary.contains("{"))
 
         val extractSummary = summarizeToolJson("extract_page_links", """{"ok":true,"count":8,"items":[]}""")
         assertTrue(extractSummary.contains("8"))
         assertFalse(extractSummary.contains("{"))
+    }
+
+    @Test
+    fun ttsSanitizerSkipsJsonAndStripsMarkdown() {
+        assertNull(NativeVoiceHelper.sanitizeForTts("""{"ok":true}"""))
+        val clean = NativeVoiceHelper.sanitizeForTts("已切换至 **曜黑** 模式 `obsidian`")
+        assertNotNull(clean)
+        assertFalse(clean!!.contains("**"))
+        assertFalse(clean.contains("`"))
+    }
+
+    @Test
+    fun subtitleSummaryAndAutoOrganizeWork() {
+        val vtt = """
+            WEBVTT
+
+            00:00:05.000 --> 00:00:09.000
+            欢迎观看本期教程
+        """.trimIndent()
+        val formatted = SubtitleSummaryHelper.formatRawSubtitleText(vtt)
+        assertTrue(formatted.contains("[00:05] 欢迎观看本期教程"))
+
+        val parsed = SubtitleSummaryHelper.parseSummaryJson(
+            """{"bullets":["要点一","要点二","要点三"],"chapters":[{"time_sec":5,"label":"开场介绍"}]}""",
+        )
+        assertNotNull(parsed)
+        assertEquals(3, parsed!!.bullets.size)
+        assertEquals(5, parsed.chapters[0].timeSec)
+
+        val (cleanTitle, tag) = SubtitleSummaryHelper.cleanIndexTitleAndSuggestTag("置顶 雨声白噪音助眠 @作者 #助眠.m4a", isAudio = true)
+        assertFalse(cleanTitle.contains("置顶"))
+        assertFalse(cleanTitle.contains("@作者"))
+        assertFalse(cleanTitle.contains("#助眠"))
+        assertEquals("助眠", tag)
     }
 }

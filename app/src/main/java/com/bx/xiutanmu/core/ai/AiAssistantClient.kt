@@ -53,7 +53,7 @@ class AiAssistantClient(
 
     /**
      * 执行一轮用户指令，自动携带最近 [MAX_HISTORY_TURNS] 条历史对话作为上下文，
-     * 支持最多 [MAX_TOOL_STEPS] 步 OpenAI `tool_calls` 自动循环。
+     * 支持最多 [MAX_TOOL_STEPS] 步 OpenAI `tool_calls` 自动循环，并回调当前步骤供 UI 展示与停止。
      */
     suspend fun runInstruction(
         baseUrl: String,
@@ -61,6 +61,7 @@ class AiAssistantClient(
         userPrompt: String,
         executor: SiftkeepToolExecutor,
         history: List<AiChatMessage> = emptyList(),
+        onStepProgress: (step: Int, maxSteps: Int, label: String) -> Unit = { _, _, _ -> },
         onToolEvent: (toolName: String, rawResultJson: String) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -68,25 +69,26 @@ class AiAssistantClient(
             val endpoint = normalizeCompletionsUrl(baseUrl)
             val isEn = java.util.Locale.getDefault().language == "en"
             val sysPrompt = if (isEn) {
-                "You are Siftkeep's minimal local assistant. Prefer calling the provided local tools to fulfill requests. " +
-                    "Reply in concise plain English with short bullet lists. NEVER output Markdown tables (|---|---|). " +
-                    "When the user asks to search a site for a topic and download the Nth video (e.g. Bilibili), follow this workflow: " +
-                    "1) call open_url with the search URL (e.g. https://search.bilibili.com/all?keyword=...), " +
-                    "2) call extract_page_links to get real visible video URLs, " +
-                    "3) call download_url on the Nth real video URL and report its title. " +
-                    "Never invent files or counts: for search_library, use `matched` as the filtered count and `total_items_in_library` as total items."
+                "You are Siftkeep's voice & text app concierge. Autonomously chain the provided local tools to fulfill user requests, then report concisely. " +
+                    "Reply in plain English with short bullet lists. NEVER output Markdown tables (|---|---|). " +
+                    "Workflows: " +
+                    "1) Settings/Rules: call update_app_setting (theme/language/search_engine/wifi_only_download/shield_mute/default_desktop_ua/clipboard_preview) or manage_shield_rule. " +
+                    "2) Search & Download: call open_url (e.g. https://search.bilibili.com/all?keyword=...) -> extract_page_links -> download_url on the Nth real video URL. " +
+                    "3) Library & Playback: use search_library (report `matched`, never confuse with `total_items_in_library`), update_library_meta, play_library_item / play_queue, control_playback, set_sleep_timer. " +
+                    "4) Subtitles: call parse_url to read public subtitles and summarize in 3 bullets + timestamped chapters. " +
+                    "5) Broken links: if parse_url fails and a title is known, search Bilibili/YouTube via open_url + extract_page_links to suggest 1-3 public alternatives (never DRM/VIP)."
             } else {
-                "你是 Siftkeep 内置的极简本地助手。请优先调用提供的工具完成用户指令，使用简洁简体中文与短列表作答。" +
+                "你是 Siftkeep 的语音/文字软件管家。请自主串联提供的本地工具完成指令，并用简洁简体中文与短列表简短汇报结果。" +
                     "严禁输出 Markdown 表格（|---|---|）。" +
-                    "当用户要求「去某站搜 XX 并下载第 N 个视频」时，请严格依次执行：" +
-                    "1) 调用 open_url 打开对应搜索页（如 B 站用 https://search.bilibili.com/all?keyword=关键词）；" +
-                    "2) 调用 extract_page_links 读取当前页可见视频列表；" +
-                    "3) 对第 N 个真实视频链接调用 download_url 发起下载并汇报标题。" +
-                    "严禁编造数据：汇报 search_library 结果时，务必以 matched 表示当前筛选命中数，不要把 total_items_in_library（库内全部媒体总数）误说成音频或视频数。"
+                    "核心工作流：" +
+                    "1) 设置与拦截：收到切曜黑/换英语/开仅 Wi-Fi 下载/拦掉域名等指令，调用 update_app_setting 或 manage_shield_rule；" +
+                    "2) 搜索并下载：收到「去某站搜 XX 下载第 N 个」时，依次调用 open_url（如 https://search.bilibili.com/all?keyword=关键词）→ extract_page_links → download_url；" +
+                    "3) 库整理与连播：调用 search_library（务必用 matched 汇报命中数，绝不与 total_items_in_library 混淆）、update_library_meta（仅改索引不动原文件）、play_library_item / play_queue、control_playback、set_sleep_timer；" +
+                    "4) 字幕摘要：调用 parse_url 读取公开字幕并输出 3 行核心摘要 + 带时间戳章节；" +
+                    "5) 失效链接找替代源：若 parse_url 失败且已知标题，自动用 open_url + extract_page_links 在 B 站/YouTube 搜同名公开视频，列出 1–3 个候选供用户确认（严禁碰 DRM/VIP）。"
             }
             val messages = JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", sysPrompt))
-                // 携带最近 N 条 user/assistant 历史对话，支持多轮指代（“下第一个”“刚才那个页”）
                 history
                     .filter { it.role == "user" || it.role == "assistant" }
                     .takeLast(MAX_HISTORY_TURNS)
@@ -97,7 +99,8 @@ class AiAssistantClient(
             }
             val tools = SiftkeepToolExecutor.toolDefinitionsJson()
 
-            repeat(MAX_TOOL_STEPS) {
+            repeat(MAX_TOOL_STEPS) { stepIdx ->
+                onStepProgress(stepIdx + 1, MAX_TOOL_STEPS, if (isEn) "Thinking…" else "思考中…")
                 val reqBody = JSONObject()
                     .put("model", model.ifBlank { "gpt-4o-mini" })
                     .put("messages", messages)
@@ -116,7 +119,6 @@ class AiAssistantClient(
                     return@runCatching text.ifEmpty { "已完成操作。" }
                 }
 
-                // 将 assistant 的 tool_calls 消息回填到上下文
                 messages.put(msg)
 
                 for (i in 0 until toolCalls.length()) {
@@ -125,10 +127,10 @@ class AiAssistantClient(
                     val fn = call.optJSONObject("function") ?: continue
                     val fnName = fn.optString("name")
                     val fnArgs = fn.optString("arguments")
+                    onStepProgress(stepIdx + 1, MAX_TOOL_STEPS, fnName)
                     onToolEvent(fnName, TOOL_RUNNING_MARKER)
                     val resultJson = runCatching { executor.execute(fnName, fnArgs) }
-                        .getOrElse { e -> JSONObject().put("error", e.message ?: e.javaClass.simpleName).toString() }
-                    // 传递完整 JSON 以便 UI 正确解析单行中文/英文摘要，点击后可展开查看
+                        .getOrElse { e -> JSONObject().put("ok", false).put("error", e.message ?: e.javaClass.simpleName).toString() }
                     onToolEvent(fnName, resultJson)
                     messages.put(
                         JSONObject()
@@ -140,6 +142,34 @@ class AiAssistantClient(
                 }
             }
             "已达到单轮工具调用步数上限（$MAX_TOOL_STEPS 步），请查看上方工具执行结果。"
+        }
+    }
+
+    /** 针对公开字幕文本生成「3 行核心摘要 + 带时间戳章节」结构化 JSON */
+    suspend fun summarizeSubtitles(
+        baseUrl: String,
+        model: String,
+        title: String,
+        subtitleExcerpt: String,
+    ): Result<SubtitleSummaryResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val apiKey = keyStore.loadApiKey() ?: throw IllegalStateException("尚未配置 API Key")
+            val endpoint = normalizeCompletionsUrl(baseUrl)
+            val prompt = """
+                根据以下带时间戳的公开字幕，输出严格 JSON（不要加多余文字）：
+                {"bullets":["核心要点1","核心要点2","核心要点3"],"chapters":[{"time_sec":0,"label":"章节标题"}]}
+                视频标题：$title
+                字幕：
+                ${subtitleExcerpt.take(3000)}
+            """.trimIndent()
+            val reqBody = JSONObject()
+                .put("model", model.ifBlank { "gpt-4o-mini" })
+                .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+                .put("max_tokens", 500)
+            val resp = postJson(endpoint, apiKey, reqBody)
+            val text = resp.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+            SubtitleSummaryHelper.parseSummaryJson(text)
+                ?: throw IllegalStateException("未能解析出摘要章节")
         }
     }
 

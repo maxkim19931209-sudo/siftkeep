@@ -137,6 +137,13 @@ fun LibraryScreen(
     val view = LocalView.current
     val uiScope = rememberCoroutineScope()
     val storageGate = rememberStorageGate()
+    val importLocalLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        uiScope.launch {
+            val list = container.downloads.importLocalMedia(uris, fromSystemShare = false)
+            context.toast(if (list.isNotEmpty()) "已导入 ${list.size} 个本地媒体" else "未能导入所选文件")
+        }
+    }
 
     val records by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
     val knowledgeList by container.database.mediaKnowledgeDao().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
@@ -381,6 +388,10 @@ fun LibraryScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                CircleIconButton(R.drawable.ic_add, "导入本地音视频或录音", size = 34.dp, iconSize = 18.dp) {
+                    importLocalLauncher.launch(arrayOf("audio/*", "video/*"))
+                }
+                Spacer(Modifier.width(4.dp))
                 if (doneItems.size >= 2) {
                     PillButton("多选") { manualMultiSelect = true }
                     Spacer(Modifier.width(6.dp))

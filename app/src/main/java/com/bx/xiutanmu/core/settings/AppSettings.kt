@@ -82,6 +82,12 @@ class AppSettings(private val context: Context) {
     // 可选语音转写接口（ASR，用于抖音等无外挂字幕视频听写提炼）
     val asrBaseUrl: Flow<String> = context.appSettingsStore.data.map { it[KEY_ASR_BASE_URL] ?: "https://api.siliconflow.cn/v1" }
     val asrModel: Flow<String> = context.appSettingsStore.data.map { it[KEY_ASR_MODEL] ?: "FunAudioLLM/SenseVoiceSmall" }
+    // 可选视觉理解模型（VLM，用于看视频画面问答）
+    val vlmReuseLlm: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_VLM_REUSE_LLM] ?: true }
+    val vlmBaseUrl: Flow<String> = context.appSettingsStore.data.map { it[KEY_VLM_BASE_URL] ?: "https://open.bigmodel.cn/api/paas/v4" }
+    val vlmModel: Flow<String> = context.appSettingsStore.data.map { it[KEY_VLM_MODEL] ?: "glm-4v-flash" }
+    // 首次安装《使用须知与合规承诺》本地同意标志
+    val complianceAccepted: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_COMPLIANCE_ACCEPTED] ?: false }
 
     // NAS 配置（按 Webhook / Aria2 / WebDAV 三模式独立存储端点，凭证由 NasCredentialStore 分模式 Keystore 加密存储）
     val nasProtocol: Flow<NasProtocol> = context.appSettingsStore.data.map { prefs ->
@@ -136,6 +142,10 @@ class AppSettings(private val context: Context) {
     suspend fun setAiTtsEnabled(enabled: Boolean) = edit { it[KEY_AI_TTS_ENABLED] = enabled }
     suspend fun setAsrBaseUrl(url: String) = edit { it[KEY_ASR_BASE_URL] = url.trim().trimEnd('/') }
     suspend fun setAsrModel(model: String) = edit { it[KEY_ASR_MODEL] = model.trim() }
+    suspend fun setVlmReuseLlm(reuse: Boolean) = edit { it[KEY_VLM_REUSE_LLM] = reuse }
+    suspend fun setVlmBaseUrl(url: String) = edit { it[KEY_VLM_BASE_URL] = url.trim().trimEnd('/') }
+    suspend fun setVlmModel(model: String) = edit { it[KEY_VLM_MODEL] = model.trim() }
+    suspend fun setComplianceAccepted(accepted: Boolean) = edit { it[KEY_COMPLIANCE_ACCEPTED] = accepted }
     suspend fun setNasProtocol(protocol: NasProtocol) = edit { it[KEY_NAS_PROTO] = protocol.name }
     suspend fun setNasEndpoint(endpoint: String) = edit { it[KEY_NAS_ENDPOINT] = endpoint.trim() }
     suspend fun setNasEndpointFor(protocol: NasProtocol, endpoint: String) = edit {
@@ -184,6 +194,10 @@ class AppSettings(private val context: Context) {
         val KEY_AI_TTS_ENABLED = booleanPreferencesKey("ai_tts_enabled")
         val KEY_ASR_BASE_URL = stringPreferencesKey("asr_base_url")
         val KEY_ASR_MODEL = stringPreferencesKey("asr_model")
+        val KEY_VLM_REUSE_LLM = booleanPreferencesKey("vlm_reuse_llm")
+        val KEY_VLM_BASE_URL = stringPreferencesKey("vlm_base_url")
+        val KEY_VLM_MODEL = stringPreferencesKey("vlm_model")
+        val KEY_COMPLIANCE_ACCEPTED = booleanPreferencesKey("compliance_accepted_v1")
         val KEY_NAS_PROTO = stringPreferencesKey("nas_protocol")
         val KEY_NAS_ENDPOINT = stringPreferencesKey("nas_placeholder_endpoint")
         val KEY_NAS_WEBHOOK_ENDPOINT = stringPreferencesKey("nas_webhook_endpoint")

@@ -54,6 +54,7 @@ import com.bx.xiutanmu.ui.theme.MistBackdrop
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * 极简三栏主框架（0.4.0 过程/资产解耦）：浏览 | 库 | 我的。
@@ -85,6 +86,8 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
     val aiAutoOrganize by container.settings.aiAutoOrganize.collectAsStateWithLifecycle(initialValue = false)
     val hapticsEnabled by container.settings.hapticsEnabled.collectAsStateWithLifecycle(initialValue = true)
+    // 使用 null 作为初始未加载态，避免 DataStore 读取瞬间闪烁弹窗
+    val complianceAccepted by container.settings.complianceAccepted.collectAsStateWithLifecycle(initialValue = null)
 
     LaunchedEffect(hapticsEnabled) { SiftkeepHaptics.enabled = hapticsEnabled }
     LaunchedEffect(Unit) { container.settings.ensureFirstLaunchRecorded() }
@@ -283,6 +286,35 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     inPip = inPip,
                     onClose = { container.player.close() },
                 )
+            }
+        }
+
+        // 首次全新安装启动展示 1 次精简版《使用须知与合规承诺》，同意后仅存本地永不重复弹出
+        if (complianceAccepted == false) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = {}) {
+                androidx.compose.foundation.layout.Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .xiuSurface(p, RoundedCornerShape(22.dp), elevation = 8.dp, opaque = true)
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                ) {
+                    Text("使用须知与合规承诺", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
+                    Text(
+                        com.bx.xiutanmu.ui.mine.ComplianceNotices.SHORT_SUMMARY,
+                        color = p.inkSecondary,
+                        fontSize = 12.5.sp,
+                        lineHeight = 19.sp,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 16.dp))
+                    com.bx.xiutanmu.ui.common.PillButton(
+                        text = "我已了解并同意",
+                        filled = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        container.appScope.launch { container.settings.setComplianceAccepted(true) }
+                    }
+                }
             }
         }
     }

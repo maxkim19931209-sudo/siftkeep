@@ -73,10 +73,55 @@ class ShareReceiveActivity : AppCompatActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        val action = intent?.action
+        val mime = intent?.type.orEmpty()
+        val mediaUris = mutableListOf<android.net.Uri>()
+        if (mime.startsWith("audio/", true) || mime.startsWith("video/", true)) {
+            if (action == Intent.ACTION_SEND) {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { mediaUris += it }
+            } else if (action == Intent.ACTION_SEND_MULTIPLE) {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { mediaUris += it }
+            }
+        }
+
+        if (mediaUris.isNotEmpty()) {
+            setContent {
+                val themeMode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+                val dark = when (themeMode) {
+                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                    ThemeMode.PAPER -> false
+                    ThemeMode.DARKROOM -> true
+                }
+                XiutanmuTheme(darkTheme = dark) {
+                    LocalMediaShareSheet(
+                        container = container,
+                        uris = mediaUris,
+                        onOpenForDistill = { imported ->
+                            val first = imported.firstOrNull()
+                            if (first != null) {
+                                container.pendingAiPrompt.value =
+                                    "请帮我提取并整理我刚刚导入的本地媒体「${first.fileName}」（item_id=${first.id}），调用 extract_and_summarize_media 输出核心要点与可执行步骤。"
+                            }
+                            startActivity(
+                                Intent(this, MainActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                },
+                            )
+                            finish()
+                        },
+                        onDismiss = { finish() },
+                    )
+                }
+            }
+            return
+        }
+
         val sharedText = intent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
         val extractedUrl = AuthorFeedFetcher.cleanSharedUrl(sharedText)
         if (extractedUrl == null) {
-            toast("未识别到有效链接")
+            toast("未识别到有效链接或音视频文件")
             finish()
             return
         }
@@ -103,6 +148,57 @@ class ShareReceiveActivity : AppCompatActivity() {
                     },
                     onDismiss = { finish() },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalMediaShareSheet(
+    container: AppContainer,
+    uris: List<android.net.Uri>,
+    onOpenForDistill: (List<com.bx.xiutanmu.core.database.DownloadEntity>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val p = Xiu.palette
+    var importing by remember { mutableStateOf(true) }
+    var imported by remember { mutableStateOf<List<com.bx.xiutanmu.core.database.DownloadEntity>>(emptyList()) }
+
+    LaunchedEffect(uris) {
+        imported = container.downloads.importLocalMedia(uris, fromSystemShare = true)
+        importing = false
+    }
+
+    XiuBottomSheet(onDismiss = onDismiss, title = "已导入本地媒体") {
+        if (importing) {
+            Text("正在导入并读取时长与元数据…", color = p.inkSecondary, fontSize = 13.sp)
+        } else if (imported.isEmpty()) {
+            Text("未能读取分享的音视频文件，请稍后重试。", color = p.inkSecondary, fontSize = 13.sp)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                PillButton("关闭", filled = true, onClick = onDismiss)
+            }
+        } else {
+            Text(
+                "已将 ${imported.size} 个本地媒体存入「库」，是否立即 AI 提炼整理？",
+                color = p.ink,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                imported.joinToString("、") { it.fileName },
+                color = p.inkSecondary,
+                fontSize = 12.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("稍后查看", modifier = Modifier.weight(1f), onClick = onDismiss)
+                PillButton("立即 AI 提炼", filled = true, modifier = Modifier.weight(1f)) {
+                    onOpenForDistill(imported)
+                }
             }
         }
     }

@@ -168,6 +168,9 @@ fun MineScreen(
     val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
     val asrBaseUrl by container.settings.asrBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.siliconflow.cn/v1")
     val asrModel by container.settings.asrModel.collectAsStateWithLifecycle(initialValue = "FunAudioLLM/SenseVoiceSmall")
+    val vlmReuseLlm by container.settings.vlmReuseLlm.collectAsStateWithLifecycle(initialValue = true)
+    val vlmBaseUrl by container.settings.vlmBaseUrl.collectAsStateWithLifecycle(initialValue = "https://open.bigmodel.cn/api/paas/v4")
+    val vlmModel by container.settings.vlmModel.collectAsStateWithLifecycle(initialValue = "glm-4v-flash")
     val hapticsEnabled by container.settings.hapticsEnabled.collectAsStateWithLifecycle(initialValue = true)
     val appIconSkin by container.settings.appIconSkin.collectAsStateWithLifecycle(initialValue = "titanium")
     val firstLaunchAt by container.settings.firstLaunchAt.collectAsStateWithLifecycle(initialValue = 0L)
@@ -194,6 +197,7 @@ fun MineScreen(
     var showFeedback by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showChangelog by remember { mutableStateOf(false) }
+    var showUserGuide by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
     var showIconSheet by remember { mutableStateOf(false) }
     var showBookmarkSheet by remember { mutableStateOf(false) }
@@ -204,7 +208,7 @@ fun MineScreen(
     var brokenLibraryIds by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     // 任意二级页/抽屉打开时自动隐藏悬浮底栏，避免遮挡设置底部与 AI 输入框
-    val anySecondary = showSettings || showAiAssistant || showDomainManager || showChangelog ||
+    val anySecondary = showSettings || showAiAssistant || showDomainManager || showChangelog || showUserGuide ||
         showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet || showIconSheet
     LaunchedEffect(anySecondary) { onSecondaryPageChanged(anySecondary) }
     DisposableEffect(Unit) { onDispose { onSecondaryPageChanged(false) } }
@@ -506,6 +510,7 @@ fun MineScreen(
             // 支持与关于分组
             item {
                 MineGroupCard(stringResource(R.string.mine_group_support)) {
+                    MineIconRow(R.drawable.ic_book, "使用指南", "") { showUserGuide = true }
                     MineIconRow(R.drawable.ic_share, stringResource(R.string.mine_share_app), "") {
                         val share = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -1037,6 +1042,81 @@ fun MineScreen(
                                     }
                                 }
                             }
+                            HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                            var vlmExpanded by remember { mutableStateOf(false) }
+                            var vlmUrlInput by remember(vlmBaseUrl) { mutableStateOf(vlmBaseUrl) }
+                            var vlmModelInput by remember(vlmModel) { mutableStateOf(vlmModel) }
+                            var vlmKeyInput by remember { mutableStateOf("") }
+                            val hasVlmKey = remember(vlmKeyInput, vlmExpanded) { container.aiKeyStore.hasVlmApiKey() }
+                            Row(
+                                Modifier.fillMaxWidth().clickable { vlmExpanded = !vlmExpanded }.padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("视觉理解模型（看视频画面用）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        if (vlmReuseLlm) "复用上方 LLM · $vlmModel" else "独立 VLM · $vlmModel",
+                                        color = p.inkSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Text(
+                                    stringResource(if (vlmExpanded) R.string.setting_collapse else R.string.setting_expand),
+                                    color = p.ink,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            if (vlmExpanded) {
+                                SettingSwitch(
+                                    "复用上方 LLM 的地址与 API Key",
+                                    "开启后仅需填写视觉模型名（如 glm-4v-flash）",
+                                    vlmReuseLlm,
+                                ) { v ->
+                                    container.appScope.launch { container.settings.setVlmReuseLlm(v) }
+                                }
+                                if (!vlmReuseLlm) {
+                                    XiuTextField(vlmUrlInput, { vlmUrlInput = it }, "VLM Base URL（如 https://open.bigmodel.cn/api/paas/v4）")
+                                    XiuSecretField(
+                                        value = vlmKeyInput,
+                                        onValueChange = { vlmKeyInput = it },
+                                        placeholder = if (hasVlmKey) "VLM Key 已加密保存（留空保持不变）" else "VLM API Key（Keystore 加密）",
+                                    )
+                                }
+                                XiuTextField(vlmModelInput, { vlmModelInput = it }, "视觉模型名（如 glm-4v-flash）")
+                                Text(
+                                    "免费视觉预设：智谱 glm-4v-flash（以平台最新免费额度政策为准）。",
+                                    color = p.inkMuted,
+                                    fontSize = 11.sp,
+                                )
+                                FlowRow(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    PillButton("一键填入免费视觉预设") {
+                                        vlmUrlInput = "https://open.bigmodel.cn/api/paas/v4"
+                                        vlmModelInput = "glm-4v-flash"
+                                        container.appScope.launch {
+                                            container.settings.setVlmBaseUrl(vlmUrlInput)
+                                            container.settings.setVlmModel(vlmModelInput)
+                                        }
+                                        context.toast("已填入智谱 glm-4v-flash 预设")
+                                    }
+                                    PillButton("保存视觉配置", filled = true) {
+                                        container.appScope.launch {
+                                            container.settings.setVlmBaseUrl(vlmUrlInput)
+                                            container.settings.setVlmModel(vlmModelInput)
+                                            if (vlmKeyInput.isNotBlank()) {
+                                                container.aiKeyStore.saveVlmApiKey(vlmKeyInput)
+                                                vlmKeyInput = ""
+                                            }
+                                        }
+                                        context.toast("已保存视觉模型配置")
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1058,6 +1138,17 @@ fun MineScreen(
 
         if (showChangelog) {
             ChangelogOverlay(onClose = { showChangelog = false })
+        }
+
+        if (showUserGuide) {
+            UserGuideOverlay(
+                container = container,
+                onClose = { showUserGuide = false },
+                onGoBrowse = onSwitchToBrowse,
+                onGoLibrary = onJumpLibraryFavorites,
+                onOpenUrl = { url -> onOpenInBrowser(url) },
+                onOpenSettings = { showSettings = true },
+            )
         }
     }
 
@@ -1463,6 +1554,17 @@ fun MineScreen(
                 AboutInfoRow(stringResource(R.string.about_engine), "yt-dlp · ffmpeg")
                 HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
                 AboutInfoRow(stringResource(R.string.about_repo_support), stringResource(R.string.about_repo_placeholder))
+                HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                    Text("合规声明与责任边界", color = p.inkSecondary, fontSize = 12.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        ComplianceNotices.SHORT_SUMMARY,
+                        color = p.inkSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                    )
+                }
             }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

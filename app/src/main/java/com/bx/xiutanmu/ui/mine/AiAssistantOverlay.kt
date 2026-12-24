@@ -870,6 +870,10 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
         }
         "inspect_current_page" -> if (failed) (if (isEn) "inspect failed" else "检测失败") else (if (isEn) "page inspected" else "已检测页面")
         "extract_and_summarize_media" -> if (failed) (if (isEn) "distill failed" else "提炼失败") else (if (isEn) "summary ready" else "已提炼要点")
+        "inspect_video_frames" -> if (failed) (if (isEn) "vision failed" else "画面分析失败") else {
+            val n = obj!!.optInt("frame_count", 1)
+            if (isEn) "$n frames analyzed" else "已分析 $n 帧画面"
+        }
         "extract_page_links" -> {
             if (failed) return if (isEn) "extract failed" else "提取失败"
             val creators = obj!!.optInt("creator_count", 0)

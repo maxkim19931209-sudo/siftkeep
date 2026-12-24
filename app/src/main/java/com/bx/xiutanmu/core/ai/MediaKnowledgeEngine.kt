@@ -22,6 +22,13 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 
+/** AI 整理风格（用于本地录音/视频提炼） */
+enum class DistillStyle(val label: String, val promptHint: String) {
+    STUDY("学习要点", "侧重知识结构、核心概念、原理归纳与复盘复习要点"),
+    MEETING("会议纪要", "侧重会议议题、关键结论、分歧点、待办事项与负责人/行动项"),
+    IDEA("灵感速记", "侧重核心灵感提炼、金句摘录、延伸想法与下一步最小实验动作"),
+}
+
 /** 结构化 AI 知识提炼结果 */
 data class MediaKnowledgeSummary(
     val oneLiner: String = "",
@@ -43,6 +50,7 @@ class KnowledgeConfigException(
     message: String,
     val needsAsr: Boolean = false,
     val needsLlm: Boolean = false,
+    val needsVlm: Boolean = false,
 ) : IOException(message)
 
 /**
@@ -61,6 +69,7 @@ object MediaKnowledgeEngine {
         container: AppContainer,
         item: DownloadEntity,
         forceRefresh: Boolean = false,
+        style: DistillStyle = DistillStyle.STUDY,
     ): Result<MediaKnowledgeSummary> = withContext(Dispatchers.IO) {
         runCatching {
             val dao = container.database.mediaKnowledgeDao()
@@ -105,6 +114,7 @@ object MediaKnowledgeEngine {
                 model = aiModel,
                 title = item.fileName,
                 transcript = transcript,
+                styleHint = "${style.label}（${style.promptHint}）",
             ).getOrThrow()
 
             val parsed = parseSummaryJson(summaryJson, transcript, sourceType)

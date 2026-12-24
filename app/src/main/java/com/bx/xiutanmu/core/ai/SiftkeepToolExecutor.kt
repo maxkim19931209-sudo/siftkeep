@@ -114,6 +114,12 @@ class SiftkeepToolExecutor(
                 itemId = args.optLong("item_id", -1L).takeIf { it > 0L },
                 query = args.optString("query").takeIf { it.isNotBlank() },
             )
+            "inspect_video_frames" -> inspectVideoFrames(
+                itemId = args.optLong("item_id", -1L).takeIf { it > 0L },
+                query = args.optString("query").takeIf { it.isNotBlank() },
+                mode = args.optString("mode", "full").trim().lowercase(),
+                question = args.optString("question").trim(),
+            )
             else -> JSONObject().put("ok", false).put("error", "不支持的工具：$name").toString()
         }
     }
@@ -800,6 +806,78 @@ class SiftkeepToolExecutor(
         )
     }
 
+    /** 看视频画面问答：离线智能抽帧（当前帧 / 整段关键帧）并调用视觉模型（VLM）防重数作答 */
+    private suspend fun inspectVideoFrames(
+        itemId: Long?,
+        query: String?,
+        mode: String,
+        question: String,
+    ): String = withContext(Dispatchers.IO) {
+        val target = when {
+            itemId != null -> container.downloads.records.first().firstOrNull { it.id == itemId }
+            !query.isNullOrBlank() -> container.downloads.records.first().firstOrNull {
+                it.status == DownloadStatus.DONE && it.fileName.contains(query, ignoreCase = true)
+            }
+            else -> container.player.state.value.activeItem
+                ?: container.downloads.records.first().firstOrNull {
+                    it.status == DownloadStatus.DONE && (it.kind == "VIDEO" || it.mimeType.startsWith("video/"))
+                }
+        } ?: return@withContext JSONObject()
+            .put("ok", false)
+            .put("error", "未找到可分析的视频条目，请先保存或打开视频")
+            .toString()
+
+        val uriStr = target.contentUri
+            ?: return@withContext JSONObject().put("ok", false).put("error", "该视频缺少本地文件路径").toString()
+
+        val reuseLlm = container.settings.vlmReuseLlm.first()
+        val vBase = if (reuseLlm) container.settings.aiBaseUrl.first() else container.settings.vlmBaseUrl.first()
+        val vModel = container.settings.vlmModel.first()
+        val vKey = (if (reuseLlm) container.aiKeyStore.loadApiKey() else container.aiKeyStore.loadVlmApiKey()).orEmpty()
+        val uri = android.net.Uri.parse(uriStr)
+
+        val framesRes = if (mode == "current") {
+            val posMs = container.player.state.value.positionMs.takeIf { container.player.state.value.activeItem?.id == target.id } ?: target.lastPositionMs
+            VideoFrameExtractor.extractCurrentFrame(context, uri, posMs).map { listOf(it) }
+        } else {
+            VideoFrameExtractor.extractKeyFrames(context, uri, target.durationMs)
+        }
+
+        val frames = framesRes.getOrElse { err ->
+            return@withContext JSONObject()
+                .put("ok", false)
+                .put("title", target.fileName)
+                .put("error", err.message ?: "视频抽帧失败")
+                .toString()
+        }
+
+        container.aiClient.askVisionFrames(
+            baseUrl = vBase,
+            model = vModel,
+            apiKey = vKey,
+            title = target.fileName,
+            frames = frames,
+            question = question.ifBlank { "请描述视频画面核心内容与细节" },
+        ).fold(
+            onSuccess = { answer ->
+                JSONObject()
+                    .put("ok", true)
+                    .put("title", target.fileName)
+                    .put("mode", if (mode == "current") "current" else "full")
+                    .put("frame_count", frames.size)
+                    .put("answer", answer)
+                    .toString()
+            },
+            onFailure = { err ->
+                JSONObject()
+                    .put("ok", false)
+                    .put("title", target.fileName)
+                    .put("error", err.message ?: err.javaClass.simpleName)
+                    .toString()
+            },
+        )
+    }
+
     companion object {
         /** 规范化单一版本号（0.6.5 起不再拼接 -full / -lite 后缀） */
         fun formatAppVersion(versionName: String, isFull: Boolean = true): String =
@@ -1027,6 +1105,18 @@ class SiftkeepToolExecutor(
                         .put("item_id", prop("integer", "可选：库内条目 ID"))
                         .put("query", prop("string", "可选：按视频标题关键词查找；均不填则默认提炼当前播放或最新保存的视频")),
                     emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "inspect_video_frames",
+                    "看视频画面问答：离线截取当前帧或整段均匀关键帧，调用视觉模型回答毛坯房装修/找细节/数量统计等问题（内置跨帧防重数约束）",
+                    JSONObject()
+                        .put("item_id", prop("integer", "可选：库内视频 ID"))
+                        .put("query", prop("string", "可选：视频标题关键词；不填则默认当前播放或最新保存的视频"))
+                        .put("mode", prop("string", "current（当前帧）或 full（整段均匀关键帧，默认）"))
+                        .put("question", prop("string", "用户对画面的提问")),
+                    listOf("question"),
                 ),
             )
             put(

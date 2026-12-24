@@ -2,6 +2,7 @@ package com.bx.xiutanmu.core.download
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import com.bx.xiutanmu.core.browser.WebHeaders
 import com.bx.xiutanmu.core.database.DownloadDao
 import com.bx.xiutanmu.core.database.DownloadEntity
@@ -671,6 +672,83 @@ class DownloadRepository(
             }
         }
     }
+
+    /** 导入本地音视频/录音至「库」（优先保存 SAF 持久授权引用；系统分享临时 Uri 则安全保留私有副本，移出库绝不删原文件） */
+    suspend fun importLocalMedia(uris: List<Uri>, fromSystemShare: Boolean = false): List<DownloadEntity> =
+        withContext(Dispatchers.IO) {
+            val imported = mutableListOf<DownloadEntity>()
+            for (uri in uris) {
+                runCatching {
+                    val mime = context.contentResolver.getType(uri).orEmpty().ifBlank { "video/mp4" }
+                    val isAudio = mime.startsWith("audio/", ignoreCase = true)
+                    var displayName = ""
+                    var sizeBytes = -1L
+                    context.contentResolver.query(
+                        uri,
+                        arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE),
+                        null,
+                        null,
+                        null,
+                    )?.use { c ->
+                        if (c.moveToFirst()) {
+                            displayName = c.getString(0).orEmpty()
+                            sizeBytes = c.getLong(1)
+                        }
+                    }
+                    val safeName = displayName.ifBlank {
+                        val ext = if (isAudio) "m4a" else "mp4"
+                        "本地媒体_${System.currentTimeMillis()}.$ext"
+                    }
+                    val persisted = if (!fromSystemShare) {
+                        runCatching {
+                            context.contentResolver.takePersistableUriPermission(
+                                uri,
+                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                            )
+                            true
+                        }.getOrDefault(false)
+                    } else {
+                        false
+                    }
+                    val finalUriStr = if (persisted) {
+                        uri.toString()
+                    } else {
+                        val dir = File(context.filesDir, "imported").apply { mkdirs() }
+                        val dst = File(dir, "${System.currentTimeMillis()}_${safeName.replace(Regex("[\\\\/:*?\"<>|]"), "_")}")
+                        context.contentResolver.openInputStream(uri)?.use { input ->
+                            dst.outputStream().use { output -> input.copyTo(output) }
+                        } ?: error("无法读取分享文件")
+                        if (sizeBytes <= 0L) sizeBytes = dst.length()
+                        Uri.fromFile(dst).toString()
+                    }
+                    val durationMs = runCatching {
+                        val mmr = MediaMetadataRetriever()
+                        try {
+                            mmr.setDataSource(context, Uri.parse(finalUriStr))
+                            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                        } finally {
+                            runCatching { mmr.release() }
+                        }
+                    }.getOrDefault(0L)
+                    val tag = if (isAudio || safeName.contains("录音") || safeName.contains("record", true)) "录音" else "本地导入"
+                    val entity = DownloadEntity(
+                        url = "",
+                        fileName = safeName,
+                        mimeType = mime,
+                        kind = if (isAudio) MediaKind.AUDIO.name else MediaKind.VIDEO.name,
+                        status = DownloadStatus.DONE,
+                        totalBytes = sizeBytes.coerceAtLeast(0L),
+                        downloadedBytes = sizeBytes.coerceAtLeast(0L),
+                        contentUri = finalUriStr,
+                        tag = tag,
+                        durationMs = durationMs,
+                    )
+                    val id = dao.insert(entity)
+                    imported += entity.copy(id = id)
+                }
+            }
+            imported
+        }
 
     companion object {
         /** 严禁将 text/html / application/json / text/plain 响应存为音视频文件 */

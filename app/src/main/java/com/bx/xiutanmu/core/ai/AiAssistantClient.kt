@@ -224,15 +224,16 @@ class AiAssistantClient(
         model: String,
         title: String,
         transcript: String,
+        styleHint: String = "学习要点",
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val apiKey = keyStore.loadApiKey() ?: throw IllegalStateException("尚未配置 AI API Key")
             val endpoint = normalizeCompletionsUrl(baseUrl)
             val prompt = """
-                根据以下带时间戳的视频文稿，提炼结构化知识，仅输出严格 JSON（不要加 markdown 代码块或多余文字）：
+                按「$styleHint」风格，根据以下带时间戳的音视频文稿提炼结构化知识，仅输出严格 JSON（不要加 markdown 代码块或多余文字）：
                 {"one_liner":"一句话核心结论","bullets":["核心要点1","核心要点2","核心要点3"],"actions":["可执行步骤1","可执行步骤2"],"chapters":[{"time_sec":0,"label":"章节标题"}]}
                 要求：bullets 3-5 条，actions 1-4 条，chapters 按时间顺序提取关键节点。
-                视频标题：$title
+                标题：$title
                 文稿：
                 ${transcript.take(4500)}
             """.trimIndent()
@@ -242,6 +243,73 @@ class AiAssistantClient(
                 .put("max_tokens", 900)
             val resp = postJson(endpoint, apiKey, reqBody)
             resp.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content").orEmpty()
+        }
+    }
+
+    /**
+     * 多帧视频画面问答（VLM）：
+     * 附带每帧时间戳与严格防重数/诚实约束，避免将同一视频不同帧的相同对象重复相加。
+     */
+    suspend fun askVisionFrames(
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        title: String,
+        frames: List<ExtractedVideoFrame>,
+        question: String,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (apiKey.isBlank()) {
+                throw KnowledgeConfigException("尚未配置视觉模型 API Key，请先在「设置 → 6. AI 助手」配置。", needsVlm = true)
+            }
+            val lowerModel = model.trim().lowercase()
+            if (lowerModel.isEmpty() || lowerModel.contains("deepseek-chat") || lowerModel.contains("deepseek-reasoner")) {
+                throw KnowledgeConfigException(
+                    "当前视觉模型（$model）不支持看图，请在「设置 → 6. AI 助手 → 视觉理解模型」中填入支持视觉的模型（如 glm-4v-flash）。",
+                    needsVlm = true,
+                )
+            }
+            val endpoint = normalizeCompletionsUrl(baseUrl)
+            val systemPrompt = buildVisionAntiDoubleCountPrompt(frames.size)
+            val parts = JSONArray().apply {
+                val frameListStr = frames.mapIndexed { idx, f -> "图${idx + 1}(${f.timestamp})" }.joinToString("、")
+                put(
+                    JSONObject()
+                        .put("type", "text")
+                        .put(
+                            "text",
+                            "视频标题：$title\n按时间顺序抽取的画面帧：$frameListStr\n用户问题：${question.ifBlank { "请描述画面核心信息并给出实用建议" }}",
+                        ),
+                )
+                frames.forEach { f ->
+                    put(
+                        JSONObject()
+                            .put("type", "image_url")
+                            .put("image_url", JSONObject().put("url", f.dataUrl)),
+                    )
+                }
+            }
+            val messages = JSONArray()
+                .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                .put(JSONObject().put("role", "user").put("content", parts))
+            val reqBody = JSONObject()
+                .put("model", model.trim())
+                .put("messages", messages)
+                .put("max_tokens", 1000)
+            val resp = try {
+                postJson(endpoint, apiKey, reqBody)
+            } catch (e: Throwable) {
+                if (isVisionUnsupportedError(e.message)) {
+                    throw KnowledgeConfigException(
+                        "当前模型（$model）不支持视觉输入，请在「设置 → 6. AI 助手 → 视觉理解模型」中切换为 glm-4v-flash 等 VLM 模型。",
+                        needsVlm = true,
+                    )
+                }
+                throw e
+            }
+            resp.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: "视觉模型未返回内容，请重试"
         }
     }
 
@@ -283,6 +351,17 @@ class AiAssistantClient(
             val l = message?.lowercase().orEmpty()
             return l.contains("image") || l.contains("vision") || l.contains("multimodal") ||
                 l.contains("expected a string") || l.contains("does not support") || l.contains("invalid_request")
+        }
+
+        /** 多帧视频视觉 Prompt：防重数与诚实不确定性约束 */
+        internal fun buildVisionAntiDoubleCountPrompt(frameCount: Int): String = if (frameCount <= 1) {
+            "你是澄镜（Siftkeep）的视频画面分析助手。请结合这张视频截图客观、清晰地回答用户问题；如画面模糊、遮挡或信息不足，请如实说明不确定性，禁止臆测编造。不要使用 Markdown 表格。"
+        } else {
+            "你是澄镜（Siftkeep）的视频画面分析助手。以下 $frameCount 张图片是同一段视频按时间顺序均匀抽取的关键帧，而非彼此独立的照片。" +
+                "【严格防重数与诚实约束】：" +
+                "1) 涉及数量统计（人、宠物、物品等）时，必须结合外观特征、相对位置与运动连续性跨帧去重，严禁把每一帧看到的个数直接相加；" +
+                "2) 若存在画面模糊、遮挡、出画、快速晃动或可能漏数，必须给出保守范围并如实说明不确定性，禁止强行报出虚高或捏造的精确数字；" +
+                "3) 请用简洁清晰的自然语言分点作答（不要使用 Markdown 表格），必要时引用对应时间戳。"
         }
     }
 }

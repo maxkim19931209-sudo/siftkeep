@@ -66,6 +66,7 @@ import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.runtime.rememberCoroutineScope
@@ -109,13 +110,21 @@ fun PlayerOverlay(
     val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
     var showSleepDialog by remember { mutableStateOf(false) }
     var showSummarySheet by remember { mutableStateOf(false) }
+    var showVisionSheet by remember { mutableStateOf(false) }
+    var distillStyle by remember { mutableStateOf(com.bx.xiutanmu.core.ai.DistillStyle.STUDY) }
     var summaryLoading by remember { mutableStateOf(false) }
     var knowledgeResult by remember(item.id) { mutableStateOf<com.bx.xiutanmu.core.ai.MediaKnowledgeSummary?>(null) }
     var summaryError by remember(item.id) { mutableStateOf<String?>(null) }
     var summaryNeedsSettings by remember(item.id) { mutableStateOf(false) }
+    var visionMode by remember { mutableStateOf("current") }
+    var visionQuestion by remember { mutableStateOf("") }
+    var visionLoading by remember { mutableStateOf(false) }
+    var visionAnswer by remember(item.id) { mutableStateOf<String?>(null) }
+    var visionError by remember(item.id) { mutableStateOf<String?>(null) }
+    var visionNeedsSettings by remember(item.id) { mutableStateOf(false) }
     var coverBitmap by remember(item.id, state.coverUrl) { mutableStateOf<Bitmap?>(null) }
 
-    fun loadSubtitleSummary(forceRefresh: Boolean = false) {
+    fun loadSubtitleSummary(forceRefresh: Boolean = false, style: com.bx.xiutanmu.core.ai.DistillStyle = distillStyle) {
         showSummarySheet = true
         if (!forceRefresh && knowledgeResult != null) return
         if (summaryLoading) return
@@ -128,6 +137,7 @@ fun PlayerOverlay(
                 container = container,
                 item = item,
                 forceRefresh = forceRefresh,
+                style = style,
             )
             summaryLoading = false
             res.fold(
@@ -135,6 +145,51 @@ fun PlayerOverlay(
                 onFailure = { err ->
                     summaryNeedsSettings = err is com.bx.xiutanmu.core.ai.KnowledgeConfigException
                     summaryError = err.message?.takeIf { it.isNotBlank() } ?: ErrorFormatter.toUserMessage(err)
+                },
+            )
+        }
+    }
+
+    fun runVisionAsk() {
+        val uriStr = item.contentUri
+        if (uriStr.isNullOrBlank() || item.id <= 0L) {
+            visionError = "请先将该视频保存至「库」后再使用画面问答"
+            return
+        }
+        visionLoading = true
+        visionError = null
+        visionNeedsSettings = false
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching {
+                    val reuseLlm = container.settings.vlmReuseLlm.first()
+                    val vBase = if (reuseLlm) container.settings.aiBaseUrl.first() else container.settings.vlmBaseUrl.first()
+                    val vModel = container.settings.vlmModel.first()
+                    val vKey = (if (reuseLlm) container.aiKeyStore.loadApiKey() else container.aiKeyStore.loadVlmApiKey()).orEmpty()
+                    val uri = Uri.parse(uriStr)
+                    val frames = if (visionMode == "full") {
+                        com.bx.xiutanmu.core.ai.VideoFrameExtractor.extractKeyFrames(context, uri, state.durationMs).getOrThrow()
+                    } else {
+                        listOf(
+                            com.bx.xiutanmu.core.ai.VideoFrameExtractor.extractCurrentFrame(context, uri, state.positionMs).getOrThrow(),
+                        )
+                    }
+                    container.aiClient.askVisionFrames(
+                        baseUrl = vBase,
+                        model = vModel,
+                        apiKey = vKey,
+                        title = item.fileName,
+                        frames = frames,
+                        question = visionQuestion,
+                    ).getOrThrow()
+                }
+            }
+            visionLoading = false
+            res.fold(
+                onSuccess = { visionAnswer = it },
+                onFailure = { err ->
+                    visionNeedsSettings = err is com.bx.xiutanmu.core.ai.KnowledgeConfigException
+                    visionError = err.message?.takeIf { it.isNotBlank() } ?: ErrorFormatter.toUserMessage(err)
                 },
             )
         }
@@ -182,6 +237,8 @@ fun PlayerOverlay(
                     modifier = Modifier.weight(1f),
                 )
                 if (!isAudio) {
+                    PillButton("问画面") { showVisionSheet = true }
+                    Spacer(Modifier.width(4.dp))
                     PillButton("摘要") { loadSubtitleSummary() }
                     Spacer(Modifier.width(4.dp))
                     PillButton("小窗") {
@@ -361,6 +418,15 @@ fun PlayerOverlay(
         val sheetP = com.bx.xiutanmu.ui.theme.Xiu.palette
         val sourceUrl = item.referer?.takeIf { it.startsWith("http") } ?: item.url.takeIf { it.startsWith("http") }
         XiuBottomSheet(onDismiss = { showSummarySheet = false }, title = "AI 提炼与章节") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.bx.xiutanmu.core.ai.DistillStyle.entries.forEach { st ->
+                    PillButton(st.label, filled = distillStyle == st, modifier = Modifier.weight(1f)) {
+                        distillStyle = st
+                        if (knowledgeResult != null) loadSubtitleSummary(forceRefresh = true, style = st)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             when {
                 summaryLoading -> {
                     Text("正在提取字幕 / 语音转写并提炼要点…", color = sheetP.inkSecondary, fontSize = 13.sp)
@@ -463,6 +529,70 @@ fun PlayerOverlay(
                             }
                             container.pendingAiPrompt.value = ctxPrompt
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showVisionSheet && !inPip) {
+        val sheetP = com.bx.xiutanmu.ui.theme.Xiu.palette
+        XiuBottomSheet(onDismiss = { showVisionSheet = false }, title = "看视频画面问答") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("看当前画面", filled = visionMode == "current", modifier = Modifier.weight(1f)) {
+                    visionMode = "current"
+                }
+                PillButton("分析整段视频", filled = visionMode == "full", modifier = Modifier.weight(1f)) {
+                    visionMode = "full"
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (visionMode == "current") {
+                    "截取当前画面 1 张高清帧提问（适合 PPT / 报错 / 细节参数）。"
+                } else {
+                    "按时间均匀抽帧分析（适合毛坯房装修建议、找细节或统计数量；跨帧去重，遇遮挡模糊请以原视频为准）。"
+                },
+                color = sheetP.inkSecondary,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            XiuTextField(
+                value = visionQuestion,
+                onValueChange = { visionQuestion = it },
+                label = "输入想问的问题（如：这个毛坯房怎么装修 / 画面里有几只猫）",
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    if (visionLoading) "分析中…" else "开始分析",
+                    filled = true,
+                    enabled = !visionLoading,
+                    modifier = Modifier.weight(1f),
+                ) { runVisionAsk() }
+                if (visionNeedsSettings) {
+                    PillButton("去配置视觉模型") {
+                        showVisionSheet = false
+                        container.pendingOpenSettings.value = true
+                    }
+                }
+            }
+            visionError?.let { err ->
+                Spacer(Modifier.height(10.dp))
+                Text(err, color = sheetP.ink, fontSize = 12.5.sp, lineHeight = 18.sp)
+            }
+            visionAnswer?.let { ans ->
+                Spacer(Modifier.height(12.dp))
+                Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
+                    Text(ans, color = sheetP.ink, fontSize = 13.sp, lineHeight = 20.sp)
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    PillButton("去 AI 指令追问", filled = true) {
+                        showVisionSheet = false
+                        container.pendingAiPrompt.value =
+                            "我刚才对视频「${item.fileName}」做了画面分析，问题：${visionQuestion.ifBlank { "画面分析" }}\n结果如下：\n$ans\n请结合以上内容继续帮我细化建议。"
                     }
                 }
             }

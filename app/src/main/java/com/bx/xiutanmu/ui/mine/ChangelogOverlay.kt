@@ -50,6 +50,16 @@ internal data class ReleaseNotes(
 
 internal val SIFTKEEP_CHANGELOG: List<ReleaseNotes> = listOf(
     ReleaseNotes(
+        version = "v0.7.0",
+        date = "2026-12-24",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, "支持本地音视频/录音导入（库页 + 按钮与系统分享直达），AI 提炼支持「学习要点 / 会议纪要 / 灵感速记」三种风格"),
+            ChangeItem(ChangeKind.NEW, "新增「看视频画面问答」：离线智能抽帧（当前帧 / 整段均匀关键帧）+ VLM 视觉模型配置（含免费 glm-4v-flash 预设）+ 播放器「问画面」与 AI 工具 inspect_video_frames"),
+            ChangeItem(ChangeKind.NEW, "新增「使用指南」（4 大章节 + 一键填入免费预设 + 6 条 FAQ）与首次安装一次性《使用须知与合规承诺》"),
+            ChangeItem(ChangeKind.IMPROVE, "多帧视觉问答内置跨帧防重数与不确定性诚实约束，关于澄镜与 README 同步补齐软件级合规与责任边界声明"),
+        ),
+    ),
+    ReleaseNotes(
         version = "v0.6.8",
         date = "2026-12-24",
         items = listOf(

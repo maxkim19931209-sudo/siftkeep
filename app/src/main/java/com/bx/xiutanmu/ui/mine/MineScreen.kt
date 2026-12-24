@@ -123,7 +123,7 @@ private val FEEDBACK_EMAIL: String get() = BuildConfig.FEEDBACK_EMAIL
 /**
  * 「我的」Tab（0.5.1）：
  * - 去账号化纯数字统计（已存 / 收藏 / 历史）；
- * - 圆角列表直达：观看历史、我的收藏、黑白域名管理、作者主页批量拉取（Full）、书签 JSON、意见反馈、设置、关于；
+ * - 圆角列表直达：观看历史、我的收藏、黑白域名管理、作者主页批量查看作品、书签导入导出、意见反馈、设置、关于；
  * - 设置改为全高可滑动面板（固定顶栏 + 固定底部「完成」按钮），6 组设置全部可见不截断。
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -354,9 +354,9 @@ fun MineScreen(
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = maxOf(bottomReserve + 18.dp, 104.dp)),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 顶部标题与陪伴文案（轻重字重对比）
+            // 顶部标题与陪伴文案（轻重字重对比，留足呼吸间距）
             item {
                 Column(Modifier.padding(horizontal = 4.dp)) {
                     Text(
@@ -366,7 +366,7 @@ fun MineScreen(
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-0.4).sp,
                     )
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(7.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             stringResource(R.string.mine_guard_prefix),
@@ -425,30 +425,14 @@ fun MineScreen(
                         )
                     }
                     Spacer(Modifier.height(14.dp))
-                    // 3dp 细轨道（按 视频 / 音频 / 其他 比例绘制，无数据时显示浅色空轨）
-                    val otherCount = (saved.size - videoCount - audioCount).coerceAtLeast(0)
-                    val segTotal = saved.size
-                    Row(
+                    // 极细浅灰分隔线（0.5dp，alpha 9%，消除突兀粗黑横线）
+                    Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(p.surfaceMuted),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        if (segTotal > 0) {
-                            if (videoCount > 0) {
-                                Box(Modifier.weight(videoCount.toFloat() / segTotal).fillMaxSize().background(p.ink))
-                            }
-                            if (audioCount > 0) {
-                                Box(Modifier.weight(audioCount.toFloat() / segTotal).fillMaxSize().background(p.inkSecondary))
-                            }
-                            if (otherCount > 0) {
-                                Box(Modifier.weight(otherCount.toFloat() / segTotal).fillMaxSize().background(p.inkMuted))
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
+                            .height(0.5.dp)
+                            .background(p.ink.copy(alpha = 0.09f)),
+                    )
+                    Spacer(Modifier.height(14.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         StatCell("$videoCount", stringResource(R.string.library_filter_video)) {}
                         StatCell("$audioCount", stringResource(R.string.library_filter_audio)) {}
@@ -458,21 +442,27 @@ fun MineScreen(
                 }
             }
 
-            // 常用工具分组
+            // 组一：工作台与隐私（4 项短卡）
             item {
                 val aiStatusLabel = stringResource(
                     if (aiEnabled && container.aiKeyStore.hasApiKey()) R.string.mine_ai_status_on else R.string.mine_ai_status_off,
                 )
-                MineGroupCard(stringResource(R.string.mine_group_tools)) {
+                MineGroupCard("工作台与隐私") {
                     MineIconRow(R.drawable.ic_sparkles, stringResource(R.string.mine_ai_command), aiStatusLabel) { showAiAssistant = true }
-                    MineIconRow(R.drawable.ic_book, "AI 记忆", if (aiMemoryList.isNotEmpty()) "${aiMemoryList.size} 条" else "跨模型生效") { showAiMemory = true }
+                    MineIconRow(R.drawable.ic_book, "AI 记忆", "${aiMemoryList.size} 条") { showAiMemory = true }
                     MineIconRow(R.drawable.ic_shield, "本地加密保险箱", "AES-256 · 防截屏") { showVault = true }
                     MineIconRow(R.drawable.ic_grid, "插件中心", "双手工具 / 端侧 AI") { showPluginCenter = true }
+                }
+            }
+
+            // 组二：记录与数据（3 项短卡）
+            item {
+                MineGroupCard("记录与数据") {
                     if (BuildConfig.IS_FULL) {
                         MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
                     }
                     MineIconRow(R.drawable.ic_history, stringResource(R.string.mine_history), "${history.size}") { showHistory = true }
-                    MineIconRow(R.drawable.ic_download, stringResource(R.string.mine_bookmarks_json), "") { showBookmarkSheet = true }
+                    MineIconRow(R.drawable.ic_download, "书签导入导出", "") { showBookmarkSheet = true }
                 }
             }
 
@@ -1481,7 +1471,7 @@ fun MineScreen(
         }
     }
 
-    // Full 专属：作者主页批量拉取（短链 302 预解析 + 抖音桌面版改写 + 通道 A 统一可勾选弹窗）
+    // 作者主页批量查看作品（短链 302 预解析 + 抖音桌面版改写 + 通道 A 统一可勾选弹窗）
     if (showAuthorBatch) {
         var works by remember { mutableStateOf<List<AuthorWorkItem>>(emptyList()) }
         var showBatchList by remember { mutableStateOf(false) }

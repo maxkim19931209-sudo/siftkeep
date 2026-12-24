@@ -131,6 +131,9 @@ class AppContainer(context: Context) {
     val vault: com.bx.xiutanmu.core.vault.VaultRepository by lazy {
         com.bx.xiutanmu.core.vault.VaultRepository(app, mediaStore)
     }
+    val plugins: com.bx.xiutanmu.core.plugin.PluginRepository by lazy {
+        com.bx.xiutanmu.core.plugin.PluginRepository(app, http)
+    }
     val thumbnails: ThumbnailCache by lazy { ThumbnailCache(app, database.downloadDao()) }
     val player: NativePlayerController by lazy { NativePlayerController(app, database.downloadDao(), appScope) }
     val playlists: PlaylistRepository by lazy { PlaylistRepository(database.playlistDao(), database.downloadDao()) }

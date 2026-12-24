@@ -197,6 +197,7 @@ fun MineScreen(
     var showAiAssistant by remember { mutableStateOf(false) }
     var showAiMemory by remember { mutableStateOf(false) }
     var showVault by remember { mutableStateOf(false) }
+    var showPluginCenter by remember { mutableStateOf(false) }
     var showClearUsageConfirm by remember { mutableStateOf(false) }
     val aiMemoryList by container.aiMemories.memories.collectAsStateWithLifecycle(initialValue = emptyList())
     val aiUsageLogs by container.aiUsage.logs.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -217,7 +218,7 @@ fun MineScreen(
     var brokenLibraryIds by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     // 任意二级页/抽屉打开时自动隐藏悬浮底栏，避免遮挡设置底部与 AI 输入框
-    val anySecondary = showSettings || showAiAssistant || showAiMemory || showVault || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
+    val anySecondary = showSettings || showAiAssistant || showAiMemory || showVault || showPluginCenter || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
         showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet || showIconSheet || showShareAppSheet
     LaunchedEffect(anySecondary) { onSecondaryPageChanged(anySecondary) }
     DisposableEffect(Unit) { onDispose { onSecondaryPageChanged(false) } }
@@ -466,6 +467,7 @@ fun MineScreen(
                     MineIconRow(R.drawable.ic_sparkles, stringResource(R.string.mine_ai_command), aiStatusLabel) { showAiAssistant = true }
                     MineIconRow(R.drawable.ic_book, "AI 记忆", if (aiMemoryList.isNotEmpty()) "${aiMemoryList.size} 条" else "跨模型生效") { showAiMemory = true }
                     MineIconRow(R.drawable.ic_shield, "本地加密保险箱", "AES-256 · 防截屏") { showVault = true }
+                    MineIconRow(R.drawable.ic_grid, "插件中心", "双手工具 / 端侧 AI") { showPluginCenter = true }
                     if (BuildConfig.IS_FULL) {
                         MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
                     }
@@ -1379,6 +1381,21 @@ fun MineScreen(
             com.bx.xiutanmu.ui.vault.VaultOverlay(
                 container = container,
                 onClose = { showVault = false },
+            )
+        }
+
+        if (showPluginCenter) {
+            PluginCenterOverlay(
+                container = container,
+                onOpenStorageAudit = {
+                    showPluginCenter = false
+                    showStorageAudit = true
+                },
+                onOpenSettings = {
+                    showPluginCenter = false
+                    showSettings = true
+                },
+                onClose = { showPluginCenter = false },
             )
         }
 

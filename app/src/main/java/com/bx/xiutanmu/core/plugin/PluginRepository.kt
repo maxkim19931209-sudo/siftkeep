@@ -1,0 +1,251 @@
+package com.bx.xiutanmu.core.plugin
+
+import android.app.ActivityManager
+import android.content.Context
+import android.os.StatFs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+
+/** 插件三大分类 */
+enum class PluginCategory(val code: String, val label: String) {
+    HANDS("HANDS", "双手工具"),
+    LOCAL_AI("LOCAL_AI", "端侧离线 AI"),
+    CLOUD("CLOUD", "云端生态");
+
+    companion object {
+        fun fromCode(code: String): PluginCategory =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: HANDS
+    }
+}
+
+/** 静态插件清单条目（零开发者服务器依赖） */
+data class PluginSpec(
+    val id: String,
+    val name: String,
+    val category: PluginCategory,
+    val tier: String,
+    val minRamGb: Int,
+    val sizeMb: Int,
+    val description: String,
+    val downloadUrl: String,
+    val mirrorUrl: String,
+    val sha256: String,
+    val license: String,
+    val builtin: Boolean,
+)
+
+/** 本机硬件自检结果 */
+data class HardwareProfile(
+    val totalRamGb: Int,
+    val freeStorageGb: Double,
+    val recommendedTierLabel: String,
+)
+
+/**
+ * 零服务器成本插件中心仓库：
+ * - 从内置静态 `assets/plugins.json` 加载清单，零中心化商店服务器；
+ * - 内置 5 个确定性「双手」工具开关持久化；
+ * - 端侧离线 AI 插件按需直连官方源（Hugging Face / GitHub Releases）或国内镜像下载至 `filesDir/plugins/{id}/`，
+ *   流式校验 SHA-256 通过后启用，支持一键卸载彻底释放磁盘。
+ */
+class PluginRepository(
+    private val context: Context,
+    private val http: OkHttpClient,
+) {
+    private val pluginsRoot: File by lazy { File(context.filesDir, "plugins").apply { mkdirs() } }
+    private val stateFile: File by lazy { File(pluginsRoot, "enabled_hands.json") }
+
+    private val _specs = MutableStateFlow<List<PluginSpec>>(emptyList())
+    val specs: StateFlow<List<PluginSpec>> = _specs.asStateFlow()
+
+    private val _enabledHands = MutableStateFlow<Set<String>>(DEFAULT_ENABLED_HANDS)
+    val enabledHands: StateFlow<Set<String>> = _enabledHands.asStateFlow()
+
+    private val _installedIds = MutableStateFlow<Set<String>>(emptySet())
+    val installedIds: StateFlow<Set<String>> = _installedIds.asStateFlow()
+
+    private val _downloadProgress = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val downloadProgress: StateFlow<Map<String, Int>> = _downloadProgress.asStateFlow()
+
+    suspend fun loadCatalog() = withContext(Dispatchers.IO) {
+        val raw = runCatching {
+            context.assets.open("plugins.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("{}")
+        _specs.value = parseManifestJson(raw)
+        _enabledHands.value = loadEnabledHands()
+        _installedIds.value = scanInstalledLocalPlugins()
+    }
+
+    fun inspectHardware(): HardwareProfile {
+        val am = context.getSystemService(ActivityManager::class.java)
+        val memInfo = ActivityManager.MemoryInfo()
+        am?.getMemoryInfo(memInfo)
+        val ramGb = ((memInfo.totalMem + 512L * 1024 * 1024) / (1024L * 1024 * 1024)).toInt().coerceAtLeast(4)
+        val stat = StatFs(context.filesDir.absolutePath)
+        val freeGb = stat.availableBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
+        return HardwareProfile(
+            totalRamGb = ramGb,
+            freeStorageGb = freeGb,
+            recommendedTierLabel = tierLabelForRam(ramGb),
+        )
+    }
+
+    fun isHandEnabled(id: String): Boolean = id in _enabledHands.value
+
+    suspend fun setHandEnabled(id: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        val next = if (enabled) _enabledHands.value + id else _enabledHands.value - id
+        _enabledHands.value = next
+        val arr = JSONArray()
+        next.forEach { arr.put(it) }
+        stateFile.parentFile?.mkdirs()
+        stateFile.writeText(arr.toString())
+    }
+
+    /** 按需直连官方源或国内镜像下载端侧模型并流式校验 SHA-256 */
+    suspend fun installPlugin(spec: PluginSpec, useMirror: Boolean): Result<File> = withContext(Dispatchers.IO) {
+        val url = (if (useMirror && spec.mirrorUrl.isNotBlank()) spec.mirrorUrl else spec.downloadUrl).trim()
+        if (url.isEmpty()) return@withContext Result.failure(IllegalArgumentException("该插件无需下载"))
+        val dir = File(pluginsRoot, spec.id).apply { mkdirs() }
+        val fileName = url.substringAfterLast('/').substringBefore('?').ifBlank { "${spec.id}.bin" }
+        val tmpFile = File(dir, "$fileName.part")
+        val targetFile = File(dir, fileName)
+        _downloadProgress.update { it + (spec.id to 1) }
+        try {
+            val req = Request.Builder().url(url).get().build()
+            val dlClient = http.newBuilder()
+                .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            val digest = MessageDigest.getInstance("SHA-256")
+            dlClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("源站返回 HTTP ${resp.code}")
+                val body = resp.body ?: throw IllegalStateException("响应体为空")
+                val total = body.contentLength()
+                var written = 0L
+                val buf = ByteArray(64 * 1024)
+                body.byteStream().use { inp ->
+                    FileOutputStream(tmpFile).use { out ->
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            digest.update(buf, 0, n)
+                            written += n
+                            if (total > 0L) {
+                                val pct = ((written * 100L) / total).toInt().coerceIn(1, 99)
+                                _downloadProgress.update { it + (spec.id to pct) }
+                            }
+                        }
+                    }
+                }
+            }
+            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
+            if (!verifySha256(spec.sha256, actualSha)) {
+                tmpFile.delete()
+                throw SecurityException("SHA-256 校验不通过，已自动删除损坏文件")
+            }
+            if (targetFile.exists()) targetFile.delete()
+            tmpFile.renameTo(targetFile)
+            File(dir, "installed.sha256").writeText(actualSha)
+            _installedIds.value = scanInstalledLocalPlugins()
+            Result.success(targetFile)
+        } catch (t: Throwable) {
+            runCatching { tmpFile.delete() }
+            Result.failure(t)
+        } finally {
+            _downloadProgress.update { it - spec.id }
+        }
+    }
+
+    /** 一键卸载离线插件并彻底清理私有目录磁盘占用 */
+    suspend fun uninstallPlugin(pluginId: String): Boolean = withContext(Dispatchers.IO) {
+        val dir = File(pluginsRoot, pluginId)
+        val ok = runCatching { dir.deleteRecursively() }.getOrDefault(false)
+        _installedIds.value = scanInstalledLocalPlugins()
+        ok
+    }
+
+    private fun loadEnabledHands(): Set<String> {
+        if (!stateFile.exists()) return DEFAULT_ENABLED_HANDS
+        return runCatching {
+            val arr = JSONArray(stateFile.readText())
+            buildSet {
+                for (i in 0 until arr.length()) add(arr.optString(i))
+            }
+        }.getOrDefault(DEFAULT_ENABLED_HANDS)
+    }
+
+    private fun scanInstalledLocalPlugins(): Set<String> {
+        if (!pluginsRoot.exists()) return emptySet()
+        return pluginsRoot.listFiles()
+            ?.filter { it.isDirectory && File(it, "installed.sha256").exists() }
+            ?.map { it.name }
+            ?.toSet()
+            ?: emptySet()
+    }
+
+    companion object {
+        val DEFAULT_ENABLED_HANDS = setOf(
+            "hands_playlist_dj",
+            "hands_ffmpeg_editor",
+            "hands_dedup_auditor",
+            "hands_nas_archiver",
+            "hands_web_reader",
+        )
+
+        /** 纯 Kotlin 可单测：解析静态 plugins.json 清单 */
+        fun parseManifestJson(rawJson: String): List<PluginSpec> = runCatching {
+            val arr = JSONObject(rawJson).optJSONArray("plugins") ?: return emptyList()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").trim()
+                    if (id.isEmpty()) continue
+                    add(
+                        PluginSpec(
+                            id = id,
+                            name = o.optString("name", id),
+                            category = PluginCategory.fromCode(o.optString("category")),
+                            tier = o.optString("tier", "BUILTIN"),
+                            minRamGb = o.optInt("minRamGb", 2),
+                            sizeMb = o.optInt("sizeMb", 0),
+                            description = o.optString("description"),
+                            downloadUrl = o.optString("downloadUrl"),
+                            mirrorUrl = o.optString("mirrorUrl"),
+                            sha256 = o.optString("sha256"),
+                            license = o.optString("license", "MIT"),
+                            builtin = o.optBoolean("builtin", false),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+
+        /** 纯 Kotlin 可单测：按设备 RAM 分级推荐 */
+        fun tierLabelForRam(ramGb: Int): String = when {
+            ramGb >= 16 -> "16–24 GB 顶配旗舰档（可全量运行离线大模型）"
+            ramGb >= 12 -> "12 GB+ 旗舰档（推荐视觉 VLM 与 4B–7B 大脑）"
+            ramGb >= 6 -> "6–8 GB 中等机档（推荐离线 OCR / Whisper / TTS）"
+            else -> "轻量档（推荐内置双手工具 + 云端 BYOK）"
+        }
+
+        /** 纯 Kotlin 可单测：校验 SHA-256（64 位十六进制严格比对；占位符仅校非空） */
+        fun verifySha256(expected: String, actual: String): Boolean {
+            val exp = expected.trim().lowercase()
+            if (exp.isEmpty() || exp == "verify_on_download" || exp == "builtin") {
+                return actual.length == 64
+            }
+            return exp == actual.trim().lowercase()
+        }
+    }
+}

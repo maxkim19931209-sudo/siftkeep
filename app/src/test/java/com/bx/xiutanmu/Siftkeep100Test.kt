@@ -1,0 +1,94 @@
+package com.bx.xiutanmu
+
+import com.bx.xiutanmu.core.ai.GeminiAdapterConfig
+import com.bx.xiutanmu.core.ai.GeminiCapability
+import com.bx.xiutanmu.core.ai.MediaStudioEngine
+import com.bx.xiutanmu.core.ai.SynthesisMode
+import com.bx.xiutanmu.core.database.DownloadEntity
+import com.bx.xiutanmu.core.database.MediaKnowledgeEntity
+import com.bx.xiutanmu.core.plugin.PluginCategory
+import com.bx.xiutanmu.core.plugin.PluginRepository
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** v1.0 核心模块纯 Kotlin 单元测试：带图步骤卡、跨库二次创作引用回跳、零服务器插件清单与 SHA-256 校验、Gemini 扩展位 */
+class Siftkeep100Test {
+
+    @Test
+    fun videoStepCardAlignsFramesWithTranscriptAndExportsMarkdown() {
+        val transcript = """
+            [00:05] 第一步先准备所需材料并核对尺寸。
+            [00:20] 第二步固定支架并检查水平仪。
+            [00:45] 第三步通电测试运行效果。
+        """.trimIndent()
+        val steps = MediaStudioEngine.alignFramesWithTranscript(listOf(4, 18, 42), transcript)
+        assertEquals(3, steps.size)
+        assertTrue(steps[0].caption.contains("准备所需材料"))
+        assertTrue(steps[1].caption.contains("固定支架"))
+        assertTrue(steps[2].caption.contains("通电测试"))
+
+        val md = MediaStudioEngine.exportStepCardMarkdown("家居改造.mp4", steps)
+        assertTrue(md.contains("# 家居改造 · 带图步骤卡"))
+        assertTrue(md.contains("`00:04`"))
+        assertTrue(md.contains("`00:42`"))
+    }
+
+    @Test
+    fun crossMediaSynthesisExtractsClickableVideoCitations() {
+        val items = listOf(
+            DownloadEntity(id = 12L, url = "", fileName = "架构复盘.mp4", mimeType = "video/mp4", kind = "VIDEO", status = "DONE"),
+            DownloadEntity(id = 15L, url = "", fileName = "工具对比.mp4", mimeType = "video/mp4", kind = "VIDEO", status = "DONE"),
+        )
+        val kMap = mapOf(
+            12L to MediaKnowledgeEntity(downloadId = 12L, transcript = "[01:25] 本地优先是核心原则。"),
+            15L to MediaKnowledgeEntity(downloadId = 15L, transcript = "[02:10] 插件按需直连零服务器成本。"),
+        )
+        val prompt = MediaStudioEngine.buildCrossMediaPrompt(SynthesisMode.CSV_LEDGER, items, kMap)
+        assertTrue(prompt.contains("CSV 台账"))
+        assertTrue(prompt.contains("素材#12"))
+
+        val aiOut = "核心共识是本地优先 [12@01:25]，并通过静态清单直连下载模型 [素材#15@02:10]。"
+        val anchors = MediaStudioEngine.extractCitations(aiOut, items)
+        assertEquals(2, anchors.size)
+        assertEquals(12L, anchors[0].downloadId)
+        assertEquals(85, anchors[0].timeSec)
+        assertEquals(15L, anchors[1].downloadId)
+        assertEquals(130, anchors[1].timeSec)
+    }
+
+    @Test
+    fun staticPluginManifestParsesThreeCategoriesAndValidatesSha256() {
+        val manifestFile = File("src/main/assets/plugins.json").takeIf { it.exists() }
+            ?: File("app/src/main/assets/plugins.json")
+        assertTrue("plugins.json must exist", manifestFile.exists())
+        val specs = PluginRepository.parseManifestJson(manifestFile.readText(Charsets.UTF_8))
+        val hands = specs.filter { it.category == PluginCategory.HANDS }
+        val localAi = specs.filter { it.category == PluginCategory.LOCAL_AI }
+        val cloud = specs.filter { it.category == PluginCategory.CLOUD }
+
+        assertEquals(5, hands.size)
+        assertTrue(localAi.size >= 8)
+        assertTrue(cloud.any { it.id == "cloud_gemini_native" })
+
+        assertTrue(PluginRepository.tierLabelForRam(8).contains("6–8 GB"))
+        assertTrue(PluginRepository.tierLabelForRam(12).contains("12 GB+"))
+        assertTrue(PluginRepository.tierLabelForRam(16).contains("16–24 GB"))
+
+        val fakeHash = "a".repeat(64)
+        assertTrue(PluginRepository.verifySha256(fakeHash, fakeHash.uppercase()))
+        assertFalse(PluginRepository.verifySha256(fakeHash, "b".repeat(64)))
+        assertTrue(PluginRepository.verifySha256("verify_on_download", fakeHash))
+    }
+
+    @Test
+    fun geminiNativeAdapterSlotBuildsEndpoint() {
+        assertEquals(5, GeminiCapability.entries.size)
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+            GeminiAdapterConfig.buildGenerateContentUrl(),
+        )
+    }
+}

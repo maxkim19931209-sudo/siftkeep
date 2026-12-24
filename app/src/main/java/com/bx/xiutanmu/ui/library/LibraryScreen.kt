@@ -190,6 +190,8 @@ fun LibraryScreen(
 
     var actionItem by remember { mutableStateOf<DownloadEntity?>(null) }
     var confirmVaultMoveItem by remember { mutableStateOf<DownloadEntity?>(null) }
+    var stepCardTarget by remember { mutableStateOf<DownloadEntity?>(null) }
+    var showSynthesisSheet by remember { mutableStateOf(false) }
     var tagDialogIds by remember { mutableStateOf<List<Long>?>(null) }
     var missingRecord by remember { mutableStateOf<DownloadEntity?>(null) }
     var extractingId by remember { mutableStateOf<Long?>(null) }
@@ -365,30 +367,13 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "已选 ${selectedIds.size} 条视频，可专题对比提炼",
+                        "已选 ${selectedIds.size} 条素材，可跨库二次创作",
                         color = p.inkSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f),
                     )
-                    PillButton("AI 对比提炼", filled = true) {
-                        val chosen = doneItems.filter { it.id in selectedIds }.take(5)
-                        val prompt = buildString {
-                            append("请对以下 ${chosen.size} 个视频做「专题对比提炼」，输出：① 各视频核心观点差异；② 合并后的最简可执行清单。\n\n")
-                            chosen.forEachIndexed { idx, rec ->
-                                val k = knowledgeMap[rec.id]
-                                append("【视频 ${idx + 1}】${stripMediaExtension(rec.fileName)}（ID: ${rec.id}）\n")
-                                if (k != null && (k.summaryJson.isNotBlank() || k.transcript.isNotBlank())) {
-                                    if (k.summaryJson.isNotBlank()) append("已缓存摘要：${k.summaryJson.take(600)}\n")
-                                    else append("逐字稿节选：${k.transcript.take(900)}\n")
-                                } else {
-                                    append("（尚未提取文稿，请先调用 extract_and_summarize_media(item_id=${rec.id}) 补提或说明）\n")
-                                }
-                                append("\n")
-                            }
-                        }
-                        selectedIds = emptySet()
-                        manualMultiSelect = false
-                        container.pendingAiPrompt.value = prompt
+                    PillButton("二次创作", filled = true) {
+                        showSynthesisSheet = true
                     }
                 }
             }
@@ -776,6 +761,12 @@ fun LibraryScreen(
                 withExistingFile(rec) { ExternalShare.shareFile(context, it, rec.mimeType) }
             }
             if (!isNoteOrText) {
+                if (rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")) {
+                    SheetAction("生成带图步骤卡（长图 / Markdown）") {
+                        actionItem = null
+                        stepCardTarget = rec
+                    }
+                }
                 SheetAction("移入本地加密保险箱") {
                     actionItem = null
                     confirmVaultMoveItem = rec
@@ -853,6 +844,77 @@ fun LibraryScreen(
                 )
             }
             SheetAction(stringResource(R.string.action_cancel), secondary = true) { actionItem = null }
+        }
+    }
+
+    // 视频转带图步骤卡抽屉（抽关键帧 + 对齐转写文本，导出长图 PNG 或 Markdown 教程）
+    stepCardTarget?.let { rec ->
+        var generating by remember(rec.id) { mutableStateOf(false) }
+        var statusText by remember(rec.id) { mutableStateOf("点击下方按钮离线抽取关键帧并对齐转写文本，生成高清长图或 Markdown 图文教程。") }
+        val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+        XiuBottomSheet(onDismiss = { stepCardTarget = null }, title = "视频转带图步骤卡") {
+            Text(statusText, color = p.inkSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(if (generating) "生成中…" else "导出 Markdown", enabled = !generating, modifier = Modifier.weight(1f)) {
+                    generating = true
+                    uiScope.launch {
+                        val tr = knowledgeMap[rec.id]?.transcript
+                        com.bx.xiutanmu.core.ai.MediaStudioEngine.buildVideoStepCard(context, rec, tr).fold(
+                            onSuccess = { steps ->
+                                val md = com.bx.xiutanmu.core.ai.MediaStudioEngine.exportStepCardMarkdown(rec.fileName, steps)
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(md))
+                                container.downloads.saveQuickNote("${stripMediaExtension(rec.fileName)} · 步骤卡", md)
+                                statusText = "已生成 ${steps.size} 步 Markdown 教程，已复制到剪贴板并存入「库 → 笔记」。"
+                                context.toast("已导出 Markdown 并存入笔记")
+                            },
+                            onFailure = { statusText = "生成失败：${it.message}" },
+                        )
+                        generating = false
+                    }
+                }
+                PillButton(if (generating) "合成中…" else "导出高清长图", filled = true, enabled = !generating, modifier = Modifier.weight(1f)) {
+                    generating = true
+                    uiScope.launch {
+                        val tr = knowledgeMap[rec.id]?.transcript
+                        com.bx.xiutanmu.core.ai.MediaStudioEngine.buildVideoStepCard(context, rec, tr).fold(
+                            onSuccess = { steps ->
+                                com.bx.xiutanmu.core.ai.MediaStudioEngine.renderStepCardLongImage(context, rec.fileName, steps).fold(
+                                    onSuccess = { pngFile ->
+                                        val cleanName = "${stripMediaExtension(rec.fileName)}_步骤卡.png"
+                                        container.mediaStore.publishFile(pngFile, cleanName, "image/png", com.bx.xiutanmu.core.sniffer.MediaKind.IMAGE)
+                                        runCatching { pngFile.delete() }
+                                        statusText = "已离线合成 ${steps.size} 步高清长图并保存至系统相册。"
+                                        context.toast("带图步骤卡长图已存入相册")
+                                    },
+                                    onFailure = { statusText = "长图合成失败：${it.message}" },
+                                )
+                            },
+                            onFailure = { statusText = "抽帧失败：${it.message}" },
+                        )
+                        generating = false
+                    }
+                }
+            }
+        }
+    }
+
+    // 跨库素材二次创作模式选择（综述 / 研究报告 / 结构化大纲 / CSV 台账，带原视频时间戳引用）
+    if (showSynthesisSheet) {
+        val chosen = doneItems.filter { it.id in selectedIds }.take(5)
+        XiuBottomSheet(onDismiss = { showSynthesisSheet = false }, title = "跨库二次创作（${chosen.size} 条素材）") {
+            Text("选择输出体裁，将携带素材正文与时间戳进入「AI 指令」生成带引用来源的产物：", color = p.inkSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(10.dp))
+            com.bx.xiutanmu.core.ai.SynthesisMode.entries.forEach { mode ->
+                SheetAction("${mode.label} · ${mode.formatHint.take(22)}…") {
+                    val prompt = com.bx.xiutanmu.core.ai.MediaStudioEngine.buildCrossMediaPrompt(mode, chosen, knowledgeMap)
+                    container.pendingAiPrompt.value = prompt
+                    showSynthesisSheet = false
+                    selectedIds = emptySet()
+                    manualMultiSelect = false
+                    context.toast("已携 ${chosen.size} 条素材进入「AI 指令」")
+                }
+            }
         }
     }
 

@@ -50,13 +50,32 @@ internal data class ReleaseNotes(
 
 internal val SIFTKEEP_CHANGELOG: List<ReleaseNotes> = listOf(
     ReleaseNotes(
+        version = "v1.0.0",
+        date = "2026-12-25",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, "跨媒体深加工：视频离线抽关键帧对齐转写生成带图步骤卡（高清长图 / Markdown 教程）"),
+            ChangeItem(ChangeKind.NEW, "跨库素材二次创作：支持 2–5 条素材按综述 / 研究报告 / 结构化大纲 / CSV 台账生成并带时间戳引用"),
+            ChangeItem(ChangeKind.NEW, "零服务器成本插件中心：硬件 RAM 自检分级、5 大内置双手工具、端侧离线 AI 直连下载与 SHA-256 校验、Gemini 原生全模态扩展位"),
+            ChangeItem(ChangeKind.IMPROVE, "统一 GPL-3.0 许可证与开源发版终检，新增中英文 README 与自动分包 Release 工作流"),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v0.9.0",
+        date = "2026-12-25",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, "本地加密保险箱：Keystore + 流式分块 AES-256-GCM、生物识别/加盐 6 位 PIN、切后台自动上锁、全程防截屏且 AI 不可见"),
+            ChangeItem(ChangeKind.NEW, "「模型是租的，记忆是你的」AI 记忆层：跨模型生效、≤800 tokens 注入、支持 Markdown/JSON 导出与一键 NAS WebDAV 备份恢复"),
+            ChangeItem(ChangeKind.NEW, "个人技能模板（预置 4 个常用指令可增删改）与轻量本地 AI 用量看板（今日/本月/按模型分组，零上报）"),
+        ),
+    ),
+    ReleaseNotes(
         version = "v0.8.1",
         date = "2026-12-24",
         items = listOf(
             ChangeItem(ChangeKind.IMPROVE, "库页顶栏瘦身为「+ / 多选 / 排序」三枚轻图标，新增独立「播单」横滑分区与多选批量加播单"),
-            ChangeItem(ChangeKind.IMPROVE, "短笔记升级纸感正文预览卡（无播放三角），支持二次确认删除；重复加播单 Toast 精简不遮挡"),
-            ChangeItem(ChangeKind.NEW, "AI 指令页安全边界收口为「严格仅限库内内容」，停用库外网页工具，回复更自然口语化"),
-            ChangeItem(ChangeKind.NEW, "喇叭朗读新增 Markdown 清洗、自然短句停顿与可选 OpenAI 兼容 /v1/audio/speech 拟真语音接口"),
+            ChangeItem(ChangeKind.IMPROVE, "短笔记升级纸感正文预览卡（无播放三角），支持二次确认删除；居中高反差呼吸律动微光续播光标"),
+            ChangeItem(ChangeKind.NEW, "AI 指令对齐双层安全边界（支持内置浏览器公开搜索与库内文件，严禁扫手机其他目录）"),
+            ChangeItem(ChangeKind.NEW, "喇叭朗读新增 Markdown 清洗、Fish Audio 原生 /v1/tts 适配与脱敏诊断提示"),
             ChangeItem(ChangeKind.IMPROVE, "「关于澄镜」隐私承诺严格单行显示，合规声明补齐第 5 条 AI 处理边界"),
         ),
     ),

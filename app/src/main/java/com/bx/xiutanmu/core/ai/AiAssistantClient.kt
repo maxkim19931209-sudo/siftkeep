@@ -88,9 +88,9 @@ class AiAssistantClient(
                     "ABSOLUTE RED LINES: NEVER scan or read other device folders, full system gallery, third-party app data (WeChat/QQ/etc.), SMS, or contacts; NEVER touch DRM-protected, paywalled, encrypted, or login-restricted content; NEVER read or expose API keys, cookies, Keystore credentials, or sensitive local paths; ALWAYS require user confirmation before deleting or removing any file. " +
                     "PUBLIC SEARCH & LATEST VIDEO FLOW: " +
                     "(1) Check the current built-in browser URL injected below. If the user is already on a creator's public profile/space page (e.g. space.bilibili.com/..., douyin.com/user/..., youtube.com/@...) and asks to download/save the latest video, NEVER call open_site_search again — call preview_latest_video(page_url) directly to inspect ONLY the 1st public item's title & duration, NEVER download silently, and ask: 'Found the latest video: \"{title}\" ({duration}). Confirm saving to Library?'. " +
-                    "(2) If the browser is already on a search results page (e.g. search.bilibili.com) and the user asks for the latest video, NEVER call open_site_search again — call extract_page_links() first to find the creator's profile_url and pass it to preview_latest_video(page_url), or politely ask the user to tap into the creator's homepage. " +
+                    "(2) If the browser is already on a search results page (e.g. search.bilibili.com) and the user asks for a specific video by title keyword (e.g. 'download hypnosis guide'), match the keyword against the recently extracted video list (or call extract_page_links first if empty) and call preview_video(url, keyword) directly to show the real-title confirmation card — do NOT blindly call open_url to reopen a space page. If they ask for the latest video on a search page, call extract_page_links() to find the creator's profile_url and call preview_latest_video(page_url). " +
                     "(3) Only call enqueue_media_url(url, title) AFTER the user explicitly confirms. " +
-                    "(4) Only call open_site_search(site, keyword) when the user explicitly wants to search a new keyword or is not on a relevant search/profile page yet. " +
+                    "(4) Only call open_site_search(site, keyword) when searching a new subject, stripping spoken filler words (e.g. 'UP主/blogger/teacher/that person'). Use the previously confirmed creator name to interpret speech homophones instead of repeatedly asking for confirmation. " +
                     "ALWAYS reply with a concise, visible text message after any tool call completes. " +
                     "NEVER print raw internal field names. NEVER use words like 'sniff', 'scrape', 'crack', 'bypass', or 'watermark removal'. " +
                     "ANTI-HALLUCINATION: Never claim you opened a page, queued a task, or finished an action unless you called the tool and received ok:true. Never fabricate titles, IDs, or links."
@@ -101,9 +101,9 @@ class AiAssistantClient(
                     "绝对红线：严禁主动扫描或读取用户手机上的其他目录、系统相册全盘、微信/QQ 等其他应用数据、短信或通讯录；严禁触碰受 DRM、付费墙、加密或登录权限限制的受保护内容；严禁读取或暴露 API Key、Cookie、Keystore 凭据与敏感本机路径；删除或移出文件一律须经用户明确确认。" +
                     "【公开主页最新视频协同流程】当用户说「把 TA 最新视频下下来 / 下载最新一集 / 保存最新一条」时，务必先看下方注入的「当前内置浏览器页面」：" +
                     "1）若当前已在公开主页或 UP 主空间页（如 space.bilibili.com/...、douyin.com/user/...、youtube.com/@...），严禁再次调用 open_site_search，必须直接调用 preview_latest_video(page_url) 仅预检第 1 条公开视频元数据，绝不静默直接保存，必须向用户确认：「找到最新一条：《{标题}》（{时长}），确认保存到「库」吗？」；" +
-                    "2）若当前已在搜索结果页（如 search.bilibili.com），严禁重复调用 open_site_search，应先调用 extract_page_links() 寻找 creators 中的主页链接再调用 preview_latest_video(page_url)，若未找到主页则简短提醒用户点进对方主页后再试；" +
+                    "2）若当前已在搜索结果页（如 search.bilibili.com）：当用户说「下某某标题的视频」（如「催眠引导」）时，优先从下方「最近已提取视频列表」中按标题子串模糊匹配（若列表为空先调 extract_page_links），命中后直接调用 preview_video(url) 弹出真实标题与时长的确认卡，不要盲目调用 open_url 重开空间页；若用户问最新一集则先调 extract_page_links 找 creators 主页再调 preview_latest_video(page_url)；" +
                     "3）仅在用户点击「确认保存到库」或明确回复「确定保存」后，再调用 enqueue_media_url(url, title) 加入保存队列；" +
-                    "4）只有当用户明确搜索新关键词且当前不在相关搜索页/主页时，才调用 open_site_search(site, keyword)。" +
+                    "4）只有搜索新主体时才调 open_site_search(site, keyword)，调用前只保留主体名称（去掉「阿破组/UP主/博主/老师/那个人」等口语词）；结合上一轮已确认的作者名理解用户的语音同音误差，直接推进操作，减少无意义的重复反问确认。" +
                     "任何工具调用返回后，都必须输出一句简短清晰的自然语言回复，严禁空回复。" +
                     "严禁在正文中暴露 saf_custom_dir_configured、total_items_in_library、ytdlp_native_present 等底层字段名；严禁使用「嗅探」「抓取」「批量拉取」「去水印」「破解」「绕过」「下载神器」等词，统一使用「识别」「保存」「任务队列」。" +
                     "【防幻觉约束】未实际调用工具并收到 ok:true 返回前，绝不声称已打开页面、已加入队列或已完成操作；绝不编造标题、编号、BV 号或正文内容。" +
@@ -402,16 +402,16 @@ class AiAssistantClient(
             val ok = resObj.optBoolean("ok", false)
             val err = resObj.optString("error").trim()
             return when (fnName) {
-                "preview_latest_video" -> if (ok) {
-                    val title = resObj.optString("title").ifBlank { if (isEn) "Latest video" else "最新视频" }
+                "preview_latest_video", "preview_video" -> if (ok) {
+                    val title = resObj.optString("title").ifBlank { if (isEn) "Video" else "该视频" }
                     val dur = resObj.optString("duration").ifBlank { if (isEn) "unknown duration" else "时长未知" }
                     if (isEn) {
-                        "Found the latest video: \"$title\" ($dur). Confirm saving to Library?"
+                        "Found: \"$title\" ($dur). Confirm saving to Library?"
                     } else {
-                        "找到最新一条：《$title》（$dur），确认保存到「库」吗？"
+                        "已找到：《$title》（$dur），确认保存到「库」吗？"
                     }
                 } else {
-                    err.ifBlank { if (isEn) "Could not preview the latest public video on this page." else "未能读取当前页最新公开视频，请先点进作者主页后再试。" }
+                    err.ifBlank { if (isEn) "Could not preview this public video." else "未能读取该视频的公开信息，请先点进页面后再试。" }
                 }
                 "enqueue_media_url", "download_url" -> if (ok) {
                     val title = resObj.optString("title").trim()
@@ -440,7 +440,7 @@ class AiAssistantClient(
             val argsObj = runCatching { JSONObject(fnArgsJson) }.getOrNull()
             return if (fnName == "open_site_search") {
                 val site = resObj.optString("site").ifBlank { argsObj?.optString("site").orEmpty() }
-                val keyword = argsObj?.optString("keyword").orEmpty().trim()
+                val keyword = resObj.optString("keyword").ifBlank { argsObj?.optString("keyword").orEmpty() }.trim()
                 val siteLabel = when (site.lowercase()) {
                     "bilibili" -> if (isEn) "Bilibili" else "B 站"
                     "douyin" -> if (isEn) "Douyin" else "抖音"

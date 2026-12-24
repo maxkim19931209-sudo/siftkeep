@@ -257,49 +257,62 @@ fun PluginCenterOverlay(
                                                 onClose()
                                                 onOpenStorageAudit()
                                             }
-                                            "hands_nas_archiver" -> PillButton("执行 WebDAV 增量归档") {
-                                                scope.launch {
-                                                    val proto = container.settings.nasProtocol.first()
-                                                    val ep = container.settings.nasEndpoint.first()
-                                                    val user = container.settings.nasWebDavUsername.first()
-                                                    val wifiOnly = container.settings.nasWifiOnly.first()
-                                                    if (proto != NasProtocol.WEBDAV || ep.isBlank()) {
-                                                        context.toast("请先在「设置 → NAS 与远程推送」配置 WebDAV")
-                                                        return@launch
-                                                    }
-                                                    val latest = container.downloads.records.first()
-                                                        .filter { it.status == DownloadStatus.DONE && it.contentUri != null }
-                                                        .take(3)
-                                                    if (latest.isEmpty()) {
-                                                        context.toast("库内暂无可归档文件（保险箱已自动硬隔离跳过）")
-                                                        return@launch
-                                                    }
-                                                    var ok = 0
-                                                    var firstFailureReason: String? = null
-                                                    latest.forEach { rec ->
-                                                        val r = container.nasPusher.pushLocalFile(
-                                                            protocol = NasProtocol.WEBDAV,
-                                                            endpoint = ep,
-                                                            fileUri = android.net.Uri.parse(rec.contentUri!!),
-                                                            fileName = rec.fileName,
-                                                            mimeType = rec.mimeType,
-                                                            sourceUrl = rec.url,
-                                                            wifiOnly = wifiOnly,
-                                                            webDavUsername = user,
-                                                        )
-                                                        if (r.isSuccess) {
-                                                            ok++
-                                                        } else if (firstFailureReason == null) {
-                                                            val rawErr = r.exceptionOrNull()?.message.orEmpty()
-                                                            firstFailureReason = sanitizeArchiveError(rawErr)
+                                            "hands_nas_archiver" -> {
+                                                var archiving by remember { mutableStateOf(false) }
+                                                PillButton(
+                                                    text = if (archiving) "归档中..." else "执行 WebDAV 增量归档",
+                                                    enabled = !archiving,
+                                                ) {
+                                                    if (archiving) return@PillButton
+                                                    scope.launch {
+                                                        archiving = true
+                                                        try {
+                                                            val proto = container.settings.nasProtocol.first()
+                                                            val ep = container.settings.nasEndpoint.first()
+                                                            val user = container.settings.nasWebDavUsername.first()
+                                                            val wifiOnly = container.settings.nasWifiOnly.first()
+                                                            if (proto != NasProtocol.WEBDAV || ep.isBlank()) {
+                                                                context.toast("请先在「设置 → NAS 与远程推送」配置 WebDAV")
+                                                                return@launch
+                                                            }
+                                                            val latest = container.downloads.records.first()
+                                                                .filter { it.status == DownloadStatus.DONE && it.contentUri != null }
+                                                                .take(3)
+                                                            if (latest.isEmpty()) {
+                                                                context.toast("库内暂无可归档文件（保险箱已自动硬隔离跳过）")
+                                                                return@launch
+                                                            }
+                                                            var ok = 0
+                                                            var firstFailureReason: String? = null
+                                                            // 严格逐条串行上传，避免同目录并发 PUT 触发 HTTP 423 锁定
+                                                            for (rec in latest) {
+                                                                val r = container.nasPusher.pushLocalFile(
+                                                                    protocol = NasProtocol.WEBDAV,
+                                                                    endpoint = ep,
+                                                                    fileUri = android.net.Uri.parse(rec.contentUri!!),
+                                                                    fileName = rec.fileName,
+                                                                    mimeType = rec.mimeType,
+                                                                    sourceUrl = rec.url,
+                                                                    wifiOnly = wifiOnly,
+                                                                    webDavUsername = user,
+                                                                )
+                                                                if (r.isSuccess) {
+                                                                    ok++
+                                                                } else if (firstFailureReason == null) {
+                                                                    val rawErr = r.exceptionOrNull()?.message.orEmpty()
+                                                                    firstFailureReason = sanitizeArchiveError(rawErr)
+                                                                }
+                                                            }
+                                                            val msg = if (firstFailureReason != null) {
+                                                                "增量归档完成：$ok/${latest.size} 条（原因：$firstFailureReason）"
+                                                            } else {
+                                                                "增量归档完成：$ok/${latest.size} 条（已跳过保险箱）"
+                                                            }
+                                                            context.toast(msg)
+                                                        } finally {
+                                                            archiving = false
                                                         }
                                                     }
-                                                    val msg = if (firstFailureReason != null) {
-                                                        "增量归档完成：$ok/${latest.size} 条（原因：$firstFailureReason）"
-                                                    } else {
-                                                        "增量归档完成：$ok/${latest.size} 条（已跳过保险箱）"
-                                                    }
-                                                    context.toast(msg)
                                                 }
                                             }
                                             else -> Text("已开启 · 在对应页面自动生效（${spec.license}）", color = p.inkMuted, fontSize = 11.sp)
@@ -423,6 +436,7 @@ internal fun sanitizeArchiveError(raw: String): String {
         .trim()
     return when {
         clean.contains("已按设置跳过（仅 Wi-Fi）") || clean.contains("仅 Wi-Fi") -> "已按设置跳过（仅 Wi-Fi）"
+        clean.contains("423") -> "远端文件暂时被锁定（HTTP 423），请稍后重试或确认 NAS 未占用该文件"
         clean.contains("401") || clean.contains("403") -> "HTTP 401/403 鉴权失败，请核对 WebDAV 用户名密码"
         clean.contains("404") || clean.contains("409") -> "HTTP 404/409 目标目录不存在"
         clean.contains("405") -> "HTTP 405 目标端点不支持 PUT 写入"

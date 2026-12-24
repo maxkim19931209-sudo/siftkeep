@@ -172,16 +172,29 @@ class NasPusher(
                     }
                 }
             }
-            val b = Request.Builder().url(targetUrl).put(body)
-            applyBasicAuth(b, webDavUsername, password)
-            http.newCall(b.build()).execute().use { resp ->
-                when (resp.code) {
-                    in 200..299 -> "已上传至 WebDAV：$fileName"
-                    401, 403 -> throw IOException("WebDAV 鉴权失败（HTTP ${resp.code}）")
-                    404, 409 -> throw IOException("WebDAV 目标目录不存在（HTTP ${resp.code}）")
-                    else -> throw IOException("WebDAV 上传失败（HTTP ${resp.code}）")
+            val retryDelaysMs = longArrayOf(1_500L, 3_000L)
+            var attempt = 0
+            while (true) {
+                val b = Request.Builder().url(targetUrl).put(body)
+                applyBasicAuth(b, webDavUsername, password)
+                val code = http.newCall(b.build()).execute().use { resp -> resp.code }
+                when (code) {
+                    in 200..299 -> return@runCatching "已上传至 WebDAV：$fileName"
+                    423 -> {
+                        if (attempt < retryDelaysMs.size) {
+                            kotlinx.coroutines.delay(retryDelaysMs[attempt])
+                            attempt++
+                            continue
+                        }
+                        throw IOException("远端文件暂时被锁定（HTTP 423），请稍后重试或确认 NAS 未占用该文件")
+                    }
+                    401, 403 -> throw IOException("WebDAV 鉴权失败（HTTP $code）")
+                    404, 409 -> throw IOException("WebDAV 目标目录不存在（HTTP $code）")
+                    else -> throw IOException("WebDAV 上传失败（HTTP $code）")
                 }
             }
+            @Suppress("UNREACHABLE_CODE")
+            ""
         }
     }
 

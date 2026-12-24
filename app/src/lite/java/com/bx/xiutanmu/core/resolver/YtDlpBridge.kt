@@ -23,6 +23,19 @@ data class YtDlpDownloadedFile(
 
 /** Lite 版占位：不引入 youtubedl-android */
 object YtDlpBridge {
+    fun isBareVideoIdTitle(title: String?, videoId: String? = null): Boolean {
+        val t = title?.trim().orEmpty()
+        if (t.isEmpty()) return true
+        val bare = t.substringBeforeLast('.')
+        if (!videoId.isNullOrBlank() && bare.equals(videoId.trim(), ignoreCase = true)) return true
+        return bare.matches(Regex("""^(?i)(BV[0-9A-Za-z]{8,}|av\d+|video[_-]?\d+|siftkeep[_-]?\d*)$"""))
+    }
+
+    fun previewSinglePublicVideo(
+        context: Context,
+        videoUrl: String,
+    ): Result<AuthorWorkItem> = Result.failure(UnsupportedOperationException("Lite 版未内置 yt-dlp"))
+
     fun previewLatestPublicVideo(
         context: Context,
         pageUrl: String,

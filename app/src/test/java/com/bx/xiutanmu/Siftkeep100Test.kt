@@ -10,6 +10,8 @@ import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.database.MediaKnowledgeEntity
 import com.bx.xiutanmu.core.plugin.PluginCategory
 import com.bx.xiutanmu.core.plugin.PluginRepository
+import com.bx.xiutanmu.core.resolver.AuthorWorkItem
+import com.bx.xiutanmu.core.resolver.YtDlpBridge
 import com.bx.xiutanmu.ui.mine.sanitizeArchiveError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,7 +115,28 @@ class Siftkeep100Test {
         }.toSet()
         assertTrue(names.contains("open_site_search"))
         assertTrue(names.contains("preview_latest_video"))
+        assertTrue(names.contains("preview_video"))
         assertTrue(names.contains("enqueue_media_url"))
+    }
+
+    @Test
+    fun searchKeywordCleanerAndFuzzyMatcherWorkAsExpected() {
+        assertEquals("弹簧会长", SiftkeepToolExecutor.cleanSearchKeyword("弹簧会长 阿破组"))
+        assertEquals("弹簧会长", SiftkeepToolExecutor.cleanSearchKeyword("帮我搜一下弹簧会长 UP主 的主页"))
+        assertEquals("影视飓风", SiftkeepToolExecutor.cleanSearchKeyword("那个人 影视飓风 博主 老师"))
+
+        val videos = listOf(
+            AuthorWorkItem(id = "BV1a", title = "深度放松：睡前催眠引导 30 分钟", url = "https://www.bilibili.com/video/BV1a"),
+            AuthorWorkItem(id = "BV1b", title = "日常杂谈与问答", url = "https://www.bilibili.com/video/BV1b"),
+        )
+        val matched = SiftkeepToolExecutor.matchVideoByKeyword(videos, "催眠引导")
+        assertNotNull(matched)
+        assertEquals("BV1a", matched!!.id)
+
+        assertTrue(YtDlpBridge.isBareVideoIdTitle("BV1Va411579s"))
+        assertTrue(YtDlpBridge.isBareVideoIdTitle("BV1Va411579s.mp4"))
+        assertTrue(YtDlpBridge.isBareVideoIdTitle(""))
+        assertFalse(YtDlpBridge.isBareVideoIdTitle("深度放松：睡前催眠引导"))
     }
 
     @Test
@@ -151,6 +174,10 @@ class Siftkeep100Test {
     @Test
     fun webDavArchiveErrorSanitizerDistinguishesWifiSkipFromRealErrors() {
         assertEquals("已按设置跳过（仅 Wi-Fi）", sanitizeArchiveError("已按设置跳过（仅 Wi-Fi）"))
+        assertEquals(
+            "远端文件暂时被锁定（HTTP 423），请稍后重试或确认 NAS 未占用该文件",
+            sanitizeArchiveError("WebDAV 上传失败（HTTP 423）"),
+        )
         assertTrue(sanitizeArchiveError("WebDAV 鉴权失败（HTTP 401）").contains("401/403"))
         assertTrue(sanitizeArchiveError("WebDAV 目标目录不存在（HTTP 404）").contains("404/409"))
         assertTrue(sanitizeArchiveError("SocketTimeoutException: timeout").contains("超时"))

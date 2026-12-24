@@ -611,7 +611,7 @@ fun AiAssistantOverlay(
                                 toolName = m.toolName.orEmpty(),
                                 rawResult = m.content,
                             )
-                            if (m.toolName == "preview_latest_video") {
+                            if (m.toolName == "preview_latest_video" || m.toolName == "preview_video") {
                                 val previewObj = remember(m.content) { runCatching { JSONObject(m.content) }.getOrNull() }
                                 if (previewObj != null && previewObj.optBoolean("ok", false)) {
                                     val pTitle = previewObj.optString("title")
@@ -1173,6 +1173,7 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
         "control_download" -> if (failed) (if (isEn) "failed" else "操作失败") else (if (isEn) "updated" else "已更新任务")
         "open_site_search" -> if (failed) (if (isEn) "search failed" else "打开搜索页失败") else (if (isEn) "search page opened" else "已打开搜索结果页")
         "preview_latest_video" -> if (failed) (if (isEn) "preview unavailable" else "未找到公开视频") else (if (isEn) "latest video found" else "已找到最新一条，待确认")
+        "preview_video" -> if (failed) (if (isEn) "preview unavailable" else "未找到匹配视频") else (if (isEn) "video metadata ready" else "已获取真实标题与时长，待确认")
         "enqueue_media_url" -> if (failed) (if (isEn) "queue failed" else "入队失败") else (if (isEn) "queued to Library" else "已确认加入保存队列")
         "open_url" -> if (failed) (if (isEn) "open failed" else "打开失败") else (if (isEn) "opened" else "已打开")
         "reload_current_page" -> if (failed) (if (isEn) "reload failed" else "刷新失败") else (if (isEn) "reloaded" else "已刷新")

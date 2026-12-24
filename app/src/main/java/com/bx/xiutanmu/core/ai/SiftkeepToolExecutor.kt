@@ -47,17 +47,41 @@ class SiftkeepToolExecutor(
     private val controller: BrowserController,
     private val onSwitchToBrowse: () -> Unit,
 ) {
-    /** 返回当前内置浏览器页面的脱敏上下文提示（仅含去敏 URL 与标题，绝不含 Cookie/Token），供 AI 准确判断所在页面 */
+    @Volatile
+    private var lastExtractedVideos: List<com.bx.xiutanmu.core.resolver.AuthorWorkItem> = emptyList()
+
+    @Volatile
+    private var lastExtractedCreators: List<com.bx.xiutanmu.core.browser.PageCreatorItem> = emptyList()
+
+    /** 返回当前内置浏览器页面的脱敏上下文提示（含去敏 URL、标题及最近提取的视频/作者列表，绝不含 Cookie/Token） */
     fun currentBrowserContextHint(): String? {
         val st = controller.state.value
         val url = st.url.trim()
-        if (url.isBlank() || (!url.startsWith("http://") && !url.startsWith("https://"))) return null
-        val safeUrl = sanitizeUrlForAi(url)
-        val safeTitle = st.title.trim().take(80)
-        return if (safeTitle.isNotEmpty()) {
-            "当前内置浏览器页面：URL=$safeUrl | 标题=$safeTitle"
-        } else {
-            "当前内置浏览器页面：URL=$safeUrl"
+        val hasUrl = url.startsWith("http://") || url.startsWith("https://")
+        val videos = lastExtractedVideos
+        val creators = lastExtractedCreators
+        if (!hasUrl && videos.isEmpty() && creators.isEmpty()) return null
+        return buildString {
+            if (hasUrl) {
+                val safeUrl = sanitizeUrlForAi(url)
+                val safeTitle = st.title.trim().take(80)
+                append("当前内置浏览器页面：URL=").append(safeUrl)
+                if (safeTitle.isNotEmpty()) append(" | 标题=").append(safeTitle)
+            }
+            if (creators.isNotEmpty()) {
+                append("\n最近已提取作者主页：")
+                creators.take(5).forEachIndexed { i, c ->
+                    if (i > 0) append("；")
+                    append(c.name.take(30)).append(" -> ").append(sanitizeUrlForAi(c.profileUrl))
+                }
+            }
+            if (videos.isNotEmpty()) {
+                append("\n最近已提取视频列表（按标题模糊匹配后可直接调 preview_video）：")
+                videos.take(12).forEachIndexed { i, v ->
+                    append("\n").append(i + 1).append(". ").append(v.title.take(50))
+                    append(" | ").append(sanitizeUrlForAi(v.url))
+                }
+            }
         }
     }
 
@@ -72,6 +96,10 @@ class SiftkeepToolExecutor(
             )
             "preview_latest_video" -> previewLatestVideo(
                 pageUrl = args.optString("page_url").ifBlank { args.optString("pageUrl") }.trim(),
+            )
+            "preview_video" -> previewVideo(
+                rawUrl = args.optString("url").ifBlank { args.optString("video_url") }.trim(),
+                keyword = args.optString("keyword").ifBlank { args.optString("title") }.trim(),
             )
             "enqueue_media_url" -> enqueueMediaUrl(
                 url = args.optString("url").trim(),
@@ -157,28 +185,111 @@ class SiftkeepToolExecutor(
 
     // ---------- 1. 浏览器与提取 ----------
 
-    /** 在内置浏览器直接打开常见站点的公开搜索结果页，并切到「浏览」Tab */
+    /** 在内置浏览器直接打开常见站点的公开搜索结果页，并切到「浏览」Tab（自动清洗语音冗余词） */
     private suspend fun openSiteSearch(site: String, keyword: String): String {
-        val kw = keyword.trim()
+        val kw = cleanSearchKeyword(keyword)
         if (kw.isEmpty()) {
             return JSONObject().put("ok", false).put("error", "请提供要搜索的关键词或 UP 主名").toString()
         }
         val (normalizedSite, url) = buildSiteSearchUrl(site, kw)
+        withContext(Dispatchers.Main) {
+            onSwitchToBrowse()
+        }
+        delay(60L)
         withContext(Dispatchers.Main) {
             when (normalizedSite) {
                 "bilibili" -> controller.setDesktopUaForHost("bilibili.com", true)
                 "douyin" -> controller.setDesktopUaForHost("douyin.com", true)
             }
             controller.load(url)
-            onSwitchToBrowse()
         }
         return JSONObject()
             .put("ok", true)
             .put("status", "opened")
             .put("site", normalizedSite)
+            .put("keyword", kw)
             .put("url", url)
             .put("note", "已打开公开搜索页，请用户点进目标页面后再识别或保存")
             .toString()
+    }
+
+    /** 仅预检单条公开视频的真实标题与时长（支持直接传 url 或按标题关键词匹配已提取列表，绝不自动下载） */
+    private suspend fun previewVideo(rawUrl: String, keyword: String): String = withContext(Dispatchers.IO) {
+        val matchedFromCache = if (rawUrl.isBlank() && keyword.isNotBlank()) {
+            matchVideoByKeyword(lastExtractedVideos, keyword)
+        } else {
+            null
+        }
+        val candidateUrl = rawUrl.ifBlank { matchedFromCache?.url.orEmpty() }.trim()
+        val clean = AuthorFeedFetcher.cleanSharedUrl(candidateUrl)
+            ?: return@withContext JSONObject()
+                .put("ok", false)
+                .put("status", "not_found")
+                .put("error", if (keyword.isNotBlank()) "未在已提取列表中找到包含「$keyword」的视频，请先打开对应页面或确认标题。" else "请提供有效的公开视频链接。")
+                .toString()
+        val res = withTimeoutOrNull(15_000L) {
+            YtDlpBridge.previewSinglePublicVideo(context, clean)
+        }
+        if (res == null) {
+            // 若单视频预检超时但缓存有真实标题，仍可回退缓存信息供用户确认
+            if (matchedFromCache != null && !YtDlpBridge.isBareVideoIdTitle(matchedFromCache.title, matchedFromCache.id)) {
+                return@withContext JSONObject()
+                    .put("ok", true)
+                    .put("status", "ok")
+                    .put("title", matchedFromCache.title)
+                    .put("duration", formatDurationSec(matchedFromCache.durationSec))
+                    .put("url", sanitizeUrlForAi(matchedFromCache.url))
+                    .toString()
+            }
+            return@withContext JSONObject()
+                .put("ok", false)
+                .put("status", "timeout")
+                .put("error", "读取视频元数据超时（15s），建议直接在内置浏览器点进该视频后保存。")
+                .toString()
+        }
+        res.fold(
+            onSuccess = { item ->
+                val displayTitle = if (!YtDlpBridge.isBareVideoIdTitle(item.title, item.id)) {
+                    item.title
+                } else {
+                    matchedFromCache?.title?.takeIf { !YtDlpBridge.isBareVideoIdTitle(it, matchedFromCache.id) } ?: item.title
+                }
+                JSONObject()
+                    .put("ok", true)
+                    .put("status", "ok")
+                    .put("title", displayTitle)
+                    .put("duration", formatDurationSec(item.durationSec))
+                    .put("url", sanitizeUrlForAi(item.url))
+                    .apply { if (!item.coverUrl.isNullOrBlank()) put("cover_url", item.coverUrl) }
+                    .toString()
+            },
+            onFailure = { err ->
+                if (matchedFromCache != null && !YtDlpBridge.isBareVideoIdTitle(matchedFromCache.title, matchedFromCache.id)) {
+                    JSONObject()
+                        .put("ok", true)
+                        .put("status", "ok")
+                        .put("title", matchedFromCache.title)
+                        .put("duration", formatDurationSec(matchedFromCache.durationSec))
+                        .put("url", sanitizeUrlForAi(matchedFromCache.url))
+                        .toString()
+                } else {
+                    JSONObject()
+                        .put("ok", false)
+                        .put("status", "restricted_or_empty")
+                        .put("error", err.message ?: "该视频暂无公开元数据或需要登录")
+                        .toString()
+                }
+            },
+        )
+    }
+
+    private fun formatDurationSec(durationSec: Long?): String {
+        val d = durationSec ?: 0L
+        return when {
+            d >= 3600L -> "%d:%02d:%02d".format(d / 3600L, (d % 3600L) / 60L, d % 60L)
+            d > 0L -> "%02d:%02d".format(d / 60L, d % 60L)
+            else -> "时长未知"
+        }
     }
 
     /** 仅预检公开主页/空间最新一条公开视频元数据（15s 超时，绝不自动下载，不绕过 DRM/VIP/登录） */
@@ -191,30 +302,25 @@ class SiftkeepToolExecutor(
                 .put("error", "当前没有可识别的公开主页链接，请先在内置浏览器打开对方主页。")
                 .toString()
         val normalized = AuthorFeedFetcher.normalizeAuthorUrl(clean)
-        val res = withTimeoutOrNull(15_000L) {
+        val res = withTimeoutOrNull(20_000L) {
             YtDlpBridge.previewLatestPublicVideo(context, normalized)
         }
         if (res == null) {
             return@withContext JSONObject()
                 .put("ok", false)
                 .put("status", "timeout")
-                .put("error", "读取主页最新一条超时（15s），建议直接在内置浏览器点进该视频后保存。")
+                .put("error", "读取主页最新一条超时（20s），建议直接在内置浏览器点进该视频后保存。")
                 .toString()
         }
         res.fold(
             onSuccess = { item ->
-                val d = item.durationSec ?: 0L
-                val durText = when {
-                    d >= 3600L -> "%d:%02d:%02d".format(d / 3600L, (d % 3600L) / 60L, d % 60L)
-                    d > 0L -> "%02d:%02d".format(d / 60L, d % 60L)
-                    else -> "时长未知"
-                }
                 JSONObject()
                     .put("ok", true)
                     .put("status", "ok")
                     .put("title", item.title)
-                    .put("duration", durText)
+                    .put("duration", formatDurationSec(item.durationSec))
                     .put("url", sanitizeUrlForAi(item.url))
+                    .apply { if (!item.coverUrl.isNullOrBlank()) put("cover_url", item.coverUrl) }
                     .toString()
             },
             onFailure = { err ->
@@ -227,14 +333,20 @@ class SiftkeepToolExecutor(
         )
     }
 
-    /** 仅在用户明确确认后，将单条公开视频加入现有本地保存队列 */
-    private suspend fun enqueueMediaUrl(url: String, title: String?): String =
-        downloadUrl(rawUrl = url, title = title, audioOnly = false)
+    /** 仅在用户明确确认后，将单条公开视频加入现有本地保存队列（若标题为空或裸 BV 号则交由 yt-dlp 真实标题覆盖） */
+    private suspend fun enqueueMediaUrl(url: String, title: String?): String {
+        val effectiveTitle = title?.takeIf { !YtDlpBridge.isBareVideoIdTitle(it) }
+        return downloadUrl(rawUrl = url, title = effectiveTitle, audioOnly = false)
+    }
 
     private suspend fun openUrl(url: String, desktopUa: Boolean?, switchToBrowser: Boolean): String {
         val clean = AuthorFeedFetcher.cleanSharedUrl(url)
             ?: return JSONObject().put("ok", false).put("error", "未识别到有效 http(s) 链接").toString()
         val normalized = AuthorFeedFetcher.normalizeAuthorUrl(clean)
+        if (switchToBrowser) {
+            withContext(Dispatchers.Main) { onSwitchToBrowse() }
+            delay(60L)
+        }
         withContext(Dispatchers.Main) {
             if (desktopUa != null) {
                 val host = runCatching { URI(normalized).host.orEmpty() }.getOrDefault("")
@@ -245,11 +357,23 @@ class SiftkeepToolExecutor(
                 controller.setDesktopUaForHost("bilibili.com", true)
             }
             controller.load(normalized)
-            if (switchToBrowser) onSwitchToBrowse()
+        }
+        // 短轮询确认 WebView 已确实切离旧页并开始导航至目标域/路径
+        val targetHost = runCatching { URI(normalized).host.orEmpty().lowercase() }.getOrDefault("")
+        val deadline = System.currentTimeMillis() + 1_200L
+        var actualUrl = normalized
+        while (System.currentTimeMillis() < deadline) {
+            val webUrl = withContext(Dispatchers.Main) { controller.webView.url.orEmpty() }
+            if (webUrl.startsWith("http") && (targetHost.isEmpty() || webUrl.contains(targetHost, true))) {
+                actualUrl = webUrl
+                break
+            }
+            delay(120L)
         }
         return JSONObject()
             .put("ok", true)
             .put("opened_url", sanitizeUrlForAi(normalized))
+            .put("current_url", sanitizeUrlForAi(actualUrl))
             .put("desktop_ua", desktopUa ?: (AuthorFeedFetcher.isDouyinUserPage(normalized) || AuthorFeedFetcher.isBilibiliSpacePage(normalized)))
             .toString()
     }
@@ -305,6 +429,9 @@ class SiftkeepToolExecutor(
             delay(500L)
         }
         val pageUrl = sanitizeUrlForAi(controller.state.value.url)
+        // 缓存最近一次提取的公开作品与作者主页，供后续按关键词模糊匹配直接调 preview_video
+        if (best.videos.isNotEmpty()) lastExtractedVideos = best.videos.take(30)
+        if (best.creators.isNotEmpty()) lastExtractedCreators = best.creators.take(10)
         val creatorsArr = JSONArray()
         best.creators.take(10).forEach { c ->
             creatorsArr.put(
@@ -319,7 +446,10 @@ class SiftkeepToolExecutor(
                 JSONObject()
                     .put("index", idx + 1)
                     .put("title", w.title)
-                    .put("url", sanitizeUrlForAi(w.url)),
+                    .put("url", sanitizeUrlForAi(w.url))
+                    .apply {
+                        if ((w.durationSec ?: 0L) > 0L) put("duration", formatDurationSec(w.durationSec))
+                    },
             )
         }
         return JSONObject()
@@ -1142,9 +1272,44 @@ class SiftkeepToolExecutor(
                 .toString()
         }
 
+        /** 清洗语音搜索关键词中的常见冗余词（阿破组/UP主/博主/老师/这个/那个人等），仅保留主体名称 */
+        fun cleanSearchKeyword(raw: String): String {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return ""
+            val noisePattern = Regex(
+                """(?i)(帮我搜一下|帮我找一下|帮我搜|搜一下|搜索|找一下|查一下|阿破组|阿婆主|阿普主|up\s*主|u\s*主|博主|作者|老师|那个人|这个|那个|这位|最新一集|最新一期|最新视频|的\s*主页|的\s*空间|的\s*视频|一下)""",
+            )
+            val cleaned = trimmed
+                .replace(noisePattern, " ")
+                .replace(Regex("""[，。！？、,.!?「」『』《》"']+"""), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+            return cleaned.ifBlank { trimmed }
+        }
+
+        /** 按标题子串在已提取公开视频列表中模糊匹配（忽略大小写与空白） */
+        fun matchVideoByKeyword(
+            videos: List<com.bx.xiutanmu.core.resolver.AuthorWorkItem>,
+            keyword: String,
+        ): com.bx.xiutanmu.core.resolver.AuthorWorkItem? {
+            val kw = keyword.trim().lowercase().replace(Regex("""\s+"""), "")
+            if (kw.isEmpty() || videos.isEmpty()) return null
+            // 优先完整子串命中
+            videos.firstOrNull { v ->
+                v.title.lowercase().replace(Regex("""\s+"""), "").contains(kw)
+            }?.let { return it }
+            // 次优先按拆词命中率最高
+            val tokens = keyword.trim().lowercase().split(Regex("""[\s，,、]+""")).filter { it.length >= 2 }
+            if (tokens.isEmpty()) return null
+            return videos.maxByOrNull { v ->
+                val low = v.title.lowercase()
+                tokens.count { low.contains(it) }
+            }?.takeIf { v -> tokens.any { v.title.lowercase().contains(it) } }
+        }
+
         /** 构造常见站点公开搜索页 URL（纯 Kotlin 可单测） */
         fun buildSiteSearchUrl(site: String, keyword: String): Pair<String, String> {
-            val encoded = java.net.URLEncoder.encode(keyword.trim(), "UTF-8")
+            val encoded = java.net.URLEncoder.encode(cleanSearchKeyword(keyword), "UTF-8")
             val key = site.trim().lowercase()
             return when {
                 key in setOf("bilibili", "bili", "b站", "哔哩哔哩") ->
@@ -1179,9 +1344,19 @@ class SiftkeepToolExecutor(
             put(
                 toolDef(
                     "preview_latest_video",
-                    "仅读取公开主页或空间页（如 B 站空间 space.bilibili.com/{mid}）最新 1 条公开视频的标题、时长与链接，绝不自动下载，用于向用户确认后再保存",
+                    "仅读取公开主页或空间页（如 B 站空间 space.bilibili.com/{mid}）最新 1 条公开视频的真实标题、时长与链接，绝不自动下载，用于向用户确认后再保存",
                     JSONObject()
                         .put("page_url", prop("string", "可选：公开主页/空间 URL；留空时自动读取内置浏览器当前页")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "preview_video",
+                    "仅预检指定单条公开视频（或按标题关键词匹配最近已提取列表中的视频）的真实标题与时长，弹出「确认保存到库」卡片，绝不自动下载",
+                    JSONObject()
+                        .put("url", prop("string", "可选：单条公开视频 URL（从已提取列表命中时直接传入）"))
+                        .put("keyword", prop("string", "可选：视频标题关键词（未传 url 时自动从最近已提取列表按子串模糊匹配）")),
                     emptyList(),
                 ),
             )

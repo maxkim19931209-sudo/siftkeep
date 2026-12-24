@@ -365,6 +365,8 @@ class BrowserController(
     fun load(url: String) {
         if (_state.value.findActive) webView.clearMatches()
         val normalized = com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.normalizeAuthorUrl(url)
+        webView.stopLoading()
+        webView.onResume()
         if (com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.isBilibiliSpacePage(normalized)) {
             setDesktopUaForHost("bilibili.com", true)
         } else if (com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.isDouyinUserPage(normalized)) {
@@ -375,6 +377,13 @@ class BrowserController(
         syncActiveTab(url = normalized)
         _state.update { it.copy(active = true, url = normalized, progress = 0, tabCount = _tabs.value.size, findActive = false, findMatches = 0, findIndex = 0) }
         webView.loadUrl(normalized)
+        // 若 WebView 刚从后台切回前台导致首帧吞掉 loadUrl，150ms 后检测到仍停在旧页则补发一次
+        mainHandler.postDelayed({
+            val cur = webView.url.orEmpty()
+            if (currentPageUrl == normalized && cur.isNotBlank() && !cur.equals(normalized, ignoreCase = true) && _state.value.progress == 0) {
+                webView.loadUrl(normalized)
+            }
+        }, 150L)
     }
 
     fun currentUserAgent(): String = webView.settings.userAgentString

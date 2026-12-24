@@ -260,7 +260,14 @@ class DownloadRepository(
                         }
                     }
                     val finalExt = dl.file.extension.lowercase().ifBlank { ext }
-                    val finalName = TitleCleaner.toFileName(titleHint ?: dl.title, finalExt, initialName)
+                    // 若传入 titleHint 为空或形如裸 BV 号/视频 ID，优先用 yt-dlp 实际解析的真实标题覆盖，严禁把 BV 号写死入库
+                    val preferredTitle = when {
+                        !YtDlpBridge.isBareVideoIdTitle(dl.title) && YtDlpBridge.isBareVideoIdTitle(titleHint) -> dl.title
+                        !titleHint.isNullOrBlank() && !YtDlpBridge.isBareVideoIdTitle(titleHint) -> titleHint
+                        dl.title.isNotBlank() -> dl.title
+                        else -> titleHint
+                    }
+                    val finalName = TitleCleaner.toFileName(preferredTitle, finalExt, initialName)
                     val published = writer.publishFile(dl.file, finalName, dl.mimeType, kind)
                     val size = dl.file.length()
                     dl.coverUrl?.let { cover ->

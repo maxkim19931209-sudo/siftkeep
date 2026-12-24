@@ -48,15 +48,67 @@ object YtDlpBridge {
         initialized = true
     }
 
+    /** 判断标题是否为空或仅为裸视频 ID（如 BV1Va411579s / av12345），不可直接作为展示与入库标题 */
+    fun isBareVideoIdTitle(title: String?, videoId: String? = null): Boolean {
+        val t = title?.trim().orEmpty()
+        if (t.isEmpty()) return true
+        val bare = t.substringBeforeLast('.')
+        if (!videoId.isNullOrBlank() && bare.equals(videoId.trim(), ignoreCase = true)) return true
+        return bare.matches(Regex("""^(?i)(BV[0-9A-Za-z]{8,}|av\d+|video[_-]?\d+|siftkeep[_-]?\d*)$"""))
+    }
+
+    /**
+     * 仅预检单条公开视频的真实元数据（`--no-playlist --skip-download -J`，绝不自动下载）。
+     */
+    fun previewSinglePublicVideo(
+        context: Context,
+        videoUrl: String,
+    ): Result<AuthorWorkItem> = runCatching {
+        ensureInit(context)
+        val referer = runCatching {
+            val u = URI(videoUrl)
+            "${u.scheme ?: "https"}://${u.host}/"
+        }.getOrDefault(videoUrl)
+        withTempCookiesFile(context, videoUrl) { cookieFile ->
+            val req = YoutubeDLRequest(videoUrl).apply {
+                addOption("--no-playlist")
+                addOption("--skip-download")
+                addOption("-J")
+                addOption("--no-warnings")
+                addOption("--socket-timeout", "12")
+                addOption("--user-agent", DESKTOP_UA)
+                addOption("--add-header", "Referer:$referer")
+                if (cookieFile != null) addOption("--cookies", cookieFile.absolutePath)
+            }
+            val resp = YoutubeDL.getInstance().execute(req, null)
+            val out = resp.out.orEmpty().trim()
+            val parsed = parseFlatJson(out).firstOrNull()
+            if (parsed != null) return@withTempCookiesFile parsed
+            val errLine = resp.err.orEmpty()
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .lastOrNull { it.contains("ERROR", true) || it.contains("HTTP", true) || it.contains("login", true) || it.contains("VIP", true) }
+                ?: resp.err.orEmpty().trim().take(180)
+            throw IllegalStateException(mapPreviewError(errLine))
+        }
+    }.recoverCatching { e ->
+        val root = generateSequence(e) { it.cause }.last()
+        val msg = mapPreviewError(root.message ?: e.message.orEmpty())
+        DiagnosticsLog.recordRuntimeError("yt-dlp-preview-single", videoUrl, msg)
+        throw IllegalStateException(msg, e)
+    }
+
     /**
      * 仅预检公开主页/空间的第 1 条公开视频元数据（`--flat-playlist --playlist-items 1 -J`，绝不自动下载）。
+     * 若列表模式返回的标题为空/裸视频 ID（如 BV 号）或缺失时长，自动二次读取单视频真实元数据补齐。
      */
     fun previewLatestPublicVideo(
         context: Context,
         pageUrl: String,
     ): Result<AuthorWorkItem> = runCatching {
         ensureInit(context)
-        withTempCookiesFile(context, pageUrl) { cookieFile ->
+        val first = withTempCookiesFile(context, pageUrl) { cookieFile ->
             val req = YoutubeDLRequest(pageUrl).apply {
                 addOption("--flat-playlist")
                 addOption("--playlist-items", "1")
@@ -68,8 +120,8 @@ object YtDlpBridge {
             val resp = YoutubeDL.getInstance().execute(req, null)
             val out = resp.out.orEmpty().trim()
             val parsed = parseFlatJson(out)
-            val first = parsed.firstOrNull()
-            if (first != null) return@withTempCookiesFile first
+            val item = parsed.firstOrNull()
+            if (item != null) return@withTempCookiesFile item
             val errLine = resp.err.orEmpty()
                 .lineSequence()
                 .map { it.trim() }
@@ -78,6 +130,18 @@ object YtDlpBridge {
                 ?: resp.err.orEmpty().trim().take(180)
             throw IllegalStateException(mapPreviewError(errLine))
         }
+        if (isBareVideoIdTitle(first.title, first.id) || (first.durationSec == null || first.durationSec <= 0L)) {
+            val detail = previewSinglePublicVideo(context, first.url).getOrNull()
+            if (detail != null) {
+                return@runCatching first.copy(
+                    title = if (!isBareVideoIdTitle(detail.title, detail.id)) detail.title else first.title,
+                    url = detail.url.ifBlank { first.url },
+                    coverUrl = detail.coverUrl ?: first.coverUrl,
+                    durationSec = detail.durationSec?.takeIf { it > 0L } ?: first.durationSec,
+                )
+            }
+        }
+        first
     }.recoverCatching { e ->
         val root = generateSequence(e) { it.cause }.last()
         val msg = mapPreviewError(root.message ?: e.message.orEmpty())

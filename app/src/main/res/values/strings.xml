@@ -14,6 +14,12 @@
     <string name="lang_zh">中文</string>
     <string name="lang_en">English</string>
 
+    <string name="search_engine_bing">Bing</string>
+    <string name="search_engine_ddg">DuckDuckGo</string>
+    <string name="search_engine_baidu">Baidu</string>
+    <string name="search_engine_google">Google</string>
+
+    <!-- Browse -->
     <string name="browse_incognito_title">Siftkeep · Private</string>
     <string name="browse_address_placeholder">Enter URL or paste link</string>
     <string name="browse_empty_tagline">Keep what is worth watching again.</string>
@@ -28,7 +34,10 @@
     <string name="browse_find_in_page">Find in page</string>
     <string name="browse_extract_works">Extract works</string>
     <string name="browse_clear_cookies">Clear cookies</string>
+    <string name="browse_new_tab">New Tab</string>
+    <string name="browse_new_private">New Private</string>
 
+    <!-- Sniff -->
     <string name="sniff_title">Sniff</string>
     <string name="sniff_video">Video</string>
     <string name="sniff_audio">Audio</string>
@@ -37,16 +46,57 @@
     <string name="sniff_preview">Preview</string>
     <string name="sniff_parse_ytdlp">Parse</string>
 
+    <!-- Library -->
     <string name="library_title">Library</string>
     <string name="library_continue_watching">Continue Watching</string>
     <string name="library_filter_all">All</string>
     <string name="library_filter_video">Video</string>
     <string name="library_filter_audio">Audio</string>
     <string name="library_filter_fav">Favorites</string>
+    <string name="library_sort_prefix">Sort: %1$s</string>
+    <string name="library_sort_time">Latest</string>
+    <string name="library_sort_name">Name</string>
+    <string name="library_sort_size">Size</string>
+    <string name="library_check_files">Verify</string>
+    <string name="library_checking">Scanning…</string>
+    <string name="library_search_hint">Search filename or tag</string>
     <string name="library_empty_tagline">Keep what is worth watching again.</string>
     <string name="library_empty_hint">Saved videos and audio live locally on your device. Removing here never deletes original files.</string>
+    <string name="library_no_match">No matching items</string>
     <string name="library_remove_keeps_file">Removing from Library only removes the record; original gallery/folder files stay intact.</string>
+    <string name="library_locked_title">Library Locked</string>
+    <string name="library_locked_subtitle">Verify biometrics or device lock screen to access</string>
+    <string name="library_unlock_btn">Unlock</string>
+    <string name="library_lock_prompt_title">Unlock Siftkeep Library</string>
+    <string name="library_lock_prompt_desc">Verify your identity to view saved media</string>
+    <string name="library_lock_failed">Verification cancelled or failed. Library remains locked.</string>
+    <string name="library_lock_no_secure">No device screen lock set. Enable a PIN or biometric lock in system settings first.</string>
+    <string name="library_lock_unavailable">Device credential prompt unavailable. Library remains locked.</string>
+    <string name="library_selected_count">%1$d selected</string>
+    <string name="library_add_tag">Tag</string>
+    <string name="library_share">Share</string>
+    <string name="library_remove">Remove</string>
+    <string name="library_removed_toast">Removed from Library (original files kept)</string>
+    <string name="library_all_intact">All files are intact</string>
+    <string name="library_missing_found">%1$d missing records found (dimmed)</string>
+    <string name="library_clean_missing">Clean Missing</string>
+    <string name="library_missing_banner">%1$d missing records dimmed</string>
+    <string name="library_action_play">Play in App</string>
+    <string name="library_action_fav">Favorite</string>
+    <string name="library_action_unfav">Unfavorite</string>
+    <string name="library_action_set_tag">Set Tag</string>
+    <string name="library_action_open_external">Open in External App</string>
+    <string name="library_action_share_file">Share File</string>
+    <string name="library_action_extract_audio">Extract Lossless Audio (.m4a)</string>
+    <string name="library_action_extracting">Extracting audio…</string>
+    <string name="library_action_remove">Remove from Library (Keep File)</string>
+    <string name="library_tag_hint">Enter tag name (leave blank to clear)</string>
+    <string name="library_missing_title">File Deleted or Moved</string>
+    <string name="library_missing_desc">\"%1$s\" could not be found on this device. It may have been moved or deleted externally.</string>
+    <string name="library_keep_record">Keep</string>
+    <string name="library_delete_record">Remove Record</string>
 
+    <!-- Me -->
     <string name="mine_title">Me</string>
     <string name="mine_stat_saved">Saved</string>
     <string name="mine_stat_favorites">Favorites</string>
@@ -59,7 +109,12 @@
     <string name="mine_feedback">Feedback</string>
     <string name="mine_settings">Settings</string>
     <string name="mine_about">About &amp; Open Source</string>
+    <string name="mine_no_history">No watch history yet</string>
+    <string name="mine_export_bookmarks">Export Bookmarks JSON</string>
+    <string name="mine_import_bookmarks">Import Bookmarks JSON</string>
+    <string name="mine_bookmarks_backup_hint">Auto-backed up before import; merges &amp; deduplicates by default</string>
 
+    <!-- Settings -->
     <string name="settings_title">Settings</string>
     <string name="settings_done">Done</string>
     <string name="settings_group_appearance">1. Appearance &amp; Browsing</string>
@@ -67,8 +122,60 @@
     <string name="settings_group_download">3. Download &amp; Storage</string>
     <string name="settings_group_library">4. Library &amp; Playback</string>
     <string name="settings_group_nas">5. NAS &amp; Remote Push</string>
-    <string name="settings_group_ai">6. AI Assistant (Optional)</string>
+    <string name="settings_group_ai">6. AI Assistant</string>
 
+    <string name="setting_desktop_ua_title">Default Desktop UA</string>
+    <string name="setting_desktop_ua_desc">Prefer desktop layout for new pages</string>
+    <string name="setting_clipboard_title">Auto-Preview Clipboard Links</string>
+    <string name="setting_clipboard_desc">Off by default; read locally only, never uploaded</string>
+
+    <string name="setting_silent_shield_title">Silent Intercept Notice</string>
+    <string name="setting_silent_shield_desc">Only flash shield badge on blocked jumps/popups</string>
+    <string name="setting_rules_builtin_hint">Built-in offline rules are active by default:</string>
+    <string name="setting_domain_manager">Domain Rules</string>
+    <string name="setting_import_rules">Import Rules</string>
+    <string name="setting_check_rules">Check Updates</string>
+    <string name="setting_updating_rules">Updating…</string>
+
+    <string name="setting_wifi_only_title">Wi-Fi Only Downloads</string>
+    <string name="setting_wifi_only_desc">Pause auto-fetching on cellular networks</string>
+    <string name="setting_dedup_title">Duplicate Warning</string>
+    <string name="setting_dedup_desc">On by default to avoid duplicate downloads</string>
+    <string name="setting_auto_extract_title">Auto Extract Audio (.m4a)</string>
+    <string name="setting_auto_extract_desc">Lossless native remux saved to Music/Siftkeep</string>
+    <string name="setting_threads_label">Threads:</string>
+    <string name="setting_storage_title">Storage Location</string>
+    <string name="setting_storage_default">System Default (Siftkeep)</string>
+    <string name="setting_storage_change">Change</string>
+    <string name="setting_storage_reset">Reset</string>
+
+    <string name="setting_biometric_title">Biometric / Screen Lock for Library</string>
+    <string name="setting_biometric_desc">Off by default; requires system auth to enter Library</string>
+    <string name="setting_export_index">Export Index JSON</string>
+    <string name="setting_import_index">Import Index JSON</string>
+
+    <string name="setting_nas_unconfigured">Not configured (collapsed)</string>
+    <string name="setting_expand">Expand</string>
+    <string name="setting_collapse">Collapse</string>
+    <string name="setting_nas_endpoint_hint">Endpoint (HTTP on LAN, HTTPS required on WAN)</string>
+    <string name="setting_nas_secret_hint">Token / Credential (Keystore encrypted)</string>
+    <string name="setting_nas_wifi_title">Wi-Fi Only Push</string>
+    <string name="setting_nas_wifi_desc">Queue offline for retry when off Wi-Fi</string>
+    <string name="setting_nas_save">Save NAS Config</string>
+    <string name="setting_nas_retry">Retry Queue (%1$d)</string>
+    <string name="setting_nas_footer">Supports Webhook / Aria2 RPC / WebDAV. HTTP allowed on LAN only; WAN enforces HTTPS.</string>
+
+    <string name="setting_ai_enable_title">Enable AI Assistant</string>
+    <string name="setting_ai_enable_desc">Off by default with zero background requests; OpenAI-compatible API</string>
+    <string name="setting_ai_url_hint">API Base URL (e.g. https://api.openai.com/v1)</string>
+    <string name="setting_ai_key_saved">Encrypted &amp; saved (leave blank to keep)</string>
+    <string name="setting_ai_key_hint">API Key (Keystore encrypted)</string>
+    <string name="setting_ai_model_hint">Model (e.g. gpt-4o-mini / deepseek-chat)</string>
+    <string name="setting_ai_save">Save Config</string>
+    <string name="setting_ai_test">Test Connection</string>
+    <string name="setting_ai_testing">Testing…</string>
+
+    <!-- Ownership & About -->
     <string name="ownership_line_1">Removing from Library only deletes the index record — never your gallery or folder files.</string>
     <string name="ownership_line_2">All data belongs locally to you: export JSON index or pick your own SAF folder anytime.</string>
     <string name="ownership_line_3">Privacy Shield only counts trackers and app-jumps muted locally, with zero uploads.</string>
@@ -80,6 +187,20 @@
     <string name="about_privacy">Privacy</string>
     <string name="about_privacy_value">Zero analytics · Zero ads · No user CA · No DRM bypass</string>
 
+    <!-- Feedback -->
+    <string name="feedback_hint">Diagnostics below are sanitized (no cookies, tokens, or local paths). Editable before copying:</string>
+    <string name="feedback_copy">Copy Diagnostics</string>
+    <string name="feedback_email">Email</string>
+    <string name="feedback_github_hint">You may also attach this sanitized text in GitHub Issues.</string>
+
+    <!-- Author Batch -->
+    <string name="author_url_hint">Paste creator / playlist / short link</string>
+    <string name="author_fetch_first">Fetch Page 1</string>
+    <string name="author_fetching">Fetching…</string>
+    <string name="author_open_browser">Open in Browser</string>
+    <string name="author_view_list">View List (%1$d)</string>
+
+    <!-- Share Sheet -->
     <string name="share_sheet_title">Save to Siftkeep</string>
     <string name="share_sheet_parsing">Parsing link metadata…</string>
     <string name="share_sheet_video">Video</string>
@@ -89,17 +210,30 @@
     <string name="share_sheet_retry">Retry</string>
     <string name="share_sheet_saved_toast">Queued in background</string>
 
+    <!-- Common Actions -->
     <string name="action_close">Close</string>
     <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
     <string name="action_retry">Retry</string>
     <string name="action_select_all">Select All</string>
     <string name="action_deselect_all">Clear</string>
     <string name="action_download_selected">Download (%1$d)</string>
 
+    <!-- AI Assistant -->
     <string name="ai_subtitle">Local tools only for this session · Key stays on device</string>
     <string name="ai_chip_audio">List local audio</string>
+    <string name="ai_chip_audio_prompt">Show me the audio files saved in my library</string>
     <string name="ai_chip_diag">Diagnose page</string>
+    <string name="ai_chip_diag_prompt">Diagnose the current web page and blocked domains</string>
     <string name="ai_chip_fetch">Fetch creator</string>
+    <string name="ai_chip_fetch_prompt">Help me parse a public video or creator link — tell me what you need</string>
+    <string name="ai_capabilities_title">Local Capabilities</string>
+    <string name="ai_capabilities_body">· Search saved videos &amp; audio in Library (no private paths)\n· Inspect sanitized page diagnostics &amp; shield blocks\n· Open links in Browser, parse metadata, or queue downloads</string>
+    <string name="ai_disabled_error">AI Assistant is turned off. Enable it and add an API Key in Settings → AI Assistant.</string>
+    <string name="ai_no_key_error">No API Key configured. Add one and test connection in Settings → AI Assistant.</string>
+    <string name="ai_tool_called">Called %1$s · %2$s</string>
+    <string name="ai_tool_running">Running…</string>
+    <string name="ai_notice_title">Notice</string>
     <string name="ai_send">Send</string>
     <string name="ai_thinking">Thinking</string>
     <string name="ai_input_hint">Ask Siftkeep, e.g. list my saved audio</string>

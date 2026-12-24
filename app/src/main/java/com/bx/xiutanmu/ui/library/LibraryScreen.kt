@@ -96,10 +96,10 @@ enum class LibraryFilter(val labelRes: Int) {
     FAVORITE(R.string.library_filter_fav),
 }
 
-enum class LibrarySort(val label: String) {
-    TIME("最新"),
-    NAME("名称"),
-    SIZE("大小"),
+enum class LibrarySort(val labelRes: Int) {
+    TIME(R.string.library_sort_time),
+    NAME(R.string.library_sort_name),
+    SIZE(R.string.library_sort_size),
 }
 
 /**
@@ -145,6 +145,12 @@ fun LibraryScreen(
     var unlocked by rememberSaveable { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
 
+    val lockFailedMsg = stringResource(R.string.library_lock_failed)
+    val lockNoSecureMsg = stringResource(R.string.library_lock_no_secure)
+    val lockUnavailMsg = stringResource(R.string.library_lock_unavailable)
+    val lockPromptTitle = stringResource(R.string.library_lock_prompt_title)
+    val lockPromptDesc = stringResource(R.string.library_lock_prompt_desc)
+
     val authLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
         if (res.resultCode == Activity.RESULT_OK) {
             SiftkeepHaptics.confirm(view)
@@ -154,7 +160,7 @@ fun LibraryScreen(
             // 严格 fail-closed：取消或失败绝不解锁，并给轻拒绝触感
             SiftkeepHaptics.reject(view)
             unlocked = false
-            authError = "验证未通过或已取消，无法访问「库」"
+            authError = lockFailedMsg
         }
     }
 
@@ -165,30 +171,31 @@ fun LibraryScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.padding(horizontal = 32.dp),
             ) {
-                Text("库已锁定", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.library_locked_title), color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
-                Text("验证生物识别或设备锁屏后访问", color = p.inkSecondary, fontSize = 12.sp)
+                Text(stringResource(R.string.library_locked_subtitle), color = p.inkSecondary, fontSize = 12.sp, textAlign = TextAlign.Center)
                 authError?.let { err ->
                     Spacer(Modifier.height(8.dp))
-                    Text(err, color = p.ink, fontSize = 12.sp)
+                    Text(err, color = p.ink, fontSize = 12.sp, textAlign = TextAlign.Center)
                 }
                 Spacer(Modifier.height(16.dp))
-                PillButton("验证解锁", filled = true) {
+                PillButton(stringResource(R.string.library_unlock_btn), filled = true) {
                     val km = context.getSystemService(KeyguardManager::class.java)
                     if (km == null || !km.isDeviceSecure) {
-                        authError = "当前设备未设置锁屏密码或生物识别，无法验证解锁（请在系统设置中先开启锁屏保护）"
+                        SiftkeepHaptics.reject(view)
+                        authError = lockNoSecureMsg
                         return@PillButton
                     }
                     @Suppress("DEPRECATION")
-                    val intent = km.createConfirmDeviceCredentialIntent("解锁 Siftkeep「库」", "验证身份以查看已存媒体")
+                    val intent = km.createConfirmDeviceCredentialIntent(lockPromptTitle, lockPromptDesc)
                     if (intent == null) {
                         SiftkeepHaptics.reject(view)
-                        authError = "系统未提供锁屏验证界面，已保持锁定"
+                        authError = lockUnavailMsg
                         return@PillButton
                     }
                     runCatching { authLauncher.launch(intent) }.onFailure {
                         SiftkeepHaptics.reject(view)
-                        authError = "拉起系统验证失败，已保持锁定"
+                        authError = lockUnavailMsg
                     }
                 }
             }
@@ -236,28 +243,31 @@ fun LibraryScreen(
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         // 顶栏（多选模式 vs 正常模式）
         if (multiSelect) {
+            val removedToast = stringResource(R.string.library_removed_toast)
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircleIconButton(R.drawable.ic_close, "退出多选") { selectedIds = emptySet() }
+                CircleIconButton(R.drawable.ic_close, stringResource(R.string.action_close)) { selectedIds = emptySet() }
                 Spacer(Modifier.width(8.dp))
-                Text("已选 ${selectedIds.size}", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                PillButton("加标签") { tagDialogIds = selectedIds.toList() }
+                Text(stringResource(R.string.library_selected_count, selectedIds.size), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                PillButton(stringResource(R.string.library_add_tag)) { tagDialogIds = selectedIds.toList() }
                 Spacer(Modifier.width(6.dp))
-                PillButton("分享") {
+                PillButton(stringResource(R.string.library_share)) {
                     val first = doneItems.firstOrNull { it.id in selectedIds }
                     if (first != null) withExistingFile(first) { ExternalShare.shareFile(context, it, first.mimeType) }
                     selectedIds = emptySet()
                 }
                 Spacer(Modifier.width(6.dp))
-                PillButton("移出库", filled = true) {
+                PillButton(stringResource(R.string.library_remove), filled = true) {
                     container.downloads.removeRecords(selectedIds.toList())
                     selectedIds = emptySet()
-                    context.toast("已移出库（相册原文件保留）")
+                    context.toast(removedToast)
                 }
             }
         } else {
+            val allIntactMsg = stringResource(R.string.library_all_intact)
+            val removedToast = stringResource(R.string.library_removed_toast)
             Row(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -272,7 +282,7 @@ fun LibraryScreen(
                 Spacer(Modifier.width(8.dp))
                 Text("${doneItems.size}", color = p.inkSecondary, fontSize = 15.sp)
                 Spacer(Modifier.weight(1f))
-                PillButton(if (scanningMissing) "扫描中…" else "自检") {
+                PillButton(if (scanningMissing) stringResource(R.string.library_checking) else stringResource(R.string.library_check_files)) {
                     if (scanningMissing) return@PillButton
                     scanningMissing = true
                     uiScope.launch {
@@ -284,11 +294,15 @@ fun LibraryScreen(
                         }
                         missingIds = broken
                         scanningMissing = false
-                        context.toast(if (broken.isEmpty()) "全部文件完好" else "发现 ${broken.size} 条失效记录（已标灰）")
+                        context.toast(
+                            if (broken.isEmpty()) allIntactMsg
+                            else context.getString(R.string.library_missing_found, broken.size),
+                        )
                     }
                 }
                 Spacer(Modifier.width(6.dp))
-                PillButton("排序:${sort.label}") {
+                PillButton(stringResource(R.string.library_sort_prefix, stringResource(sort.labelRes))) {
+                    SiftkeepHaptics.tick(view)
                     val entries = LibrarySort.entries
                     sort = entries[(entries.indexOf(sort) + 1) % entries.size]
                 }
@@ -300,11 +314,11 @@ fun LibraryScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("已标灰 ${missingIds.size} 条失效记录", color = p.inkSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    PillButton("一键清理失效记录", filled = true) {
+                    Text(stringResource(R.string.library_missing_banner, missingIds.size), color = p.inkSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    PillButton(stringResource(R.string.library_clean_missing), filled = true) {
                         container.downloads.removeRecords(missingIds.toList())
                         missingIds = emptySet()
-                        context.toast("已清理失效记录（相册原文件未动）")
+                        context.toast(removedToast)
                     }
                 }
             }
@@ -330,12 +344,12 @@ fun LibraryScreen(
                 cursorBrush = SolidColor(p.ink),
                 modifier = Modifier.weight(1f),
                 decorationBox = { inner ->
-                    if (query.isEmpty()) Text("搜索文件名或标签", color = p.inkSecondary, fontSize = 14.sp)
+                    if (query.isEmpty()) Text(stringResource(R.string.library_search_hint), color = p.inkSecondary, fontSize = 14.sp)
                     inner()
                 },
             )
             if (query.isNotEmpty()) {
-                CircleIconButton(R.drawable.ic_close, "清空", size = 28.dp, iconSize = 14.dp) { query = "" }
+                CircleIconButton(R.drawable.ic_close, stringResource(R.string.action_close), size = 28.dp, iconSize = 14.dp) { query = "" }
             }
         }
 
@@ -396,7 +410,7 @@ fun LibraryScreen(
                     }
                     Spacer(Modifier.height(14.dp))
                     Text(
-                        if (doneItems.isEmpty()) stringResource(R.string.library_empty_tagline) else "没有匹配的条目",
+                        if (doneItems.isEmpty()) stringResource(R.string.library_empty_tagline) else stringResource(R.string.library_no_match),
                         color = p.ink,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
@@ -451,33 +465,33 @@ fun LibraryScreen(
         XiuBottomSheet(onDismiss = { actionItem = null }, title = rec.fileName) {
             Text("${formatBytes(rec.totalBytes)}" + if (rec.tag.isNotBlank()) " · #${rec.tag}" else "", color = p.inkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
-            SheetAction("内置播放") { actionItem = null; withExistingFile(rec) { onPlayItem(rec) } }
-            SheetAction(if (rec.isFavorite) "取消收藏" else "收藏") {
+            SheetAction(stringResource(R.string.library_action_play)) { actionItem = null; withExistingFile(rec) { onPlayItem(rec) } }
+            SheetAction(stringResource(if (rec.isFavorite) R.string.library_action_unfav else R.string.library_action_fav)) {
                 SiftkeepHaptics.tick(view)
                 container.downloads.toggleFavorite(rec.id, !rec.isFavorite)
                 actionItem = null
             }
-            SheetAction("设置分类标签") {
+            SheetAction(stringResource(R.string.library_action_set_tag)) {
                 actionItem = null
                 tagDialogIds = listOf(rec.id)
             }
-            SheetAction("用外部应用打开") {
+            SheetAction(stringResource(R.string.library_action_open_external)) {
                 actionItem = null
                 withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
             }
-            SheetAction("分享文件") {
+            SheetAction(stringResource(R.string.library_action_share_file)) {
                 actionItem = null
                 withExistingFile(rec) { ExternalShare.shareFile(context, it, rec.mimeType) }
             }
             if (isMp4) {
-                SheetAction(if (extractingId == rec.id) "正在提取音频…" else "提取无损音频 (.m4a)") {
+                SheetAction(stringResource(if (extractingId == rec.id) R.string.library_action_extracting else R.string.library_action_extract_audio)) {
                     actionItem = null
                     withExistingFile(rec) { uri ->
                         storageGate {
                             extractingId = rec.id
                             container.appScope.launch {
                                 val msg = runCatching { container.audioExtractor.extractToM4a(uri, rec.fileName) }.fold(
-                                    { "已无损提取至 Music/Siftkeep" },
+                                    { "Music/Siftkeep" },
                                     { ErrorFormatter.toUserMessage(it) },
                                 )
                                 extractingId = null
@@ -487,7 +501,7 @@ fun LibraryScreen(
                     }
                 }
             }
-            SheetAction("移出库（保留相册原文件）") {
+            SheetAction(stringResource(R.string.library_action_remove)) {
                 container.downloads.deleteRecord(rec.id)
                 actionItem = null
             }
@@ -505,12 +519,12 @@ fun LibraryScreen(
     // 自建分类标签弹窗
     tagDialogIds?.let { ids ->
         var tagText by remember { mutableStateOf("") }
-        XiuDialog(onDismiss = { tagDialogIds = null }, title = "设置分类标签") {
-            XiuTextField(tagText, { tagText = it }, "输入标签名（留空则清除）")
+        XiuDialog(onDismiss = { tagDialogIds = null }, title = stringResource(R.string.library_action_set_tag)) {
+            XiuTextField(tagText, { tagText = it }, stringResource(R.string.library_tag_hint))
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                PillButton("取消") { tagDialogIds = null }
-                PillButton("保存", filled = true) {
+                PillButton(stringResource(R.string.action_cancel), textOnly = true) { tagDialogIds = null }
+                PillButton(stringResource(R.string.action_save), filled = true) {
                     container.downloads.setTag(ids, tagText)
                     tagDialogIds = null
                     selectedIds = emptySet()
@@ -521,12 +535,12 @@ fun LibraryScreen(
 
     // 文件缺失提示
     missingRecord?.let { rec ->
-        XiuDialog(onDismiss = { missingRecord = null }, title = "文件已删除或移动") {
-            Text("「${rec.fileName}」在本机已找不到，可能已被相册或文件管理器删除、移动。", color = p.inkSecondary, fontSize = 13.sp)
+        XiuDialog(onDismiss = { missingRecord = null }, title = stringResource(R.string.library_missing_title)) {
+            Text(stringResource(R.string.library_missing_desc, rec.fileName), color = p.inkSecondary, fontSize = 13.sp)
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-                PillButton("保留") { missingRecord = null }
-                PillButton("移除记录", filled = true) {
+                PillButton(stringResource(R.string.library_keep_record), textOnly = true) { missingRecord = null }
+                PillButton(stringResource(R.string.library_delete_record), filled = true) {
                     container.downloads.deleteRecord(rec.id)
                     missingRecord = null
                 }

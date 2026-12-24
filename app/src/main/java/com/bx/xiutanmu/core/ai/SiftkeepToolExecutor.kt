@@ -66,6 +66,8 @@ class SiftkeepToolExecutor(
                 if (host.isNotEmpty()) controller.setDesktopUaForHost(host, desktopUa)
             } else if (AuthorFeedFetcher.isDouyinUserPage(normalized)) {
                 controller.setDesktopUaForHost("douyin.com", true)
+            } else if (AuthorFeedFetcher.isBilibiliSpacePage(normalized)) {
+                controller.setDesktopUaForHost("bilibili.com", true)
             }
             controller.load(normalized)
             onSwitchToBrowse()
@@ -192,8 +194,9 @@ class SiftkeepToolExecutor(
                 )
             }
             JSONObject()
-                .put("total_completed", completed.size)
+                .put("filter_type", type ?: "all")
                 .put("matched", filtered.size)
+                .put("total_items_in_library", completed.size)
                 .put("items", arr)
                 .toString()
         }
@@ -215,9 +218,8 @@ class SiftkeepToolExecutor(
                     .put("is_encrypted", s.isEncrypted),
             )
         }
-        val edition = if (BuildConfig.IS_FULL) "full" else "lite"
         return buildSanitizedDiagnosticsJson(
-            appVersion = "${BuildConfig.VERSION_NAME}-$edition",
+            appVersion = formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL),
             androidRelease = "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
             currentUrl = st.url,
             desktopUa = controller.isDesktopUaActive(),
@@ -228,6 +230,12 @@ class SiftkeepToolExecutor(
     }
 
     companion object {
+        /** 规范化版本号，避免 `0.6.1-full-full` 重复拼接后缀 */
+        fun formatAppVersion(versionName: String, isFull: Boolean): String {
+            val clean = versionName.trim()
+            if (clean.endsWith("-full") || clean.endsWith("-lite")) return clean
+            return if (isFull) "$clean-full" else "$clean-lite"
+        }
         /** 脱敏 URL：去除 query 中的敏感参数（token/key/cookie/auth/sig 等） */
         fun sanitizeUrlForAi(url: String): String {
             if (url.isBlank()) return ""

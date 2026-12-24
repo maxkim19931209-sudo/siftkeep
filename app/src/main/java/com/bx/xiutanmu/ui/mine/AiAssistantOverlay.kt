@@ -36,8 +36,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -51,12 +56,16 @@ import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.XiuTextField
 import com.bx.xiutanmu.ui.theme.Xiu
+import com.bx.xiutanmu.ui.theme.XiuRadius
 import com.bx.xiutanmu.ui.theme.xiuSurface
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 
 /**
  * 极简「AI 指令」对话覆盖层（BYOK + Function Calling，默认关闭）。
- * 仅在当前会话调用本机受控工具，API Key 仅存本地 Keystore。
+ * - 底部输入栏独立 `navigationBarsPadding().imePadding()`，软键盘弹出时自动顶起；
+ * - 工具执行卡片默认折叠为单行状态条，点击展开原始 JSON；
+ * - AI 回复支持轻量富文本（渲染 `**粗体**` 并剥离行内反引号）。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,15 +100,18 @@ fun AiAssistantOverlay(
         )
     }
 
+    val disabledErr = stringResource(R.string.ai_disabled_error)
+    val noKeyErr = stringResource(R.string.ai_no_key_error)
+
     fun send(prompt: String) {
         val trimmed = prompt.trim()
         if (trimmed.isEmpty() || busy) return
         if (!aiEnabled) {
-            messages += AiChatMessage(role = "error", content = "AI 助手当前处于关闭状态，请先在「设置 → AI 助手」中开启并配置 API Key。")
+            messages += AiChatMessage(role = "error", content = disabledErr)
             return
         }
         if (!container.aiKeyStore.hasApiKey()) {
-            messages += AiChatMessage(role = "error", content = "尚未配置 API Key，请先在「设置 → AI 助手」中填写并测试连接。")
+            messages += AiChatMessage(role = "error", content = noKeyErr)
             return
         }
         input = ""
@@ -113,7 +125,9 @@ fun AiAssistantOverlay(
                 executor = executor,
                 onToolEvent = { toolName, summary ->
                     scope.launch {
-                        val existingIdx = messages.indexOfLast { it.role == "tool" && it.toolName == toolName && it.content == "执行中..." }
+                        val existingIdx = messages.indexOfLast {
+                            it.role == "tool" && it.toolName == toolName && it.content == "执行中..."
+                        }
                         if (existingIdx >= 0 && summary != "执行中...") {
                             messages[existingIdx] = messages[existingIdx].copy(content = summary)
                         } else {
@@ -136,15 +150,13 @@ fun AiAssistantOverlay(
         Modifier
             .fillMaxSize()
             .background(p.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding(),
+            .statusBarsPadding(),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CircleIconButton(R.drawable.ic_back, "返回", onClick = onClose)
+            CircleIconButton(R.drawable.ic_back, stringResource(R.string.action_close), onClick = onClose)
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.mine_ai_command), color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
@@ -158,16 +170,16 @@ fun AiAssistantOverlay(
             }
         }
 
-        // 快捷示例胶囊
+        // 快捷示例胶囊（严格走双语资源）
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             listOf(
-                stringResource(R.string.ai_chip_audio) to "看看我库里存了哪些音频",
-                stringResource(R.string.ai_chip_diag) to "诊断一下刚才的页面",
-                stringResource(R.string.ai_chip_fetch) to "帮我解析一个公开视频或主页链接，先告诉我需要提供什么",
+                stringResource(R.string.ai_chip_audio) to stringResource(R.string.ai_chip_audio_prompt),
+                stringResource(R.string.ai_chip_diag) to stringResource(R.string.ai_chip_diag_prompt),
+                stringResource(R.string.ai_chip_fetch) to stringResource(R.string.ai_chip_fetch_prompt),
             ).forEach { (label, prompt) ->
                 Box(
                     Modifier
@@ -191,15 +203,18 @@ fun AiAssistantOverlay(
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 2.dp)
+                            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 2.dp)
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Text("可用本机能力", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "· 查询本地「库」中的视频/音频（不暴露敏感路径）\n" +
-                                "· 获取当前页脱敏诊断与盾牌拦截域名\n" +
-                                "· 在内置浏览器打开链接、解析元数据或加入下载队列",
+                            stringResource(R.string.ai_capabilities_title),
+                            color = p.ink,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            stringResource(R.string.ai_capabilities_body),
                             color = p.inkSecondary,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
@@ -219,52 +234,52 @@ fun AiAssistantOverlay(
                             Text(m.content, color = p.onInk, fontSize = 13.sp, lineHeight = 19.sp)
                         }
                     }
-                    "tool" -> Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .xiuSurface(p, RoundedCornerShape(14.dp), elevation = 1.dp)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            "工具执行 · ${m.toolName.orEmpty()}",
-                            color = p.ink,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            m.content,
-                            color = p.inkSecondary,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            lineHeight = 15.sp,
-                        )
-                    }
+
+                    "tool" -> CollapsibleToolCard(
+                        toolName = m.toolName.orEmpty(),
+                        rawResult = m.content,
+                    )
+
                     "error" -> Column(
                         Modifier
                             .fillMaxWidth()
-                            .xiuSurface(p, RoundedCornerShape(14.dp), elevation = 1.dp)
+                            .xiuSurface(p, RoundedCornerShape(XiuRadius.Control), elevation = 1.dp)
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
-                        Text("提示", color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            stringResource(R.string.ai_notice_title),
+                            color = p.ink,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                         Spacer(Modifier.height(2.dp))
                         Text(m.content, color = p.inkSecondary, fontSize = 12.sp, lineHeight = 18.sp)
                     }
+
                     else -> Column(
                         Modifier
                             .fillMaxWidth()
                             .xiuSurface(p, RoundedCornerShape(16.dp), elevation = 2.dp)
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                     ) {
-                        Text(m.content, color = p.ink, fontSize = 13.sp, lineHeight = 20.sp)
+                        Text(
+                            text = remember(m.content) { parseSimpleMarkdown(m.content) },
+                            color = p.ink,
+                            fontSize = 13.sp,
+                            lineHeight = 20.sp,
+                        )
                     }
                 }
             }
         }
 
+        // 底部输入栏：独立 navigationBarsPadding + imePadding，软键盘弹出自动顶起
         Row(
             Modifier
                 .fillMaxWidth()
+                .background(p.surface)
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -272,13 +287,116 @@ fun AiAssistantOverlay(
             Box(Modifier.weight(1f)) {
                 XiuTextField(input, { input = it }, stringResource(R.string.ai_input_hint))
             }
+            val canSend = !busy && input.isNotBlank()
             PillButton(
                 text = if (busy) stringResource(R.string.ai_thinking) else stringResource(R.string.ai_send),
-                filled = true,
-                enabled = !busy && input.isNotBlank(),
+                filled = canSend,
+                enabled = canSend,
             ) {
                 send(input)
             }
+        }
+    }
+}
+
+/** 默认折叠为单行状态条的工具执行卡片，点击展开/收起原始脱敏 JSON */
+@Composable
+private fun CollapsibleToolCard(toolName: String, rawResult: String) {
+    val p = Xiu.palette
+    var expanded by remember { mutableStateOf(false) }
+    val running = rawResult == "执行中..."
+    val summary = if (running) {
+        stringResource(R.string.ai_tool_running)
+    } else {
+        summarizeToolJson(toolName, rawResult)
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .xiuSurface(p, RoundedCornerShape(XiuRadius.Control), elevation = 1.dp)
+            .clickable(enabled = !running) { expanded = !expanded }
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.ai_tool_called, toolName, summary),
+                color = p.inkSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (!running) {
+                Text(
+                    if (expanded) "▴" else "▾",
+                    color = p.inkMuted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
+        }
+        if (expanded) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                rawResult,
+                color = p.inkMuted,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                lineHeight = 14.sp,
+            )
+        }
+    }
+}
+
+/** 将工具原始 JSON 压缩为人类可读的短状态摘要 */
+internal fun summarizeToolJson(toolName: String, raw: String): String {
+    val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return raw.take(36)
+    val isEn = java.util.Locale.getDefault().language == "en"
+    if (obj.has("error")) {
+        return if (isEn) "failed" else "未完成"
+    }
+    return when (toolName) {
+        "search_library" -> {
+            val matched = obj.optInt("matched", 0)
+            if (isEn) "$matched matched" else "命中 $matched 条"
+        }
+        "get_diagnostics" -> {
+            val blocked = obj.optJSONArray("blocked_domains")?.length() ?: 0
+            if (isEn) "$blocked blocked" else "已拦 $blocked 域"
+        }
+        "parse_url" -> {
+            val count = obj.optInt("count", 0)
+            if (count > 0) (if (isEn) "$count items" else "解析 $count 条")
+            else (if (isEn) "done" else "已解析")
+        }
+        "download_url" -> if (isEn) "queued" else "已入队"
+        "open_url" -> if (isEn) "opened" else "已打开"
+        else -> if (isEn) "done" else "已完成"
+    }
+}
+
+/** 轻量富文本解析：渲染 `**粗体**` 并剥离行内反引号 `` ` ``，避免原样暴露 Markdown 符号 */
+internal fun parseSimpleMarkdown(raw: String): AnnotatedString {
+    val cleaned = raw.replace("`", "")
+    return buildAnnotatedString {
+        var idx = 0
+        while (idx < cleaned.length) {
+            val start = cleaned.indexOf("**", idx)
+            if (start < 0) {
+                append(cleaned.substring(idx))
+                break
+            }
+            val end = cleaned.indexOf("**", start + 2)
+            if (end < 0) {
+                append(cleaned.substring(idx))
+                break
+            }
+            if (start > idx) append(cleaned.substring(idx, start))
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                append(cleaned.substring(start + 2, end))
+            }
+            idx = end + 2
         }
     }
 }

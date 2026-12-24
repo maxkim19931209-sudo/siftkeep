@@ -64,15 +64,18 @@ class AiAssistantClient(
         runCatching {
             val apiKey = keyStore.loadApiKey() ?: throw IllegalStateException("尚未配置 API Key，请先在设置中填写")
             val endpoint = normalizeCompletionsUrl(baseUrl)
+            val isEn = java.util.Locale.getDefault().language == "en"
+            val sysPrompt = if (isEn) {
+                "You are Siftkeep's minimal local assistant. Prefer calling the provided local tools to fulfill requests. " +
+                    "Reply in concise plain English with short bullet lists. NEVER output Markdown tables (|---|---|). " +
+                    "Never invent files or counts: when reporting search_library results, use `matched` as the filtered count and `total_items_in_library` as total items."
+            } else {
+                "你是 Siftkeep 内置的极简本地助手。请优先调用提供的工具完成用户指令，使用简洁简体中文与短列表作答。" +
+                    "严禁输出 Markdown 表格（|---|---|）。" +
+                    "严禁编造数据：汇报 search_library 结果时，务必以 matched 表示当前筛选命中数，不要把 total_items_in_library（库内全部媒体总数）误说成音频或视频数。"
+            }
             val messages = JSONArray().apply {
-                put(
-                    JSONObject()
-                        .put("role", "system")
-                        .put(
-                            "content",
-                            "你是 Siftkeep 应用内置的极简本地助手。请优先调用提供的工具完成用户指令，使用简洁简体中文作答，严禁编造不存在的文件或数据。",
-                        ),
-                )
+                put(JSONObject().put("role", "system").put("content", sysPrompt))
                 put(JSONObject().put("role", "user").put("content", userPrompt))
             }
             val tools = SiftkeepToolExecutor.toolDefinitionsJson()

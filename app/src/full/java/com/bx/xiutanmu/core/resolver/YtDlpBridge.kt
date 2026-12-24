@@ -1,10 +1,14 @@
 package com.bx.xiutanmu.core.resolver
 
 import android.content.Context
+import android.webkit.CookieManager
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
+import java.io.File
+import java.net.URI
+import java.util.UUID
 
 /** 单条视频 yt-dlp 解析结果 */
 data class YtDlpDirectMedia(
@@ -39,26 +43,29 @@ object YtDlpBridge {
         end: Int = 25,
     ): Result<List<AuthorWorkItem>> = runCatching {
         ensureInit(context)
-        val req = YoutubeDLRequest(url).apply {
-            addOption("--flat-playlist")
-            addOption("-J")
-            addOption("--no-warnings")
-            addOption("--playlist-start", start)
-            addOption("--playlist-end", end)
+        withTempCookiesFile(context, url) { cookieFile ->
+            val req = YoutubeDLRequest(url).apply {
+                addOption("--flat-playlist")
+                addOption("-J")
+                addOption("--no-warnings")
+                addOption("--playlist-start", start)
+                addOption("--playlist-end", end)
+                if (cookieFile != null) addOption("--cookies", cookieFile.absolutePath)
+            }
+            val resp = YoutubeDL.getInstance().execute(req, null)
+            val out = resp.out.orEmpty().trim()
+            val parsed = parseFlatJson(out)
+            if (parsed.isEmpty()) {
+                val stderrLine = resp.err.orEmpty()
+                    .lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .lastOrNull { it.contains("ERROR", true) || it.contains("HTTP", true) }
+                    ?: resp.err.orEmpty().trim().take(200)
+                if (stderrLine.isNotEmpty()) throw IllegalStateException(stderrLine)
+            }
+            parsed
         }
-        val resp = YoutubeDL.getInstance().execute(req, null)
-        val out = resp.out.orEmpty().trim()
-        val parsed = parseFlatJson(out)
-        if (parsed.isEmpty()) {
-            val stderrLine = resp.err.orEmpty()
-                .lineSequence()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-                .lastOrNull { it.contains("ERROR", true) || it.contains("HTTP", true) }
-                ?: resp.err.orEmpty().trim().take(200)
-            if (stderrLine.isNotEmpty()) throw IllegalStateException(stderrLine)
-        }
-        parsed
     }.recoverCatching { e ->
         val root = generateSequence(e) { it.cause }.last()
         val rawMsg = (root.message ?: e.message)?.trim().orEmpty()
@@ -73,33 +80,80 @@ object YtDlpBridge {
         throw IllegalStateException(fullDetail, e)
     }
 
-    /** 解析单条 YouTube / B站 等公开视频直链（可选纯音频） */
+    /** 解析单条 YouTube / B站 等公开视频直链（可选纯音频）；自动注入当前站点 WebView Cookie（用完即删） */
     fun resolveDirectMedia(
         context: Context,
         url: String,
         audioOnly: Boolean = false,
     ): Result<YtDlpDirectMedia> = runCatching {
         ensureInit(context)
-        val req = YoutubeDLRequest(url).apply {
-            addOption("-J")
-            addOption("--no-playlist")
-            addOption("--no-warnings")
-            addOption("-f", if (audioOnly) "bestaudio[ext=m4a]/bestaudio" else "best[ext=mp4]/best")
+        withTempCookiesFile(context, url) { cookieFile ->
+            val req = YoutubeDLRequest(url).apply {
+                addOption("-J")
+                addOption("--no-playlist")
+                addOption("--no-warnings")
+                addOption("-f", if (audioOnly) "bestaudio[ext=m4a]/bestaudio" else "best[ext=mp4]/best")
+                if (cookieFile != null) addOption("--cookies", cookieFile.absolutePath)
+            }
+            val resp = YoutubeDL.getInstance().execute(req, null)
+            val obj = JSONObject(resp.out.orEmpty().trim())
+            val directUrl = obj.optString("url").takeIf { it.startsWith("http") }
+                ?: throw IllegalStateException("未解析出可下载直链")
+            val title = obj.optString("title").ifBlank { "video" }
+            val thumb = obj.optString("thumbnail").takeIf { it.startsWith("http") }
+            YtDlpDirectMedia(
+                title = title,
+                directUrl = directUrl,
+                mimeType = if (audioOnly) "audio/mp4" else "video/mp4",
+                isAudio = audioOnly,
+                coverUrl = thumb,
+            )
         }
-        val resp = YoutubeDL.getInstance().execute(req, null)
-        val obj = JSONObject(resp.out.orEmpty().trim())
-        val directUrl = obj.optString("url").takeIf { it.startsWith("http") }
-            ?: throw IllegalStateException("未解析出可下载直链")
-        val title = obj.optString("title").ifBlank { "video" }
-        val thumb = obj.optString("thumbnail").takeIf { it.startsWith("http") }
-        YtDlpDirectMedia(
-            title = title,
-            directUrl = directUrl,
-            mimeType = if (audioOnly) "audio/mp4" else "video/mp4",
-            isAudio = audioOnly,
-            coverUrl = thumb,
-        )
     }
+
+    /**
+     * 将当前 WebView 对应站点的 Cookie 写入应用私有临时 Netscape Cookie 文件，
+     * 供 yt-dlp `--cookies` 使用，执行完成后在 finally 中立即删除，严禁写入日志。
+     */
+    private inline fun <T> withTempCookiesFile(context: Context, url: String, block: (File?) -> T): T {
+        val tempFile = createNetscapeCookieTempFile(context, url)
+        return try {
+            block(tempFile)
+        } finally {
+            runCatching { tempFile?.delete() }
+        }
+    }
+
+    private fun createNetscapeCookieTempFile(context: Context, url: String): File? = runCatching {
+        val host = URI(url).host?.lowercase()?.trim().orEmpty()
+        if (host.isEmpty()) return null
+        val cm = CookieManager.getInstance()
+        val rawCookie = cm.getCookie(url)?.takeIf { it.isNotBlank() }
+            ?: cm.getCookie("https://$host")?.takeIf { it.isNotBlank() }
+            ?: return null
+        val domain = if (host.endsWith("bilibili.com")) ".bilibili.com"
+        else if (host.endsWith("douyin.com")) ".douyin.com"
+        else if (host.endsWith("youtube.com")) ".youtube.com"
+        else ".$host"
+
+        val sb = StringBuilder("# Netscape HTTP Cookie File\n")
+        var count = 0
+        rawCookie.split(';').forEach { pair ->
+            val idx = pair.indexOf('=')
+            if (idx > 0) {
+                val name = pair.substring(0, idx).trim()
+                val value = pair.substring(idx + 1).trim()
+                if (name.isNotEmpty() && !name.contains('\t') && !value.contains('\n')) {
+                    sb.append(domain).append("\tTRUE\t/\tTRUE\t0\t").append(name).append('\t').append(value).append('\n')
+                    count++
+                }
+            }
+        }
+        if (count == 0) return null
+        File(context.cacheDir, "ytdlp_ck_${UUID.randomUUID()}.txt").apply {
+            writeText(sb.toString(), Charsets.UTF_8)
+        }
+    }.getOrNull()
 
     /** 兼容 `-J` 单对象（含 `entries` 数组）与 `--dump-json` 多行 JSON */
     fun parseFlatJson(raw: String): List<AuthorWorkItem> {

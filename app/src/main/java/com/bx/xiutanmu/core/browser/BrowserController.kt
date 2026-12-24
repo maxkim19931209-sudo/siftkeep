@@ -323,11 +323,17 @@ class BrowserController(
 
     fun load(url: String) {
         if (_state.value.findActive) webView.clearMatches()
-        updatePageMeta(url)
+        val normalized = com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.normalizeAuthorUrl(url)
+        if (com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.isBilibiliSpacePage(normalized)) {
+            setDesktopUaForHost("bilibili.com", true)
+        } else if (com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.isDouyinUserPage(normalized)) {
+            setDesktopUaForHost("douyin.com", true)
+        }
+        updatePageMeta(normalized)
         applyUaForHost(currentPageHost)
-        syncActiveTab(url = url)
-        _state.update { it.copy(active = true, url = url, progress = 0, tabCount = _tabs.value.size, findActive = false, findMatches = 0, findIndex = 0) }
-        webView.loadUrl(url)
+        syncActiveTab(url = normalized)
+        _state.update { it.copy(active = true, url = normalized, progress = 0, tabCount = _tabs.value.size, findActive = false, findMatches = 0, findIndex = 0) }
+        webView.loadUrl(normalized)
     }
 
     /** 返回上一页；无历史时返回 false */

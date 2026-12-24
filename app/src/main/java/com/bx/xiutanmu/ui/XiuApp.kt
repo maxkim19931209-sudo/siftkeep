@@ -71,6 +71,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     var showProcess by rememberSaveable { mutableStateOf(false) }
     var processInitialTab by rememberSaveable { mutableIntStateOf(0) }
     var completedToast by remember { mutableStateOf<DownloadEntity?>(null) }
+    var inSecondaryPage by remember { mutableStateOf(false) }
 
     val sniffed by container.sniffer.items.collectAsStateWithLifecycle()
     val activeDownloads by container.downloads.activeCount.collectAsStateWithLifecycle()
@@ -146,23 +147,29 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     val normalized = AuthorFeedFetcher.normalizeAuthorUrl(url)
                     if (AuthorFeedFetcher.isDouyinUserPage(normalized)) {
                         controller.setDesktopUaForHost("douyin.com", true)
+                    } else if (AuthorFeedFetcher.isBilibiliSpacePage(normalized)) {
+                        controller.setDesktopUaForHost("bilibili.com", true)
                     }
                     tab = XiuTab.Browse
                     controller.load(normalized)
                 },
                 onSwitchToBrowse = { tab = XiuTab.Browse },
+                onSecondaryPageChanged = { inSecondaryPage = it },
             )
         }
 
-        FloatingNavBar(
-            selected = tab,
-            onSelect = { t ->
-                if (t == XiuTab.Browse && tab == XiuTab.Browse && browserState.active) controller.close()
-                if (t == XiuTab.Library && tab != XiuTab.Library) libraryInitialFilter = LibraryFilter.ALL
-                tab = t
-            },
-            modifier = Modifier.align(Alignment.BottomCenter),
-        )
+        // 悬浮底栏仅在一级 Tab 根页显示；进入设置、AI 指令、关于、域名管理等二级页自动隐藏
+        if (!inSecondaryPage && !showProcess && playerState.activeItem == null) {
+            FloatingNavBar(
+                selected = tab,
+                onSelect = { t ->
+                    if (t == XiuTab.Browse && tab == XiuTab.Browse && browserState.active) controller.close()
+                    if (t == XiuTab.Library && tab != XiuTab.Library) libraryInitialFilter = LibraryFilter.ALL
+                    tab = t
+                },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
+        }
 
         // 顶部下载完成轻提示「已存入库 · 打开」
         AnimatedVisibility(

@@ -21,7 +21,8 @@ class ThumbnailCache(
     private val dao: DownloadDao,
 ) {
     private val memCache = object : LruCache<Long, Bitmap>(MAX_MEM_ENTRIES) {}
-    private val diskDir: File by lazy { File(context.cacheDir, "thumbs").apply { mkdirs() } }
+    /** 升级缓存目录至 thumbs_v2，自动淘汰旧版缓存的汽水音乐通用 Logo */
+    private val diskDir: File by lazy { File(context.cacheDir, "thumbs_v2").apply { mkdirs() } }
 
     suspend fun load(id: Long, contentUri: String, isAudio: Boolean): Bitmap? {
         memCache.get(id)?.let { return it }
@@ -75,16 +76,17 @@ class ThumbnailCache(
         }
     }
 
-    /** 入库时把页面封面（og:image / 专辑封面）异步缓存到本地磁盘，供「库」网格与纯音频播放器使用 */
+    /** 入库时把页面封面（专辑封面 / og:image）异步缓存到本地磁盘，跳过明显通用 Logo */
     suspend fun cacheRemoteCover(id: Long, coverUrl: String) = withContext(Dispatchers.IO) {
         if (id <= 0L || !coverUrl.startsWith("http")) return@withContext
+        val lower = coverUrl.lowercase()
+        if (lower.contains("qishui_logo") || lower.contains("/logo.") || lower.contains("favicon")) return@withContext
         val file = File(diskDir, "$id.jpg")
-        if (file.exists() && file.length() > 0L) return@withContext
         runCatching {
             val raw = java.net.URL(coverUrl).openStream().use { BitmapFactory.decodeStream(it) } ?: return@withContext
             val scaled = scaleDown(raw, TARGET_WIDTH)
             if (scaled !== raw) raw.recycle()
-            file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+            file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 82, it) }
             memCache.put(id, scaled)
         }
     }

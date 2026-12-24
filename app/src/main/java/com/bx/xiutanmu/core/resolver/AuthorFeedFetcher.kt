@@ -28,13 +28,18 @@ object AuthorFeedFetcher {
     }
 
     /**
-     * 将 `iesdouyin.com/share/user/<sec_uid>` 自动改写为桌面版 `https://www.douyin.com/user/<sec_uid>`，
-     * 避免打开白屏的移动端分享主页。
+     * 将移动端受限作者主页自动改写为桌面版：
+     * - `iesdouyin.com/share/user/<sec_uid>` → `https://www.douyin.com/user/<sec_uid>`
+     * - `m.bilibili.com/space/<mid>` → `https://space.bilibili.com/<mid>`
      */
     fun normalizeAuthorUrl(url: String): String {
-        val m = Regex("""(?i)iesdouyin\.com/share/user/([^/?#]+)""").find(url)
-        if (m != null) {
-            return "https://www.douyin.com/user/${m.groupValues[1]}"
+        val dy = Regex("""(?i)iesdouyin\.com/share/user/([^/?#]+)""").find(url)
+        if (dy != null) {
+            return "https://www.douyin.com/user/${dy.groupValues[1]}"
+        }
+        val bili = Regex("""(?i)m\.bilibili\.com/space/(\d+)""").find(url)
+        if (bili != null) {
+            return "https://space.bilibili.com/${bili.groupValues[1]}"
         }
         return url
     }
@@ -62,6 +67,11 @@ object AuthorFeedFetcher {
     fun isDouyinUserPage(url: String): Boolean {
         val l = url.lowercase()
         return (l.contains("douyin.com/user/") || l.contains("iesdouyin.com/share/user/"))
+    }
+
+    fun isBilibiliSpacePage(url: String): Boolean {
+        val l = url.lowercase()
+        return l.contains("space.bilibili.com/") || l.contains("m.bilibili.com/space/")
     }
 
     fun isYouTubeVideoUrl(url: String): Boolean {

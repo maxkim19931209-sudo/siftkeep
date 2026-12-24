@@ -14,6 +14,12 @@
     <string name="lang_zh">中文</string>
     <string name="lang_en">English</string>
 
+    <string name="search_engine_bing">Bing</string>
+    <string name="search_engine_ddg">DuckDuckGo</string>
+    <string name="search_engine_baidu">百度</string>
+    <string name="search_engine_google">Google</string>
+
+    <!-- 浏览 -->
     <string name="browse_incognito_title">Siftkeep · 无痕</string>
     <string name="browse_address_placeholder">输入网址或粘贴链接</string>
     <string name="browse_empty_tagline">留住值得再看的东西。</string>
@@ -28,7 +34,10 @@
     <string name="browse_find_in_page">页内查找</string>
     <string name="browse_extract_works">提取当前页作品</string>
     <string name="browse_clear_cookies">清Cookie</string>
+    <string name="browse_new_tab">新建标签</string>
+    <string name="browse_new_private">新建无痕</string>
 
+    <!-- 嗅探 -->
     <string name="sniff_title">嗅探</string>
     <string name="sniff_video">视频</string>
     <string name="sniff_audio">音频</string>
@@ -37,16 +46,57 @@
     <string name="sniff_preview">预览</string>
     <string name="sniff_parse_ytdlp">yt-dlp 解析</string>
 
+    <!-- 库 -->
     <string name="library_title">库</string>
     <string name="library_continue_watching">继续观看</string>
     <string name="library_filter_all">全部</string>
     <string name="library_filter_video">视频</string>
     <string name="library_filter_audio">音频</string>
     <string name="library_filter_fav">收藏</string>
+    <string name="library_sort_prefix">排序:%1$s</string>
+    <string name="library_sort_time">最新</string>
+    <string name="library_sort_name">名称</string>
+    <string name="library_sort_size">大小</string>
+    <string name="library_check_files">自检</string>
+    <string name="library_checking">扫描中…</string>
+    <string name="library_search_hint">搜索文件名或标签</string>
     <string name="library_empty_tagline">留住值得再看的东西。</string>
     <string name="library_empty_hint">保存的视频与音频全部归你本地所有；从库中移出仅删记录，绝不删相册原文件。</string>
+    <string name="library_no_match">没有匹配的条目</string>
     <string name="library_remove_keeps_file">移出库仅删记录，绝不删相册或自选目录中的原文件。</string>
+    <string name="library_locked_title">库已锁定</string>
+    <string name="library_locked_subtitle">验证生物识别或设备锁屏后访问</string>
+    <string name="library_unlock_btn">验证解锁</string>
+    <string name="library_lock_prompt_title">解锁 Siftkeep「库」</string>
+    <string name="library_lock_prompt_desc">验证身份以查看已存媒体</string>
+    <string name="library_lock_failed">验证未通过或已取消，无法访问「库」</string>
+    <string name="library_lock_no_secure">当前设备未设置锁屏密码或生物识别，请先在系统设置中开启锁屏保护</string>
+    <string name="library_lock_unavailable">系统未提供锁屏验证界面，已保持锁定</string>
+    <string name="library_selected_count">已选 %1$d</string>
+    <string name="library_add_tag">加标签</string>
+    <string name="library_share">分享</string>
+    <string name="library_remove">移出库</string>
+    <string name="library_removed_toast">已移出库（相册原文件保留）</string>
+    <string name="library_all_intact">全部文件完好</string>
+    <string name="library_missing_found">发现 %1$d 条失效记录（已标灰）</string>
+    <string name="library_clean_missing">一键清理失效记录</string>
+    <string name="library_missing_banner">已标灰 %1$d 条失效记录</string>
+    <string name="library_action_play">内置播放</string>
+    <string name="library_action_fav">收藏</string>
+    <string name="library_action_unfav">取消收藏</string>
+    <string name="library_action_set_tag">设置分类标签</string>
+    <string name="library_action_open_external">用外部应用打开</string>
+    <string name="library_action_share_file">分享文件</string>
+    <string name="library_action_extract_audio">提取无损音频 (.m4a)</string>
+    <string name="library_action_extracting">正在提取音频…</string>
+    <string name="library_action_remove">移出库（保留相册原文件）</string>
+    <string name="library_tag_hint">输入标签名（留空则清除）</string>
+    <string name="library_missing_title">文件已删除或移动</string>
+    <string name="library_missing_desc">「%1$s」在本机已找不到，可能已被相册或文件管理器删除、移动。</string>
+    <string name="library_keep_record">保留</string>
+    <string name="library_delete_record">移除记录</string>
 
+    <!-- 我的 -->
     <string name="mine_title">我的</string>
     <string name="mine_stat_saved">已存</string>
     <string name="mine_stat_favorites">收藏</string>
@@ -59,7 +109,12 @@
     <string name="mine_feedback">意见反馈</string>
     <string name="mine_settings">设置</string>
     <string name="mine_about">关于与开源声明</string>
+    <string name="mine_no_history">暂无观看记录</string>
+    <string name="mine_export_bookmarks">导出书签 JSON</string>
+    <string name="mine_import_bookmarks">导入书签 JSON</string>
+    <string name="mine_bookmarks_backup_hint">导入前自动备份，默认合并去重</string>
 
+    <!-- 设置 -->
     <string name="settings_title">设置</string>
     <string name="settings_done">完成</string>
     <string name="settings_group_appearance">1. 外观与浏览</string>
@@ -67,8 +122,60 @@
     <string name="settings_group_download">3. 下载与存储</string>
     <string name="settings_group_library">4. 库与播放</string>
     <string name="settings_group_nas">5. NAS 与远程推送</string>
-    <string name="settings_group_ai">6. AI 助手（可选）</string>
+    <string name="settings_group_ai">6. AI 助手</string>
 
+    <string name="setting_desktop_ua_title">默认桌面版 UA</string>
+    <string name="setting_desktop_ua_desc">新页面优先请求桌面版排版</string>
+    <string name="setting_clipboard_title">自动预览剪贴板链接</string>
+    <string name="setting_clipboard_desc">默认关闭，仅本地读取不上传</string>
+
+    <string name="setting_silent_shield_title">拦截提示静音</string>
+    <string name="setting_silent_shield_desc">外跳/弹窗仅闪烁盾牌角标</string>
+    <string name="setting_rules_builtin_hint">内置离线规则默认生效，以下为高级管理：</string>
+    <string name="setting_domain_manager">黑白域名管理</string>
+    <string name="setting_import_rules">导入补充规则</string>
+    <string name="setting_check_rules">检查规则更新</string>
+    <string name="setting_updating_rules">更新中…</string>
+
+    <string name="setting_wifi_only_title">仅 Wi-Fi 下载</string>
+    <string name="setting_wifi_only_desc">移动网络下暂停自动拉流</string>
+    <string name="setting_dedup_title">自动防重复提示</string>
+    <string name="setting_dedup_desc">默认开启，避免重复下载</string>
+    <string name="setting_auto_extract_title">下载后自动抽纯音频 (.m4a)</string>
+    <string name="setting_auto_extract_desc">原生无损封装，存至 Music/Siftkeep</string>
+    <string name="setting_threads_label">并发线程：</string>
+    <string name="setting_storage_title">存储位置</string>
+    <string name="setting_storage_default">系统默认（Siftkeep）</string>
+    <string name="setting_storage_change">更改</string>
+    <string name="setting_storage_reset">恢复默认</string>
+
+    <string name="setting_biometric_title">生物识别 / 锁屏保护「库」</string>
+    <string name="setting_biometric_desc">默认关闭，进入「库」需系统验证</string>
+    <string name="setting_export_index">导出库索引 JSON</string>
+    <string name="setting_import_index">导入库索引 JSON</string>
+
+    <string name="setting_nas_unconfigured">未配置（默认折叠）</string>
+    <string name="setting_expand">展开</string>
+    <string name="setting_collapse">收起</string>
+    <string name="setting_nas_endpoint_hint">端点（私网可 HTTP，公网强制 HTTPS）</string>
+    <string name="setting_nas_secret_hint">Token / 凭证（Keystore 加密）</string>
+    <string name="setting_nas_wifi_title">仅 Wi-Fi 推送</string>
+    <string name="setting_nas_wifi_desc">非 Wi-Fi 时自动进入离线重试队列</string>
+    <string name="setting_nas_save">保存 NAS 配置</string>
+    <string name="setting_nas_retry">重试离线队列 (%1$d)</string>
+    <string name="setting_nas_footer">支持 Webhook / Aria2 RPC / WebDAV；仅私网允许 HTTP，公网强制 HTTPS。</string>
+
+    <string name="setting_ai_enable_title">启用 AI 助手</string>
+    <string name="setting_ai_enable_desc">默认关闭，关闭时零后台请求；支持 OpenAI 兼容接口</string>
+    <string name="setting_ai_url_hint">API Base URL（如 https://api.openai.com/v1）</string>
+    <string name="setting_ai_key_saved">已加密保存（留空保持不变）</string>
+    <string name="setting_ai_key_hint">输入 API Key（Keystore 加密）</string>
+    <string name="setting_ai_model_hint">Model（如 gpt-4o-mini / deepseek-chat）</string>
+    <string name="setting_ai_save">保存配置</string>
+    <string name="setting_ai_test">测试连接</string>
+    <string name="setting_ai_testing">测试中…</string>
+
+    <!-- 所有权与关于 -->
     <string name="ownership_line_1">移出库仅删记录，绝不删相册或目录原文件。</string>
     <string name="ownership_line_2">全部数据本地归你所有：支持一键导出 JSON 索引与 SAF 自选目录。</string>
     <string name="ownership_line_3">隐私盾牌透明计数：仅展示本地已静音的追踪与唤端次数，零上传。</string>
@@ -80,6 +187,20 @@
     <string name="about_privacy">隐私承诺</string>
     <string name="about_privacy_value">零统计 · 零广告 · 不信用户 CA · 不绕过 DRM</string>
 
+    <!-- 反馈 -->
+    <string name="feedback_hint">以下诊断信息已脱敏（不含 Cookie/Token/本地路径），复制前可自行编辑：</string>
+    <string name="feedback_copy">复制脱敏诊断</string>
+    <string name="feedback_email">邮件反馈</string>
+    <string name="feedback_github_hint">也可在 GitHub Issues 提交问题（仅附上述脱敏文本）</string>
+
+    <!-- 作者主页 -->
+    <string name="author_url_hint">粘贴主页 / 播放列表 / 短链</string>
+    <string name="author_fetch_first">拉取第一页</string>
+    <string name="author_fetching">拉取中…</string>
+    <string name="author_open_browser">在浏览中打开</string>
+    <string name="author_view_list">查看列表 (%1$d)</string>
+
+    <!-- 分享半屏 -->
     <string name="share_sheet_title">收进 Siftkeep</string>
     <string name="share_sheet_parsing">正在解析链接信息…</string>
     <string name="share_sheet_video">视频</string>
@@ -89,17 +210,30 @@
     <string name="share_sheet_retry">一键重试</string>
     <string name="share_sheet_saved_toast">已加入后台下载队列</string>
 
+    <!-- 通用操作 -->
     <string name="action_close">关闭</string>
     <string name="action_cancel">取消</string>
+    <string name="action_save">保存</string>
     <string name="action_retry">一键重试</string>
     <string name="action_select_all">全选</string>
     <string name="action_deselect_all">取消全选</string>
     <string name="action_download_selected">下载已选 (%1$d)</string>
 
+    <!-- AI 指令 -->
     <string name="ai_subtitle">仅在当前会话调用本机功能，Key 仅存本地</string>
     <string name="ai_chip_audio">查库内音频</string>
+    <string name="ai_chip_audio_prompt">看看我库里存了哪些音频</string>
     <string name="ai_chip_diag">诊断当前页</string>
+    <string name="ai_chip_diag_prompt">诊断一下刚才的页面</string>
     <string name="ai_chip_fetch">拉取主页</string>
+    <string name="ai_chip_fetch_prompt">帮我解析一个公开视频或主页链接，先告诉我需要提供什么</string>
+    <string name="ai_capabilities_title">可用本机能力</string>
+    <string name="ai_capabilities_body">· 查询本地「库」中的视频/音频（不暴露敏感路径）\n· 获取当前页脱敏诊断与盾牌拦截域名\n· 在内置浏览器打开链接、解析元数据或加入下载队列</string>
+    <string name="ai_disabled_error">AI 助手当前处于关闭状态，请先在「设置 → AI 助手」中开启并配置 API Key。</string>
+    <string name="ai_no_key_error">尚未配置 API Key，请先在「设置 → AI 助手」中填写并测试连接。</string>
+    <string name="ai_tool_called">已调用 %1$s · %2$s</string>
+    <string name="ai_tool_running">执行中…</string>
+    <string name="ai_notice_title">提示</string>
     <string name="ai_send">发送</string>
     <string name="ai_thinking">思考中</string>
     <string name="ai_input_hint">输入指令，如：看看我库里存了哪些音频</string>

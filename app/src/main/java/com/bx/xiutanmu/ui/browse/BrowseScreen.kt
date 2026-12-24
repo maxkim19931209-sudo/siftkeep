@@ -10,6 +10,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -61,8 +63,14 @@ import com.bx.xiutanmu.core.browser.BrowserEvent
 import com.bx.xiutanmu.core.browser.BrowserState
 import com.bx.xiutanmu.core.browser.ImageHit
 import com.bx.xiutanmu.core.database.BookmarkEntity
+import com.bx.xiutanmu.core.download.DownloadRequest
 import com.bx.xiutanmu.core.download.ExternalShare
+import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import com.bx.xiutanmu.core.resolver.LinkResolver
+import com.bx.xiutanmu.core.resolver.YtDlpBridge
+import com.bx.xiutanmu.core.sniffer.MediaKind
+import com.bx.xiutanmu.core.sniffer.TitleCleaner
+import com.bx.xiutanmu.ui.common.BatchWorksDialog
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.SheetAction
@@ -182,7 +190,7 @@ fun BrowseScreen(
                         val r = runCatching { container.imageSaver.save(hit.imageUrl, hit.pageUrl) }
                         context.toastOnMain(
                             r.fold(
-                                onSuccess = { "已保存到 Pictures/Xiutanmu" },
+                                onSuccess = { "已保存到 Pictures/Siftkeep" },
                                 onFailure = { "保存失败：${it.message ?: it.javaClass.simpleName}" },
                             ),
                         )
@@ -306,6 +314,7 @@ private fun HomePane(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WebPane(
     controller: BrowserController,
@@ -447,8 +456,11 @@ private fun WebPane(
                         modifier = Modifier.weight(1f),
                     )
                     PillButton("去抖音网页版") {
-                        controller.setDesktopUa(true)
-                        controller.load("https://www.douyin.com/")
+                        controller.setDesktopUaForHost("douyin.com", true)
+                        val target = AuthorFeedFetcher.normalizeAuthorUrl(state.url)
+                            .takeIf { it.contains("douyin.com", true) && !it.contains("iesdouyin.com", true) }
+                            ?: "https://www.douyin.com/"
+                        controller.load(target)
                     }
                     CircleIconButton(R.drawable.ic_close, "关闭提示", size = 30.dp, iconSize = 14.dp) {
                         dismissDouyinShareBar = true
@@ -501,9 +513,10 @@ private fun WebPane(
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            FlowRow(
+                Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PillButton("标签 (${state.tabCount})") {
                     showAddressDialog = false
@@ -567,21 +580,48 @@ private fun WebPane(
         }
     }
 
-    // 通道 B：从当前 WebView DOM 提取的可见作品列表（复用本地 Cookie，支持勾选与一键打开）
+    // 通道 B：从当前 WebView DOM 提取的可见作品列表（共用可勾选批量下载弹窗）
     channelBWorks?.let { list ->
-        XiuDialog(onDismiss = { channelBWorks = null }, title = "当前页可见作品 (${list.size})") {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).height(240.dp)) {
-                list.forEach { w ->
-                    SheetAction(w.title) {
-                        channelBWorks = null
-                        controller.load(w.url)
+        BatchWorksDialog(
+            title = "当前页可见作品 (${list.size})",
+            items = list,
+            http = container.http,
+            referer = state.url,
+            onDismiss = { channelBWorks = null },
+            onOpenItem = { w ->
+                channelBWorks = null
+                controller.load(w.url)
+            },
+            onDownloadSelected = { chosen ->
+                channelBWorks = null
+                context.toast("开始限速解析并入队 ${chosen.size} 条作品")
+                container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    var okCount = 0
+                    chosen.forEachIndexed { idx, w ->
+                        if (idx > 0) delay(1_200L)
+                        val direct = YtDlpBridge.resolveDirectMedia(context, w.url, audioOnly = false).getOrNull()
+                        if (direct != null) {
+                            val fileName = TitleCleaner.toFileName(w.title.ifBlank { direct.title }, "mp4", "${w.id}.mp4")
+                            container.downloads.enqueue(
+                                DownloadRequest(
+                                    url = direct.directUrl,
+                                    fileName = fileName,
+                                    mimeType = direct.mimeType,
+                                    kind = MediaKind.VIDEO,
+                                    referer = w.url,
+                                    coverUrl = w.coverUrl ?: direct.coverUrl,
+                                    headers = container.webHeaders.forUrl(direct.directUrl, w.url),
+                                ),
+                            )
+                            okCount++
+                        }
                     }
+                    context.toastOnMain(
+                        if (okCount > 0) "已加入下载队列 $okCount/${chosen.size} 条"
+                        else "所选条目需登录态解析，请点击「打开」在浏览器内播放并嗅探下载",
+                    )
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                PillButton("关闭", filled = true) { channelBWorks = null }
-            }
-        }
+            },
+        )
     }
 }

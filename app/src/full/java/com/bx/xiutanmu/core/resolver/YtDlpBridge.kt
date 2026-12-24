@@ -6,9 +6,18 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
 
+/** 单条视频 yt-dlp 解析结果 */
+data class YtDlpDirectMedia(
+    val title: String,
+    val directUrl: String,
+    val mimeType: String,
+    val isAudio: Boolean,
+    val coverUrl: String?,
+)
+
 /**
- * Full 版通道 A：基于 youtubedl-android（yt-dlp + ffmpeg，GPL-3.0）拉取公开作品列表元数据。
- * 仅使用 `--flat-playlist --dump-json` 分页拉取公开列表，不绕过任何付费/DRM/VIP。
+ * Full 版通道 A：基于 youtubedl-android（yt-dlp + ffmpeg，GPL-3.0）。
+ * 列表采用 `--flat-playlist -J` 读取完整 JSON，补齐真实标题、封面与时长。
  */
 object YtDlpBridge {
 
@@ -32,28 +41,25 @@ object YtDlpBridge {
         ensureInit(context)
         val req = YoutubeDLRequest(url).apply {
             addOption("--flat-playlist")
-            addOption("--dump-json")
+            addOption("-J")
             addOption("--no-warnings")
             addOption("--playlist-start", start)
             addOption("--playlist-end", end)
         }
         val resp = YoutubeDL.getInstance().execute(req, null)
-        val out = resp.out.orEmpty()
-        val parsed = parseJsonLines(out)
+        val out = resp.out.orEmpty().trim()
+        val parsed = parseFlatJson(out)
         if (parsed.isEmpty()) {
             val stderrLine = resp.err.orEmpty()
                 .lineSequence()
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .lastOrNull { it.contains("ERROR", true) || it.contains("HTTP", true) }
-                ?: resp.err.orEmpty().trim().take(180)
-            if (stderrLine.isNotEmpty()) {
-                throw IllegalStateException(stderrLine)
-            }
+                ?: resp.err.orEmpty().trim().take(200)
+            if (stderrLine.isNotEmpty()) throw IllegalStateException(stderrLine)
         }
         parsed
     }.recoverCatching { e ->
-        // 展开完整 cause 链（兼容 ExceptionInInitializerError 等 Error），方便定位真实原因
         val root = generateSequence(e) { it.cause }.last()
         val rawMsg = (root.message ?: e.message)?.trim().orEmpty()
         val keyLine = rawMsg.lineSequence()
@@ -63,37 +69,80 @@ object YtDlpBridge {
             ?: rawMsg.take(220)
         val fullDetail = if (keyLine.isNotEmpty()) "${root.javaClass.simpleName}: $keyLine"
         else "${e.javaClass.simpleName} -> ${root.javaClass.name}"
-        android.util.Log.e("XiuYtDlp", "yt-dlp failed: $fullDetail", e)
+        android.util.Log.e("SiftkeepYtDlp", "yt-dlp failed: $fullDetail", e)
         throw IllegalStateException(fullDetail, e)
     }
 
-    /** 解析 yt-dlp `--flat-playlist --dump-json` 输出的多行 JSON */
-    fun parseJsonLines(raw: String): List<AuthorWorkItem> {
+    /** 解析单条 YouTube / B站 等公开视频直链（可选纯音频） */
+    fun resolveDirectMedia(
+        context: Context,
+        url: String,
+        audioOnly: Boolean = false,
+    ): Result<YtDlpDirectMedia> = runCatching {
+        ensureInit(context)
+        val req = YoutubeDLRequest(url).apply {
+            addOption("-J")
+            addOption("--no-playlist")
+            addOption("--no-warnings")
+            addOption("-f", if (audioOnly) "bestaudio[ext=m4a]/bestaudio" else "best[ext=mp4]/best")
+        }
+        val resp = YoutubeDL.getInstance().execute(req, null)
+        val obj = JSONObject(resp.out.orEmpty().trim())
+        val directUrl = obj.optString("url").takeIf { it.startsWith("http") }
+            ?: throw IllegalStateException("未解析出可下载直链")
+        val title = obj.optString("title").ifBlank { "video" }
+        val thumb = obj.optString("thumbnail").takeIf { it.startsWith("http") }
+        YtDlpDirectMedia(
+            title = title,
+            directUrl = directUrl,
+            mimeType = if (audioOnly) "audio/mp4" else "video/mp4",
+            isAudio = audioOnly,
+            coverUrl = thumb,
+        )
+    }
+
+    /** 兼容 `-J` 单对象（含 `entries` 数组）与 `--dump-json` 多行 JSON */
+    fun parseFlatJson(raw: String): List<AuthorWorkItem> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            val single = runCatching { JSONObject(trimmed) }.getOrNull()
+            val entries = single?.optJSONArray("entries")
+            if (entries != null) {
+                val list = mutableListOf<AuthorWorkItem>()
+                for (i in 0 until entries.length()) {
+                    entries.optJSONObject(i)?.let { parseEntry(it, i) }?.let { list += it }
+                }
+                if (list.isNotEmpty()) return list
+            } else if (single != null) {
+                parseEntry(single, 0)?.let { return listOf(it) }
+            }
+        }
         val items = mutableListOf<AuthorWorkItem>()
-        raw.lineSequence().forEachIndexed { idx, line ->
-            val trimmed = line.trim()
-            if (!trimmed.startsWith("{")) return@forEachIndexed
-            runCatching {
-                val obj = JSONObject(trimmed)
-                val itemUrl = obj.optString("webpage_url").ifBlank { obj.optString("url") }.trim()
-                if (itemUrl.isBlank()) return@runCatching
-                val finalUrl = if (itemUrl.startsWith("http")) itemUrl else "https://www.youtube.com/watch?v=$itemUrl"
-                val id = obj.optString("id").ifBlank { "${idx + 1}" }
-                val title = obj.optString("title").ifBlank { finalUrl }
-                val thumb = obj.optString("thumbnail").takeIf { it.startsWith("http") }
-                    ?: obj.optJSONArray("thumbnails")?.let { arr ->
-                        if (arr.length() > 0) arr.optJSONObject(arr.length() - 1)?.optString("url") else null
-                    }
-                val dur = obj.optDouble("duration", -1.0).takeIf { it > 0 }?.toLong()
-                items += AuthorWorkItem(
-                    id = id,
-                    title = title,
-                    url = finalUrl,
-                    coverUrl = thumb,
-                    durationSec = dur,
-                )
+        trimmed.lineSequence().forEachIndexed { idx, line ->
+            val l = line.trim()
+            if (l.startsWith("{")) {
+                runCatching { parseEntry(JSONObject(l), idx) }.getOrNull()?.let { items += it }
             }
         }
         return items
+    }
+
+    private fun parseEntry(obj: JSONObject, idx: Int): AuthorWorkItem? {
+        val itemUrl = obj.optString("webpage_url").ifBlank { obj.optString("url") }.trim()
+        if (itemUrl.isBlank()) return null
+        val id = obj.optString("id").ifBlank { "${idx + 1}" }
+        val finalUrl = when {
+            itemUrl.startsWith("http") -> itemUrl
+            id.startsWith("BV") -> "https://www.bilibili.com/video/$id"
+            else -> "https://www.youtube.com/watch?v=$itemUrl"
+        }
+        val title = obj.optString("title").ifBlank { id }
+        val thumb = obj.optString("thumbnail").takeIf { it.startsWith("http") }
+            ?: obj.optJSONArray("thumbnails")?.let { arr ->
+                if (arr.length() > 0) arr.optJSONObject(arr.length() - 1)?.optString("url") else null
+            }
+        val dur = obj.optDouble("duration", -1.0).takeIf { it > 0 }?.toLong()
+        return AuthorWorkItem(id = id, title = title, url = finalUrl, coverUrl = thumb, durationSec = dur)
     }
 }

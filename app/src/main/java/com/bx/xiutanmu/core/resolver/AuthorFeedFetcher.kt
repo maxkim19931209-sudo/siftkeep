@@ -14,24 +14,31 @@ data class ResolvedLink(
 )
 
 /**
- * 作者主页批量拉取：分享口令清洗 + 短链 302 预解析（遵守 NetworkGuard SSRF）+ 通道 A（yt-dlp）+ 通道 B DOM JS。
+ * 作者主页批量拉取：分享口令清洗 + 短链 302 预解析 + 抖音桌面版改写 + 通道 A（yt-dlp）+ 通道 B DOM JS。
  */
 object AuthorFeedFetcher {
 
     private val SHARE_URL_REGEX = Regex("""https?://[^\s\u4e00-\u9fa5<>"]+""", RegexOption.IGNORE_CASE)
     private const val TRAILING_PUNCT = ".,;:!?)]}>'\"，。；：！？】）】"
 
-    /**
-     * 清洗带中文/口令尾巴的分享文本（如 `https://v.douyin.com/xxx/ 0@1.com :9pm`），
-     * 抽取首个有效 http(s) URL 并去掉末尾多余标点。
-     */
     fun cleanSharedUrl(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
         val matched = SHARE_URL_REGEX.find(raw)?.value ?: return null
         return matched.trimEnd { it in TRAILING_PUNCT }.takeIf { it.length > "https://".length }
     }
 
-    /** 跟随 v.douyin.com / b23.tv / t.co 等短链 302 跳转，返回最终公网 URL 与 HTTP 状态码 */
+    /**
+     * 将 `iesdouyin.com/share/user/<sec_uid>` 自动改写为桌面版 `https://www.douyin.com/user/<sec_uid>`，
+     * 避免打开白屏的移动端分享主页。
+     */
+    fun normalizeAuthorUrl(url: String): String {
+        val m = Regex("""(?i)iesdouyin\.com/share/user/([^/?#]+)""").find(url)
+        if (m != null) {
+            return "https://www.douyin.com/user/${m.groupValues[1]}"
+        }
+        return url
+    }
+
     suspend fun resolveShortUrlWithInfo(http: OkHttpClient, rawUrl: String): ResolvedLink = withContext(Dispatchers.IO) {
         val clean = cleanSharedUrl(rawUrl) ?: rawUrl.trim()
         try {
@@ -41,22 +48,27 @@ object AuthorFeedFetcher {
                 .get()
                 .build()
             http.newCall(req).execute().use { resp ->
-                ResolvedLink(finalUrl = resp.request.url.toString(), httpCode = resp.code)
+                val rewritten = normalizeAuthorUrl(resp.request.url.toString())
+                ResolvedLink(finalUrl = rewritten, httpCode = resp.code)
             }
         } catch (e: Throwable) {
-            ResolvedLink(finalUrl = clean, httpCode = null, error = e.message ?: e.javaClass.simpleName)
+            ResolvedLink(finalUrl = normalizeAuthorUrl(clean), httpCode = null, error = e.message ?: e.javaClass.simpleName)
         }
     }
 
     suspend fun resolveShortUrl(http: OkHttpClient, rawUrl: String): String =
         resolveShortUrlWithInfo(http, rawUrl).finalUrl
 
-    fun isDouyinOrJsHeavy(url: String): Boolean {
+    fun isDouyinUserPage(url: String): Boolean {
         val l = url.lowercase()
-        return l.contains("douyin.com") || l.contains("iesdouyin.com") || l.contains("xiaohongshu.com")
+        return (l.contains("douyin.com/user/") || l.contains("iesdouyin.com/share/user/"))
     }
 
-    /** 通道 A：yt-dlp 分页拉取元数据 */
+    fun isYouTubeVideoUrl(url: String): Boolean {
+        val l = url.lowercase()
+        return l.contains("youtube.com/watch") || l.contains("youtube.com/shorts/") || l.contains("youtu.be/")
+    }
+
     suspend fun fetchViaChannelA(
         context: Context,
         resolvedUrl: String,
@@ -66,22 +78,49 @@ object AuthorFeedFetcher {
         YtDlpBridge.fetchPlaylistMetadata(context, resolvedUrl, start, end)
     }
 
-    /** 通道 B：在可见 WebView 渲染后提取当前页可见作品（标题、封面、链接）的只读 JS */
+    /**
+     * 通道 B：在可见 WebView 渲染后提取当前页可见作品（标题、封面、链接）：
+     * - 抖音主页：仅抓 `/video/`、`/note/`，排除 `#话题`，清洗「置顶」与点赞数；
+     * - B站空间：优先取同卡片 `.bili-video-card__title` / `.title` / `a[title]` / `img[alt]`，补全 `https:` 封面，按 BV/AV 去重。
+     */
     const val CHANNEL_B_DOM_JS = """
         (function(){try{
-        var out=[];var seen={};
+        var out=[];var seen={};var host=location.hostname.toLowerCase();
+        var isBili=host.indexOf('bilibili.com')>=0;
+        var isDy=host.indexOf('douyin.com')>=0;
+        function normUrl(u){if(!u)return '';if(u.indexOf('//')===0)return 'https:'+u;return u;}
+        function cleanTitle(t){
+          return (t||'').replace(/^置顶\s*/,'').replace(/\b\d+(\.\d+)?万\b/g,'').replace(/^\d+\s+\d+\s+\d{1,2}:\d{2}\s*/,'').replace(/\s+/g,' ').trim();
+        }
         document.querySelectorAll('a[href]').forEach(function(a){
-          var h=a.href||'';
-          if(!h||seen[h])return;
-          if(!/(\/video\/|\/note\/|\/BV|watch\?v=|aweme_id=)/i.test(h))return;
-          seen[h]=1;
-          var img=a.querySelector('img');
-          var cover=img?(img.currentSrc||img.src||''):'';
-          var title=(a.innerText||a.getAttribute('title')||(img&&img.alt)||'').trim().replace(/\s+/g,' ');
-          if(!title)title=h;
+          var h=normUrl(a.href||'');
+          if(!h)return;
+          if(isDy){
+            if(h.indexOf('/video/')<0&&h.indexOf('/note/')<0)return;
+            if(h.indexOf('/hashtag/')>=0||h.indexOf('#')===0)return;
+          }else if(isBili){
+            if(!/(\/video\/BV|\/video\/av)/i.test(h))return;
+          }else{
+            if(!/(\/video\/|\/note\/|\/BV|watch\?v=|aweme_id=)/i.test(h))return;
+          }
+          var key=h.split('?')[0].split('#')[0];
+          if(isBili){var m=h.match(/(BV[0-9A-Za-z]+|av\d+)/i);if(m)key=m[1];}
+          if(seen[key])return;seen[key]=1;
+          var card=a.closest('[class*="card"],[class*="item"],li,article')||a;
+          var img=card.querySelector('img')||a.querySelector('img');
+          var cover=normUrl(img?(img.currentSrc||img.src||img.getAttribute('data-src')||''):'');
+          var title='';
+          if(isBili){
+            var tEl=card.querySelector('.bili-video-card__title,.title,a[title]');
+            title=(tEl&&(tEl.getAttribute('title')||tEl.innerText))||(a.getAttribute('title'))||(img&&img.alt)||'';
+          }else{
+            title=(img&&img.alt)||(a.getAttribute('title'))||(a.innerText)||'';
+          }
+          title=cleanTitle(title);
+          if(!title||/^\d+(\.\d+)?万?$/.test(title))title=key;
           out.push({url:h,title:title.slice(0,60),cover:cover});
         });
-        return JSON.stringify(out.slice(0,40));
+        return JSON.stringify(out.slice(0,50));
         }catch(e){return '[]';}})();
     """
 }

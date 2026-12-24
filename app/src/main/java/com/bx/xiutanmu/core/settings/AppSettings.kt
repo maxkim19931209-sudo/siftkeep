@@ -61,6 +61,15 @@ class AppSettings(private val context: Context) {
     // 库锁屏/生物识别保护（默认关）
     val libraryBiometricLock: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_LIB_LOCK] ?: false }
 
+    // 自定义存储目录（SAF OpenDocumentTree 持久化 Uri，为空时走系统公共 MediaStore）
+    val customStorageTreeUri: Flow<String> = context.appSettingsStore.data.map { it[KEY_STORAGE_TREE_URI] ?: "" }
+    val customStorageLabel: Flow<String> = context.appSettingsStore.data.map { it[KEY_STORAGE_LABEL] ?: "" }
+
+    // AI 助手（BYOK + Function Calling，默认关闭；API Key 由 AiKeyStore 加密存储）
+    val aiEnabled: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AI_ENABLED] ?: false }
+    val aiBaseUrl: Flow<String> = context.appSettingsStore.data.map { it[KEY_AI_BASE_URL] ?: "https://api.openai.com/v1" }
+    val aiModel: Flow<String> = context.appSettingsStore.data.map { it[KEY_AI_MODEL] ?: "gpt-4o-mini" }
+
     // NAS 配置（凭证由 NasCredentialStore 加密存储，此处只存非敏感端点/协议/开关）
     val nasProtocol: Flow<NasProtocol> = context.appSettingsStore.data.map { prefs ->
         runCatching { NasProtocol.valueOf(prefs[KEY_NAS_PROTO] ?: NasProtocol.WEBHOOK.name) }.getOrDefault(NasProtocol.WEBHOOK)
@@ -79,6 +88,17 @@ class AppSettings(private val context: Context) {
     suspend fun setAutoExtractAudio(enabled: Boolean) = edit { it[KEY_AUTO_EXTRACT_AUDIO] = enabled }
     suspend fun setNamingRule(rule: String) = edit { it[KEY_NAMING_RULE] = rule.ifBlank { "{title}" } }
     suspend fun setLibraryBiometricLock(enabled: Boolean) = edit { it[KEY_LIB_LOCK] = enabled }
+    suspend fun setCustomStorage(treeUri: String, label: String) = edit {
+        it[KEY_STORAGE_TREE_URI] = treeUri.trim()
+        it[KEY_STORAGE_LABEL] = label.trim()
+    }
+    suspend fun clearCustomStorage() = edit {
+        it[KEY_STORAGE_TREE_URI] = ""
+        it[KEY_STORAGE_LABEL] = ""
+    }
+    suspend fun setAiEnabled(enabled: Boolean) = edit { it[KEY_AI_ENABLED] = enabled }
+    suspend fun setAiBaseUrl(url: String) = edit { it[KEY_AI_BASE_URL] = url.trim().trimEnd('/') }
+    suspend fun setAiModel(model: String) = edit { it[KEY_AI_MODEL] = model.trim() }
     suspend fun setNasProtocol(protocol: NasProtocol) = edit { it[KEY_NAS_PROTO] = protocol.name }
     suspend fun setNasEndpoint(endpoint: String) = edit { it[KEY_NAS_ENDPOINT] = endpoint.trim() }
     suspend fun setNasWifiOnly(enabled: Boolean) = edit { it[KEY_NAS_WIFI_ONLY] = enabled }
@@ -99,6 +119,11 @@ class AppSettings(private val context: Context) {
         val KEY_AUTO_EXTRACT_AUDIO = booleanPreferencesKey("auto_extract_audio")
         val KEY_NAMING_RULE = stringPreferencesKey("naming_rule")
         val KEY_LIB_LOCK = booleanPreferencesKey("library_biometric_lock")
+        val KEY_STORAGE_TREE_URI = stringPreferencesKey("custom_storage_tree_uri")
+        val KEY_STORAGE_LABEL = stringPreferencesKey("custom_storage_label")
+        val KEY_AI_ENABLED = booleanPreferencesKey("ai_enabled")
+        val KEY_AI_BASE_URL = stringPreferencesKey("ai_base_url")
+        val KEY_AI_MODEL = stringPreferencesKey("ai_model")
         val KEY_NAS_PROTO = stringPreferencesKey("nas_protocol")
         val KEY_NAS_ENDPOINT = stringPreferencesKey("nas_placeholder_endpoint")
         val KEY_NAS_WIFI_ONLY = booleanPreferencesKey("nas_wifi_only")

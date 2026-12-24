@@ -39,6 +39,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.database.DownloadEntity
+import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import com.bx.xiutanmu.ui.browse.BrowseScreen
 import com.bx.xiutanmu.ui.library.LibraryFilter
 import com.bx.xiutanmu.ui.library.LibraryScreen
@@ -128,6 +129,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             )
             XiuTab.Mine -> MineScreen(
                 container = container,
+                controller = controller,
                 bottomReserve = reserve,
                 onJumpLibraryFavorites = {
                     libraryInitialFilter = LibraryFilter.FAVORITE
@@ -135,9 +137,14 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                 },
                 onPlayItem = { container.player.open(it, defaultSpeed) },
                 onOpenInBrowser = { url ->
+                    val normalized = AuthorFeedFetcher.normalizeAuthorUrl(url)
+                    if (AuthorFeedFetcher.isDouyinUserPage(normalized)) {
+                        controller.setDesktopUaForHost("douyin.com", true)
+                    }
                     tab = XiuTab.Browse
-                    controller.load(url)
+                    controller.load(normalized)
                 },
+                onSwitchToBrowse = { tab = XiuTab.Browse },
             )
         }
 

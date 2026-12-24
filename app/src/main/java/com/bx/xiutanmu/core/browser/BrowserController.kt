@@ -109,6 +109,11 @@ class BrowserController(
     private var lastNavKey: String? = null
     private var lastNavUptimeMs = 0L
     private val navLogWindow = ArrayDeque<Pair<Long, String>>()
+
+    /** 返回最近 10 秒的脱敏导航日志，供 AI 助手诊断工具使用 */
+    fun dumpRecentNavLog(): String = synchronized(navLogWindow) {
+        navLogWindow.takeLast(12).joinToString("\n") { it.second }
+    }
     private val delayedScanRunnable = Runnable { rescan(force = false) }
 
     /** 接收 requestImageRef 回传的图片地址 */
@@ -162,13 +167,32 @@ class BrowserController(
 
     private val defaultUa: String = webView.settings.userAgentString
 
-    private var desktopUaEnabled: Boolean = false
+    private var globalDesktopUa: Boolean = false
+    private val desktopUaHosts = HashSet<String>()
 
-    /** 切换桌面版 UA（同时确保宽视口与缩放适配，避免被重定向到手机端下载推广页） */
+    /** 切换全局默认桌面版 UA */
     fun setDesktopUa(enabled: Boolean) {
-        desktopUaEnabled = enabled
+        globalDesktopUa = enabled
+        applyUaForHost(currentPageHost)
+    }
+
+    /** 按站点域名隔离记忆桌面 UA（如仅对 douyin.com 启用桌面版，不影响 YouTube 移动版） */
+    fun setDesktopUaForHost(host: String?, enabled: Boolean) {
+        val root = host?.let { MediaSniffer.rootDomainOf("https://$it/") } ?: return
+        if (enabled) desktopUaHosts.add(root) else desktopUaHosts.remove(root)
+        applyUaForHost(host)
+    }
+
+    fun isDesktopUaActive(): Boolean {
+        val root = currentPageHost?.let { MediaSniffer.rootDomainOf("https://$it/") }
+        return globalDesktopUa || (root != null && root in desktopUaHosts)
+    }
+
+    private fun applyUaForHost(host: String?) {
+        val root = host?.let { MediaSniffer.rootDomainOf("https://$it/") }
+        val useDesktop = globalDesktopUa || (root != null && root in desktopUaHosts)
         webView.settings.apply {
-            userAgentString = if (enabled) DESKTOP_UA else defaultUa
+            userAgentString = if (useDesktop) DESKTOP_UA else defaultUa
             useWideViewPort = true
             loadWithOverviewMode = true
         }
@@ -300,6 +324,7 @@ class BrowserController(
     fun load(url: String) {
         if (_state.value.findActive) webView.clearMatches()
         updatePageMeta(url)
+        applyUaForHost(currentPageHost)
         syncActiveTab(url = url)
         _state.update { it.copy(active = true, url = url, progress = 0, tabCount = _tabs.value.size, findActive = false, findMatches = 0, findIndex = 0) }
         webView.loadUrl(url)
@@ -473,7 +498,7 @@ class BrowserController(
             // 拦截 z.douyin.com 下载页劫持：提取视频 ID 改写回当前页打开，不跳走
             val targetHost = request.url.host?.lowercase()
             if (targetHost == "z.douyin.com" || targetHost == "d.douyin.com") {
-                val rewritten = rewriteDouyinHijackUrl(rawUrl, desktopUaEnabled)
+                val rewritten = rewriteDouyinHijackUrl(rawUrl, isDesktopUaActive())
                 if (rewritten != null && normalizeNavKey(rewritten) != normalizeNavKey(currentPageUrl)) {
                     logNav("override", request.isForMainFrame, rawUrl, "rewrite_z_douyin")
                     view.loadUrl(rewritten)
@@ -695,10 +720,23 @@ class BrowserController(
             var doc=document.title||'';
             var dEl=document.querySelector('[data-e2e="video-desc"],[class*="desc"],[class*="caption"],meta[name="description"]');
             var desc=dEl?(dEl.content||dEl.innerText||'').trim():'';
-            var cm=document.querySelector('meta[property="og:image"],meta[name="twitter:image"]');
-            var cover=cm&&cm.content?cm.content:'';
+            var cover='';
+            var isMusic=location.hostname.indexOf('music.douyin.com')>=0||location.hostname.indexOf('music.')>=0;
+            if(isMusic){
+              var bestArea=0;var imgs=document.querySelectorAll('img');
+              for(var i=0;i<imgs.length;i++){
+                var im=imgs[i];var src=im.currentSrc||im.src||'';
+                if(!src||/logo|icon|avatar/i.test(src+' '+(im.className||'')))continue;
+                var r=im.getBoundingClientRect();
+                if(r.width>=100&&r.height>=100){
+                  var ratio=r.width/r.height;
+                  if(ratio>=0.7&&ratio<=1.4&&r.width*r.height>bestArea){bestArea=r.width*r.height;cover=src;}
+                }
+              }
+            }
+            if(!cover){var cm=document.querySelector('meta[property="og:image"],meta[name="twitter:image"]');cover=cm&&cm.content?cm.content:'';}
             if(!cover){var v=document.querySelector('video[poster]');if(v)cover=v.poster||'';}
-            if(!cover){var imgs=document.querySelectorAll('img');for(var i=0;i<imgs.length;i++){var im=imgs[i];if(im.naturalWidth>=200&&im.naturalHeight>=200&&(im.currentSrc||im.src)){cover=im.currentSrc||im.src;break;}}}
+            if(!cover){var imgs2=document.querySelectorAll('img');for(var j=0;j<imgs2.length;j++){var im2=imgs2[j];if(im2.naturalWidth>=200&&im2.naturalHeight>=200&&(im2.currentSrc||im2.src)){cover=im2.currentSrc||im2.src;break;}}}
             return JSON.stringify({urls:o,og:og,h1:h1,doc:doc,desc:desc,cover:cover});
             }catch(e){return '{"urls":[]}';}})();
         """

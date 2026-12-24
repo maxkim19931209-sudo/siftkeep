@@ -25,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -46,13 +47,16 @@ import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.download.DownloadRequest
 import com.bx.xiutanmu.core.download.ExternalShare
+import com.bx.xiutanmu.core.resolver.YtDlpBridge
 import com.bx.xiutanmu.core.sniffer.M3u8Variant
 import com.bx.xiutanmu.core.sniffer.MediaKind
 import com.bx.xiutanmu.core.sniffer.SniffBucket
 import com.bx.xiutanmu.core.sniffer.SniffBuckets
 import com.bx.xiutanmu.core.sniffer.SniffedMedia
+import com.bx.xiutanmu.core.sniffer.TitleCleaner
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
+import com.bx.xiutanmu.ui.common.RemoteCoverImage
 import com.bx.xiutanmu.ui.common.SheetAction
 import com.bx.xiutanmu.ui.common.XiuDialog
 import com.bx.xiutanmu.ui.common.formatBytes
@@ -61,9 +65,13 @@ import com.bx.xiutanmu.ui.common.hostOf
 import com.bx.xiutanmu.ui.common.rememberNotificationGate
 import com.bx.xiutanmu.ui.common.rememberStorageGate
 import com.bx.xiutanmu.ui.common.toast
+import com.bx.xiutanmu.ui.common.toastOnMain
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
 
 /**
  * 「嗅探」Tab：三段切换（视频 | 音频 | 其他/短片段(N)）。
@@ -92,7 +100,41 @@ fun SniffScreen(
     var expandShortVideos by rememberSaveable { mutableStateOf(false) }
     var expandEncryptedDups by rememberSaveable { mutableStateOf(false) }
     var variantTarget by remember { mutableStateOf<SniffedMedia?>(null) }
+    var ytdlpTarget by remember { mutableStateOf<SniffedMedia?>(null) }
+    var ytdlpBusy by remember { mutableStateOf(false) }
     var externalWarnTarget by remember { mutableStateOf<SniffedMedia?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun resolveWithYtDlp(media: SniffedMedia, audioOnly: Boolean) {
+        if (ytdlpBusy) return
+        ytdlpBusy = true
+        context.toast(if (audioOnly) "正在用 yt-dlp 解析纯音频..." else "正在用 yt-dlp 解析视频...")
+        scope.launch(Dispatchers.IO) {
+            val res = YtDlpBridge.resolveDirectMedia(context, media.url, audioOnly = audioOnly)
+            ytdlpBusy = false
+            res.fold(
+                onSuccess = { direct ->
+                    val ext = if (direct.isAudio) "m4a" else "mp4"
+                    val fileName = TitleCleaner.toFileName(direct.title, ext, "youtube.$ext")
+                    container.downloads.enqueue(
+                        DownloadRequest(
+                            url = direct.directUrl,
+                            fileName = fileName,
+                            mimeType = direct.mimeType,
+                            kind = if (direct.isAudio) MediaKind.AUDIO else MediaKind.VIDEO,
+                            referer = media.url,
+                            coverUrl = direct.coverUrl ?: media.coverUrl,
+                            headers = container.webHeaders.forUrl(direct.directUrl, media.url),
+                        ),
+                    )
+                    context.toastOnMain("已解析并加入下载队列：$fileName")
+                },
+                onFailure = { err ->
+                    context.toastOnMain("yt-dlp 解析失败：${err.message ?: err.javaClass.simpleName}")
+                },
+            )
+        }
+    }
 
     fun previewInApp(m: SniffedMedia) {
         val headers = LinkedHashMap<String, String>(container.webHeaders.forUrl(m.url, m.pageUrl))
@@ -201,12 +243,17 @@ fun SniffScreen(
                         items(mainVideos, key = { it.url }) { m ->
                             SniffCard(
                                 media = m,
+                                http = container.http,
                                 onDownload = {
-                                    if (m.variants.size > 1) variantTarget = m else startDownload(m)
+                                    when {
+                                        m.source == "ytdlp" -> ytdlpTarget = m
+                                        m.variants.size > 1 -> variantTarget = m
+                                        else -> startDownload(m)
+                                    }
                                 },
                                 onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
                                 onOpenExternal = { externalWarnTarget = m },
-                                onPreview = { previewInApp(m) },
+                                onPreview = if (m.source == "ytdlp") null else ({ previewInApp(m) }),
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(m.url))
                                     context.toast("已复制链接")
@@ -225,12 +272,13 @@ fun SniffScreen(
                                 items(shortVideos, key = { "short_${it.url}" }) { m ->
                                     SniffCard(
                                         media = m,
+                                        http = container.http,
                                         onDownload = {
                                             if (m.variants.size > 1) variantTarget = m else startDownload(m)
                                         },
                                         onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
                                         onOpenExternal = { externalWarnTarget = m },
-                                onPreview = { previewInApp(m) },
+                                        onPreview = { previewInApp(m) },
                                         onCopy = {
                                             clipboard.setText(AnnotatedString(m.url))
                                             context.toast("已复制链接")
@@ -251,6 +299,7 @@ fun SniffScreen(
                                 items(encryptedDups, key = { "enc_${it.url}" }) { m ->
                                     SniffCard(
                                         media = m,
+                                        http = container.http,
                                         onDownload = {},
                                         onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
                                         onOpenExternal = { externalWarnTarget = m },
@@ -269,6 +318,7 @@ fun SniffScreen(
                         items(audios, key = { it.url }) { m ->
                             SniffCard(
                                 media = m,
+                                http = container.http,
                                 onDownload = { startDownload(m) },
                                 onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
                                 onOpenExternal = { externalWarnTarget = m },
@@ -285,6 +335,7 @@ fun SniffScreen(
                         items(others, key = { it.url }) { m ->
                             SniffCard(
                                 media = m,
+                                http = container.http,
                                 onDownload = {
                                     if (m.variants.size > 1) variantTarget = m else startDownload(m)
                                 },
@@ -313,6 +364,26 @@ fun SniffScreen(
                 }
             }
             SheetAction("取消", secondary = true, onClick = { variantTarget = null })
+        }
+    }
+
+    ytdlpTarget?.let { media ->
+        XiuDialog(onDismiss = { ytdlpTarget = null }, title = "yt-dlp 解析") {
+            Text(
+                "选择要解析并入库的媒体格式（YouTube 公开视频/音频）",
+                color = p.inkSecondary,
+                fontSize = 12.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            SheetAction("下载视频（最优 MP4）") {
+                ytdlpTarget = null
+                storageGate { notifyGate { resolveWithYtDlp(media, audioOnly = false) } }
+            }
+            SheetAction("仅下载纯音频（最优 M4A）") {
+                ytdlpTarget = null
+                storageGate { notifyGate { resolveWithYtDlp(media, audioOnly = true) } }
+            }
+            SheetAction("取消", secondary = true, onClick = { ytdlpTarget = null })
         }
     }
 
@@ -426,6 +497,7 @@ private fun FoldBar(label: String, expanded: Boolean, onToggle: () -> Unit) {
 @Composable
 private fun SniffCard(
     media: SniffedMedia,
+    http: OkHttpClient,
     onDownload: () -> Unit,
     onShare: () -> Unit,
     onOpenExternal: () -> Unit,
@@ -453,6 +525,7 @@ private fun SniffCard(
     ).joinToString(" · ")
 
     val notice = when {
+        media.source == "ytdlp" -> "用 yt-dlp 解析（可选视频 MP4 或纯音频 M4A）"
         media.isEncrypted -> "含加密标记，不支持下载"
         media.isLive -> "直播流不支持离线合并，可复制或外部分享"
         media.isSegmentFallback -> "分片兜底条目：单个分片无法完整播放，建议播放完整视频后重新扫描"
@@ -470,9 +543,12 @@ private fun SniffCard(
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(40.dp).background(p.background, RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
+            RemoteCoverImage(
+                url = if (media.isSegmentFallback) null else media.coverUrl,
+                referer = media.pageUrl ?: media.url,
+                http = http,
+                modifier = Modifier.size(44.dp),
+                cornerRadius = 12.dp,
             ) {
                 XiuIcon(icon, size = 20.dp, tint = if (media.isSegmentFallback) p.inkSecondary else p.ink)
             }
@@ -517,6 +593,7 @@ private fun SniffCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             PillButton(
                 text = when {
+                    media.source == "ytdlp" -> "yt-dlp 解析"
                     media.isLive -> "录制直播"
                     media.isHls && media.canDownload -> "下载合并"
                     else -> "下载"

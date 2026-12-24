@@ -42,10 +42,11 @@ object TitleCleaner {
         "小红书", "哔哩哔哩", "bilibili", "汽水音乐", "youtube", "快手", "微博",
     )
 
-    /** 风控/过渡页标题黑名单：命中时跳过该候选，回退正文描述或时间戳 */
+    /** 风控/过渡页与整站宣传标题黑名单：命中时跳过该候选，回退正文描述或时间戳 */
     private val BLOCKED_TITLE_KEYWORDS = listOf(
         "验证码中间页", "安全验证", "请稍候", "跳转中", "访问验证",
         "人机验证", "验证中", "正在跳转", "加载中", "captcha", "verify",
+        "抖音精选电脑版", "下载抖音精选", "打开抖音",
     )
 
     fun isBlockedTitle(title: String): Boolean {

@@ -3,9 +3,11 @@ package com.bx.xiutanmu.ui.mine
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,11 +46,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -57,6 +63,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.BuildConfig
 import com.bx.xiutanmu.R
+import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.diagnostics.DiagnosticsLog
 import com.bx.xiutanmu.core.diagnostics.DiagnosticsReport
@@ -64,14 +71,16 @@ import com.bx.xiutanmu.core.download.DownloadRequest
 import com.bx.xiutanmu.core.download.DownloadStatus
 import com.bx.xiutanmu.core.download.LibraryIndexJson
 import com.bx.xiutanmu.core.nas.NasPusher
-import com.bx.xiutanmu.core.resolver.AuthorFeedQueue
+import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import com.bx.xiutanmu.core.resolver.AuthorWorkItem
-import com.bx.xiutanmu.core.resolver.WorkStatus
+import com.bx.xiutanmu.core.resolver.ResolvedLink
+import com.bx.xiutanmu.core.resolver.YtDlpBridge
 import com.bx.xiutanmu.core.settings.NasProtocol
 import com.bx.xiutanmu.core.settings.SearchEngine
 import com.bx.xiutanmu.core.settings.ThemeMode
-import com.bx.xiutanmu.core.sniffer.FileNames
 import com.bx.xiutanmu.core.sniffer.MediaKind
+import com.bx.xiutanmu.core.sniffer.TitleCleaner
+import com.bx.xiutanmu.ui.common.BatchWorksDialog
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.SheetAction
@@ -82,8 +91,8 @@ import com.bx.xiutanmu.ui.common.toastOnMain
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import okhttp3.Request
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -100,10 +109,12 @@ private val FEEDBACK_EMAIL: String get() = BuildConfig.FEEDBACK_EMAIL
 @Composable
 fun MineScreen(
     container: AppContainer,
+    controller: BrowserController,
     bottomReserve: Dp,
     onJumpLibraryFavorites: () -> Unit,
     onPlayItem: (DownloadEntity) -> Unit,
     onOpenInBrowser: (String) -> Unit = {},
+    onSwitchToBrowse: () -> Unit = {},
 ) {
     val p = Xiu.palette
     val context = LocalContext.current
@@ -124,6 +135,10 @@ fun MineScreen(
     val dedupPrompt by container.settings.dedupDownloadPrompt.collectAsStateWithLifecycle(initialValue = true)
     val autoExtract by container.settings.autoExtractAudio.collectAsStateWithLifecycle(initialValue = false)
     val namingRule by container.settings.namingRule.collectAsStateWithLifecycle(initialValue = "{title}")
+    val customStorageLabel by container.settings.customStorageLabel.collectAsStateWithLifecycle(initialValue = "")
+    val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val aiBaseUrl by container.settings.aiBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.openai.com/v1")
+    val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
     val clipAutoPreview by container.clipboardSettings.autoPreview.collectAsStateWithLifecycle(initialValue = false)
 
     val allowedHosts by container.adBlocker.allowedHosts.collectAsStateWithLifecycle()
@@ -136,12 +151,27 @@ fun MineScreen(
 
     var showHistory by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showAiAssistant by remember { mutableStateOf(false) }
     var showFeedback by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showBookmarkSheet by remember { mutableStateOf(false) }
     var showDomainManager by remember { mutableStateOf(false) }
     var showAuthorBatch by remember { mutableStateOf(false) }
     var feedbackText by remember { mutableStateOf("") }
+
+    val pickStorageDir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            context.contentResolver.takePersistableUriPermission(uri, flags)
+            val docId = DocumentsContract.getTreeDocumentId(uri)
+            val label = docId.substringAfterLast(':', docId).substringAfterLast('/', docId).ifBlank { "自定义目录" }
+            container.appScope.launch { container.settings.setCustomStorage(uri.toString(), label) }
+            context.toast("已将存储位置设为：$label")
+        }.onFailure {
+            context.toast("授权目录失败：${it.message}")
+        }
+    }
 
     val exportBookmarks = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -251,6 +281,8 @@ fun MineScreen(
                         HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
                         MineRow("作者主页批量拉取", "Full") { showAuthorBatch = true }
                     }
+                    HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
+                    MineRow("AI 指令", if (aiEnabled) "已启用" else "可选") { showAiAssistant = true }
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
                     MineRow("书签 JSON 导入导出", "") { showBookmarkSheet = true }
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
@@ -382,7 +414,7 @@ fun MineScreen(
                         SettingSwitch("自动防重复提示", "默认开启，避免重复下载", dedupPrompt) { v ->
                             container.appScope.launch { container.settings.setDedupDownloadPrompt(v) }
                         }
-                        SettingSwitch("下载后自动抽纯音频 (.m4a)", "原生无损封装，存至 Music/Xiutanmu", autoExtract) { v ->
+                        SettingSwitch("下载后自动抽纯音频 (.m4a)", "原生无损封装，存至 Music/Siftkeep", autoExtract) { v ->
                             container.appScope.launch { container.settings.setAutoExtractAudio(v) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -393,7 +425,29 @@ fun MineScreen(
                                 }
                             }
                         }
-                        Text("存储目录：Movies / Music / Pictures / Download 下的 Xiutanmu（自动按清洗后标题命名，重名补序号）", color = p.inkSecondary, fontSize = 11.sp)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("存储位置", color = p.ink, fontSize = 13.sp)
+                                Text(
+                                    if (customStorageLabel.isBlank()) "系统默认（Siftkeep）" else customStorageLabel,
+                                    color = p.inkSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            PillButton("更改") { pickStorageDir.launch(null) }
+                            if (customStorageLabel.isNotBlank()) {
+                                PillButton("恢复默认") {
+                                    container.appScope.launch { container.settings.clearCustomStorage() }
+                                    context.toast("已恢复默认存储目录（Siftkeep）")
+                                }
+                            }
+                        }
                     }
 
                     // 4. 库与播放
@@ -422,7 +476,7 @@ fun MineScreen(
                         ) {
                             PillButton("导出库索引 JSON") {
                                 val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                                exportLibraryIndex.launch("xiutanmu-library-$date.json")
+                                exportLibraryIndex.launch("siftkeep-library-$date.json")
                             }
                             PillButton("导入库索引 JSON") {
                                 importLibraryIndex.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
@@ -479,10 +533,90 @@ fun MineScreen(
                         }
                     }
 
+                    // 6. AI 助手（BYOK + Function Calling，默认关闭）
+                    SettingsCard("6. AI 助手（可选）") {
+                        var aiUrlInput by remember(aiBaseUrl) { mutableStateOf(aiBaseUrl) }
+                        var aiModelInput by remember(aiModel) { mutableStateOf(aiModel) }
+                        var aiKeyInput by remember { mutableStateOf("") }
+                        var aiTesting by remember { mutableStateOf(false) }
+                        val hasKey = remember(aiKeyInput, aiEnabled) { container.aiKeyStore.hasApiKey() }
+
+                        SettingSwitch(
+                            "启用 AI 助手",
+                            "默认关闭，关闭时零后台请求；支持 OpenAI 兼容接口",
+                            aiEnabled,
+                        ) { v ->
+                            container.appScope.launch { container.settings.setAiEnabled(v) }
+                        }
+                        if (aiEnabled) {
+                            XiuTextField(aiUrlInput, { aiUrlInput = it }, "API Base URL（如 https://api.openai.com/v1）")
+                            OutlinedTextField(
+                                value = aiKeyInput,
+                                onValueChange = { aiKeyInput = it },
+                                placeholder = {
+                                    Text(
+                                        if (hasKey) "已加密保存（留空保持不变）" else "输入 API Key（Keystore 加密）",
+                                        color = p.inkSecondary,
+                                        fontSize = 12.sp,
+                                    )
+                                },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                textStyle = androidx.compose.ui.text.TextStyle(color = p.ink, fontSize = 13.sp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = p.ink,
+                                    unfocusedBorderColor = p.hairline,
+                                ),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            XiuTextField(aiModelInput, { aiModelInput = it }, "Model（如 gpt-4o-mini / deepseek-chat）")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                PillButton("保存配置", filled = true) {
+                                    container.appScope.launch {
+                                        container.settings.setAiBaseUrl(aiUrlInput)
+                                        container.settings.setAiModel(aiModelInput)
+                                        if (aiKeyInput.isNotBlank()) {
+                                            container.aiKeyStore.saveApiKey(aiKeyInput)
+                                            aiKeyInput = ""
+                                        }
+                                    }
+                                    context.toast("已加密保存 AI 配置")
+                                }
+                                PillButton(if (aiTesting) "测试中…" else "测试连接", enabled = !aiTesting) {
+                                    aiTesting = true
+                                    container.appScope.launch {
+                                        container.settings.setAiBaseUrl(aiUrlInput)
+                                        container.settings.setAiModel(aiModelInput)
+                                        if (aiKeyInput.isNotBlank()) {
+                                            container.aiKeyStore.saveApiKey(aiKeyInput)
+                                        }
+                                        val res = container.aiClient.testConnection(
+                                            baseUrl = aiUrlInput,
+                                            model = aiModelInput,
+                                            overrideKey = aiKeyInput.ifBlank { null },
+                                        )
+                                        aiTesting = false
+                                        context.toastOnMain(res.fold({ it }, { "连接失败：${it.message}" }))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // 底部留足底栏避让高度，避免被悬浮导航栏遮挡或露黑角
                     Spacer(Modifier.height(bottomReserve + 24.dp))
                 }
             }
+        }
+
+        if (showAiAssistant) {
+            AiAssistantOverlay(
+                container = container,
+                controller = controller,
+                onSwitchToBrowse = onSwitchToBrowse,
+                onOpenSettings = { showSettings = true },
+                onClose = { showAiAssistant = false },
+            )
         }
     }
 
@@ -530,11 +664,10 @@ fun MineScreen(
         }
     }
 
-    // Full 专属：作者主页批量拉取弹窗（短链 302 预解析 + 通道 A yt-dlp + 通道 B 兜底提示）
+    // Full 专属：作者主页批量拉取（短链 302 预解析 + 抖音桌面版改写 + 通道 A 统一可勾选弹窗）
     if (showAuthorBatch) {
-        val queue = remember { AuthorFeedQueue(container.appScope) }
-        val works by queue.items.collectAsStateWithLifecycle()
-        val running by queue.running.collectAsStateWithLifecycle()
+        var works by remember { mutableStateOf<List<AuthorWorkItem>>(emptyList()) }
+        var showBatchList by remember { mutableStateOf(false) }
         var authorUrl by remember { mutableStateOf("") }
         var resolvedUrl by remember { mutableStateOf("") }
         var nextPageStart by remember { mutableStateOf(1) }
@@ -542,7 +675,7 @@ fun MineScreen(
         var statusHint by remember { mutableStateOf("") }
 
         fun fetchBatch(loadMore: Boolean) {
-            val cleaned = com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.cleanSharedUrl(authorUrl)
+            val cleaned = AuthorFeedFetcher.cleanSharedUrl(authorUrl)
             if (cleaned == null) {
                 context.toast("未识别到有效链接，请粘贴主页/播放列表/短链")
                 return
@@ -552,113 +685,115 @@ fun MineScreen(
             statusHint = "正在预解析短链并拉取元数据…"
             container.appScope.launch(Dispatchers.IO) {
                 val resolved = if (loadMore && resolvedUrl.isNotBlank()) {
-                    com.bx.xiutanmu.core.resolver.ResolvedLink(resolvedUrl, 200)
+                    ResolvedLink(resolvedUrl, 200)
                 } else {
-                    com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.resolveShortUrlWithInfo(container.http, cleaned)
+                    AuthorFeedFetcher.resolveShortUrlWithInfo(container.http, cleaned)
                 }
-                resolvedUrl = resolved.finalUrl
+                val normalized = AuthorFeedFetcher.normalizeAuthorUrl(resolved.finalUrl)
+                resolvedUrl = normalized
+                if (AuthorFeedFetcher.isDouyinUserPage(normalized)) {
+                    statusHint = "抖音主页需用通道 B 提取，请点「在浏览中打开」"
+                    fetching = false
+                    return@launch
+                }
                 val start = if (loadMore) nextPageStart else 1
                 val end = start + 24
-                val res = com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.fetchViaChannelA(context, resolved.finalUrl, start, end)
+                val res = AuthorFeedFetcher.fetchViaChannelA(context, normalized, start, end)
                 val list = res.getOrDefault(emptyList())
                 if (list.isNotEmpty()) {
-                    if (loadMore) queue.appendItems(list) else queue.setItems(list)
+                    works = if (loadMore) (works + list).distinctBy { it.id } else list
                     nextPageStart = end + 1
-                    statusHint = "通道 A（yt-dlp）已拉取 ${queue.items.value.size} 条公开作品"
+                    statusHint = "通道 A（yt-dlp）已拉取 ${works.size} 条公开作品"
+                    showBatchList = true
                 } else {
                     val codeStr = resolved.httpCode?.let { "HTTP $it" } ?: (resolved.error ?: "网络异常")
                     val errDetail = res.exceptionOrNull()?.message?.take(220) ?: "无可用条目"
-                    statusHint = "跳转后：${resolved.finalUrl.take(72)}（$codeStr）\n原因：$errDetail\n可点「在浏览中打开」登录后用通道 B 提取"
+                    statusHint = "跳转后：${normalized.take(72)}（$codeStr）\n原因：$errDetail\n可点「在浏览中打开」登录后用通道 B 提取"
                 }
                 fetching = false
             }
         }
 
-        XiuDialog(onDismiss = { showAuthorBatch = false }, title = "作者主页批量拉取") {
-            XiuTextField(authorUrl, { authorUrl = it }, "粘贴主页 / 播放列表 / 短链")
-            if (statusHint.isNotEmpty()) {
-                Text(statusHint, color = p.inkSecondary, fontSize = 11.sp, lineHeight = 16.sp)
-                Spacer(Modifier.height(6.dp))
-            }
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                PillButton(if (fetching) "拉取中…" else "拉取第一页", filled = true, enabled = !fetching) { fetchBatch(false) }
-                PillButton("在浏览中打开", filled = true) {
-                    val target = com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.cleanSharedUrl(authorUrl)
-                        ?: resolvedUrl.takeIf { it.startsWith("http") }
-                    if (target == null) {
-                        context.toast("请先粘贴有效链接")
-                    } else {
-                        showAuthorBatch = false
-                        onOpenInBrowser(target)
-                    }
-                }
-                if (works.isNotEmpty() && !fetching) {
-                    PillButton("加载更多") { fetchBatch(true) }
-                    PillButton("全选") { queue.selectAll(true) }
-                    PillButton("反选") { queue.invertSelection() }
-                    PillButton("仅未下载") {
-                        queue.selectOnlyNotDownloaded(records.map { it.url }.toSet())
-                    }
-                }
-                if (running) {
-                    PillButton("取消队列") { queue.cancelAll() }
-                } else if (works.any { it.selected }) {
-                    PillButton("限速入队", filled = true) {
-                        queue.startSelected { item ->
-                            container.downloads.enqueue(
-                                DownloadRequest(
-                                    url = item.url,
-                                    fileName = FileNames.sanitize("${item.title}.mp4"),
-                                    mimeType = "video/mp4",
-                                    kind = MediaKind.VIDEO,
-                                    referer = resolvedUrl.ifBlank { authorUrl },
-                                    headers = container.webHeaders.forUrl(item.url, resolvedUrl.ifBlank { authorUrl }),
-                                ),
-                            )
-                        }
-                        context.toast("已按限速间隔逐条加入下载队列")
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                works.forEach { w ->
-                    val prefix = if (w.selected) "[✓] " else "[ ] "
-                    val dur = w.durationSec?.let { " · ${it / 60}:${"%02d".format(it % 60)}" }.orEmpty()
-                    val statusTag = when (w.status) {
-                        WorkStatus.IDLE -> ""
-                        WorkStatus.QUEUED -> " · 排队"
-                        WorkStatus.RUNNING -> " · 入队中"
-                        WorkStatus.DONE -> " · 已入队"
-                        WorkStatus.FAILED -> " · 失败(点重试)"
-                    }
-                    Text(
-                        "$prefix${w.title}$dur$statusTag",
-                        color = p.ink,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            if (w.status == WorkStatus.FAILED) {
-                                queue.retryOne(w.id) { item ->
-                                    container.downloads.enqueue(
-                                        DownloadRequest(item.url, FileNames.sanitize("${item.title}.mp4"), "video/mp4", MediaKind.VIDEO, resolvedUrl, headers = container.webHeaders.forUrl(item.url, resolvedUrl)),
-                                    )
-                                }
-                            } else {
-                                queue.toggleSelect(w.id)
+        if (showBatchList && works.isNotEmpty()) {
+            BatchWorksDialog(
+                title = "作者公开作品 (${works.size})",
+                items = works,
+                http = container.http,
+                referer = resolvedUrl.ifBlank { authorUrl },
+                onDismiss = {
+                    showBatchList = false
+                    showAuthorBatch = false
+                },
+                onOpenItem = { w ->
+                    showBatchList = false
+                    showAuthorBatch = false
+                    onOpenInBrowser(w.url)
+                },
+                onLoadMore = { fetchBatch(true) },
+                loadingMore = fetching,
+                onDownloadSelected = { chosen ->
+                    showBatchList = false
+                    showAuthorBatch = false
+                    context.toast("开始限速解析并入队 ${chosen.size} 条作品")
+                    container.appScope.launch(Dispatchers.IO) {
+                        var okCount = 0
+                        chosen.forEachIndexed { idx, w ->
+                            if (idx > 0) delay(1_200L)
+                            val direct = YtDlpBridge.resolveDirectMedia(context, w.url, audioOnly = false).getOrNull()
+                            if (direct != null) {
+                                val fileName = TitleCleaner.toFileName(w.title.ifBlank { direct.title }, "mp4", "${w.id}.mp4")
+                                container.downloads.enqueue(
+                                    DownloadRequest(
+                                        url = direct.directUrl,
+                                        fileName = fileName,
+                                        mimeType = direct.mimeType,
+                                        kind = MediaKind.VIDEO,
+                                        referer = w.url,
+                                        coverUrl = w.coverUrl ?: direct.coverUrl,
+                                        headers = container.webHeaders.forUrl(direct.directUrl, w.url),
+                                    ),
+                                )
+                                okCount++
                             }
-                        }.padding(vertical = 6.dp),
-                    )
+                        }
+                        context.toastOnMain(
+                            if (okCount > 0) "已加入下载队列 $okCount/${chosen.size} 条"
+                            else "解析失败，可点击条目「打开」在浏览器内播放并嗅探下载",
+                        )
+                    }
+                },
+            )
+        } else {
+            XiuDialog(onDismiss = { showAuthorBatch = false }, title = "作者主页批量拉取") {
+                XiuTextField(authorUrl, { authorUrl = it }, "粘贴主页 / 播放列表 / 短链")
+                if (statusHint.isNotEmpty()) {
+                    Text(statusHint, color = p.inkSecondary, fontSize = 11.sp, lineHeight = 16.sp)
+                    Spacer(Modifier.height(6.dp))
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                PillButton("关闭") { showAuthorBatch = false }
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PillButton(if (fetching) "拉取中…" else "拉取第一页", filled = true, enabled = !fetching) { fetchBatch(false) }
+                    PillButton("在浏览中打开", filled = true) {
+                        val raw = AuthorFeedFetcher.cleanSharedUrl(authorUrl)
+                            ?: resolvedUrl.takeIf { it.startsWith("http") }
+                        if (raw == null) {
+                            context.toast("请先粘贴有效链接")
+                        } else {
+                            showAuthorBatch = false
+                            onOpenInBrowser(AuthorFeedFetcher.normalizeAuthorUrl(raw))
+                        }
+                    }
+                    if (works.isNotEmpty()) {
+                        PillButton("查看列表 (${works.size})") { showBatchList = true }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    PillButton("关闭") { showAuthorBatch = false }
+                }
             }
         }
     }
@@ -686,7 +821,7 @@ fun MineScreen(
             SheetAction("导出书签 JSON") {
                 showBookmarkSheet = false
                 val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                exportBookmarks.launch("xiutanmu-bookmarks-$date.json")
+                exportBookmarks.launch("siftkeep-bookmarks-$date.json")
             }
             SheetAction("导入书签 JSON") {
                 showBookmarkSheet = false
@@ -716,7 +851,7 @@ fun MineScreen(
                 }
                 PillButton("邮件反馈") {
                     val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$FEEDBACK_EMAIL")).apply {
-                        putExtra(Intent.EXTRA_SUBJECT, "嗅探目 ${BuildConfig.VERSION_NAME} 反馈")
+                        putExtra(Intent.EXTRA_SUBJECT, "Siftkeep ${BuildConfig.VERSION_NAME} 反馈")
                         putExtra(Intent.EXTRA_TEXT, feedbackText)
                     }
                     runCatching { context.startActivity(Intent.createChooser(mail, "选择邮件应用")) }
@@ -735,21 +870,74 @@ fun MineScreen(
     }
 
     if (showAbout) {
-        XiuDialog(onDismiss = { showAbout = false }, title = "关于 Siftkeep") {
-            val licenseLine = if (BuildConfig.IS_FULL) "GPL-3.0 开源（内置 yt-dlp / ffmpeg）· 独立实现" else "Apache-2.0 开源 · 独立实现"
-            Text(
-                "Siftkeep ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）\n" +
-                    "$licenseLine\n" +
-                    "零统计 · 零广告 SDK · 不信任用户 CA · 不绕过 DRM",
-                color = p.inkSecondary,
-                fontSize = 13.sp,
-                lineHeight = 20.sp,
-            )
-            Spacer(Modifier.height(12.dp))
+        XiuDialog(onDismiss = { showAbout = false }, title = "") {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_brand_logo),
+                    contentDescription = "Siftkeep",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(64.dp).clip(RoundedCornerShape(16.dp)),
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("Siftkeep", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(p.background)
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                ) {
+                    val edition = if (BuildConfig.IS_FULL) "full" else "lite"
+                    Text(
+                        "${BuildConfig.VERSION_NAME}-$edition",
+                        color = p.inkSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            AboutInfoRow("开源协议", if (BuildConfig.IS_FULL) "GPL-3.0" else "Apache-2.0")
+            HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
+            AboutInfoRow("内置引擎", if (BuildConfig.IS_FULL) "yt-dlp · ffmpeg" else "系统原生 MediaCodec")
+            HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
+            AboutInfoRow("构建说明", "独立实现")
+            HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
+            AboutInfoRow("隐私承诺", "零统计 · 零广告 · 不信用户 CA · 不绕过 DRM")
+            Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 PillButton("关闭", filled = true) { showAbout = false }
             }
         }
+    }
+}
+
+@Composable
+private fun AboutInfoRow(label: String, value: String) {
+    val p = Xiu.palette
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 9.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            label,
+            color = p.inkSecondary,
+            fontSize = 12.sp,
+            modifier = Modifier.width(64.dp),
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            value,
+            color = p.ink,
+            fontSize = 12.sp,
+            lineHeight = 17.sp,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

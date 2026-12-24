@@ -2,7 +2,7 @@
 <resources>
     <!-- 白天模式窗口底色，与 Compose Token 保持一致 -->
     <color name="xiu_background">#FFF5F3EE</color>
-    <!-- 新图标深黑底色 #080808 -->
-    <color name="launcher_background">#FF080808</color>
+    <!-- 钛金属玻璃 S 形图标背景色 #0A0C10 -->
+    <color name="launcher_background">#FF0A0C10</color>
     <color name="launcher_ink">#FFEDEDEB</color>
 </resources>

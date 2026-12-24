@@ -2,6 +2,8 @@ package com.bx.xiutanmu
 
 import android.content.Context
 import com.bx.xiutanmu.core.adblock.AdBlocker
+import com.bx.xiutanmu.core.ai.AiAssistantClient
+import com.bx.xiutanmu.core.ai.AiKeyStore
 import com.bx.xiutanmu.core.audio.AudioExtractor
 import com.bx.xiutanmu.core.audio.NativePlayerController
 import com.bx.xiutanmu.core.download.ThumbnailCache
@@ -38,6 +40,12 @@ class AppContainer(context: Context) {
     @Volatile
     private var nasAllowedHost: String? = null
 
+    @Volatile
+    private var aiAllowedHost: String? = null
+
+    @Volatile
+    private var customStorageTreeUri: String? = null
+
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -46,8 +54,8 @@ class AppContainer(context: Context) {
             .followSslRedirects(true)
             // 每一跳按目标 URL 取 WebView Cookie，302 跨域不泄漏原站 Cookie
             .cookieJar(WebViewCookieJar())
-            // SSRF 拆分：拦截公网→内网跳转与后台自动探测内网，放行用户自配 NAS 端点
-            .addNetworkInterceptor(NetworkGuard(userAllowedHosts = { setOfNotNull(nasAllowedHost) }))
+            // SSRF 拆分：拦截公网→内网跳转与后台自动探测内网，放行用户自配 NAS / 本地 AI（如 Ollama）端点
+            .addNetworkInterceptor(NetworkGuard(userAllowedHosts = { setOfNotNull(nasAllowedHost, aiAllowedHost) }))
             .build()
     }
 
@@ -57,7 +65,9 @@ class AppContainer(context: Context) {
     val bookmarks: BookmarkRepository by lazy {
         BookmarkRepository(database.bookmarkDao(), java.io.File(app.filesDir, "bookmarks_backup"))
     }
-    val mediaStore: MediaStoreWriter by lazy { MediaStoreWriter(app) }
+    val mediaStore: MediaStoreWriter by lazy {
+        MediaStoreWriter(app, customTreeUriProvider = { customStorageTreeUri })
+    }
     val sniffer: MediaSniffer by lazy { MediaSniffer(http, appScope, webHeaders::forUrl) }
     val downloads: DownloadRepository by lazy {
         DownloadRepository(app, database.downloadDao(), http, mediaStore, webHeaders, appScope, thumbnails)
@@ -70,10 +80,18 @@ class AppContainer(context: Context) {
             appScope.launch {
                 s.nasEndpoint.collect { ep -> nasAllowedHost = NasPusher.extractHost(ep) }
             }
+            appScope.launch {
+                s.aiBaseUrl.collect { ep -> aiAllowedHost = NasPusher.extractHost(ep) }
+            }
+            appScope.launch {
+                s.customStorageTreeUri.collect { uri -> customStorageTreeUri = uri.ifBlank { null } }
+            }
         }
     }
     val nasCredentials: NasCredentialStore by lazy { NasCredentialStore(app) }
     val nasPusher: NasPusher by lazy { NasPusher(app, http, nasCredentials) }
+    val aiKeyStore: AiKeyStore by lazy { AiKeyStore(app) }
+    val aiClient: AiAssistantClient by lazy { AiAssistantClient(http, aiKeyStore) }
     val thumbnails: ThumbnailCache by lazy { ThumbnailCache(app, database.downloadDao()) }
     val player: NativePlayerController by lazy { NativePlayerController(app, database.downloadDao(), appScope) }
 

@@ -2,7 +2,15 @@ package com.bx.xiutanmu.core.resolver
 
 import android.content.Context
 
-/** Lite 版占位：不引入 youtubedl-android，保持包体极简 */
+data class YtDlpDirectMedia(
+    val title: String,
+    val directUrl: String,
+    val mimeType: String,
+    val isAudio: Boolean,
+    val coverUrl: String?,
+)
+
+/** Lite 版占位：不引入 youtubedl-android */
 object YtDlpBridge {
     fun fetchPlaylistMetadata(
         context: Context,
@@ -10,4 +18,10 @@ object YtDlpBridge {
         start: Int = 1,
         end: Int = 25,
     ): Result<List<AuthorWorkItem>> = Result.failure(UnsupportedOperationException("Lite 版未内置 yt-dlp"))
+
+    fun resolveDirectMedia(
+        context: Context,
+        url: String,
+        audioOnly: Boolean = false,
+    ): Result<YtDlpDirectMedia> = Result.failure(UnsupportedOperationException("Lite 版未内置 yt-dlp"))
 }

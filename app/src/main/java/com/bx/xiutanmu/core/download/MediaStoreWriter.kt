@@ -10,6 +10,7 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
@@ -29,9 +30,13 @@ import kotlin.coroutines.resume
  * - Android 10+（API 29+）：MediaStore + RELATIVE_PATH + IS_PENDING，无需任何存储权限；
  * - Android 8–9（API 26–28）：平台限制必须写公共目录，依赖 `WRITE_EXTERNAL_STORAGE`（maxSdkVersion=28）。
  *
- * 归档目录：视频 `Movies/Xiutanmu`、音频 `Music/Xiutanmu`、图片 `Pictures/Xiutanmu`、其他 `Download/Xiutanmu`。
+ * 归档目录：视频 `Movies/Siftkeep`、音频 `Music/Siftkeep`、图片 `Pictures/Siftkeep`、其他 `Download/Siftkeep`；
+ * 若用户通过系统 SAF（OpenDocumentTree）指定了自定义目录，优先写入该持久化授权目录，严禁申请 `MANAGE_EXTERNAL_STORAGE`。
  */
-class MediaStoreWriter(private val context: Context) {
+class MediaStoreWriter(
+    private val context: Context,
+    private val customTreeUriProvider: () -> String? = { null },
+) {
 
     /** 写入完成的结果 */
     data class Published(val uri: Uri, val displayPath: String)
@@ -87,6 +92,11 @@ class MediaStoreWriter(private val context: Context) {
         kind: MediaKind,
         writer: (OutputStream) -> Unit,
     ): Published = withContext(Dispatchers.IO) {
+        val customTree = customTreeUriProvider()?.takeIf { it.isNotBlank() }
+        if (customTree != null) {
+            val saf = runCatching { publishToSafTree(Uri.parse(customTree), displayName, mimeType, writer) }.getOrNull()
+            if (saf != null) return@withContext saf
+        }
         val target = Target.of(kind)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
@@ -98,6 +108,31 @@ class MediaStoreWriter(private val context: Context) {
             }
         } else {
             publishLegacy(displayName, mimeType, target, writer)
+        }
+    }
+
+    /** 写入用户通过 SAF OpenDocumentTree 授权的自定义目录（失败返回 null 自动回退默认 MediaStore） */
+    private fun publishToSafTree(
+        treeUri: Uri,
+        displayName: String,
+        mimeType: String,
+        writer: (OutputStream) -> Unit,
+    ): Published? {
+        val resolver = context.contentResolver
+        val hasPerm = resolver.persistedUriPermissions.any { it.uri == treeUri && it.isWritePermission }
+        if (!hasPerm) return null
+        val docId = DocumentsContract.getTreeDocumentId(treeUri)
+        val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+        val createdUri = DocumentsContract.createDocument(resolver, parentDocUri, mimeType, displayName)
+            ?: return null
+        try {
+            val out = resolver.openOutputStream(createdUri) ?: throw IOException("无法打开 SAF 输出流")
+            out.use(writer)
+            val label = docId.substringAfterLast(':', docId).substringAfterLast('/', docId)
+            return Published(createdUri, "$label/$displayName")
+        } catch (e: Throwable) {
+            runCatching { DocumentsContract.deleteDocument(resolver, createdUri) }
+            throw e
         }
     }
 
@@ -242,7 +277,7 @@ class MediaStoreWriter(private val context: Context) {
     }
 
     companion object {
-        const val FOLDER = "Xiutanmu"
+        const val FOLDER = "Siftkeep"
         private const val BUFFER = 64 * 1024
         private const val SCAN_TIMEOUT_MS = 5_000L
 

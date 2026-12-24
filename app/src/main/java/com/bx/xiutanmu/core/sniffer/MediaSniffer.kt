@@ -1,6 +1,7 @@
 package com.bx.xiutanmu.core.sniffer
 
 import com.bx.xiutanmu.core.browser.autoTagged
+import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,6 +64,17 @@ class MediaSniffer(
         val old = _pageUrl.value
         _pageUrl.value = url
         if (old == null || old.substringBefore('#') != url.substringBefore('#')) clear()
+        if (AuthorFeedFetcher.isYouTubeVideoUrl(url)) {
+            add(
+                url = url,
+                kind = MediaKind.VIDEO,
+                mime = "video/mp4",
+                fileName = "YouTube 视频（点击用 yt-dlp 解析）",
+                pageUrl = url,
+                source = "ytdlp",
+                skipProbe = true,
+            )
+        }
     }
 
     /** 更新当前页面的候选标题与封面（og:title → h1 → document.title → 描述；og:image → poster → 大图） */
@@ -92,6 +104,7 @@ class MediaSniffer(
 
     /** 来自网络请求观察 */
     fun onRequest(url: String, pageUrl: String?) {
+        if (isBlacklistedMediaHost(url)) return
         val c = MediaClassifier.classify(url) ?: return
         val isSegment = c.kind == MediaKind.SEGMENT
         if (isSegment && segmentsInPage.incrementAndGet() > MAX_SEGMENTS_PER_PAGE) return
@@ -109,6 +122,7 @@ class MediaSniffer(
     /** 来自页面元素扫描 */
     fun onDomSources(urls: List<String>, pageUrl: String?) {
         for (u in urls) {
+            if (isBlacklistedMediaHost(u)) continue
             val c = MediaClassifier.classify(u)
             if (c != null) {
                 val isSegment = c.kind == MediaKind.SEGMENT
@@ -159,11 +173,14 @@ class MediaSniffer(
         source: String,
         size: Long? = null,
         isSegmentFallback: Boolean = false,
+        skipProbe: Boolean = false,
     ) {
         val key = url.substringBefore('#')
         if (!seen.add(key)) return
         val looksLive = isLiveStreamUrl(key)
-        val rawName = if (looksLive && !fileName.contains("直播")) {
+        val rawName = if (skipProbe) {
+            fileName
+        } else if (looksLive && !fileName.contains("直播")) {
             val ext = fileName.substringAfterLast('.', "flv")
             val base = currentPageTitle?.takeIf { it.isNotBlank() } ?: "直播流"
             FileNames.sanitize("${base}_直播.$ext")
@@ -186,7 +203,7 @@ class MediaSniffer(
         )
         _items.update { list -> mergeWithMirrorDedup(list, item).take(MAX_ITEMS) }
 
-        if (isSegmentFallback) return
+        if (skipProbe || isSegmentFallback) return
         if (probesInPage.incrementAndGet() > MAX_PROBES_PER_PAGE) return
 
         val job = pageJob
@@ -376,6 +393,12 @@ class MediaSniffer(
             val ext = extOf(url)
             if (ext != "flv" && ext != "m3u8") return false
             return l.contains("flive.") || l.contains("pull-") || l.contains("douyincdn.com") || l.contains("/live/")
+        }
+
+        /** 嗅探黑名单域名（推广宣传片等干扰源） */
+        internal fun isBlacklistedMediaHost(url: String): Boolean {
+            val root = rootDomainOf(url) ?: return false
+            return root == "bytednsdoc.com"
         }
 
         private fun liveStreamStem(url: String): String? {

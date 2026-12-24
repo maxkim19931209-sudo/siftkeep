@@ -92,7 +92,10 @@ object SniffBuckets {
         val all = items.filter { bucketOf(it) == SniffBucket.VIDEO }
         val dupEncrypted = encryptedDuplicateUrls(all)
         return all.filterNot { it.url in dupEncrypted }
-            .sortedByDescending { it.canDownload }
+            .sortedWith(
+                compareByDescending<SniffedMedia> { it.canDownload }
+                    .thenByDescending { it.url.contains("douyinvod.com", ignoreCase = true) },
+            )
     }
 
     /** 与同域名同时长明文流重复的加密流（折叠置底） */

@@ -236,5 +236,7 @@
     <string name="ai_notice_title">提示</string>
     <string name="ai_send">发送</string>
     <string name="ai_thinking">思考中</string>
+    <string name="ai_clear_chat">清空对话</string>
+    <string name="ai_cleared_toast">已清空对话记录</string>
     <string name="ai_input_hint">输入指令，如：看看我库里存了哪些音频</string>
 </resources>

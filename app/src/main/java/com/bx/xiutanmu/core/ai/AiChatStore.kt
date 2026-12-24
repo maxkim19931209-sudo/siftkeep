@@ -1,0 +1,75 @@
+package com.bx.xiutanmu.core.ai
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * AI 对话历史本地持久化存储（应用私有目录 JSON，零遥测、零云同步）。
+ * 重启 App 或返回重进「AI 指令」页自动恢复，最多保留最近 100 条。
+ */
+class AiChatStore(private val context: Context) {
+
+    private val file: File by lazy { File(context.filesDir, "ai/chat_history.json") }
+
+    @Synchronized
+    fun load(): List<AiChatMessage> = runCatching {
+        if (!file.exists()) return emptyList()
+        decodeJson(file.readText(Charsets.UTF_8))
+    }.getOrDefault(emptyList())
+
+    @Synchronized
+    fun save(messages: List<AiChatMessage>) {
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.writeText(encodeJson(messages.takeLast(MAX_STORED)), Charsets.UTF_8)
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        runCatching { file.delete() }
+    }
+
+    companion object {
+        private const val MAX_STORED = 100
+
+        fun encodeJson(messages: List<AiChatMessage>): String {
+            val arr = JSONArray()
+            messages.forEach { m ->
+                arr.put(
+                    JSONObject()
+                        .put("id", m.id)
+                        .put("role", m.role)
+                        .put("content", m.content)
+                        .put("toolName", m.toolName ?: JSONObject.NULL)
+                        .put("timestamp", m.timestamp),
+                )
+            }
+            return arr.toString()
+        }
+
+        fun decodeJson(raw: String): List<AiChatMessage> {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return emptyList()
+            val arr = JSONArray(trimmed)
+            val list = ArrayList<AiChatMessage>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val role = o.optString("role")
+                if (role.isBlank()) continue
+                val content = o.optString("content")
+                val toolName = if (o.isNull("toolName")) null else o.optString("toolName").ifBlank { null }
+                list += AiChatMessage(
+                    id = o.optLong("id", System.nanoTime() + i),
+                    role = role,
+                    content = content,
+                    toolName = toolName,
+                    timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                )
+            }
+            return list
+        }
+    }
+}

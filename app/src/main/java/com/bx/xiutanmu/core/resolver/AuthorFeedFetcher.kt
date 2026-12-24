@@ -108,8 +108,11 @@ object AuthorFeedFetcher {
           if(isDy){
             if(h.indexOf('/video/')<0&&h.indexOf('/note/')<0)return;
             if(h.indexOf('/hashtag/')>=0||h.indexOf('#')===0)return;
+            h=h.split('?')[0].split('#')[0];
           }else if(isBili){
             if(!/(\/video\/BV|\/video\/av)/i.test(h))return;
+            var bm=h.match(/(BV[0-9A-Za-z]+|av\d+)/i);
+            if(bm)h='https://www.bilibili.com/video/'+bm[1];
           }else{
             if(!/(\/video\/|\/note\/|\/BV|watch\?v=|aweme_id=)/i.test(h))return;
           }
@@ -121,8 +124,8 @@ object AuthorFeedFetcher {
           var cover=normUrl(img?(img.currentSrc||img.src||img.getAttribute('data-src')||''):'');
           var title='';
           if(isBili){
-            var tEl=card.querySelector('.bili-video-card__title,.title,a[title]');
-            title=(tEl&&(tEl.getAttribute('title')||tEl.innerText))||(a.getAttribute('title'))||(img&&img.alt)||'';
+            var tEl=card.querySelector('.bili-video-card__info--tit,.bili-video-card__title,.title,h3,a[title]');
+            title=(tEl&&(tEl.getAttribute('title')||tEl.innerText))||(a.getAttribute('title'))||(img&&img.alt)||(a.innerText)||'';
           }else{
             title=(img&&img.alt)||(a.getAttribute('title'))||(a.innerText)||'';
           }

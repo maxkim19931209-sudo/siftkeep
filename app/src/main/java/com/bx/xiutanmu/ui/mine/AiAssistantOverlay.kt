@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -48,17 +50,22 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
+import com.bx.xiutanmu.core.ai.AiAssistantClient
 import com.bx.xiutanmu.core.ai.AiChatMessage
 import com.bx.xiutanmu.core.ai.SiftkeepToolExecutor
 import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
+import com.bx.xiutanmu.ui.common.SiftkeepHaptics
 import com.bx.xiutanmu.ui.common.XiuTextField
+import com.bx.xiutanmu.ui.common.toast
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.XiuRadius
 import com.bx.xiutanmu.ui.theme.xiuSurface
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
@@ -78,6 +85,7 @@ fun AiAssistantOverlay(
 ) {
     val p = Xiu.palette
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
 
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
@@ -87,6 +95,21 @@ fun AiAssistantOverlay(
     val messages = remember { mutableStateListOf<AiChatMessage>() }
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+
+    // 启动或重进时自动恢复本地持久化对话历史
+    LaunchedEffect(Unit) {
+        val saved = withContext(Dispatchers.IO) { container.aiChatStore.load() }
+        if (messages.isEmpty() && saved.isNotEmpty()) {
+            messages.addAll(saved)
+        }
+    }
+
+    fun persistMessages() {
+        val snapshot = messages.toList()
+        container.appScope.launch(Dispatchers.IO) {
+            container.aiChatStore.save(snapshot)
+        }
+    }
 
     val executor = remember(container, controller) {
         SiftkeepToolExecutor(
@@ -102,20 +125,25 @@ fun AiAssistantOverlay(
 
     val disabledErr = stringResource(R.string.ai_disabled_error)
     val noKeyErr = stringResource(R.string.ai_no_key_error)
+    val clearedToast = stringResource(R.string.ai_cleared_toast)
 
     fun send(prompt: String) {
         val trimmed = prompt.trim()
         if (trimmed.isEmpty() || busy) return
         if (!aiEnabled) {
             messages += AiChatMessage(role = "error", content = disabledErr)
+            persistMessages()
             return
         }
         if (!container.aiKeyStore.hasApiKey()) {
             messages += AiChatMessage(role = "error", content = noKeyErr)
+            persistMessages()
             return
         }
+        val priorHistory = messages.toList()
         input = ""
         messages += AiChatMessage(role = "user", content = trimmed)
+        persistMessages()
         busy = true
         scope.launch {
             val res = container.aiClient.runInstruction(
@@ -123,16 +151,18 @@ fun AiAssistantOverlay(
                 model = aiModel,
                 userPrompt = trimmed,
                 executor = executor,
-                onToolEvent = { toolName, summary ->
+                history = priorHistory,
+                onToolEvent = { toolName, rawJson ->
                     scope.launch {
                         val existingIdx = messages.indexOfLast {
-                            it.role == "tool" && it.toolName == toolName && it.content == "执行中..."
+                            it.role == "tool" && it.toolName == toolName && it.content == AiAssistantClient.TOOL_RUNNING_MARKER
                         }
-                        if (existingIdx >= 0 && summary != "执行中...") {
-                            messages[existingIdx] = messages[existingIdx].copy(content = summary)
+                        if (existingIdx >= 0 && rawJson != AiAssistantClient.TOOL_RUNNING_MARKER) {
+                            messages[existingIdx] = messages[existingIdx].copy(content = rawJson)
                         } else {
-                            messages += AiChatMessage(role = "tool", content = summary, toolName = toolName)
+                            messages += AiChatMessage(role = "tool", content = rawJson, toolName = toolName)
                         }
+                        persistMessages()
                     }
                 },
             )
@@ -141,6 +171,7 @@ fun AiAssistantOverlay(
                 onSuccess = { reply -> messages += AiChatMessage(role = "assistant", content = reply) },
                 onFailure = { err -> messages += AiChatMessage(role = "error", content = ErrorFormatter.toUserMessage(err)) },
             )
+            persistMessages()
         }
     }
 
@@ -166,6 +197,13 @@ fun AiAssistantOverlay(
                 PillButton(stringResource(R.string.mine_settings)) {
                     onClose()
                     onOpenSettings()
+                }
+            } else if (messages.isNotEmpty() && !busy) {
+                CircleIconButton(R.drawable.ic_close, stringResource(R.string.ai_clear_chat)) {
+                    SiftkeepHaptics.tick(view)
+                    messages.clear()
+                    container.appScope.launch(Dispatchers.IO) { container.aiChatStore.clear() }
+                    context.toast(clearedToast)
                 }
             }
         }
@@ -304,7 +342,7 @@ fun AiAssistantOverlay(
 private fun CollapsibleToolCard(toolName: String, rawResult: String) {
     val p = Xiu.palette
     var expanded by remember { mutableStateOf(false) }
-    val running = rawResult == "执行中..."
+    val running = rawResult == AiAssistantClient.TOOL_RUNNING_MARKER || rawResult == "执行中..."
     val summary = if (running) {
         stringResource(R.string.ai_tool_running)
     } else {
@@ -349,30 +387,45 @@ private fun CollapsibleToolCard(toolName: String, rawResult: String) {
     }
 }
 
-/** 将工具原始 JSON 压缩为人类可读的短状态摘要 */
+/** 将工具原始 JSON 彻底去 JSON 化为干净的中/英文短状态，绝不截断暴露原始大括号 */
 internal fun summarizeToolJson(toolName: String, raw: String): String {
-    val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return raw.take(36)
     val isEn = java.util.Locale.getDefault().language == "en"
-    if (obj.has("error")) {
-        return if (isEn) "failed" else "未完成"
-    }
+    val obj = runCatching { JSONObject(raw) }.getOrNull()
+    val failed = obj == null || obj.has("error") || (obj.has("ok") && !obj.optBoolean("ok", true))
     return when (toolName) {
         "search_library" -> {
-            val matched = obj.optInt("matched", 0)
+            if (failed) return if (isEn) "query failed" else "查询失败"
+            val matched = obj!!.optInt("matched", 0)
             if (isEn) "$matched matched" else "命中 $matched 条"
         }
         "get_diagnostics" -> {
-            val blocked = obj.optJSONArray("blocked_domains")?.length() ?: 0
-            if (isEn) "$blocked blocked" else "已拦 $blocked 域"
+            if (failed) return if (isEn) "diagnostics failed" else "诊断失败"
+            if (isEn) "diagnostics ready" else "已获取诊断"
+        }
+        "extract_page_links" -> {
+            if (failed) return if (isEn) "extract failed" else "提取失败"
+            val count = obj!!.optInt("count", 0)
+            if (count > 0) (if (isEn) "$count works found" else "找到 $count 条作品")
+            else (if (isEn) "no works found" else "未找到作品")
         }
         "parse_url" -> {
-            val count = obj.optInt("count", 0)
-            if (count > 0) (if (isEn) "$count items" else "解析 $count 条")
-            else (if (isEn) "done" else "已解析")
+            if (failed) return if (isEn) "parse failed" else "解析失败"
+            val count = obj!!.optInt("count", 0)
+            if (count > 0) (if (isEn) "$count items parsed" else "解析 $count 条")
+            else (if (isEn) "parsed" else "已解析")
         }
-        "download_url" -> if (isEn) "queued" else "已入队"
-        "open_url" -> if (isEn) "opened" else "已打开"
-        else -> if (isEn) "done" else "已完成"
+        "download_url" -> {
+            if (failed) (if (isEn) "queue failed" else "入队失败")
+            else (if (isEn) "queued" else "已入队")
+        }
+        "open_url" -> {
+            if (failed) (if (isEn) "open failed" else "打开失败")
+            else (if (isEn) "opened" else "已打开")
+        }
+        else -> {
+            if (failed) (if (isEn) "failed" else "未完成")
+            else (if (isEn) "done" else "已完成")
+        }
     }
 }
 

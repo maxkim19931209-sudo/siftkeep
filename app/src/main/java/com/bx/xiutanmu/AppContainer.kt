@@ -3,6 +3,7 @@ package com.bx.xiutanmu
 import android.content.Context
 import com.bx.xiutanmu.core.adblock.AdBlocker
 import com.bx.xiutanmu.core.ai.AiAssistantClient
+import com.bx.xiutanmu.core.ai.AiChatStore
 import com.bx.xiutanmu.core.ai.AiKeyStore
 import com.bx.xiutanmu.core.audio.AudioExtractor
 import com.bx.xiutanmu.core.audio.NativePlayerController
@@ -91,6 +92,7 @@ class AppContainer(context: Context) {
     val nasCredentials: NasCredentialStore by lazy { NasCredentialStore(app) }
     val nasPusher: NasPusher by lazy { NasPusher(app, http, nasCredentials) }
     val aiKeyStore: AiKeyStore by lazy { AiKeyStore(app) }
+    val aiChatStore: AiChatStore by lazy { AiChatStore(app) }
     val aiClient: AiAssistantClient by lazy { AiAssistantClient(http, aiKeyStore) }
     val thumbnails: ThumbnailCache by lazy { ThumbnailCache(app, database.downloadDao()) }
     val player: NativePlayerController by lazy { NativePlayerController(app, database.downloadDao(), appScope) }

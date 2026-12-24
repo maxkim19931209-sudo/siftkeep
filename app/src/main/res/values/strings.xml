@@ -236,5 +236,7 @@
     <string name="ai_notice_title">Notice</string>
     <string name="ai_send">Send</string>
     <string name="ai_thinking">Thinking</string>
+    <string name="ai_clear_chat">Clear chat</string>
+    <string name="ai_cleared_toast">Chat history cleared</string>
     <string name="ai_input_hint">Ask Siftkeep, e.g. list my saved audio</string>
 </resources>

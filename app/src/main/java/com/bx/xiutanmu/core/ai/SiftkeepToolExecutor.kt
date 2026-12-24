@@ -12,11 +12,15 @@ import com.bx.xiutanmu.core.resolver.YtDlpBridge
 import com.bx.xiutanmu.core.sniffer.MediaKind
 import com.bx.xiutanmu.core.sniffer.TitleCleaner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
+import kotlin.coroutines.resume
 
 /**
  * 受控本地工具执行器（5 个白名单函数），供 BYOK AI 助手通过 Function Calling 调用。
@@ -39,6 +43,10 @@ class SiftkeepToolExecutor(
             "open_url" -> openUrl(
                 url = args.optString("url").trim(),
                 desktopUa = if (args.has("desktop_ua")) args.optBoolean("desktop_ua") else null,
+                switchToBrowser = args.optBoolean("switch_to_browser", false),
+            )
+            "extract_page_links" -> extractPageLinks(
+                limit = args.optInt("limit", 15).coerceIn(1, 30),
             )
             "parse_url" -> parseUrl(args.optString("url").trim())
             "download_url" -> downloadUrl(
@@ -56,7 +64,7 @@ class SiftkeepToolExecutor(
         }
     }
 
-    private suspend fun openUrl(url: String, desktopUa: Boolean?): String {
+    private suspend fun openUrl(url: String, desktopUa: Boolean?, switchToBrowser: Boolean): String {
         val clean = AuthorFeedFetcher.cleanSharedUrl(url)
             ?: return JSONObject().put("ok", false).put("error", "未识别到有效 http(s) 链接").toString()
         val normalized = AuthorFeedFetcher.normalizeAuthorUrl(clean)
@@ -66,16 +74,61 @@ class SiftkeepToolExecutor(
                 if (host.isNotEmpty()) controller.setDesktopUaForHost(host, desktopUa)
             } else if (AuthorFeedFetcher.isDouyinUserPage(normalized)) {
                 controller.setDesktopUaForHost("douyin.com", true)
-            } else if (AuthorFeedFetcher.isBilibiliSpacePage(normalized)) {
+            } else if (AuthorFeedFetcher.isBilibiliSpacePage(normalized) || normalized.contains("search.bilibili.com", true)) {
                 controller.setDesktopUaForHost("bilibili.com", true)
             }
             controller.load(normalized)
-            onSwitchToBrowse()
+            if (switchToBrowser) onSwitchToBrowse()
         }
         return JSONObject()
             .put("ok", true)
             .put("opened_url", sanitizeUrlForAi(normalized))
-            .put("desktop_ua", desktopUa ?: AuthorFeedFetcher.isDouyinUserPage(normalized))
+            .put("desktop_ua", desktopUa ?: (AuthorFeedFetcher.isDouyinUserPage(normalized) || AuthorFeedFetcher.isBilibiliSpacePage(normalized)))
+            .toString()
+    }
+
+    /**
+     * 读取当前 WebView 页面的可见视频链接（复用通道 B DOM 提取逻辑）。
+     * 若页面仍在加载，短暂等待至 DOM 就绪（最多 8 秒），严禁暴露 Cookie 或本地路径。
+     */
+    private suspend fun extractPageLinks(limit: Int): String {
+        val deadline = System.currentTimeMillis() + 8_000L
+        // 1. 等待主框架加载进度达到 100%（最多 5.5 秒）
+        while (System.currentTimeMillis() < deadline - 2_500L) {
+            val st = controller.state.value
+            if (st.active && st.progress >= 100 && st.url.startsWith("http")) break
+            delay(250L)
+        }
+        // 2. 给 SPA 页面（如 search.bilibili.com / douyin）短暂渲染时间并重试提取
+        var works = emptyList<com.bx.xiutanmu.core.resolver.AuthorWorkItem>()
+        while (System.currentTimeMillis() < deadline) {
+            works = withContext(Dispatchers.Main) {
+                withTimeoutOrNull(2_000L) {
+                    suspendCancellableCoroutine { cont ->
+                        controller.extractVisibleWorks { list ->
+                            if (cont.isActive) cont.resume(list)
+                        }
+                    }
+                }.orEmpty()
+            }
+            if (works.isNotEmpty()) break
+            delay(600L)
+        }
+        val pageUrl = sanitizeUrlForAi(controller.state.value.url)
+        val arr = JSONArray()
+        works.take(limit).forEachIndexed { idx, w ->
+            arr.put(
+                JSONObject()
+                    .put("index", idx + 1)
+                    .put("title", w.title)
+                    .put("url", sanitizeUrlForAi(w.url)),
+            )
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("page_url", pageUrl)
+            .put("count", arr.length())
+            .put("items", arr)
             .toString()
     }
 
@@ -285,11 +338,21 @@ class SiftkeepToolExecutor(
             put(
                 toolDef(
                     name = "open_url",
-                    description = "在内置浏览器打开指定网页链接，可选择是否对该站点启用桌面版 UA",
+                    description = "在内置浏览器加载指定网页链接（例如搜索页或作者主页），可选择是否启用桌面版 UA",
                     properties = JSONObject()
                         .put("url", JSONObject().put("type", "string").put("description", "要打开的 http/https 链接"))
-                        .put("desktop_ua", JSONObject().put("type", "boolean").put("description", "可选，是否使用桌面版 UA")),
+                        .put("desktop_ua", JSONObject().put("type", "boolean").put("description", "可选，是否使用桌面版 UA"))
+                        .put("switch_to_browser", JSONObject().put("type", "boolean").put("description", "可选，是否立即切换到浏览页（连续提取下载时建议 false）")),
                     required = listOf("url"),
+                ),
+            )
+            put(
+                toolDef(
+                    name = "extract_page_links",
+                    description = "等待当前内置浏览器页面 DOM 就绪并提取可见视频标题与真实 URL 列表（支持 B站搜索页/空间页、抖音主页等）",
+                    properties = JSONObject()
+                        .put("limit", JSONObject().put("type", "integer").put("description", "返回条数上限，默认 15")),
+                    required = emptyList(),
                 ),
             )
             put(

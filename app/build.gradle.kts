@@ -1,3 +1,5 @@
+import com.android.build.OutputFile
+import com.android.build.gradle.internal.api.BaseVariantOutputImpl
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -126,6 +128,39 @@ android {
                 "DebugProbesKt.bin",
                 "kotlin-tooling-metadata.json",
             )
+        }
+    }
+
+    // 按 CPU 架构拆分 APK（保留通用备用包），大幅降低主流 arm64 手机安装包体积，不删减任何原生能力
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = true
+        }
+    }
+
+    // 规范 Release APK 输出文件名，去掉 -full / -github 等冗余后缀
+    applicationVariants.all {
+        if (buildType.name == "release") {
+            val variantVersionName = versionName
+            val isPrimaryRelease = flavorName == "fullGithub"
+            outputs.all {
+                val outputImpl = this as BaseVariantOutputImpl
+                val abiLabel = when (outputImpl.getFilter(OutputFile.ABI)) {
+                    "arm64-v8a" -> "arm64"
+                    "armeabi-v7a" -> "armeabi-v7a"
+                    "x86_64" -> "x86_64"
+                    null -> "universal"
+                    else -> outputImpl.getFilter(OutputFile.ABI)
+                }
+                outputImpl.outputFileName = if (isPrimaryRelease) {
+                    "Siftkeep-v${variantVersionName}-${abiLabel}.apk"
+                } else {
+                    "Siftkeep-v${variantVersionName}-${flavorName}-${abiLabel}.apk"
+                }
+            }
         }
     }
 

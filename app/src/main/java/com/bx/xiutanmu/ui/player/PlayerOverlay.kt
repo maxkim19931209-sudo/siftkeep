@@ -83,6 +83,8 @@ import com.bx.xiutanmu.ui.common.SiftkeepHaptics
 import com.bx.xiutanmu.ui.common.XiuBottomSheet
 import com.bx.xiutanmu.ui.common.XiuTextField
 import com.bx.xiutanmu.ui.common.formatDuration
+import com.bx.xiutanmu.ui.common.toast
+import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.XiuRadius
 
@@ -101,6 +103,7 @@ fun PlayerOverlay(
     player: NativePlayerController,
     inPip: Boolean,
     onClose: () -> Unit,
+    onHardClose: () -> Unit = onClose,
 ) {
     val state by player.state.collectAsStateWithLifecycle()
     val item = state.activeItem ?: return
@@ -113,8 +116,19 @@ fun PlayerOverlay(
     val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
     var showSleepDialog by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showMoreSheet by remember { mutableStateOf(false) }
     var showSummarySheet by remember { mutableStateOf(false) }
     var showVisionSheet by remember { mutableStateOf(false) }
+    var hasTranscript by remember(item.id) { mutableStateOf(false) }
+    LaunchedEffect(item.id) {
+        hasTranscript = if (item.id > 0L) {
+            withContext(Dispatchers.IO) {
+                container.database.mediaKnowledgeDao().getByDownloadId(item.id)?.transcript?.isNotBlank() == true
+            }
+        } else {
+            false
+        }
+    }
     var distillStyle by remember { mutableStateOf(com.bx.xiutanmu.core.ai.DistillStyle.STUDY) }
     var summaryLoading by remember { mutableStateOf(false) }
     var knowledgeResult by remember(item.id) { mutableStateOf<com.bx.xiutanmu.core.ai.MediaKnowledgeSummary?>(null) }
@@ -223,41 +237,57 @@ fun PlayerOverlay(
             )
             .then(if (inPip) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()),
     ) {
-        // 顶栏（PiP 模式下彻底隐藏）
+        // 顶栏（PiP 模式下彻底隐藏）：左 ⌄ 收起回迷你条 · 中标题与静默徽标 · 右 ⋮ 更多菜单
         if (!inPip) {
+            val extBadge = item.fileName.substringAfterLast('.', "").uppercase().takeIf { it.length in 2..4 }
+            val badges = buildList {
+                if (item.id > 0L) add("本地")
+                if (isAudio) add("音频") else if (extBadge != null) add(extBadge) else add("视频")
+                if (hasTranscript) add("已转写")
+            }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircleIconButton(R.drawable.ic_back, "关闭播放器", tint = Color(0xFFF4F3EF), onClick = onClose)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    item.fileName,
-                    color = Color(0xFFF4F3EF),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                if (!isAudio) {
-                    PillButton("问画面") { showVisionSheet = true }
-                    Spacer(Modifier.width(4.dp))
-                    PillButton("摘要") { loadSubtitleSummary() }
-                    Spacer(Modifier.width(4.dp))
-                    PillButton("小窗") {
-                        val act = context as? Activity
-                        val ratio = clampPipRatio(state.videoWidth, state.videoHeight)
-                        runCatching {
-                            act?.enterPictureInPictureMode(
-                                PictureInPictureParams.Builder().setAspectRatio(ratio).build(),
+                CircleIconButton(R.drawable.ic_chevron_down, "收起为迷你续播条", tint = Color(0xFFF4F3EF)) {
+                    SiftkeepHaptics.tick(view)
+                    onClose()
+                }
+                Spacer(Modifier.width(6.dp))
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        item.fileName.substringBeforeLast('.').ifBlank { item.fileName },
+                        color = Color(0xFFF4F3EF),
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        badges.forEach { badge ->
+                            Text(
+                                badge,
+                                color = Color(0xB8F4F3EF),
+                                fontSize = 10.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0x1FFFFFFF))
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
                             )
                         }
                     }
-                    Spacer(Modifier.width(4.dp))
                 }
-                CircleIconButton(R.drawable.ic_open_external, "外部播放器打开", tint = Color(0xFFF4F3EF)) {
-                    item.contentUri?.let { ExternalShare.openFile(context, Uri.parse(it), item.mimeType) }
+                Spacer(Modifier.width(6.dp))
+                CircleIconButton(R.drawable.ic_more_vert, "更多选项", tint = Color(0xFFF4F3EF)) {
+                    SiftkeepHaptics.tick(view)
+                    showMoreSheet = true
                 }
             }
             state.missingTrackHint?.let { hint ->
@@ -445,66 +475,198 @@ fun PlayerOverlay(
                         style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                     )
                 }
-                Spacer(Modifier.height(10.dp))
-                // 播单/队列核心控制行：上一条 / 播放暂停 / 下一条
+                Spacer(Modifier.height(14.dp))
+                // 底部精简一行 5 个主控图标：顺序/随机 · 上一条 · 大圆主播放/暂停键 · 下一条 · 队列
+                val hasMulti = state.queue.size > 1
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                    Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (state.queue.size > 1) {
-                        PillButton("上一条") {
-                            SiftkeepHaptics.tick(view)
-                            player.prev()
+                    // 1. 顺序 / 随机 / 循环模式
+                    val modeIcon = if (state.playMode == com.bx.xiutanmu.core.audio.PlayMode.SHUFFLE) {
+                        R.drawable.ic_shuffle
+                    } else {
+                        R.drawable.ic_repeat
+                    }
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                SiftkeepHaptics.tick(view)
+                                val nextMode = player.togglePlayMode()
+                                context.toast("播放模式：${nextMode.label}")
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        XiuIcon(
+                            res = modeIcon,
+                            size = 20.dp,
+                            tint = if (state.playMode == com.bx.xiutanmu.core.audio.PlayMode.SEQUENTIAL) Color(0x99F4F3EF) else Color(0xFFF4F3EF),
+                            contentDescription = state.playMode.label,
+                        )
+                        if (state.playMode == com.bx.xiutanmu.core.audio.PlayMode.REPEAT_ONE) {
+                            Text(
+                                "1",
+                                color = Color(0xFFF4F3EF),
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 9.dp, bottom = 8.dp),
+                            )
                         }
                     }
+
+                    // 2. 上一条
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = hasMulti) {
+                                SiftkeepHaptics.tick(view)
+                                player.prev()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        XiuIcon(
+                            res = R.drawable.ic_skip_prev,
+                            size = 22.dp,
+                            tint = if (hasMulti) Color(0xFFF4F3EF) else Color(0x44F4F3EF),
+                            contentDescription = "上一条",
+                        )
+                    }
+
+                    // 3. 大圆主播放/暂停键
+                    Box(
+                        Modifier
+                            .size(56.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFF4F3EF))
+                            .clickable {
+                                SiftkeepHaptics.tick(view)
+                                player.togglePlayPause()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        XiuIcon(
+                            res = if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+                            size = 24.dp,
+                            tint = Color(0xFF0A0B0E),
+                            contentDescription = if (state.isPlaying) "暂停" else "播放",
+                        )
+                    }
+
+                    // 4. 下一条
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable(enabled = hasMulti) {
+                                SiftkeepHaptics.tick(view)
+                                player.next()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        XiuIcon(
+                            res = R.drawable.ic_skip_next,
+                            size = 22.dp,
+                            tint = if (hasMulti) Color(0xFFF4F3EF) else Color(0x44F4F3EF),
+                            contentDescription = "下一条",
+                        )
+                    }
+
+                    // 5. 队列
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                SiftkeepHaptics.tick(view)
+                                showQueueSheet = true
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        XiuIcon(
+                            res = R.drawable.ic_queue,
+                            size = 20.dp,
+                            tint = if (state.queue.isNotEmpty()) Color(0xFFF4F3EF) else Color(0x88F4F3EF),
+                            contentDescription = "播放队列",
+                        )
+                        if (state.queue.size > 1) {
+                            Text(
+                                "${state.queue.size}",
+                                color = Color(0xCCF4F3EF),
+                                fontSize = 8.5.sp,
+                                style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                                modifier = Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 顶栏右上角 ⋮ 更多选项菜单（收进倍速、定时、问画面、摘要、小窗、外部打开、关闭播放器）
+    if (showMoreSheet && !inPip) {
+        val sheetP = com.bx.xiutanmu.ui.theme.Xiu.palette
+        val sleepLabel = when {
+            state.sleepAfterCurrent -> "睡眠定时 · 播完当前条"
+            state.sleepRemainingSec > 0 -> "睡眠定时 · %d:%02d".format(state.sleepRemainingSec / 60, state.sleepRemainingSec % 60)
+            state.sleepRemainingMin > 0 -> "睡眠定时 · ${state.sleepRemainingMin} 分钟"
+            else -> "睡眠定时"
+        }
+        XiuBottomSheet(onDismiss = { showMoreSheet = false }, title = "播放选项") {
+            Text("倍速播放", color = sheetP.inkSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SPEEDS.forEach { spd ->
                     PillButton(
-                        text = if (state.isPlaying) "暂停" else "播放",
-                        filled = true,
-                        icon = if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
-                        onClick = {
-                            SiftkeepHaptics.tick(view)
-                            player.togglePlayPause()
-                        },
-                    )
-                    if (state.queue.size > 1) {
-                        PillButton("下一条") {
-                            SiftkeepHaptics.tick(view)
-                            player.next()
-                        }
+                        text = "${spd}x",
+                        filled = state.speed == spd,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        SiftkeepHaptics.tick(view)
+                        player.setSpeed(spd)
                     }
                 }
-                Spacer(Modifier.height(8.dp))
-                // 辅助控制行：模式（顺序/随机/列表循环/单曲循环） / 倍速 / 睡眠定时 / 队列
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PillButton(state.playMode.label) {
-                        SiftkeepHaptics.tick(view)
-                        player.togglePlayMode()
-                    }
-                    PillButton("${state.speed}x") {
-                        SiftkeepHaptics.tick(view)
-                        val idx = SPEEDS.indexOfFirst { it == state.speed }.let { if (it < 0) 1 else (it + 1) % SPEEDS.size }
-                        player.setSpeed(SPEEDS[idx])
-                    }
-                    val sleepLabel = when {
-                        state.sleepAfterCurrent -> "播完停"
-                        state.sleepRemainingSec > 0 -> {
-                            val m = state.sleepRemainingSec / 60
-                            val s = state.sleepRemainingSec % 60
-                            "定时 %d:%02d".format(m, s)
-                        }
-                        state.sleepRemainingMin > 0 -> "定时 ${state.sleepRemainingMin}m"
-                        else -> "定时"
-                    }
-                    PillButton(sleepLabel) { showSleepDialog = true }
-                    if (state.queue.isNotEmpty()) {
-                        PillButton("队列 ${state.queue.size}") { showQueueSheet = true }
+            }
+            Spacer(Modifier.height(10.dp))
+            SheetAction(sleepLabel) {
+                showMoreSheet = false
+                showSleepDialog = true
+            }
+            if (!isAudio) {
+                SheetAction("问视频画面（抽帧理解）") {
+                    showMoreSheet = false
+                    showVisionSheet = true
+                }
+            }
+            SheetAction("AI 摘要与逐字稿") {
+                showMoreSheet = false
+                loadSubtitleSummary()
+            }
+            if (!isAudio) {
+                SheetAction("画中画小窗") {
+                    showMoreSheet = false
+                    val act = context as? Activity
+                    val ratio = clampPipRatio(state.videoWidth, state.videoHeight)
+                    runCatching {
+                        act?.enterPictureInPictureMode(
+                            PictureInPictureParams.Builder().setAspectRatio(ratio).build(),
+                        )
                     }
                 }
+            }
+            if (item.contentUri != null) {
+                SheetAction("使用外部播放器打开") {
+                    showMoreSheet = false
+                    ExternalShare.openFile(context, Uri.parse(item.contentUri), item.mimeType)
+                }
+            }
+            SheetAction("关闭播放器（停止续播）") {
+                showMoreSheet = false
+                onHardClose()
             }
         }
     }

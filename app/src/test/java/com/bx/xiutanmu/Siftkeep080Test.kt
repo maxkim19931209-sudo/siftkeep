@@ -89,4 +89,16 @@ class Siftkeep080Test {
         val fishNoVoice = NativeVoiceHelper.buildFishAudioPayload("测试语音", "   ")
         assertTrue(!fishNoVoice.has("reference_id"))
     }
+
+    @Test
+    fun searchEngineTemplatesResolveCorrectUrls() {
+        val bing = com.bx.xiutanmu.core.resolver.LinkResolver.resolveInput("澄镜", com.bx.xiutanmu.core.settings.SearchEngine.BING.template)!!
+        val ddg = com.bx.xiutanmu.core.resolver.LinkResolver.resolveInput("澄镜", com.bx.xiutanmu.core.settings.SearchEngine.DUCKDUCKGO.template)!!
+        val baidu = com.bx.xiutanmu.core.resolver.LinkResolver.resolveInput("澄镜", com.bx.xiutanmu.core.settings.SearchEngine.BAIDU.template)!!
+        val google = com.bx.xiutanmu.core.resolver.LinkResolver.resolveInput("澄镜", com.bx.xiutanmu.core.settings.SearchEngine.GOOGLE.template)!!
+        assertTrue(bing.startsWith("https://www.bing.com/search?q="))
+        assertTrue(ddg.startsWith("https://duckduckgo.com/?q="))
+        assertTrue(baidu.startsWith("https://www.baidu.com/s?wd="))
+        assertTrue(google.startsWith("https://www.google.com/search?q="))
+    }
 }

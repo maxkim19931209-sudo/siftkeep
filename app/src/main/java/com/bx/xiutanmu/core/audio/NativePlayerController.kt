@@ -48,6 +48,7 @@ data class PlayerState(
     val previewBlackoutHint: String? = null,
     val missingTrackHint: String? = null,
     val previewHeaders: Map<String, String> = emptyMap(),
+    val minimized: Boolean = false,
     val error: String? = null,
 )
 
@@ -560,6 +561,24 @@ class NativePlayerController(
                 }
             }
         }
+    }
+
+    /** 收起为底部迷你续播条：音频保持继续播放，视频暂停并保存进度以便随时续播 */
+    fun minimize() {
+        val cur = _state.value.activeItem ?: return
+        val isAudio = cur.kind == "AUDIO" || cur.mimeType.startsWith("audio/")
+        val pos = runCatching { player?.currentPosition?.toLong() }.getOrNull() ?: _state.value.positionMs
+        saveProgressNow(pos)
+        if (!isAudio) {
+            pause()
+        }
+        _state.update { it.copy(minimized = true, positionMs = pos) }
+    }
+
+    /** 从迷你续播条展开回全屏播放器 */
+    fun expand() {
+        if (_state.value.activeItem == null) return
+        _state.update { it.copy(minimized = false) }
     }
 
     fun close() {

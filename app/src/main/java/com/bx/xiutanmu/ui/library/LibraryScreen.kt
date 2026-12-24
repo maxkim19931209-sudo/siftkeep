@@ -152,7 +152,19 @@ fun LibraryScreen(
     val knowledgeMap = remember(knowledgeList) { knowledgeList.associateBy { it.downloadId } }
     val playlists by container.playlists.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
     val playlistAllItems by container.playlists.allItems.collectAsStateWithLifecycle(initialValue = emptyList())
+    val playerState by container.player.state.collectAsStateWithLifecycle()
     val doneItems = remember(records) { records.filter { it.status == DownloadStatus.DONE } }
+    var dismissedMiniId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val activeMiniItem = playerState.activeItem?.takeIf { playerState.minimized && it.id > 0L }
+    val resumeCandidate = remember(doneItems) {
+        doneItems
+            .filter { rec ->
+                val playable = rec.kind == "VIDEO" || rec.kind == "AUDIO" || rec.mimeType.startsWith("video/") || rec.mimeType.startsWith("audio/")
+                playable && rec.lastPositionMs > 0L && (rec.durationMs <= 0L || rec.lastPositionMs < rec.durationMs - 1_500L)
+            }
+            .maxByOrNull { it.lastPlayedAt }
+    }
+    val miniItem = activeMiniItem ?: resumeCandidate?.takeIf { it.id != dismissedMiniId }
     val tagCounts = remember(doneItems) {
         doneItems
             .map { normalizeComplianceTag(it.tag) }
@@ -314,6 +326,8 @@ fun LibraryScreen(
         }
     }
 
+    val showMiniBar = miniItem != null && !multiSelect
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         // 顶栏（多选模式 vs 正常模式）
         if (multiSelect) {
@@ -654,7 +668,7 @@ fun LibraryScreen(
                     start = 16.dp,
                     end = 16.dp,
                     top = 4.dp,
-                    bottom = maxOf(bottomReserve + 28.dp, 110.dp),
+                    bottom = maxOf(bottomReserve + if (showMiniBar) 96.dp else 28.dp, if (showMiniBar) 176.dp else 110.dp),
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -722,6 +736,54 @@ fun LibraryScreen(
                     }
                 }
             }
+        }
+    }
+
+        // 底部悬浮迷你续播条（置于底部悬浮导航栏正上方，仅隐藏不删文件）
+        if (showMiniBar && miniItem != null) {
+            val isLiveMini = activeMiniItem?.id == miniItem.id
+            val curPosMs = if (isLiveMini) playerState.positionMs else miniItem.lastPositionMs
+            val curDurMs = if (isLiveMini && playerState.durationMs > 0L) playerState.durationMs else miniItem.durationMs
+            val isPlayingNow = isLiveMini && playerState.isPlaying
+            val hasNextInQueue = isLiveMini && playerState.queue.size > 1
+            FloatingMiniPlayerBar(
+                rec = miniItem,
+                container = container,
+                positionMs = curPosMs,
+                durationMs = curDurMs,
+                isPlaying = isPlayingNow,
+                showNext = hasNextInQueue,
+                onClick = {
+                    SiftkeepHaptics.tick(view)
+                    if (isLiveMini) {
+                        container.player.expand()
+                    } else {
+                        withExistingFile(miniItem) { onPlayItem(miniItem) }
+                    }
+                },
+                onTogglePlay = {
+                    SiftkeepHaptics.tick(view)
+                    if (isLiveMini) {
+                        container.player.togglePlayPause()
+                    } else {
+                        withExistingFile(miniItem) { onPlayItem(miniItem) }
+                    }
+                },
+                onNext = {
+                    SiftkeepHaptics.tick(view)
+                    container.player.next()
+                },
+                onDismiss = {
+                    SiftkeepHaptics.tick(view)
+                    if (isLiveMini) {
+                        container.player.close()
+                    }
+                    dismissedMiniId = miniItem.id
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 14.dp, end = 14.dp, bottom = bottomReserve + 8.dp),
+            )
         }
     }
 
@@ -938,7 +1000,7 @@ fun LibraryScreen(
                                 Text(pl.name, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                 Text("$count 条媒体", color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"))
                             }
-                            PillButton("播放全部", filled = count > 0, enabled = count > 0) {
+                            PillButton("播放全部", filled = count > 0, enabled = count > 0, icon = R.drawable.ic_play) {
                                 SiftkeepHaptics.confirm(view)
                                 uiScope.launch {
                                     val playable = container.playlists.resolvePlayableItems(pl.id)
@@ -963,16 +1025,22 @@ fun LibraryScreen(
                     }
                 }
             } else {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     PillButton("← 返回播单列表") { activePlId = null }
                     Spacer(Modifier.weight(1f))
-                    PillButton("播放全部", filled = true, enabled = activeItems.isNotEmpty()) {
+                    PillButton("播放全部", filled = true, enabled = activeItems.isNotEmpty(), icon = R.drawable.ic_play) {
                         SiftkeepHaptics.confirm(view)
                         uiScope.launch {
                             val playable = container.playlists.resolvePlayableItems(activePl.id)
                             if (playable.isNotEmpty()) {
                                 showPlaylistsSheet = false
                                 container.player.openQueue(playable)
+                            } else {
+                                context.toast("播单内暂无可播放条目")
                             }
                         }
                     }
@@ -984,7 +1052,21 @@ fun LibraryScreen(
                     activeItems.forEachIndexed { idx, entry ->
                         val media = itemById[entry.downloadId]
                         Row(
-                            Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = media != null) {
+                                    SiftkeepHaptics.tick(view)
+                                    uiScope.launch {
+                                        val playable = container.playlists.resolvePlayableItems(activePl.id)
+                                        val startIdx = playable.indexOfFirst { it.id == entry.downloadId }.coerceAtLeast(0)
+                                        if (playable.isNotEmpty()) {
+                                            showPlaylistsSheet = false
+                                            container.player.openQueue(playable, startIndex = startIdx)
+                                        }
+                                    }
+                                }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
@@ -1646,12 +1728,19 @@ private fun AssetListRow(
     }
 }
 
-/** 顶部「继续观看」精选卡（24dp 大圆角全出血封面图 + 底部柔和暗角渐变 + 细进度条与圆点光标） */
+/** 底部悬浮迷你续播条（56-64dp 圆角实底 + 左 40dp 缩略图 + 中单行标题与等宽进度 + 右播放/下一条/关闭 + 底边极细进度线） */
 @Composable
-private fun ContinueWatchingCard(
+private fun FloatingMiniPlayerBar(
     rec: DownloadEntity,
     container: AppContainer,
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    showNext: Boolean,
     onClick: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val p = Xiu.palette
@@ -1661,101 +1750,132 @@ private fun ContinueWatchingCard(
         val uri = rec.contentUri ?: return@LaunchedEffect
         thumb = container.thumbnails.load(rec.id, uri, isAudio)
     }
-    val progress = if (rec.durationMs > 0L) (rec.lastPositionMs.toFloat() / rec.durationMs).coerceIn(0.02f, 1f) else 0.05f
-    Box(
+    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    val posStr = formatDuration(positionMs / 1000.0) ?: "00:00"
+    val durStr = formatDuration(durationMs / 1000.0)
+    val subText = if (durStr != null) "$posStr / $durStr" else posStr
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(148.dp)
-            .xiuSurface(p, RoundedCornerShape(XiuRadius.FeaturedCard), elevation = 6.dp)
+            .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 6.dp, opaque = true)
             .clickable(onClick = onClick),
     ) {
-        val bmp = thumb
-        if (bmp != null) {
-            Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = stripMediaExtension(rec.fileName),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else if (isAudio) {
-            Image(
-                painter = painterResource(R.drawable.cover_audio_disc),
-                contentDescription = stripMediaExtension(rec.fileName),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Box(Modifier.fillMaxSize().background(Color(0xFF1A1D24)), contentAlignment = Alignment.Center) {
-                XiuIcon(R.drawable.ic_video, size = 32.dp, tint = Color(0x88F4F3EF), contentDescription = null)
-            }
-        }
-        // 底部柔和暗角渐变
-        Box(
+        Row(
             Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Transparent,
-                        0.45f to Color(0x44000000),
-                        1f to Color(0xD80A0B0E),
-                    ),
-                ),
-        )
-        Column(
-            Modifier
-                .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .height(58.dp)
+                .padding(start = 10.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // 左侧 40x40dp 圆角缩略图（CenterCrop 不变形）
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(p.surfaceMuted),
+                contentAlignment = Alignment.Center,
+            ) {
+                val bmp = thumb
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = stripMediaExtension(rec.fileName),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else if (isAudio) {
+                    Image(
+                        painter = painterResource(R.drawable.cover_audio_disc),
+                        contentDescription = stripMediaExtension(rec.fileName),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    XiuIcon(R.drawable.ic_video, size = 18.dp, tint = p.inkMuted, contentDescription = null)
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            // 中间：单行标题 + 等宽进度副标题
+            Column(Modifier.weight(1f)) {
                 Text(
-                    stringResource(R.string.library_continue_watching),
-                    color = Color(0xCCF4F3EF),
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Light,
+                    stripMediaExtension(rec.fileName),
+                    color = p.ink,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.weight(1f))
-                formatDuration(rec.lastPositionMs / 1000.0)?.let { posStr ->
-                    Text(
-                        posStr,
-                        color = Color(0xCCF4F3EF),
-                        fontSize = 10.sp,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subText,
+                    color = p.inkMuted,
+                    fontSize = 11.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                )
+            }
+            // 右侧：播放/继续 + 下一条（播单中）+ 关闭 ×
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(p.ink)
+                    .clickable(onClick = onTogglePlay),
+                contentAlignment = Alignment.Center,
+            ) {
+                XiuIcon(
+                    res = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+                    size = 16.dp,
+                    tint = p.onInk,
+                    contentDescription = if (isPlaying) "暂停" else "继续播放",
+                )
+            }
+            if (showNext) {
+                Spacer(Modifier.width(2.dp))
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onNext),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    XiuIcon(
+                        res = R.drawable.ic_skip_next,
+                        size = 17.dp,
+                        tint = p.ink,
+                        contentDescription = "下一条",
                     )
                 }
             }
-            Spacer(Modifier.height(3.dp))
-            Text(
-                stripMediaExtension(rec.fileName),
-                color = Color(0xFFF4F3EF),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(8.dp))
-            // 极细进度条（带圆点光标）
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .weight(progress)
-                        .height(2.5.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFF4F3EF)),
+            Box(
+                Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                XiuIcon(
+                    res = R.drawable.ic_close,
+                    size = 15.dp,
+                    tint = p.inkMuted,
+                    contentDescription = "隐藏续播条",
                 )
+            }
+        }
+        // 底边嵌入极细 2dp 播放进度线
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(p.surfaceMuted),
+        ) {
+            if (progress > 0f) {
                 Box(
                     Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFFFFFFF)),
-                )
-                val remain = (1f - progress).coerceAtLeast(0.001f)
-                Box(
-                    Modifier
-                        .weight(remain)
-                        .height(2.5.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x44FFFFFF)),
+                        .fillMaxWidth(progress)
+                        .height(2.dp)
+                        .background(p.ink),
                 )
             }
         }

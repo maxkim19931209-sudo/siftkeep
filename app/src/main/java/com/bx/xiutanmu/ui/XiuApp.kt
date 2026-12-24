@@ -282,18 +282,19 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             )
         }
 
-        // 轻量内置原生播放器覆盖层（丝滑缩放转场）
+        // 轻量内置原生播放器覆盖层（丝滑缩放转场；点左上角收起为迷你续播条，不销毁播放状态）
         AnimatedVisibility(
-            visible = playerState.activeItem != null,
+            visible = playerState.activeItem != null && !playerState.minimized,
             enter = fadeIn() + scaleIn(initialScale = 0.94f),
             exit = fadeOut() + scaleOut(targetScale = 0.96f),
         ) {
-            if (playerState.activeItem != null) {
+            if (playerState.activeItem != null && !playerState.minimized) {
                 PlayerOverlay(
                     container = container,
                     player = container.player,
                     inPip = inPip,
-                    onClose = { container.player.close() },
+                    onClose = { container.player.minimize() },
+                    onHardClose = { container.player.close() },
                 )
             }
         }

@@ -240,7 +240,7 @@
     <string name="action_download_selected">下载已选 (%1$d)</string>
 
     <!-- AI 指令 -->
-    <string name="ai_subtitle">仅处理「库」内文件，Key 仅存本地</string>
+    <string name="ai_subtitle">支持公开网页与库内文件，绝不扫手机其他目录</string>
     <string name="ai_chip_audio">查库内资料</string>
     <string name="ai_chip_audio_prompt">看看我库里有哪些视频、音频、文档和笔记</string>
     <string name="ai_chip_selfcheck">库文件体检</string>
@@ -252,7 +252,7 @@
     <string name="ai_chip_fetch">库内资料</string>
     <string name="ai_chip_fetch_prompt">看看我库里有哪些资料</string>
     <string name="ai_capabilities_title">可用本机能力</string>
-    <string name="ai_capabilities_body">· 仅检索与分析你存入「库」内的内容（视频、音频、图片、PDF、文档、笔记）\n· 基于库内素材生成摘要、转写问答、笔记提炼与整理建议\n· 不访问库外网页、不扫描系统其他目录、不执行未确认的删除</string>
+    <string name="ai_capabilities_body">· 协助操作内置浏览器，打开公开网页或保存常规媒体\n· 检索与分析你存入「库」内的视频、音频、图片、文档与笔记\n· 绝不扫描手机其他目录与私密数据，不碰 DRM/付费墙内容</string>
     <string name="ai_disabled_error">AI 助手当前处于关闭状态，请先在「设置 → AI 助手」中开启并配置 API Key。</string>
     <string name="ai_no_key_error">尚未配置 API Key，请先在「设置 → AI 助手」中填写并测试连接。</string>
     <string name="ai_tool_called">已调用 %1$s · %2$s</string>

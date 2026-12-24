@@ -35,8 +35,10 @@ class Siftkeep062Test {
     fun allSeventeenConciergeToolsRegistered() {
         val defs = SiftkeepToolExecutor.toolDefinitionsJson()
         val names = (0 until defs.length()).map { defs.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
-        // v0.8.1 安全边界：严格仅保留库内资料、播放、任务队列与只读体检工具，绝不暴露库外网页访问工具
+        // 双层安全边界：放开内置浏览器公开网页受控工具 + 库内资料与只读体检，严禁后台批量爬取（batch_download）
         val expected = setOf(
+            "open_url", "reload_current_page", "extract_page_links", "inspect_current_page",
+            "parse_url", "download_url",
             "get_download_queue", "control_download",
             "search_library", "read_library_note", "update_library_meta", "refresh_library_cover",
             "play_library_item", "play_queue", "control_playback", "set_sleep_timer",
@@ -45,6 +47,7 @@ class Siftkeep062Test {
             "extract_and_summarize_media", "inspect_video_frames",
         )
         assertEquals(expected, names)
+        assertFalse("batch_download" in names)
     }
 
     @Test

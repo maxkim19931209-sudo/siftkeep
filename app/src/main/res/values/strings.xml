@@ -240,7 +240,7 @@
     <string name="action_download_selected">Download (%1$d)</string>
 
     <!-- AI Assistant -->
-    <string name="ai_subtitle">Library files only · Key stays local</string>
+    <string name="ai_subtitle">Public web pages &amp; Library files · Never scans other folders</string>
     <string name="ai_chip_audio">List local audio</string>
     <string name="ai_chip_audio_prompt">Show me the audio files saved in my library</string>
     <string name="ai_chip_selfcheck">Self-Check</string>
@@ -252,7 +252,7 @@
     <string name="ai_chip_fetch">Page Works</string>
     <string name="ai_chip_fetch_prompt">Help me check public works on a creator page — tell me what you need</string>
     <string name="ai_capabilities_title">Local Capabilities</string>
-    <string name="ai_capabilities_body">· Only searches and analyzes items in your local Library (video, audio, image, PDF, docs, notes)\n· Summarizes transcripts, notes, and library files with local suggestions\n· Never visits external web pages, scans other folders, or deletes without confirmation</string>
+    <string name="ai_capabilities_body">· Assists with the built-in browser to open public pages or save regular media\n· Searches and analyzes videos, audio, images, docs, and notes in your Library\n· Never scans other device folders or private data; never touches DRM/paywalled content</string>
     <string name="ai_disabled_error">AI Assistant is turned off. Enable it and add an API Key in Settings → AI Assistant.</string>
     <string name="ai_no_key_error">No API Key configured. Add one and test connection in Settings → AI Assistant.</string>
     <string name="ai_tool_called">Called %1$s · %2$s</string>

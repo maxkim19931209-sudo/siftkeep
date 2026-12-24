@@ -51,13 +51,26 @@ class SiftkeepToolExecutor(
     suspend fun execute(name: String, argumentsJson: String): String {
         val args = runCatching { JSONObject(argumentsJson.ifBlank { "{}" }) }.getOrDefault(JSONObject())
         return when (name) {
-            // 安全边界：停用库外网页访问、外站解析与主动下载工具，严格限定仅处理本地「库」内资料
-            "open_url", "reload_current_page", "extract_page_links", "parse_url",
-            "download_url", "batch_download", "inspect_current_page" ->
-                JSONObject()
-                    .put("ok", false)
-                    .put("error", "AI 仅处理已存入本地「库」内的文件与笔记，请先在浏览页或系统分享中将内容自行导入「库」内。")
-                    .toString()
+            // 仅在用户主动发起时操作内置浏览器公开网页与当前页常规可保存媒体（严禁后台静默批量爬取）
+            "open_url" -> openUrl(
+                url = args.optString("url").trim(),
+                desktopUa = if (args.has("desktop_ua")) args.optBoolean("desktop_ua") else null,
+                switchToBrowser = args.optBoolean("switch_to_browser", true),
+            )
+            "reload_current_page" -> reloadCurrentPage(
+                desktopUa = if (args.has("desktop_ua")) args.optBoolean("desktop_ua") else null,
+            )
+            "extract_page_links" -> extractPageLinks(args.optInt("limit", 20).coerceIn(1, 30))
+            "parse_url" -> parseUrl(args.optString("url").trim())
+            "download_url" -> downloadUrl(
+                rawUrl = args.optString("url").trim(),
+                title = args.optString("title").trim().ifBlank { null },
+                audioOnly = args.optBoolean("audio_only", false),
+            )
+            "batch_download" -> JSONObject()
+                .put("ok", false)
+                .put("error", "不支持后台批量下载，请逐条确认或在浏览页手动勾选保存。")
+                .toString()
             "get_download_queue" -> getDownloadQueue()
             "control_download" -> controlDownload(
                 taskId = args.optLong("task_id", -1L),
@@ -1030,8 +1043,61 @@ class SiftkeepToolExecutor(
                 .toString()
         }
 
-        /** OpenAI Function Calling 严格收口后的库内与只读体检工具白名单（绝不暴露库外网页访问工具） */
+        /** OpenAI Function Calling 双层受控工具白名单（内置浏览器公开网页 + 本地库内资料与只读体检；严禁后台批量爬取与扫盘） */
         fun toolDefinitionsJson(): JSONArray = JSONArray().apply {
+            put(
+                toolDef(
+                    "open_url",
+                    "在内置浏览器中打开公开网页或搜索结果页（仅限用户主动要求时调用）",
+                    JSONObject()
+                        .put("url", prop("string", "公开网页 http(s) URL"))
+                        .put("desktop_ua", prop("boolean", "可选：是否以桌面版 UA 打开"))
+                        .put("switch_to_browser", prop("boolean", "是否切到浏览页展示，默认 true")),
+                    listOf("url"),
+                ),
+            )
+            put(
+                toolDef(
+                    "reload_current_page",
+                    "刷新内置浏览器当前公开网页，可选切换桌面/移动版 UA",
+                    JSONObject().put("desktop_ua", prop("boolean", "可选：true 为桌面版，false 为移动版")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "extract_page_links",
+                    "识别内置浏览器当前公开网页上可见的常规作品链接与作者主页链接（不含 Cookie 与私密路径）",
+                    JSONObject(),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "inspect_current_page",
+                    "查看内置浏览器当前公开网页的只读状态（UA 模式、可见媒体链接数、已识别可保存媒体列表）",
+                    JSONObject(),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "parse_url",
+                    "识别单个公开网页链接的标题、时长与常规媒体格式信息（不触碰 DRM/付费墙受保护内容）",
+                    JSONObject().put("url", prop("string", "公开视频或音频页面链接")),
+                    listOf("url"),
+                ),
+            )
+            put(
+                toolDef(
+                    "download_url",
+                    "将用户明确指定的单个公开常规媒体加入本地保存任务队列",
+                    JSONObject()
+                        .put("url", prop("string", "公开媒体或页面链接"))
+                        .put("audio_only", prop("boolean", "可选：是否仅保存音频，默认 false")),
+                    listOf("url"),
+                ),
+            )
             put(toolDef("get_download_queue", "查看当前进行中/排队/暂停/失败的本地任务列表", JSONObject(), emptyList()))
             put(
                 toolDef(

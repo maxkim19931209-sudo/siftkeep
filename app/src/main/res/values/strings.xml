@@ -240,7 +240,7 @@
     <string name="action_download_selected">Download (%1$d)</string>
 
     <!-- AI Assistant -->
-    <string name="ai_subtitle">Local tools only for this session · Key stays on device</string>
+    <string name="ai_subtitle">Library files only · Key stays local</string>
     <string name="ai_chip_audio">List local audio</string>
     <string name="ai_chip_audio_prompt">Show me the audio files saved in my library</string>
     <string name="ai_chip_selfcheck">Self-Check</string>
@@ -252,7 +252,7 @@
     <string name="ai_chip_fetch">Page Works</string>
     <string name="ai_chip_fetch_prompt">Help me check public works on a creator page — tell me what you need</string>
     <string name="ai_capabilities_title">Local Capabilities</string>
-    <string name="ai_capabilities_body">· Search saved videos &amp; audio in Library (no private paths)\n· Inspect sanitized page diagnostics &amp; shield blocks\n· Open links in Browser, parse metadata, or queue downloads</string>
+    <string name="ai_capabilities_body">· Only searches and analyzes items in your local Library (video, audio, image, PDF, docs, notes)\n· Summarizes transcripts, notes, and library files with local suggestions\n· Never visits external web pages, scans other folders, or deletes without confirmation</string>
     <string name="ai_disabled_error">AI Assistant is turned off. Enable it and add an API Key in Settings → AI Assistant.</string>
     <string name="ai_no_key_error">No API Key configured. Add one and test connection in Settings → AI Assistant.</string>
     <string name="ai_tool_called">Called %1$s · %2$s</string>
@@ -316,7 +316,7 @@
     <string name="mine_latest_version_toast">Already on the latest version (%1$s)</string>
     <string name="mine_about_brand">About Siftkeep</string>
     <string name="about_brand_display">Siftkeep</string>
-    <string name="about_privacy_full">Zero analytics · Zero ads · No user CA · No DRM bypass · Removing from Library never deletes original files</string>
+    <string name="about_privacy_full">Zero analytics · No ads · No DRM bypass · Safe remove</string>
     <string name="about_repo_support">Repository / Source</string>
     <string name="about_repo_placeholder">GitHub Open Source</string>
     <string name="changelog_badge_new">NEW</string>

@@ -132,6 +132,10 @@ fun AiAssistantOverlay(
     val aiBaseUrl by container.settings.aiBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.openai.com/v1")
     val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
     val ttsEnabled by container.settings.aiTtsEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val ttsMode by container.settings.ttsMode.collectAsStateWithLifecycle(initialValue = "system")
+    val ttsBaseUrl by container.settings.ttsBaseUrl.collectAsStateWithLifecycle(initialValue = "")
+    val ttsModel by container.settings.ttsModel.collectAsStateWithLifecycle(initialValue = "tts-1")
+    val ttsVoice by container.settings.ttsVoice.collectAsStateWithLifecycle(initialValue = "alloy")
 
     val messages = remember { mutableStateListOf<AiChatMessage>() }
     val listState = rememberLazyListState()
@@ -285,7 +289,19 @@ fun AiAssistantOverlay(
                     onSuccess = { runRes ->
                         messages += AiChatMessage(role = "assistant", content = runRes.reply)
                         showContinueBtn = runRes.reachedStepLimit
-                        if (ttsEnabled) voiceHelper.speakShortReply(runRes.reply)
+                        if (ttsEnabled) {
+                            scope.launch {
+                                voiceHelper.speakReply(
+                                    raw = runRes.reply,
+                                    http = container.http,
+                                    useCustomApi = ttsMode == "custom_api",
+                                    baseUrl = ttsBaseUrl,
+                                    model = ttsModel,
+                                    voice = ttsVoice,
+                                    apiKey = container.aiKeyStore.loadTtsApiKey(),
+                                )
+                            }
+                        }
                     },
                     onFailure = { err ->
                         if (err !is CancellationException) {
@@ -387,13 +403,12 @@ fun AiAssistantOverlay(
             }
         }
 
-        // 横向可滑动快捷胶囊
+        // 横向可滑动快捷胶囊（严格仅限本地库内与任务队列）
         val chips = listOf(
-            stringResource(R.string.ai_chip_selfcheck) to stringResource(R.string.ai_chip_selfcheck_prompt),
-            stringResource(R.string.ai_chip_audio) to stringResource(R.string.ai_chip_audio_prompt),
-            stringResource(R.string.ai_chip_queue) to stringResource(R.string.ai_chip_queue_prompt),
-            stringResource(R.string.ai_chip_diag) to stringResource(R.string.ai_chip_diag_prompt),
-            stringResource(R.string.ai_chip_fetch) to stringResource(R.string.ai_chip_fetch_prompt),
+            "查库内资料" to "看看我库里有哪些视频、音频、文档和笔记",
+            "总结最新笔记" to "读取并帮我总结库里最新的一条笔记或文档",
+            "库文件体检" to "帮我做一次库文件与配置体检，简短告诉我结果",
+            "看任务队列" to "看看当前任务队列里有哪些任务",
         )
         LazyRow(
             modifier = Modifier.fillMaxWidth(),

@@ -1,5 +1,6 @@
 package com.bx.xiutanmu
 
+import com.bx.xiutanmu.core.ai.NativeVoiceHelper
 import com.bx.xiutanmu.core.audio.NativePlayerController
 import com.bx.xiutanmu.core.audio.PlayMode
 import com.bx.xiutanmu.core.database.DownloadEntity
@@ -66,5 +67,18 @@ class Siftkeep080Test {
         assertEquals(listOf(1L), large.map { it.downloadId })
         assertEquals(listOf(3L), dups.map { it.downloadId })
         assertEquals(listOf(4L), sensitive.map { it.downloadId })
+    }
+
+    @Test
+    fun ttsSanitizerStripsMarkdownAndSplitsNaturalSentences() {
+        val raw = "## 总结\n- **要点一**：请看 [文档](https://example.com) 的 `关键代码`。\n· 要点二：明天继续！"
+        val clean = NativeVoiceHelper.ttsSanitizer(raw)!!
+        assertTrue(!clean.contains("**"))
+        assertTrue(!clean.contains("##"))
+        assertTrue(!clean.contains("`"))
+        assertTrue(!clean.contains("https://"))
+        val chunks = NativeVoiceHelper.splitIntoNaturalSentences(clean)
+        assertTrue(chunks.size >= 2)
+        assertEquals("https://api.example.com/v1/audio/speech", NativeVoiceHelper.normalizeSpeechUrl("https://api.example.com/v1/"))
     }
 }

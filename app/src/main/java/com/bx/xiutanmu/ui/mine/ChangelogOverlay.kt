@@ -50,6 +50,27 @@ internal data class ReleaseNotes(
 
 internal val SIFTKEEP_CHANGELOG: List<ReleaseNotes> = listOf(
     ReleaseNotes(
+        version = "v0.8.1",
+        date = "2026-12-24",
+        items = listOf(
+            ChangeItem(ChangeKind.IMPROVE, "库页顶栏瘦身为「+ / 多选 / 排序」三枚轻图标，新增独立「播单」横滑分区与多选批量加播单"),
+            ChangeItem(ChangeKind.IMPROVE, "短笔记升级纸感正文预览卡（无播放三角），支持二次确认删除；重复加播单 Toast 精简不遮挡"),
+            ChangeItem(ChangeKind.NEW, "AI 指令页安全边界收口为「严格仅限库内内容」，停用库外网页工具，回复更自然口语化"),
+            ChangeItem(ChangeKind.NEW, "喇叭朗读新增 Markdown 清洗、自然短句停顿与可选 OpenAI 兼容 /v1/audio/speech 拟真语音接口"),
+            ChangeItem(ChangeKind.IMPROVE, "「关于澄镜」隐私承诺严格单行显示，合规声明补齐第 5 条 AI 处理边界"),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v0.8.0",
+        date = "2026-12-24",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, "「滤光」视觉换骨：微冷雾纸白/暗房炭黑三层材质、封面低饱和动态情绪光、发丝进度条与 AI 纸面批注排版"),
+            ChangeItem(ChangeKind.NEW, "独立播单与队列播放器：支持音视频混排、顺序/随机/列表循环/单曲循环及系统锁屏/通知栏媒体控制"),
+            ChangeItem(ChangeKind.NEW, "生产力地基：通介质入库（视频/音频/图片/PDF/文档/短笔记）与 SQLite FTS4 本地全文搜索直跳秒数"),
+            ChangeItem(ChangeKind.NEW, "新增「两级空间体检」与 docs/ROADMAP.md 开源路线图，WebDAV 私网白名单放行 Tailscale 100.64.0.0/10"),
+        ),
+    ),
+    ReleaseNotes(
         version = "v0.7.0",
         date = "2026-12-24",
         items = listOf(

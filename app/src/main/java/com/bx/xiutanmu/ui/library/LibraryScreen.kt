@@ -174,8 +174,10 @@ fun LibraryScreen(
     val viewMode by container.settings.libraryViewMode.collectAsStateWithLifecycle(initialValue = "grid")
     var showSortSheet by remember { mutableStateOf(false) }
     var showTagsSheet by remember { mutableStateOf(false) }
+    var showAddMenuSheet by remember { mutableStateOf(false) }
     var showPlaylistsSheet by remember { mutableStateOf(false) }
-    var addToPlaylistItem by remember { mutableStateOf<DownloadEntity?>(null) }
+    var addToPlaylistIds by remember { mutableStateOf<List<Long>?>(null) }
+    var confirmDeleteNote by remember { mutableStateOf<DownloadEntity?>(null) }
     var showNoteEditor by remember { mutableStateOf(false) }
     var editingNoteId by remember { mutableStateOf(0L) }
     var noteTitleDraft by remember { mutableStateOf("") }
@@ -326,6 +328,16 @@ fun LibraryScreen(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.library_selected_count, selectedIds.size), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                val playableSelectedIds = doneItems.filter {
+                    it.id in selectedIds && (it.kind == "VIDEO" || it.kind == "AUDIO" || it.mimeType.startsWith("video/") || it.mimeType.startsWith("audio/"))
+                }.map { it.id }
+                if (playableSelectedIds.isNotEmpty()) {
+                    PillButton("加播单") {
+                        SiftkeepHaptics.tick(view)
+                        addToPlaylistIds = playableSelectedIds
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
                 PillButton(stringResource(R.string.library_add_tag)) { tagDialogIds = selectedIds.toList() }
                 Spacer(Modifier.width(6.dp))
                 PillButton(stringResource(R.string.library_share)) {
@@ -406,26 +418,18 @@ fun LibraryScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                CircleIconButton(R.drawable.ic_add, "导入音视频、图片或文档", size = 34.dp, iconSize = 18.dp) {
-                    importLocalLauncher.launch(arrayOf("audio/*", "video/*", "image/*", "application/pdf", "text/*"))
+                CircleIconButton(R.drawable.ic_add, "新增或导入", size = 36.dp, iconSize = 19.dp) {
+                    SiftkeepHaptics.tick(view)
+                    showAddMenuSheet = true
                 }
                 Spacer(Modifier.width(4.dp))
-                PillButton("记笔记") {
-                    editingNoteId = 0L
-                    noteTitleDraft = ""
-                    noteBodyDraft = ""
-                    showNoteEditor = true
+                CircleIconButton(R.drawable.ic_checklist, "多选", size = 36.dp, iconSize = 19.dp) {
+                    SiftkeepHaptics.tick(view)
+                    manualMultiSelect = true
                 }
                 Spacer(Modifier.width(4.dp))
-                PillButton("播单${if (playlists.isNotEmpty()) " ${playlists.size}" else ""}") {
-                    showPlaylistsSheet = true
-                }
-                Spacer(Modifier.width(4.dp))
-                if (doneItems.size >= 2) {
-                    PillButton("多选") { manualMultiSelect = true }
-                    Spacer(Modifier.width(4.dp))
-                }
-                PillButton(stringResource(R.string.library_sort_prefix, stringResource(sort.labelRes))) {
+                CircleIconButton(R.drawable.ic_sort, "排序", size = 36.dp, iconSize = 19.dp) {
+                    SiftkeepHaptics.tick(view)
                     showSortSheet = true
                 }
             }
@@ -524,6 +528,88 @@ fun LibraryScreen(
                 FilterChipPill(stringResource(R.string.library_tags_button), active = false) {
                     SiftkeepHaptics.tick(view)
                     showTagsSheet = true
+                }
+            }
+        }
+
+        // 独立轻量「播单」横栏：处于 全部 / 视频 / 音频 且已有播单时展示，暂无播单时不占高度
+        val showPlaylistShelf = (filter == LibraryFilter.ALL || filter == LibraryFilter.VIDEO || filter == LibraryFilter.AUDIO) &&
+            playlists.isNotEmpty() && query.isBlank() && selectedTag == null
+        if (showPlaylistShelf) {
+            Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "播单 · ${playlists.size}",
+                        color = p.inkSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "查看全部 ›",
+                        color = p.inkSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clickable { showPlaylistsSheet = true }
+                            .padding(vertical = 2.dp, horizontal = 4.dp),
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    playlists.forEach { pl ->
+                        val cnt = playlistAllItems.count { it.playlistId == pl.id }
+                        Column(
+                            Modifier
+                                .xiuSurface(p, RoundedCornerShape(14.dp), elevation = 1.dp)
+                                .clickable {
+                                    SiftkeepHaptics.tick(view)
+                                    if (cnt > 0) {
+                                        uiScope.launch {
+                                            val playable = container.playlists.resolvePlayableItems(pl.id)
+                                            if (playable.isNotEmpty()) container.player.openQueue(playable)
+                                            else showPlaylistsSheet = true
+                                        }
+                                    } else {
+                                        showPlaylistsSheet = true
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        ) {
+                            Text(pl.name, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                "$cnt 条媒体",
+                                color = p.inkMuted,
+                                fontSize = 10.5.sp,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 切到「文档/笔记」筛选时，列表顶部提供轻量「+ 记笔记」胶囊按钮
+        if (filter == LibraryFilter.DOC_NOTE) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PillButton("+ 记笔记", filled = true) {
+                    SiftkeepHaptics.tick(view)
+                    editingNoteId = 0L
+                    noteTitleDraft = ""
+                    noteBodyDraft = ""
+                    showNoteEditor = true
                 }
             }
         }
@@ -629,6 +715,7 @@ fun LibraryScreen(
                             container = container,
                             selected = checked,
                             missing = false,
+                            noteExcerpt = if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/")) knowledgeMap[rec.id]?.transcript else null,
                             transcriptMatch = tMatch,
                             onJumpSec = { sec ->
                                 withExistingFile(rec) { onPlayItem(rec.copy(lastPositionMs = sec * 1000L)) }
@@ -673,7 +760,7 @@ fun LibraryScreen(
                 SheetAction("加入播单") {
                     SiftkeepHaptics.tick(view)
                     actionItem = null
-                    addToPlaylistItem = rec
+                    addToPlaylistIds = listOf(rec.id)
                 }
                 SheetAction("加入当前播放队列") {
                     SiftkeepHaptics.confirm(view)
@@ -757,18 +844,68 @@ fun LibraryScreen(
                     }
                 }
             }
-            SheetAction(stringResource(R.string.library_action_remove)) {
-                container.downloads.deleteRecord(rec.id)
-                actionItem = null
+            if (rec.kind == "NOTE") {
+                SheetAction("删除笔记 / 移出库") {
+                    actionItem = null
+                    confirmDeleteNote = rec
+                }
+            } else {
+                SheetAction(stringResource(R.string.library_action_remove)) {
+                    container.downloads.deleteRecord(rec.id)
+                    actionItem = null
+                }
+                Text(
+                    stringResource(R.string.library_remove_keeps_file),
+                    color = p.inkMuted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                )
             }
-            Text(
-                stringResource(R.string.library_remove_keeps_file),
-                color = p.inkMuted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-            )
             SheetAction(stringResource(R.string.action_cancel), secondary = true) { actionItem = null }
+        }
+    }
+
+    // 顶栏「+」新增/导入菜单
+    if (showAddMenuSheet) {
+        XiuBottomSheet(onDismiss = { showAddMenuSheet = false }, title = "添加到库") {
+            SheetAction("记笔记") {
+                showAddMenuSheet = false
+                editingNoteId = 0L
+                noteTitleDraft = ""
+                noteBodyDraft = ""
+                showNoteEditor = true
+            }
+            SheetAction("导入本地文件（音视频 / 图片 / 文档）") {
+                showAddMenuSheet = false
+                importLocalLauncher.launch(arrayOf("audio/*", "video/*", "image/*", "application/pdf", "text/*"))
+            }
+            SheetAction("新建播单") {
+                showAddMenuSheet = false
+                showPlaylistsSheet = true
+            }
+            SheetAction(stringResource(R.string.action_cancel), secondary = true) { showAddMenuSheet = false }
+        }
+    }
+
+    // 删除笔记二次确认
+    confirmDeleteNote?.let { note ->
+        XiuDialog(onDismiss = { confirmDeleteNote = null }, title = "删除笔记") {
+            Text(
+                "确认删除笔记「${stripMediaExtension(note.fileName)}」吗？删除后无法恢复。",
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("取消", modifier = Modifier.weight(1f)) { confirmDeleteNote = null }
+                PillButton("确认删除", filled = true, modifier = Modifier.weight(1f)) {
+                    container.downloads.deleteRecord(note.id)
+                    confirmDeleteNote = null
+                    context.toast("已删除笔记")
+                }
+            }
         }
     }
 
@@ -910,10 +1047,13 @@ fun LibraryScreen(
         }
     }
 
-    // 选择或新建播单加入条目
-    addToPlaylistItem?.let { rec ->
+    // 选择或新建播单加入条目（支持单条与多选批量加入）
+    addToPlaylistIds?.let { targetIds ->
         var quickName by remember { mutableStateOf("") }
-        XiuBottomSheet(onDismiss = { addToPlaylistItem = null }, title = "加入播单") {
+        XiuBottomSheet(
+            onDismiss = { addToPlaylistIds = null },
+            title = if (targetIds.size > 1) "批量加入播单（${targetIds.size} 条）" else "加入播单",
+        ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
                     XiuTextField(quickName, { quickName = it }, "新建播单并直接加入")
@@ -923,8 +1063,11 @@ fun LibraryScreen(
                     SiftkeepHaptics.confirm(view)
                     uiScope.launch {
                         val plId = container.playlists.createPlaylist(n)
-                        container.playlists.addItemToPlaylist(plId, rec.id)
-                        addToPlaylistItem = null
+                        var added = 0
+                        targetIds.forEach { did -> if (container.playlists.addItemToPlaylist(plId, did)) added++ }
+                        addToPlaylistIds = null
+                        selectedIds = emptySet()
+                        manualMultiSelect = false
                         context.toast("已加入播单「$n」")
                     }
                 }
@@ -934,9 +1077,17 @@ fun LibraryScreen(
                 SheetAction(pl.name) {
                     SiftkeepHaptics.confirm(view)
                     uiScope.launch {
-                        val ok = container.playlists.addItemToPlaylist(pl.id, rec.id)
-                        addToPlaylistItem = null
-                        context.toast(if (ok) "已加入「${pl.name}」" else "已在「${pl.name}」中")
+                        var added = 0
+                        targetIds.forEach { did -> if (container.playlists.addItemToPlaylist(pl.id, did)) added++ }
+                        addToPlaylistIds = null
+                        selectedIds = emptySet()
+                        manualMultiSelect = false
+                        val tip = when {
+                            added == 0 -> "该条目已在播单「${pl.name}」中"
+                            targetIds.size > 1 -> "已将 $added 条加入播单「${pl.name}」"
+                            else -> "已加入播单「${pl.name}」"
+                        }
+                        context.toast(tip)
                     }
                 }
             }
@@ -1231,6 +1382,7 @@ private fun AssetGridCard(
     container: AppContainer,
     selected: Boolean,
     missing: Boolean = false,
+    noteExcerpt: String? = null,
     transcriptMatch: com.bx.xiutanmu.core.ai.TranscriptMatch? = null,
     onJumpSec: (Int) -> Unit = {},
     onClick: () -> Unit,
@@ -1239,9 +1391,11 @@ private fun AssetGridCard(
 ) {
     val p = Xiu.palette
     val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+    val isNote = rec.kind == "NOTE"
     var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(rec.id, rec.contentUri) {
+        if (isNote) return@LaunchedEffect
         val uri = rec.contentUri ?: return@LaunchedEffect
         thumb = container.thumbnails.load(rec.id, uri, isAudio)
     }
@@ -1259,11 +1413,36 @@ private fun AssetGridCard(
                 .aspectRatio(16f / 10f)
                 .then(if (selected) Modifier.border(2.dp, p.ink, RoundedCornerShape(XiuRadius.Cover)) else Modifier)
                 .clip(RoundedCornerShape(XiuRadius.Cover))
-                .background(p.surfaceMuted),
-            contentAlignment = Alignment.Center,
+                .background(if (isNote) p.surface else p.surfaceMuted),
+            contentAlignment = if (isNote) Alignment.TopStart else Alignment.Center,
         ) {
             val bmp = thumb
-            if (bmp != null) {
+            if (isNote) {
+                // 纸感文字预览卡：淡底色 + 左上角轻角标「笔记」+ 正文前 2–3 行摘要，绝不渲染视频播放三角
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(p.surfaceMuted)
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
+                        Text("笔记", color = p.inkSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
+                    }
+                    Text(
+                        noteExcerpt?.trim().orEmpty().ifEmpty { "点击查看或编辑笔记内容…" },
+                        color = p.inkSecondary,
+                        fontSize = 11.sp,
+                        lineHeight = 15.5.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else if (bmp != null) {
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = rec.fileName,

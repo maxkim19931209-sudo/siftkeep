@@ -169,6 +169,16 @@ class AppSettings(private val context: Context) {
         edit { it[KEY_TOTAL_MUTED_COUNT] = (it[KEY_TOTAL_MUTED_COUNT] ?: 0L) + delta }
     }
 
+    val ttsMode: Flow<String> = context.appSettingsStore.data.map { it[KEY_TTS_MODE] ?: "system" }
+    val ttsBaseUrl: Flow<String> = context.appSettingsStore.data.map { it[KEY_TTS_BASE_URL] ?: "" }
+    val ttsModel: Flow<String> = context.appSettingsStore.data.map { it[KEY_TTS_MODEL] ?: "tts-1" }
+    val ttsVoice: Flow<String> = context.appSettingsStore.data.map { it[KEY_TTS_VOICE] ?: "alloy" }
+
+    suspend fun setTtsMode(mode: String) = edit { it[KEY_TTS_MODE] = if (mode == "custom_api") "custom_api" else "system" }
+    suspend fun setTtsBaseUrl(url: String) = edit { it[KEY_TTS_BASE_URL] = url.trim().trimEnd('/') }
+    suspend fun setTtsModel(model: String) = edit { it[KEY_TTS_MODEL] = model.trim().ifEmpty { "tts-1" } }
+    suspend fun setTtsVoice(voice: String) = edit { it[KEY_TTS_VOICE] = voice.trim().ifEmpty { "alloy" } }
+
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.appSettingsStore.edit(block)
     }
@@ -192,6 +202,10 @@ class AppSettings(private val context: Context) {
         val KEY_AI_MODEL = stringPreferencesKey("ai_model")
         val KEY_AI_AUTO_ORGANIZE = booleanPreferencesKey("ai_auto_organize")
         val KEY_AI_TTS_ENABLED = booleanPreferencesKey("ai_tts_enabled")
+        val KEY_TTS_MODE = stringPreferencesKey("tts_mode")
+        val KEY_TTS_BASE_URL = stringPreferencesKey("tts_base_url")
+        val KEY_TTS_MODEL = stringPreferencesKey("tts_model")
+        val KEY_TTS_VOICE = stringPreferencesKey("tts_voice")
         val KEY_ASR_BASE_URL = stringPreferencesKey("asr_base_url")
         val KEY_ASR_MODEL = stringPreferencesKey("asr_model")
         val KEY_VLM_REUSE_LLM = booleanPreferencesKey("vlm_reuse_llm")

@@ -51,27 +51,13 @@ class SiftkeepToolExecutor(
     suspend fun execute(name: String, argumentsJson: String): String {
         val args = runCatching { JSONObject(argumentsJson.ifBlank { "{}" }) }.getOrDefault(JSONObject())
         return when (name) {
-            "open_url" -> openUrl(
-                url = args.optString("url").trim(),
-                desktopUa = if (args.has("desktop_ua")) args.optBoolean("desktop_ua") else null,
-                switchToBrowser = args.optBoolean("switch_to_browser", false),
-            )
-            "reload_current_page" -> reloadCurrentPage(
-                desktopUa = if (args.has("desktop_ua")) args.optBoolean("desktop_ua") else null,
-            )
-            "extract_page_links" -> extractPageLinks(
-                limit = args.optInt("limit", 15).coerceIn(1, 30),
-            )
-            "parse_url" -> parseUrl(args.optString("url").trim())
-            "download_url" -> downloadUrl(
-                rawUrl = args.optString("url").trim(),
-                title = args.optString("title").trim().ifBlank { null },
-                audioOnly = args.optBoolean("audio_only", false),
-            )
-            "batch_download" -> batchDownload(
-                urlsArr = args.optJSONArray("urls"),
-                audioOnly = args.optBoolean("audio_only", false),
-            )
+            // 安全边界：停用库外网页访问、外站解析与主动下载工具，严格限定仅处理本地「库」内资料
+            "open_url", "reload_current_page", "extract_page_links", "parse_url",
+            "download_url", "batch_download", "inspect_current_page" ->
+                JSONObject()
+                    .put("ok", false)
+                    .put("error", "AI 仅处理已存入本地「库」内的文件与笔记，请先在浏览页或系统分享中将内容自行导入「库」内。")
+                    .toString()
             "get_download_queue" -> getDownloadQueue()
             "control_download" -> controlDownload(
                 taskId = args.optLong("task_id", -1L),
@@ -83,6 +69,10 @@ class SiftkeepToolExecutor(
                 tag = args.optString("tag").trim().ifBlank { null },
                 favorite = if (args.has("favorite")) args.optBoolean("favorite") else null,
                 limit = args.optInt("limit", 15).coerceIn(1, 30),
+            )
+            "read_library_note" -> readLibraryNote(
+                itemId = args.optLong("item_id", -1L).takeIf { it > 0L },
+                query = args.optString("query").trim().ifBlank { null },
             )
             "update_library_meta" -> updateLibraryMeta(args)
             "play_library_item" -> playLibraryItem(
@@ -449,6 +439,8 @@ class SiftkeepToolExecutor(
             val matchType = when (mediaType?.lowercase()) {
                 "audio", "音频" -> item.mimeType.startsWith("audio/") || item.fileName.endsWith(".m4a", true) || item.fileName.endsWith(".mp3", true)
                 "video", "视频" -> item.mimeType.startsWith("video/") || item.fileName.endsWith(".mp4", true) || item.fileName.endsWith(".ts", true)
+                "note", "doc", "document", "笔记", "文档" -> item.kind == "NOTE" || item.kind == "DOCUMENT" || item.mimeType.startsWith("text/") || item.mimeType == "application/pdf"
+                "image", "图片" -> item.kind == "IMAGE" || item.mimeType.startsWith("image/")
                 else -> true
             }
             val matchTag = tag.isNullOrBlank() || item.tag.contains(tag, ignoreCase = true)
@@ -949,6 +941,28 @@ class SiftkeepToolExecutor(
         )
     }
 
+    /** 读取库内笔记/文档正文或已缓存的音视频逐字稿与摘要（严格仅限库内条目） */
+    private suspend fun readLibraryNote(itemId: Long?, query: String?): String = withContext(Dispatchers.IO) {
+        val done = container.downloads.records.first().filter { it.status == DownloadStatus.DONE }
+        val target = when {
+            itemId != null -> done.firstOrNull { it.id == itemId }
+            !query.isNullOrBlank() -> done.firstOrNull { it.fileName.contains(query, true) || it.tag.contains(query, true) }
+            else -> done.firstOrNull { it.kind == "NOTE" || it.kind == "DOCUMENT" || it.mimeType.startsWith("text/") }
+                ?: done.firstOrNull()
+        } ?: return@withContext JSONObject().put("ok", false).put("error", "库内未找到对应的笔记或文档").toString()
+
+        val knowledge = container.database.mediaKnowledgeDao().getByDownloadId(target.id)
+        JSONObject()
+            .put("ok", true)
+            .put("item_id", target.id)
+            .put("title", target.fileName)
+            .put("kind", target.kind)
+            .put("tag", target.tag)
+            .put("content", knowledge?.transcript?.take(4000).orEmpty())
+            .put("summary_json", knowledge?.summaryJson?.take(1500).orEmpty())
+            .toString()
+    }
+
     /** 为缺图或误取徽章封面的库内条目重新提取本地缩略图 */
     private suspend fun refreshLibraryCover(itemId: Long): String = withContext(Dispatchers.IO) {
         if (itemId <= 0L) return@withContext JSONObject().put("ok", false).put("error", "无效的 item_id").toString()
@@ -1016,71 +1030,15 @@ class SiftkeepToolExecutor(
                 .toString()
         }
 
-        /** OpenAI Function Calling 全部 17 个受控工具定义 */
+        /** OpenAI Function Calling 严格收口后的库内与只读体检工具白名单（绝不暴露库外网页访问工具） */
         fun toolDefinitionsJson(): JSONArray = JSONArray().apply {
-            put(
-                toolDef(
-                    "open_url",
-                    "在内置浏览器加载指定网页链接（如搜索页、作者主页），可选择是否启用桌面版 UA",
-                    JSONObject()
-                        .put("url", prop("string", "http/https 链接"))
-                        .put("desktop_ua", prop("boolean", "可选，是否启用桌面版 UA"))
-                        .put("switch_to_browser", prop("boolean", "可选，是否立即切换至浏览页，连续提取下载时建议 false")),
-                    listOf("url"),
-                ),
-            )
-            put(
-                toolDef(
-                    "reload_current_page",
-                    "刷新当前浏览器页面，可选切换当前站点桌面版 UA",
-                    JSONObject().put("desktop_ua", prop("boolean", "可选，切换当前站点桌面版 UA")),
-                    emptyList(),
-                ),
-            )
-            put(
-                toolDef(
-                    "extract_page_links",
-                    "等待当前内置浏览器 DOM 就绪（最多 8s）并提取可见视频标题与真实 URL 列表（支持 B站搜索/空间、抖音主页等）",
-                    JSONObject().put("limit", prop("integer", "返回条数上限，默认 15")),
-                    emptyList(),
-                ),
-            )
-            put(
-                toolDef(
-                    "parse_url",
-                    "解析公开视频或列表元数据，同时返回可用的公开字幕轨与节选文本（严禁碰 DRM/VIP）",
-                    JSONObject().put("url", prop("string", "待解析链接")),
-                    listOf("url"),
-                ),
-            )
-            put(
-                toolDef(
-                    "download_url",
-                    "将单条公开视频或音频链接加入下载队列",
-                    JSONObject()
-                        .put("url", prop("string", "视频或媒体链接"))
-                        .put("title", prop("string", "可选文件名标题"))
-                        .put("audio_only", prop("boolean", "是否仅下载纯音频 m4a")),
-                    listOf("url"),
-                ),
-            )
-            put(
-                toolDef(
-                    "batch_download",
-                    "批量限速加入下载队列（单次最多 10 条）",
-                    JSONObject()
-                        .put("urls", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))
-                        .put("audio_only", prop("boolean", "是否仅下载纯音频")),
-                    listOf("urls"),
-                ),
-            )
-            put(toolDef("get_download_queue", "查看当前进行中/排队/暂停/失败的下载任务列表", JSONObject(), emptyList()))
+            put(toolDef("get_download_queue", "查看当前进行中/排队/暂停/失败的本地任务列表", JSONObject(), emptyList()))
             put(
                 toolDef(
                     "control_download",
-                    "暂停、恢复或重试指定下载任务",
+                    "暂停、恢复或重试指定本地任务",
                     JSONObject()
-                        .put("task_id", prop("integer", "下载任务 ID"))
+                        .put("task_id", prop("integer", "任务 ID"))
                         .put("action", prop("string", "pause | resume | retry")),
                     listOf("task_id", "action"),
                 ),
@@ -1088,13 +1046,23 @@ class SiftkeepToolExecutor(
             put(
                 toolDef(
                     "search_library",
-                    "查询本地「库」中已保存的视频或音频（返回 matched 命中数与 total_items_in_library 总数）",
+                    "查询本地「库」中已保存的视频、音频、图片、文档或笔记",
                     JSONObject()
                         .put("query", prop("string", "可选标题或标签关键词"))
-                        .put("media_type", prop("string", "可选：audio 或 video"))
+                        .put("media_type", prop("string", "可选：video / audio / image / note / doc"))
                         .put("tag", prop("string", "可选分类标签"))
                         .put("favorite", prop("boolean", "可选是否仅查收藏"))
                         .put("limit", prop("integer", "返回上限，默认 15")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "read_library_note",
+                    "读取本地「库」内笔记、文本文档正文或已缓存的音视频逐字稿与摘要",
+                    JSONObject()
+                        .put("item_id", prop("integer", "可选库条目 item_id"))
+                        .put("query", prop("string", "可选标题关键词；不填默认读取最新笔记")),
                     emptyList(),
                 ),
             )
@@ -1124,7 +1092,7 @@ class SiftkeepToolExecutor(
             put(
                 toolDef(
                     "play_queue",
-                    "按顺序连播多条库内媒体（如晚间助眠音频连播）",
+                    "按顺序连播多条库内媒体",
                     JSONObject().put("item_ids", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))),
                     listOf("item_ids"),
                 ),
@@ -1155,25 +1123,25 @@ class SiftkeepToolExecutor(
                     "修改受控白名单内的应用设置（theme/language/search_engine/default_desktop_ua/wifi_only_download/shield_mute/clipboard_preview）",
                     JSONObject()
                         .put("key", prop("string", "白名单设置键"))
-                        .put("value", prop("string", "目标值，如 obsidian / en / true")),
+                        .put("value", prop("string", "目标值")),
                     listOf("key", "value"),
                 ),
             )
             put(
                 toolDef(
                     "manage_shield_rule",
-                    "管理本地自定义黑白域名名单（不改内置 15000 条规则）",
+                    "管理本地自定义黑白域名名单",
                     JSONObject()
                         .put("action", prop("string", "add_block | add_allow | remove_custom"))
                         .put("domain", prop("string", "目标域名")),
                     listOf("action", "domain"),
                 ),
             )
-            put(toolDef("get_diagnostics", "获取脱敏应用与页面诊断信息", JSONObject(), emptyList()))
+            put(toolDef("get_diagnostics", "获取脱敏应用诊断信息", JSONObject(), emptyList()))
             put(
                 toolDef(
                     "run_self_check",
-                    "只读自我体检：检查 yt-dlp/ffmpeg 状态、广告规则数、存储余量与 SAF 目录可写性、库异常条目统计与当前权限状态",
+                    "只读自我体检：检查内置引擎、规则数、存储余量、库异常条目与当前配置状态",
                     JSONObject(),
                     emptyList(),
                 ),
@@ -1181,7 +1149,7 @@ class SiftkeepToolExecutor(
             put(
                 toolDef(
                     "get_recent_errors",
-                    "获取最近 N 条脱敏运行错误（解析异常、下载失败、WebView 错误、媒体检测超时）",
+                    "获取最近 N 条脱敏运行错误",
                     JSONObject().put("limit", prop("integer", "返回条数上限，默认 20")),
                     emptyList(),
                 ),
@@ -1189,20 +1157,20 @@ class SiftkeepToolExecutor(
             put(
                 toolDef(
                     "extract_and_summarize_media",
-                    "三段式提取视频文稿（外挂字幕/ASR语音转写/本地缓存）并输出一句话结论、核心要点、可执行步骤与章节时间戳",
+                    "对库内视频/音频提取文稿并输出结论、核心要点、可执行步骤与章节时间戳",
                     JSONObject()
                         .put("item_id", prop("integer", "可选：库内条目 ID"))
-                        .put("query", prop("string", "可选：按视频标题关键词查找；均不填则默认提炼当前播放或最新保存的视频")),
+                        .put("query", prop("string", "可选：标题关键词")),
                     emptyList(),
                 ),
             )
             put(
                 toolDef(
                     "inspect_video_frames",
-                    "看视频画面问答：离线截取当前帧或整段均匀关键帧，调用视觉模型回答毛坯房装修/找细节/数量统计等问题（内置跨帧防重数约束）",
+                    "对库内视频离线抽帧并调用视觉模型回答画面问题",
                     JSONObject()
                         .put("item_id", prop("integer", "可选：库内视频 ID"))
-                        .put("query", prop("string", "可选：视频标题关键词；不填则默认当前播放或最新保存的视频"))
+                        .put("query", prop("string", "可选：视频标题关键词"))
                         .put("mode", prop("string", "current（当前帧）或 full（整段均匀关键帧，默认）"))
                         .put("question", prop("string", "用户对画面的提问")),
                     listOf("question"),
@@ -1211,17 +1179,9 @@ class SiftkeepToolExecutor(
             put(
                 toolDef(
                     "refresh_library_cover",
-                    "为缺封面或误取徽章封面的库内视频/音频强制重新提取本地缩略图",
+                    "为缺封面或封面异常的库内视频/音频强制重新提取本地缩略图",
                     JSONObject().put("item_id", prop("integer", "库条目 item_id")),
                     listOf("item_id"),
-                ),
-            )
-            put(
-                toolDef(
-                    "inspect_current_page",
-                    "检测当前浏览器页面：UA 模式、是否跳转移动版列表页、可见视频链接数、blob 流计数、疑似弹窗或下载提示条数",
-                    JSONObject(),
-                    emptyList(),
                 ),
             )
         }

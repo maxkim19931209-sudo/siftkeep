@@ -240,19 +240,19 @@
     <string name="action_download_selected">下载已选 (%1$d)</string>
 
     <!-- AI 指令 -->
-    <string name="ai_subtitle">仅在当前会话调用本机功能，Key 仅存本地</string>
-    <string name="ai_chip_audio">查库内音频</string>
-    <string name="ai_chip_audio_prompt">看看我库里存了哪些音频</string>
-    <string name="ai_chip_selfcheck">一键体检</string>
-    <string name="ai_chip_selfcheck_prompt">帮我做一次自我体检，看看还有哪些要修的问题</string>
+    <string name="ai_subtitle">仅处理「库」内文件，Key 仅存本地</string>
+    <string name="ai_chip_audio">查库内资料</string>
+    <string name="ai_chip_audio_prompt">看看我库里有哪些视频、音频、文档和笔记</string>
+    <string name="ai_chip_selfcheck">库文件体检</string>
+    <string name="ai_chip_selfcheck_prompt">帮我做一次库文件与配置体检，简短告诉我结果</string>
     <string name="ai_chip_queue">看任务队列</string>
     <string name="ai_chip_queue_prompt">看看当前任务队列里有哪些任务</string>
-    <string name="ai_chip_diag">诊断当前页</string>
-    <string name="ai_chip_diag_prompt">诊断一下刚才的页面</string>
-    <string name="ai_chip_fetch">页面作品</string>
-    <string name="ai_chip_fetch_prompt">帮我查看作者主页的公开作品列表，告诉我需要提供什么</string>
+    <string name="ai_chip_diag">总结最新笔记</string>
+    <string name="ai_chip_diag_prompt">读取并帮我总结库里最新的一条笔记或文档</string>
+    <string name="ai_chip_fetch">库内资料</string>
+    <string name="ai_chip_fetch_prompt">看看我库里有哪些资料</string>
     <string name="ai_capabilities_title">可用本机能力</string>
-    <string name="ai_capabilities_body">· 查询本地「库」中的视频/音频（不暴露敏感路径）\n· 获取当前页脱敏诊断与盾牌拦截域名\n· 在内置浏览器打开链接、识别可保存媒体或查看任务队列</string>
+    <string name="ai_capabilities_body">· 仅检索与分析你存入「库」内的内容（视频、音频、图片、PDF、文档、笔记）\n· 基于库内素材生成摘要、转写问答、笔记提炼与整理建议\n· 不访问库外网页、不扫描系统其他目录、不执行未确认的删除</string>
     <string name="ai_disabled_error">AI 助手当前处于关闭状态，请先在「设置 → AI 助手」中开启并配置 API Key。</string>
     <string name="ai_no_key_error">尚未配置 API Key，请先在「设置 → AI 助手」中填写并测试连接。</string>
     <string name="ai_tool_called">已调用 %1$s · %2$s</string>
@@ -316,7 +316,7 @@
     <string name="mine_latest_version_toast">当前已是最新版本（%1$s）</string>
     <string name="mine_about_brand">关于澄镜</string>
     <string name="about_brand_display">澄镜 · Siftkeep</string>
-    <string name="about_privacy_full">零统计 · 零广告 · 不信用户 CA · 不绕过 DRM · 移出库绝不删原文件</string>
+    <string name="about_privacy_full">零统计 · 零广告 · 不绕过 DRM · 移出不删原文件</string>
     <string name="about_repo_support">开源仓库 / 源码</string>
     <string name="about_repo_placeholder">GitHub 开源仓库</string>
     <string name="changelog_badge_new">新增</string>

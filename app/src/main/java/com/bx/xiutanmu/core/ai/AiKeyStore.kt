@@ -20,6 +20,7 @@ class AiKeyStore(private val context: Context) {
     private val file: File by lazy { File(context.filesDir, "ai/key.enc") }
     private val asrFile: File by lazy { File(context.filesDir, "ai/asr_key.enc") }
     private val vlmFile: File by lazy { File(context.filesDir, "ai/vlm_key.enc") }
+    private val ttsFile: File by lazy { File(context.filesDir, "ai/tts_key.enc") }
 
     fun saveApiKey(plain: String) = saveTo(file, plain)
 
@@ -38,6 +39,12 @@ class AiKeyStore(private val context: Context) {
     fun loadVlmApiKey(): String? = loadFrom(vlmFile)
 
     fun hasVlmApiKey(): Boolean = vlmFile.exists() && vlmFile.length() > 8L
+
+    fun saveTtsApiKey(plain: String) = saveTo(ttsFile, plain)
+
+    fun loadTtsApiKey(): String? = loadFrom(ttsFile)
+
+    fun hasTtsApiKey(): Boolean = ttsFile.exists() && ttsFile.length() > 8L
 
     private fun saveTo(target: File, plain: String) {
         val trimmed = plain.trim()

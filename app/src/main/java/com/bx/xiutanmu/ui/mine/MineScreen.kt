@@ -1133,6 +1133,81 @@ fun MineScreen(
                                     }
                                 }
                             }
+                            HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                            val ttsMode by container.settings.ttsMode.collectAsStateWithLifecycle(initialValue = "system")
+                            val ttsBaseUrl by container.settings.ttsBaseUrl.collectAsStateWithLifecycle(initialValue = "")
+                            val ttsModel by container.settings.ttsModel.collectAsStateWithLifecycle(initialValue = "tts-1")
+                            val ttsVoice by container.settings.ttsVoice.collectAsStateWithLifecycle(initialValue = "alloy")
+                            var ttsExpanded by remember { mutableStateOf(false) }
+                            var ttsUrlInput by remember(ttsBaseUrl) { mutableStateOf(ttsBaseUrl) }
+                            var ttsModelInput by remember(ttsModel) { mutableStateOf(ttsModel) }
+                            var ttsVoiceInput by remember(ttsVoice) { mutableStateOf(ttsVoice) }
+                            var ttsKeyInput by remember { mutableStateOf("") }
+                            val hasTtsKey = remember(ttsKeyInput, ttsExpanded) { container.aiKeyStore.hasTtsApiKey() }
+                            Row(
+                                Modifier.fillMaxWidth().clickable { ttsExpanded = !ttsExpanded }.padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("情感语音（TTS，可选）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text(
+                                        if (ttsMode == "custom_api" && hasTtsKey) "自定义 API · $ttsVoice" else "系统本地语音（默认）",
+                                        color = p.inkSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                    )
+                                }
+                                Text(
+                                    stringResource(if (ttsExpanded) R.string.setting_collapse else R.string.setting_expand),
+                                    color = p.ink,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                            if (ttsExpanded) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PillButton("系统本地语音", filled = ttsMode != "custom_api", modifier = Modifier.weight(1f)) {
+                                        container.appScope.launch { container.settings.setTtsMode("system") }
+                                    }
+                                    PillButton("自定义 API 拟真语音", filled = ttsMode == "custom_api", modifier = Modifier.weight(1f)) {
+                                        container.appScope.launch { container.settings.setTtsMode("custom_api") }
+                                    }
+                                }
+                                if (ttsMode == "custom_api") {
+                                    XiuTextField(ttsUrlInput, { ttsUrlInput = it }, "TTS Base URL（OpenAI 兼容 /v1/audio/speech）")
+                                    XiuSecretField(
+                                        value = ttsKeyInput,
+                                        onValueChange = { ttsKeyInput = it },
+                                        placeholder = if (hasTtsKey) "TTS Key 已加密保存（留空保持不变）" else "TTS API Key（Keystore 加密）",
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Box(Modifier.weight(1f)) {
+                                            XiuTextField(ttsModelInput, { ttsModelInput = it }, "Model（如 tts-1）")
+                                        }
+                                        Box(Modifier.weight(1f)) {
+                                            XiuTextField(ttsVoiceInput, { ttsVoiceInput = it }, "Voice（如 alloy）")
+                                        }
+                                    }
+                                    PillButton("保存语音配置", filled = true) {
+                                        container.appScope.launch {
+                                            container.settings.setTtsBaseUrl(ttsUrlInput)
+                                            container.settings.setTtsModel(ttsModelInput)
+                                            container.settings.setTtsVoice(ttsVoiceInput)
+                                            if (ttsKeyInput.isNotBlank()) {
+                                                container.aiKeyStore.saveTtsApiKey(ttsKeyInput)
+                                                ttsKeyInput = ""
+                                            }
+                                        }
+                                        context.toast("已保存 TTS 语音配置")
+                                    }
+                                }
+                                Text(
+                                    "系统语音偏机械，如需更自然情感停顿可自填兼容 TTS 接口；未配置或异常时自动回落至系统本地语音。",
+                                    color = p.inkMuted,
+                                    fontSize = 11.sp,
+                                    lineHeight = 16.sp,
+                                )
+                            }
                         }
                     }
 
@@ -1570,8 +1645,10 @@ fun MineScreen(
                     Text(
                         stringResource(R.string.about_privacy_full),
                         color = p.ink,
-                        fontSize = 12.5.sp,
-                        lineHeight = 19.sp,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)

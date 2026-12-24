@@ -215,10 +215,12 @@ class BrowserController(
         _state.update { it.copy(desktopUa = useDesktop) }
     }
 
-    /** 一键切换当前站点的桌面版 / 移动版 UA 并自动刷新页面 */
+    /** 一键切换当前站点的桌面版 / 移动版 UA，清空旧加载态后延迟 50ms 重新 loadUrl 避免首屏无画/无声 */
     fun toggleDesktopUaAndReload(): Boolean {
         val targetDesktop = !isDesktopUaActive()
         val host = currentPageHost
+        val targetUrl = currentPageUrl
+        webView.stopLoading()
         if (!host.isNullOrBlank()) {
             // 若当前受全局桌面 UA 控制而用户想切回移动版，则同步关闭全局桌面 UA 以立即生效
             if (!targetDesktop && globalDesktopUa) globalDesktopUa = false
@@ -226,8 +228,13 @@ class BrowserController(
         } else {
             setDesktopUa(targetDesktop)
         }
-        if (_state.value.active && !currentPageUrl.isNullOrBlank()) {
-            webView.reload()
+        webView.settings.mediaPlaybackRequiresUserGesture = false
+        if (_state.value.active && !targetUrl.isNullOrBlank()) {
+            mainHandler.postDelayed({
+                if (currentPageUrl == targetUrl && _state.value.active) {
+                    webView.loadUrl(targetUrl)
+                }
+            }, 50L)
         }
         return targetDesktop
     }

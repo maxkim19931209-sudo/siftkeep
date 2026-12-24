@@ -64,7 +64,7 @@ fun FloatingNavBar(
     val p = Xiu.palette
     val view = LocalView.current
     val shape = RoundedCornerShape(30.dp)
-    val navBg = if (p.isDark) Color(0xEB16181D) else Color(0xF0FFFFFF)
+    val navBg = if (p.isDark) Color(0xFA16181D) else Color(0xFCFFFFFF)
     val activeChipBg = if (p.isDark) Color(0xFF252830) else Color(0xFFEFF1F4)
 
     Row(

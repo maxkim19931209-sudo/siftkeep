@@ -53,6 +53,7 @@ class NativePlayerController(
     val state: StateFlow<PlayerState> = _state.asStateFlow()
 
     private var player: MediaPlayer? = null
+    private var companionAudioPlayer: MediaPlayer? = null
     private var tickJob: Job? = null
     private var sleepJob: Job? = null
     private var firstFrameGuardJob: Job? = null
@@ -81,10 +82,41 @@ class NativePlayerController(
         return true
     }
 
+    private fun attachCompanionAudio(audioUrl: String, headers: Map<String, String>, speed: Float) {
+        runCatching {
+            companionAudioPlayer?.stop()
+            companionAudioPlayer?.release()
+        }
+        companionAudioPlayer = null
+        runCatching {
+            val amp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build(),
+                )
+                setDataSource(context, Uri.parse(audioUrl), headers)
+                setOnPreparedListener { readyAudio ->
+                    runCatching { readyAudio.playbackParams = readyAudio.playbackParams.setSpeed(speed) }
+                    val mainPos = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
+                    if (mainPos > 300) runCatching { readyAudio.seekTo(mainPos) }
+                    if (runCatching { player?.isPlaying == true }.getOrDefault(false)) {
+                        runCatching { readyAudio.start() }
+                    }
+                }
+                setOnErrorListener { _, _, _ -> true }
+                prepareAsync()
+            }
+            companionAudioPlayer = amp
+        }
+    }
+
     fun play() {
         val mp = player ?: return
         if (!mp.isPlaying) {
             runCatching { mp.start() }
+            runCatching { companionAudioPlayer?.start() }
             _state.update { it.copy(isPlaying = true) }
         }
     }
@@ -93,11 +125,12 @@ class NativePlayerController(
         val mp = player ?: return
         if (mp.isPlaying) {
             runCatching { mp.pause() }
+            runCatching { companionAudioPlayer?.pause() }
             _state.update { it.copy(isPlaying = false) }
         }
     }
 
-    /** 直接带请求头预览嗅探到的网络流/直链（解决部分系统播放器丢弃请求头报错问题） */
+    /** 直接带请求头预览已识别的网络流/直链；若页面含分离的互补音频轨，自动双轨同步播放实现有声有画 */
     fun openRemoteStream(
         url: String,
         title: String,
@@ -105,6 +138,7 @@ class NativePlayerController(
         headers: Map<String, String>,
         coverUrl: String? = null,
         defaultSpeed: Float = 1.0f,
+        companionAudioUrl: String? = null,
     ) {
         releasePlayer(saveProgress = true)
         val previewEntity = DownloadEntity(
@@ -150,14 +184,20 @@ class NativePlayerController(
                     AudioPlaybackService.start(context, title)
                     val isAudioOnlyTrack = !mimeType.startsWith("audio/") && (vw <= 0 || vh <= 0)
                     val trackHint = detectMissingTrackHint(ready, isAudioExpected = mimeType.startsWith("audio/"), vw = vw, vh = vh, isPreview = true)
+                    val attachedCompanion = if (!companionAudioUrl.isNullOrBlank() && trackHint != null && trackHint.contains("缺少音轨")) {
+                        attachCompanionAudio(companionAudioUrl, headers, defaultSpeed)
+                        true
+                    } else {
+                        false
+                    }
                     _state.update {
                         it.copy(
                             isPlaying = true,
                             durationMs = dur,
                             videoWidth = if (vw > 0) vw else it.videoWidth,
                             videoHeight = if (vh > 0) vh else it.videoHeight,
-                            previewBlackoutHint = if (isAudioOnlyTrack) "当前为纯音频轨或视频编码不支持，建议保存后在「库」里播放" else null,
-                            missingTrackHint = trackHint,
+                            previewBlackoutHint = if (isAudioOnlyTrack) "当前为纯音频轨或视频编码不支持，建议保存后合并播放" else null,
+                            missingTrackHint = if (attachedCompanion) null else trackHint,
                             error = null,
                         )
                     }
@@ -326,11 +366,13 @@ class NativePlayerController(
         val item = _state.value.activeItem ?: return
         if (mp.isPlaying) {
             mp.pause()
+            runCatching { companionAudioPlayer?.pause() }
             _state.update { it.copy(isPlaying = false) }
             AudioPlaybackService.stop(context)
             saveProgressNow(mp.currentPosition.toLong())
         } else {
             mp.start()
+            runCatching { companionAudioPlayer?.start() }
             _state.update { it.copy(isPlaying = true) }
             AudioPlaybackService.start(context, item.fileName)
         }
@@ -340,6 +382,7 @@ class NativePlayerController(
         val mp = player ?: return
         val clamped = ms.coerceIn(0L, _state.value.durationMs.coerceAtLeast(0L))
         runCatching { mp.seekTo(clamped.toInt()) }
+        runCatching { companionAudioPlayer?.seekTo(clamped.toInt()) }
         _state.update { it.copy(positionMs = clamped) }
     }
 
@@ -348,6 +391,7 @@ class NativePlayerController(
         if (mp != null) {
             runCatching { mp.playbackParams = mp.playbackParams.setSpeed(speed) }
         }
+        runCatching { companionAudioPlayer?.let { it.playbackParams = it.playbackParams.setSpeed(speed) } }
         _state.update { it.copy(speed = speed) }
     }
 
@@ -433,6 +477,9 @@ class NativePlayerController(
             runCatching { mp.stop() }
             runCatching { mp.release() }
         }
+        runCatching { companionAudioPlayer?.stop() }
+        runCatching { companionAudioPlayer?.release() }
+        companionAudioPlayer = null
         player = null
         AudioPlaybackService.stop(context)
     }

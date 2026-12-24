@@ -10,7 +10,8 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
-# 保留 Room 实体/DAO 与核心配置/状态模型
+# 保留 Room 实体/DAO、崩溃页与核心配置/状态模型
+-keep class com.bx.xiutanmu.CrashReportActivity { *; }
 -keep class com.bx.xiutanmu.core.database.** { *; }
 -keep class com.bx.xiutanmu.core.settings.** { *; }
 

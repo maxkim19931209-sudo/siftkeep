@@ -1,8 +1,11 @@
 package com.bx.xiutanmu.core.diagnostics
 
 import android.content.Context
+import android.content.Intent
 import android.os.Build
+import android.os.Process
 import com.bx.xiutanmu.BuildConfig
+import com.bx.xiutanmu.CrashReportActivity
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -13,7 +16,7 @@ import java.util.Locale
 /**
  * 轻量本地崩溃捕捉器：
  * 将未捕获异常写入应用私有 `cache/last_crash.txt`（零隐私字段、零联网上报），
- * 下次冷启动时由界面弹窗展示，支持用户一键复制堆栈反馈定位。
+ * 并立即拉起独立进程 [CrashReportActivity] 展示完整堆栈与「一键复制」按钮。
  */
 object CrashReporter {
     private const val FILE_NAME = "last_crash.txt"
@@ -23,12 +26,29 @@ object CrashReporter {
         val appCtx = context.applicationContext
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching { writeCrash(appCtx, thread, throwable) }
-            previous?.uncaughtException(thread, throwable)
+            val report = runCatching { writeCrash(appCtx, thread, throwable) }.getOrNull()
+            val launched = if (report != null) {
+                runCatching {
+                    val intent = Intent(appCtx, CrashReportActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        putExtra(CrashReportActivity.EXTRA_CRASH_REPORT, report)
+                    }
+                    appCtx.startActivity(intent)
+                    true
+                }.getOrDefault(false)
+            } else {
+                false
+            }
+            if (launched) {
+                Process.killProcess(Process.myPid())
+                System.exit(10)
+            } else {
+                previous?.uncaughtException(thread, throwable)
+            }
         }
     }
 
-    private fun writeCrash(context: Context, thread: Thread, throwable: Throwable) {
+    private fun writeCrash(context: Context, thread: Thread, throwable: Throwable): String {
         val sw = StringWriter()
         throwable.printStackTrace(PrintWriter(sw))
         val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
@@ -44,6 +64,7 @@ object CrashReporter {
             append(sw.toString())
         }.take(MAX_CHARS)
         crashFile(context).writeText(report, Charsets.UTF_8)
+        return report
     }
 
     fun readPendingCrash(context: Context): String? = runCatching {

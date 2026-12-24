@@ -146,11 +146,25 @@ fun SniffScreen(
     }
 
     fun previewInApp(m: SniffedMedia) {
+        // 若当前页存在分离的视频轨 + 音频轨，自动配对双轨同步预览，避免纯音频黑屏或无声
+        val isAudioItem = m.kind == MediaKind.AUDIO || m.mimeType.startsWith("audio/")
+        val companionAudio = if (!isAudioItem) {
+            container.sniffer.findCompanionTrack(m.pageUrl, needAudio = true, excludeUrl = m.url)
+        } else {
+            null
+        }
         val headers = LinkedHashMap<String, String>(container.webHeaders.forUrl(m.url, m.pageUrl))
         runCatching { android.webkit.CookieManager.getInstance().getCookie(m.url) }.getOrNull()
             ?.takeIf { it.isNotBlank() }
             ?.let { headers["Cookie"] = it }
-        container.player.openRemoteStream(m.url, m.fileName, m.mimeType, headers, coverUrl = m.coverUrl)
+        container.player.openRemoteStream(
+            url = m.url,
+            title = m.fileName,
+            mimeType = m.mimeType,
+            headers = headers,
+            coverUrl = m.coverUrl,
+            companionAudioUrl = companionAudio?.url,
+        )
     }
 
     LaunchedEffect(Unit) { controller.rescan(force = false) }

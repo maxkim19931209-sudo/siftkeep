@@ -205,12 +205,16 @@ class NasPusher(
 
     /**
      * WebDAV 测试连接：
-     * - 直接优先发送 `PROPFIND`（强制携带 `Depth: 0`），并兼容端点末尾有无 `/` 的情况；
-     * - 若遇 405 再回退 `OPTIONS`；
-     * - 返回精确 HTTP 状态码与原因，不复用下载器/播放器的 404 泛化文案。
+     * - 显式携带 `Depth: 0`、`Connection: close` 与 `Content-Length: 0`，避免绿联等原生 WebDAV 提前断开 keep-alive 连接；
+     * - 自动兼容目录末尾有无 `/`；
+     * - 将 `unexpected end of stream` 转为可读中文，明确区分网络断开与 401/403/404/405。
      */
     private fun testWebDav(endpoint: String, username: String, password: String): String {
-        val primary = sendWebDavPropfind(endpoint, username, password)
+        val primary = try {
+            sendWebDavPropfind(endpoint, username, password)
+        } catch (e: IOException) {
+            throw translateWebDavIoError(e)
+        }
         if (primary.code == 200 || primary.code == 204 || primary.code == 207) {
             return "WebDAV 连接成功（HTTP ${primary.code}）"
         }
@@ -220,7 +224,11 @@ class NasPusher(
         // 兼容目录末尾有无 `/`（部分 NAS 如群晖/绿联/飞牛对无尾斜杠目录返回 404/301/405）
         val altUrl = if (endpoint.endsWith("/")) endpoint.trimEnd('/') else "$endpoint/"
         if (altUrl != endpoint && primary.code in setOf(301, 302, 307, 308, 404, 405)) {
-            val retry = sendWebDavPropfind(altUrl, username, password)
+            val retry = try {
+                sendWebDavPropfind(altUrl, username, password)
+            } catch (e: IOException) {
+                throw translateWebDavIoError(e)
+            }
             if (retry.code == 200 || retry.code == 204 || retry.code == 207) {
                 return "WebDAV 连接成功（HTTP ${retry.code}）"
             }
@@ -230,18 +238,25 @@ class NasPusher(
 
         // 若服务端禁用 PROPFIND（405），回退 OPTIONS 探测
         if (primary.code == 405) {
-            val optReq = Request.Builder().url(endpoint).method("OPTIONS", null).also {
-                applyBasicAuth(it, username, password)
-            }.build()
-            http.newCall(optReq).execute().use { resp ->
-                return when (resp.code) {
-                    200, 204, 207 -> "WebDAV 连接成功（HTTP ${resp.code}）"
-                    401 -> throw IOException("WebDAV 鉴权失败（HTTP 401），请检查用户名与密码")
-                    403 -> throw IOException("WebDAV 无权访问该目录（HTTP 403），请检查账号权限")
-                    404 -> throw IOException("WebDAV 目录不存在（HTTP 404），请检查路径拼写与大小写")
-                    405 -> throw IOException("服务端不支持 PROPFIND/OPTIONS（HTTP 405），请确认端口为 WebDAV 服务")
-                    else -> throw IOException("WebDAV 连接失败（HTTP ${resp.code}）")
+            val optReq = Request.Builder()
+                .url(endpoint)
+                .header("Connection", "close")
+                .method("OPTIONS", null)
+                .also { applyBasicAuth(it, username, password) }
+                .build()
+            try {
+                http.newCall(optReq).execute().use { resp ->
+                    return when (resp.code) {
+                        200, 204, 207 -> "WebDAV 连接成功（HTTP ${resp.code}）"
+                        401 -> throw IOException("WebDAV 鉴权失败（HTTP 401），请检查用户名与密码")
+                        403 -> throw IOException("WebDAV 无权访问该目录（HTTP 403），请检查账号权限")
+                        404 -> throw IOException("WebDAV 目录不存在（HTTP 404），请检查路径拼写与大小写")
+                        405 -> throw IOException("服务端不支持 PROPFIND/OPTIONS（HTTP 405），请确认端口为 WebDAV 服务")
+                        else -> throw IOException("WebDAV 连接失败（HTTP ${resp.code}）")
+                    }
                 }
+            } catch (e: IOException) {
+                throw translateWebDavIoError(e)
             }
         }
 
@@ -257,10 +272,27 @@ class NasPusher(
         val propReq = Request.Builder()
             .url(url)
             .header("Depth", "0")
-            .method("PROPFIND", ByteArray(0).toRequestBody("application/xml; charset=utf-8".toMediaType()))
+            .header("Connection", "close")
+            .header("Content-Length", "0")
+            .method("PROPFIND", ByteArray(0).toRequestBody(null))
             .also { applyBasicAuth(it, username, password) }
             .build()
         return http.newCall(propReq).execute().use { resp -> PropfindResult(resp.code) }
+    }
+
+    private fun translateWebDavIoError(e: IOException): IOException {
+        val m = e.message.orEmpty().lowercase()
+        return when {
+            m.contains("unexpected end of stream") || m.contains("eof") || m.contains("connection reset") ->
+                IOException("服务端提前断开连接，请核对 HTTP/HTTPS 协议与端口号是否正确", e)
+            m.contains("handshake") || m.contains("ssl") || m.contains("cleartext") ->
+                IOException("安全协议不匹配，请核对是否应使用 HTTP 或 HTTPS 端口", e)
+            m.contains("timeout") || m.contains("timed out") ->
+                IOException("连接超时，请确认手机与 NAS 在同一网络且端口已放行", e)
+            m.contains("failed to connect") || m.contains("refused") ->
+                IOException("无法连接到目标端口，请确认 NAS 已开启 WebDAV 服务", e)
+            else -> e
+        }
     }
 
     private fun testAria2(endpoint: String, rpcSecret: String): String {

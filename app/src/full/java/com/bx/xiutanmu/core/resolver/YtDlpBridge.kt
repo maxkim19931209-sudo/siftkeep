@@ -246,15 +246,18 @@ object YtDlpBridge {
     private fun runFfmpeg(context: Context, args: List<String>): Result<String> = runCatching {
         val bin = resolveFfmpegExecutable(context)
             ?: throw IllegalStateException("未找到内置 ffmpeg 可执行文件")
-        val libDir = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        val ffmpegLibDir = File(context.noBackupFilesDir, "youtubedl-android/packages/ffmpeg/usr/lib")
+        val pythonLibDir = File(context.noBackupFilesDir, "youtubedl-android/packages/python/usr/lib")
         val pb = ProcessBuilder(listOf(bin.absolutePath) + args).apply {
             redirectErrorStream(true)
             val env = environment()
+            // 显式补齐 ffmpeg/usr/lib + python/usr/lib（含 libc++_shared.so）+ nativeLibraryDir
             val ldPaths = listOfNotNull(
-                libDir.takeIf { it.exists() }?.absolutePath,
+                ffmpegLibDir.takeIf { it.exists() }?.absolutePath,
+                pythonLibDir.takeIf { it.exists() }?.absolutePath,
                 context.applicationInfo.nativeLibraryDir,
                 env["LD_LIBRARY_PATH"],
-            ).joinToString(":")
+            ).distinct().joinToString(":")
             if (ldPaths.isNotEmpty()) env["LD_LIBRARY_PATH"] = ldPaths
         }
         val proc = pb.start()

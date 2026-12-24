@@ -491,7 +491,7 @@ fun MineScreen(
                 }
             }
 
-            // 建议反馈分组
+            // 建议反馈分组（精简重复入口，仅保留库文件自检与问题/许愿）
             item {
                 MineGroupCard(stringResource(R.string.mine_group_feedback)) {
                     MineIconRow(
@@ -499,11 +499,6 @@ fun MineScreen(
                         stringResource(R.string.mine_self_check),
                         if (checkingLibrary) stringResource(R.string.library_checking) else "",
                     ) { runLibrarySelfCheck() }
-                    MineIconRow(R.drawable.ic_book, stringResource(R.string.mine_xiaohongshu), "@Siftkeep") {
-                        clipboard.setText(AnnotatedString("@Siftkeep"))
-                        context.toast(context.getString(R.string.mine_xhs_copied))
-                    }
-                    MineIconRow(R.drawable.ic_mail, stringResource(R.string.mine_feedback_email), "") { openFeedback() }
                     MineIconRow(R.drawable.ic_lightbulb, stringResource(R.string.mine_issues_wish), "") { openFeedback() }
                 }
             }
@@ -689,19 +684,26 @@ fun MineScreen(
                         }
                         Text(stringResource(R.string.ownership_line_3), color = p.inkMuted, fontSize = 11.sp, lineHeight = 16.sp)
                         Text(stringResource(R.string.setting_rules_builtin_hint), color = p.inkSecondary, fontSize = 11.sp)
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            PillButton(stringResource(R.string.setting_domain_manager)) { showDomainManager = true }
-                            PillButton(stringResource(R.string.setting_import_rules)) {
+                            PillButton(
+                                text = stringResource(R.string.setting_domain_manager),
+                                modifier = Modifier.weight(1f),
+                            ) { showDomainManager = true }
+                            PillButton(
+                                text = stringResource(R.string.setting_import_rules),
+                                modifier = Modifier.weight(1f),
+                            ) {
                                 importRules.launch(arrayOf("text/plain", "application/octet-stream"))
                             }
                             if (BuildConfig.ALLOW_RULE_UPDATE) {
                                 var updatingRules by remember { mutableStateOf(false) }
                                 PillButton(
-                                    if (updatingRules) stringResource(R.string.setting_updating_rules) else stringResource(R.string.setting_check_rules),
+                                    text = if (updatingRules) stringResource(R.string.setting_updating_rules) else stringResource(R.string.setting_check_rules),
                                     enabled = !updatingRules,
+                                    modifier = Modifier.weight(1f),
                                 ) {
                                     updatingRules = true
                                     container.appScope.launch {
@@ -1515,9 +1517,11 @@ fun MineScreen(
     }
 
     if (showAbout) {
+        var complianceExpanded by remember { mutableStateOf(false) }
         XiuBottomSheet(onDismiss = { showAbout = false }, title = null) {
+            Spacer(Modifier.height(6.dp))
             Column(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Image(
@@ -1526,14 +1530,14 @@ fun MineScreen(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)),
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
                 Text(
                     stringResource(R.string.about_brand_display),
                     color = p.ink,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
                 Text(
                     "Version ${SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)}",
                     color = p.inkSecondary,
@@ -1541,16 +1545,17 @@ fun MineScreen(
                     style = TextStyle(fontFeatureSettings = "tnum"),
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(18.dp))
+            // 基础信息独立卡片（宽松间距）
             Column(
                 Modifier
                     .fillMaxWidth()
                     .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 2.dp)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                     Text(stringResource(R.string.about_privacy), color = p.inkSecondary, fontSize = 12.sp)
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         stringResource(R.string.about_privacy_full),
                         color = p.ink,
@@ -1564,19 +1569,52 @@ fun MineScreen(
                 AboutInfoRow(stringResource(R.string.about_engine), "yt-dlp · ffmpeg")
                 HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
                 AboutInfoRow(stringResource(R.string.about_repo_support), stringResource(R.string.about_repo_placeholder))
-                HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
-                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    Text("合规声明与责任边界", color = p.inkSecondary, fontSize = 12.sp)
-                    Spacer(Modifier.height(4.dp))
+            }
+            Spacer(Modifier.height(10.dp))
+            // 合规声明与责任边界：默认折叠，展开后加大行高与段落间距
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 2.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { complianceExpanded = !complianceExpanded }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        ComplianceNotices.SHORT_SUMMARY,
+                        if (complianceExpanded) "合规声明与责任边界 ▾" else "合规声明与责任边界 ▸",
+                        color = p.ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        if (complianceExpanded) "收起" else "展开",
                         color = p.inkSecondary,
-                        fontSize = 11.sp,
-                        lineHeight = 16.sp,
+                        fontSize = 11.5.sp,
                     )
                 }
+                if (complianceExpanded) {
+                    Spacer(Modifier.height(10.dp))
+                    HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ComplianceNotices.SHORT_SUMMARY.lines().forEach { line ->
+                            Text(
+                                line,
+                                color = p.inkSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 19.sp,
+                            )
+                        }
+                    }
+                }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(16.dp))
             PillButton(
                 text = stringResource(R.string.action_close),
                 filled = true,

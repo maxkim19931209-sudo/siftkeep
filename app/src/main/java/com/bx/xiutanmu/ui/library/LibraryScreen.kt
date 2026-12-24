@@ -119,6 +119,20 @@ fun LibraryScreen(container: AppContainer, bottomReserve: Dp) {
             context.toastOnMain(msg)
         }
     }
+    val importRulesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        container.appScope.launch(Dispatchers.IO) {
+            val msg = runCatching {
+                val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+                    ?: error("无法读取文件")
+                container.adBlocker.importCustomRules(text)
+            }.fold(
+                { "已导入 ${it.domains.size} 条域名、${it.cssSelectors.size} 条隐藏规则" + if (it.rejectedUnsafeLines > 0) "（已拒绝 ${it.rejectedUnsafeLines} 条不安全行）" else "" },
+                { "规则导入失败：${it.message}" },
+            )
+            context.toastOnMain(msg)
+        }
+    }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         container.appScope.launch(Dispatchers.IO) {
@@ -214,16 +228,21 @@ fun LibraryScreen(container: AppContainer, bottomReserve: Dp) {
             }
         }
         item {
-            PillButton("复制脱敏诊断信息", icon = R.drawable.ic_copy) {
-                val entries = DiagnosticsLog.snapshot() + records
-                    .filter { it.status == DownloadStatus.FAILED }
-                    .mapNotNull { DiagnosticsReport.fromDownloadError(it.url, it.error, it.createdAt) }
-                diagPreview = DiagnosticsReport.build(
-                    appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    androidRelease = Build.VERSION.RELEASE ?: "?",
-                    sdkInt = Build.VERSION.SDK_INT,
-                    entries = entries,
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PillButton("复制脱敏诊断信息", icon = R.drawable.ic_copy) {
+                    val entries = DiagnosticsLog.snapshot() + records
+                        .filter { it.status == DownloadStatus.FAILED }
+                        .mapNotNull { DiagnosticsReport.fromDownloadError(it.url, it.error, it.createdAt) }
+                    diagPreview = DiagnosticsReport.build(
+                        appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                        androidRelease = Build.VERSION.RELEASE ?: "?",
+                        sdkInt = Build.VERSION.SDK_INT,
+                        entries = entries,
+                    )
+                }
+                PillButton("导入广告规则", icon = R.drawable.ic_shield) {
+                    importRulesLauncher.launch(arrayOf("text/plain", "application/octet-stream"))
+                }
             }
         }
         item {

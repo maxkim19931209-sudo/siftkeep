@@ -62,9 +62,9 @@ class MediaSniffer(
         if (old == null || old.substringBefore('#') != url.substringBefore('#')) clear()
     }
 
-    /** 更新当前页面的候选标题（由 JS 抓取 og:title → h1 → document.title） */
-    fun onPageTitle(ogTitle: String?, h1Title: String?, docTitle: String?) {
-        val cleaned = TitleCleaner.pickAndClean(ogTitle, h1Title, docTitle) ?: return
+    /** 更新当前页面的候选标题（由 JS 抓取 og:title → h1 → document.title → 页面正文/描述兜底） */
+    fun onPageTitle(ogTitle: String?, h1Title: String?, docTitle: String?, descFallback: String? = null) {
+        val cleaned = TitleCleaner.pickAndClean(ogTitle, h1Title, docTitle, descFallback) ?: return
         currentPageTitle = cleaned
         // 回填当前页已嗅探但尚未命名的常规视频/音频条目
         _items.update { list ->

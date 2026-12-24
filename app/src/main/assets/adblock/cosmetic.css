@@ -15,6 +15,16 @@
 [class*="open-app-dialog"], [class*="openAppDialog"], [class*="open-app-popup"], [class*="openAppPopup"],
 [class*="live-open-app"], [class*="liveOpenApp"], [class*="live-bottom-open"], [class*="live-app-guide"],
 [id*="open-app-banner"], [id*="openAppBanner"], [id*="smartbanner"], [id*="app-download-bar"],
-[id*="openAppMask"], [id*="open-app-mask"] {
+[id*="openAppMask"], [id*="open-app-mask"],
+/* 随机马甲站轻量浮层/弹窗杀手：居中广告弹窗遮罩、底部固定广告横幅与 APP 内打开悬浮条 */
+[class*="ad-popup"], [class*="adPopup"], [class*="ad-modal"], [class*="adModal"],
+[class*="ad-overlay"], [class*="adOverlay"], [class*="ad-float"], [class*="adFloat"],
+[class*="ad-fixed"], [class*="adFixed"], [class*="fixed-ad"], [class*="float-ad"],
+[class*="bottom-ad"], [class*="bottomAd"], [class*="footer-ad"], [class*="couplet-ad"],
+[id*="ad-popup"], [id*="adModal"], [id*="float-ad"], [id*="bottom-ad"],
+div[style*="position: fixed"][style*="z-index: 9999"][class*="ad"],
+div[style*="position:fixed"][style*="z-index:9999"][class*="ad"],
+div[style*="position: fixed"][style*="bottom: 0"][class*="banner"],
+div[style*="position:fixed"][style*="bottom:0"][class*="banner"] {
     display: none !important;
 }

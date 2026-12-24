@@ -54,6 +54,8 @@ fun ShieldButton(
 ) {
     val p = Xiu.palette
     val enabled by adBlocker.enabled.collectAsStateWithLifecycle()
+    val douyinClean by adBlocker.douyinClean.collectAsStateWithLifecycle()
+    val strictPurify by adBlocker.strictPurify.collectAsStateWithLifecycle()
     val allowedHosts by adBlocker.allowedHosts.collectAsStateWithLifecycle()
     val blocked by adBlocker.blockedOnPage.collectAsStateWithLifecycle()
     val intercepted by adBlocker.interceptedOnPage.collectAsStateWithLifecycle()
@@ -151,7 +153,40 @@ fun ShieldButton(
                 if (normalizedHost != null && enabled) {
                     Spacer(Modifier.height(10.dp))
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("强力净化（本页）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                            Text("拦第三方图/脚本，放行视频流", color = p.inkSecondary, fontSize = 11.sp)
+                        }
+                        Switch(
+                            checked = strictPurify,
+                            onCheckedChange = { v ->
+                                adBlocker.setStrictPurify(v)
+                                open = false
+                                onReload?.invoke()
+                            },
+                        )
+                    }
+                    if (AdBlocker.isDouyinHost(normalizedHost)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("抖音纯净去边框", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text("隐藏唤端条、侧栏与遮罩", color = p.inkSecondary, fontSize = 11.sp)
+                            }
+                            Switch(
+                                checked = douyinClean,
+                                onCheckedChange = { v ->
+                                    open = false
+                                    scope.launch {
+                                        adBlocker.setDouyinClean(v)
+                                        onReload?.invoke()
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
                     Text(
                         normalizedHost,
                         color = p.ink,

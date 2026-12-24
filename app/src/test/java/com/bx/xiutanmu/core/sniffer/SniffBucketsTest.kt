@@ -36,8 +36,8 @@ class SniffBucketsTest {
             source = "network",
             durationSeconds = 12.0,
         )
-        val segment = SniffedMedia(
-            url = "https://cdn.example.com/seg_001.ts",
+        val otherOriginSegment = SniffedMedia(
+            url = "https://other.org/seg_001.ts",
             kind = MediaKind.SEGMENT,
             mimeType = "video/mp2t",
             fileName = "seg_001.ts",
@@ -45,8 +45,9 @@ class SniffBucketsTest {
             source = "network",
             isSegmentFallback = true,
         )
+        val sameOriginSegment = otherOriginSegment.copy(url = "https://cdn.example.com/seg_002.ts")
 
-        val all = listOf(longVideo, shortVideo, shortAudio, segment)
+        val all = listOf(longVideo, shortVideo, shortAudio, otherOriginSegment, sameOriginSegment)
 
         assertTrue(shortVideo.isShortVideo)
         assertFalse(longVideo.isShortVideo)
@@ -56,8 +57,8 @@ class SniffBucketsTest {
         assertEquals(listOf(longVideo), SniffBuckets.mainVideos(all))
         assertEquals(listOf(shortVideo), SniffBuckets.shortVideos(all))
         assertEquals(listOf(shortAudio), SniffBuckets.audios(all))
-        // 其他/短片段：短视频排在分片兜底之前
-        assertEquals(listOf(shortVideo, segment), SniffBuckets.othersAndShort(all))
+        // 同源 m3u8 存在时自动去噪同源 ts 分片；异源分片仍保留在短视频之后
+        assertEquals(listOf(shortVideo, otherOriginSegment), SniffBuckets.othersAndShort(all))
     }
 
     @Test

@@ -1,8 +1,10 @@
 package com.bx.xiutanmu.core.download
 
 import android.Manifest
+import android.app.RecoverableSecurityException
 import android.content.ContentValues
 import android.content.Context
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
@@ -33,6 +35,45 @@ class MediaStoreWriter(private val context: Context) {
 
     /** 写入完成的结果 */
     data class Published(val uri: Uri, val displayPath: String)
+
+    /** Android 10+ MediaStore 删改结果（兼容 RecoverableSecurityException） */
+    sealed interface MediaOpResult {
+        data object Ok : MediaOpResult
+        data class NeedPermission(val intentSender: IntentSender) : MediaOpResult
+        data class Failed(val message: String) : MediaOpResult
+    }
+
+    /** 兼容 Android 10+ 的 MediaStore 删除：遇 RecoverableSecurityException 返回 IntentSender 供用户授权 */
+    suspend fun deleteMedia(uri: Uri): MediaOpResult = withContext(Dispatchers.IO) {
+        try {
+            val rows = context.contentResolver.delete(uri, null, null)
+            if (rows > 0) MediaOpResult.Ok else MediaOpResult.Failed("未找到可删除的媒体记录")
+        } catch (e: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e is RecoverableSecurityException) {
+                MediaOpResult.NeedPermission(e.userAction.actionIntent.intentSender)
+            } else {
+                MediaOpResult.Failed(e.message ?: "无权限删除")
+            }
+        } catch (e: Throwable) {
+            MediaOpResult.Failed(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /** 兼容 Android 10+ 的 MediaStore 修改：遇 RecoverableSecurityException 返回 IntentSender 供用户授权 */
+    suspend fun updateMedia(uri: Uri, values: ContentValues): MediaOpResult = withContext(Dispatchers.IO) {
+        try {
+            val rows = context.contentResolver.update(uri, values, null, null)
+            if (rows > 0) MediaOpResult.Ok else MediaOpResult.Failed("未找到可修改的媒体记录")
+        } catch (e: SecurityException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && e is RecoverableSecurityException) {
+                MediaOpResult.NeedPermission(e.userAction.actionIntent.intentSender)
+            } else {
+                MediaOpResult.Failed(e.message ?: "无权限修改")
+            }
+        } catch (e: Throwable) {
+            MediaOpResult.Failed(e.message ?: e.javaClass.simpleName)
+        }
+    }
 
     suspend fun publishFile(source: File, displayName: String, mimeType: String, kind: MediaKind): Published =
         publish(displayName, mimeType, kind) { out -> source.inputStream().use { it.copyTo(out, BUFFER) } }
@@ -76,24 +117,43 @@ class MediaStoreWriter(private val context: Context) {
         }
         val relative = "${target.publicDir}/$FOLDER"
         val finalName = uniqueScopedName(collection, relative, displayName)
+        val nowMs = System.currentTimeMillis()
+        val nowSec = nowMs / 1000L
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, finalName)
             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
             put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
+            put(MediaStore.MediaColumns.DATE_TAKEN, nowMs)
+            put(MediaStore.MediaColumns.DATE_ADDED, nowSec)
+            put(MediaStore.MediaColumns.DATE_MODIFIED, nowSec)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = resolver.insert(collection, values) ?: throw IOException("MediaStore 插入失败")
         try {
             val out = resolver.openOutputStream(uri) ?: throw IOException("无法打开输出流")
             out.use(writer)
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            val finishMs = System.currentTimeMillis()
+            val finishSec = finishMs / 1000L
+            resolver.update(
+                uri,
+                ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                    put(MediaStore.MediaColumns.DATE_TAKEN, finishMs)
+                    put(MediaStore.MediaColumns.DATE_MODIFIED, finishSec)
+                },
+                null,
+                null,
+            )
+            val path = queryDataPath(uri)
+            if (path != null) {
+                runCatching { File(path).setLastModified(finishMs) }
+                scan(path, mimeType)
+            }
+            return Published(uri, path ?: "$relative/$finalName")
         } catch (e: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
             throw e
         }
-        val path = queryDataPath(uri)
-        if (path != null) scan(path, mimeType)
-        return Published(uri, path ?: "$relative/$displayName")
     }
 
     @Suppress("DEPRECATION")
@@ -108,6 +168,7 @@ class MediaStoreWriter(private val context: Context) {
         val file = uniqueFile(dir, displayName)
         try {
             file.outputStream().use(writer)
+            runCatching { file.setLastModified(System.currentTimeMillis()) }
         } catch (e: Throwable) {
             file.delete()
             throw e

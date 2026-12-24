@@ -37,18 +37,27 @@ object TitleCleaner {
     private val MULTI_SPACE = Regex("""\s+""")
     private val SEMANTIC_SEPARATORS = charArrayOf('|', '｜', '-', '：', '，', ',', '—')
 
+    private val GENERIC_TITLES = setOf(
+        "抖音", "抖音短视频", "抖音-记录美好生活", "抖音记录美好生活", "douyin",
+        "小红书", "哔哩哔哩", "bilibili", "汽水音乐", "youtube", "快手", "微博",
+    )
+
     /**
-     * 按优先级选取首个非空候选标题并清洗；若全部为空或清洗后为空，返回 null。
+     * 按优先级选取首个非空且非泛称的候选标题并清洗（`og:title` → `h1` → `document.title` → 页面正文/描述兜底）；
+     * 若全部为空或清洗后为空，返回 null。
      */
     fun pickAndClean(
         ogTitle: String? = null,
         h1Title: String? = null,
         docTitle: String? = null,
+        descFallback: String? = null,
     ): String? {
-        val candidates = listOf(ogTitle, h1Title, docTitle)
+        val candidates = listOf(ogTitle, h1Title, docTitle, descFallback)
         for (raw in candidates) {
             val cleaned = clean(raw)
-            if (cleaned.isNotEmpty()) return cleaned
+            if (cleaned.isNotEmpty() && cleaned.lowercase(Locale.US) !in GENERIC_TITLES) {
+                return cleaned
+            }
         }
         return null
     }

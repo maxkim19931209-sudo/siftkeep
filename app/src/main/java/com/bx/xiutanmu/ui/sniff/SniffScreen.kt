@@ -90,11 +90,13 @@ fun SniffScreen(
 
     var bucket by rememberSaveable { mutableStateOf(SniffBucket.VIDEO) }
     var expandShortVideos by rememberSaveable { mutableStateOf(false) }
+    var expandEncryptedDups by rememberSaveable { mutableStateOf(false) }
     var variantTarget by remember { mutableStateOf<SniffedMedia?>(null) }
 
     LaunchedEffect(Unit) { controller.rescan(force = false) }
 
     val mainVideos = remember(items) { SniffBuckets.mainVideos(items) }
+    val encryptedDups = remember(items) { SniffBuckets.encryptedDuplicates(items) }
     val shortVideos = remember(items) { SniffBuckets.shortVideos(items) }
     val audios = remember(items) { SniffBuckets.audios(items) }
     val others = remember(items) { SniffBuckets.othersAndShort(items) }
@@ -193,7 +195,14 @@ fun SniffScreen(
                                     if (m.variants.size > 1) variantTarget = m else startDownload(m)
                                 },
                                 onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
-                                onOpenExternal = { ExternalShare.openLinkWith(context, m.url, m.mimeType) },
+                                onOpenExternal = {
+                                    ExternalShare.openLinkWith(
+                                        context,
+                                        m.url,
+                                        m.mimeType,
+                                        container.webHeaders.forUrl(m.url, m.pageUrl),
+                                    )
+                                },
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(m.url))
                                     context.toast("已复制链接")
@@ -216,7 +225,44 @@ fun SniffScreen(
                                             if (m.variants.size > 1) variantTarget = m else startDownload(m)
                                         },
                                         onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
-                                        onOpenExternal = { ExternalShare.openLinkWith(context, m.url, m.mimeType) },
+                                        onOpenExternal = {
+                                    ExternalShare.openLinkWith(
+                                        context,
+                                        m.url,
+                                        m.mimeType,
+                                        container.webHeaders.forUrl(m.url, m.pageUrl),
+                                    )
+                                },
+                                        onCopy = {
+                                            clipboard.setText(AnnotatedString(m.url))
+                                            context.toast("已复制链接")
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        if (encryptedDups.isNotEmpty()) {
+                            item(key = "enc_fold_header") {
+                                FoldBar(
+                                    label = "同源加密重复流 (${encryptedDups.size})",
+                                    expanded = expandEncryptedDups,
+                                    onToggle = { expandEncryptedDups = !expandEncryptedDups },
+                                )
+                            }
+                            if (expandEncryptedDups) {
+                                items(encryptedDups, key = { "enc_${it.url}" }) { m ->
+                                    SniffCard(
+                                        media = m,
+                                        onDownload = {},
+                                        onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
+                                        onOpenExternal = {
+                                            ExternalShare.openLinkWith(
+                                                context,
+                                                m.url,
+                                                m.mimeType,
+                                                container.webHeaders.forUrl(m.url, m.pageUrl),
+                                            )
+                                        },
                                         onCopy = {
                                             clipboard.setText(AnnotatedString(m.url))
                                             context.toast("已复制链接")
@@ -233,7 +279,14 @@ fun SniffScreen(
                                 media = m,
                                 onDownload = { startDownload(m) },
                                 onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
-                                onOpenExternal = { ExternalShare.openLinkWith(context, m.url, m.mimeType) },
+                                onOpenExternal = {
+                                    ExternalShare.openLinkWith(
+                                        context,
+                                        m.url,
+                                        m.mimeType,
+                                        container.webHeaders.forUrl(m.url, m.pageUrl),
+                                    )
+                                },
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(m.url))
                                     context.toast("已复制链接")
@@ -250,7 +303,14 @@ fun SniffScreen(
                                     if (m.variants.size > 1) variantTarget = m else startDownload(m)
                                 },
                                 onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
-                                onOpenExternal = { ExternalShare.openLinkWith(context, m.url, m.mimeType) },
+                                onOpenExternal = {
+                                    ExternalShare.openLinkWith(
+                                        context,
+                                        m.url,
+                                        m.mimeType,
+                                        container.webHeaders.forUrl(m.url, m.pageUrl),
+                                    )
+                                },
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(m.url))
                                     context.toast("已复制链接")
@@ -326,7 +386,11 @@ private fun SniffSegmentBar(
 
 /** `<60s` 短视频折叠栏（默认折叠不删） */
 @Composable
-private fun ShortVideoFoldBar(count: Int, expanded: Boolean, onToggle: () -> Unit) {
+private fun ShortVideoFoldBar(count: Int, expanded: Boolean, onToggle: () -> Unit) =
+    FoldBar("短于 60 秒的视频 ($count)", expanded, onToggle)
+
+@Composable
+private fun FoldBar(label: String, expanded: Boolean, onToggle: () -> Unit) {
     val p = Xiu.palette
     Row(
         Modifier
@@ -338,7 +402,7 @@ private fun ShortVideoFoldBar(count: Int, expanded: Boolean, onToggle: () -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "短于 60 秒的视频 ($count)",
+            label,
             color = p.inkSecondary,
             fontSize = 13.sp,
             modifier = Modifier.weight(1f),
@@ -381,10 +445,11 @@ private fun SniffCard(
     ).joinToString(" · ")
 
     val notice = when {
-        media.isEncrypted -> "检测到加密/DRM 流，不支持下载"
+        media.isEncrypted -> "含加密标记，不支持下载"
         media.isLive -> "直播流不支持离线合并，可复制或外部分享"
         media.isSegmentFallback -> "分片兜底条目：单个分片无法完整播放，建议播放完整视频后重新扫描"
         media.kind == MediaKind.STREAM && !media.isHls -> "流媒体清单：本版本不做分片合并，可分享到外部工具"
+        ExternalShare.requiresHeadersForPlayback(media.url, media.pageUrl) -> "此站需带请求头播放，建议下载后在「库」里打开"
         media.variants.size > 1 -> "包含 ${media.variants.size} 个清晰度，点击下载选择画质"
         else -> null
     }
@@ -405,14 +470,28 @@ private fun SniffCard(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    media.fileName,
-                    color = p.ink,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (media.isLive) {
+                        Text(
+                            "LIVE",
+                            color = p.onInk,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .background(p.ink, RoundedCornerShape(4.dp))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                    Text(
+                        media.fileName,
+                        color = p.ink,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(meta, color = p.inkSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

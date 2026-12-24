@@ -4,9 +4,12 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.webkit.CookieManager
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
+import java.util.Locale
 
 /**
  * 外部交互入口，分享语义拆分为两类：
@@ -27,13 +30,54 @@ object ExternalShare {
         start(context, Intent.createChooser(send, "分享链接到"))
     }
 
-    /** 用外部播放器/工具直接打开直链 */
-    fun openLinkWith(context: Context, url: String, mimeType: String?) {
+    /**
+     * 用外部播放器/工具直接打开直链，尽量透传 Referer / User-Agent / Cookie（适配 MX Player / mpv 等）。
+     */
+    fun openLinkWith(
+        context: Context,
+        url: String,
+        mimeType: String?,
+        headers: Map<String, String> = emptyMap(),
+    ) {
+        val merged = LinkedHashMap<String, String>(headers)
+        if ("Cookie" !in merged) {
+            runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { merged["Cookie"] = it }
+        }
         val view = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(Uri.parse(url), mimeType ?: "video/*")
+            if (merged.isNotEmpty()) {
+                // MX Player / mpv 通用格式：String[] 交替键值
+                val flat = ArrayList<String>(merged.size * 2)
+                val bundle = Bundle()
+                merged.forEach { (k, v) ->
+                    flat.add(k)
+                    flat.add(v)
+                    bundle.putString(k, v)
+                }
+                putExtra("headers", flat.toTypedArray())
+                putExtra("android.media.intent.extra.HTTP_HEADERS", bundle)
+            }
         }
         start(context, Intent.createChooser(view, "用外部应用打开"))
     }
+
+    /** 是否属于通常必须携带 Referer/UA 才能播放的站点（用于卡片明确提示） */
+    fun requiresHeadersForPlayback(url: String, pageUrl: String? = null): Boolean {
+        val u = url.lowercase(Locale.US)
+        val p = pageUrl?.lowercase(Locale.US).orEmpty()
+        return HEADER_REQUIRED_HOSTS.any { u.contains(it) || p.contains(it) }
+    }
+
+    private val HEADER_REQUIRED_HOSTS = listOf(
+        "douyin.com",
+        "iesdouyin.com",
+        "douyinvod.com",
+        "snssdk.com",
+        "bilivideo.com",
+        "hdslb.com",
+    )
 
     /** 分享已保存的真实文件 */
     fun shareFile(context: Context, fileUri: Uri, mimeType: String): Boolean {

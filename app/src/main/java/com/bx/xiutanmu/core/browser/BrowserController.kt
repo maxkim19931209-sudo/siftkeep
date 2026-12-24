@@ -169,6 +169,7 @@ class BrowserController(
                     ogTitle = obj.optString("og").takeIf { it.isNotBlank() },
                     h1Title = obj.optString("h1").takeIf { it.isNotBlank() },
                     docTitle = obj.optString("doc").takeIf { it.isNotBlank() },
+                    descFallback = obj.optString("desc").takeIf { it.isNotBlank() },
                 )
                 val arr = obj.optJSONArray("urls") ?: JSONArray()
                 if (arr.length() > 0) {
@@ -221,10 +222,11 @@ class BrowserController(
     private inner class Client : WebViewClient() {
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
             val url = request.url
-            if (!request.isForMainFrame && adBlocker.shouldBlock(url.host, currentPageHost)) {
+            val urlStr = url.toString()
+            if (!request.isForMainFrame && adBlocker.shouldBlock(url.host, currentPageHost, urlStr)) {
                 return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
             }
-            sniffer.onRequest(url.toString(), currentPageUrl)
+            sniffer.onRequest(urlStr, currentPageUrl)
             return null
         }
 
@@ -316,17 +318,28 @@ class BrowserController(
         private const val MIN_SCAN_INTERVAL_MS = 1_500L
         private const val DELAYED_SCAN_MS = 3_000L
 
-        /** 只读扫描 video/audio/source 元素及页面候选标题（og:title → h1 → document.title） */
+        /**
+         * 只读扫描：
+         * 1. video/audio/source 元素；
+         * 2. 页面源码/初始化 HTML 中轻量正则提取 .m3u8 / .mp4 直链（上限 20 条，减少干等贴片广告）；
+         * 3. 候选标题（og:title → h1 → document.title → 抖音/页面正文描述兜底）。
+         */
         private const val SCAN_JS = """
             (function(){try{
             var o=[];document.querySelectorAll('video,audio,source').forEach(function(e){
             var s=e.currentSrc||e.src;if(s&&s.indexOf('blob:')!==0&&o.indexOf(s)<0)o.push(s);});
+            var html=(document.documentElement&&document.documentElement.innerHTML)||'';
+            var rx=/https?:\\?\/\\?\/[^"'\s<>\\]+\.(?:m3u8|mp4)(?:\?[^"'\s<>\\]*)?/gi;
+            var m2;while(o.length<20&&(m2=rx.exec(html))!==null){
+            var u=m2[0].replace(/\\\//g,'/');if(o.indexOf(u)<0)o.push(u);}
             var m=document.querySelector('meta[property="og:title"],meta[name="og:title"]');
             var og=m&&m.content?m.content:'';
             var h=document.querySelector('h1');
             var h1=h&&h.innerText?h.innerText.trim():'';
             var doc=document.title||'';
-            return JSON.stringify({urls:o,og:og,h1:h1,doc:doc});
+            var dEl=document.querySelector('[data-e2e="video-desc"],[class*="desc"],[class*="caption"],meta[name="description"]');
+            var desc=dEl?(dEl.content||dEl.innerText||'').trim():'';
+            return JSON.stringify({urls:o,og:og,h1:h1,doc:doc,desc:desc});
             }catch(e){return '{"urls":[]}';}})();
         """
     }

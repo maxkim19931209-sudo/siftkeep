@@ -99,9 +99,13 @@ object M3u8Parser {
         var initSegmentUrl: String? = null
         var hasEndList = false
         var playlistType: String? = null
+        var mediaSequence = 0L
 
         for (line in lines) {
             when {
+                line.startsWith("#EXT-X-MEDIA-SEQUENCE:") -> {
+                    mediaSequence = line.substringAfter(':').trim().toLongOrNull() ?: 0L
+                }
                 line.startsWith("#EXT-X-KEY:") -> {
                     val method = parseAttributes(line.substringAfter(':'))["METHOD"]?.uppercase(Locale.US)
                     if (!method.isNullOrEmpty() && method != "NONE") {
@@ -133,7 +137,8 @@ object M3u8Parser {
         }
 
         val totalDuration = segments.sumOf { it.durationSeconds }
-        val isLive = !hasEndList && playlistType != "VOD" && segments.isNotEmpty()
+        // 按 EXT-X-ENDLIST 缺失 + 滑窗特征（MEDIA-SEQUENCE > 0 或非 VOD）判定 LIVE
+        val isLive = !hasEndList && (mediaSequence > 0L || playlistType != "VOD") && segments.isNotEmpty()
         return M3u8Manifest.Media(
             segments = segments,
             durationSeconds = totalDuration,

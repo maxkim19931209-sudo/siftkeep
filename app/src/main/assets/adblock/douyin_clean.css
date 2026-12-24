@@ -1,0 +1,18 @@
+/*
+ * 嗅探目 抖音（douyin.com / iesdouyin.com）纯净去边框模式（纯声明式 CSS）
+ * 隐藏顶栏「打开看看」、底部「打开抖音看精彩视频」红按钮、右侧头像/赞评/「打开App」悬浮栏与文案遮罩。
+ * 可在盾牌弹窗随时关闭并刷新恢复。
+ */
+header[class*="header"], [class*="top-bar"], [class*="topBar"], [class*="open-btn"],
+[class*="open-app"], [class*="openApp"], [class*="call-app"], [class*="callApp"],
+[class*="download-btn"], [class*="downloadBtn"], [class*="bottom-btn"], [class*="bottomBtn"],
+[class*="guide-btn"], [class*="guideBtn"], [class*="red-btn"], [class*="launch-btn"],
+[class*="right-bar"], [class*="rightBar"], [class*="side-bar"], [class*="sideBar"],
+[class*="interaction"], [class*="action-bar"], [class*="actionBar"], [class*="digg"],
+[class*="avatar-wrap"], [class*="author-avatar"], [class*="video-info-wrap"],
+[class*="desc-mask"], [class*="video-mask"], [class*="bottom-mask"], [class*="gradient-mask"],
+[data-e2e="video-player-digg"], [data-e2e="video-player-comment"], [data-e2e="video-player-share"],
+[data-e2e="feed-active-video"] [class*="xgplayer-ads"] {
+    display: none !important;
+    pointer-events: none !important;
+}

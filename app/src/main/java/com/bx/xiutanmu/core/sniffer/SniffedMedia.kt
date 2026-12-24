@@ -82,9 +82,34 @@ object SniffBuckets {
         else -> SniffBucket.VIDEO
     }
 
-    /** 常规视频列表（不含 <60s 短视频） */
-    fun mainVideos(items: List<SniffedMedia>): List<SniffedMedia> =
-        items.filter { bucketOf(it) == SniffBucket.VIDEO }
+    /**
+     * 常规视频列表（不含 <60s 短视频）：
+     * 同页同根域同时长若同时检出明文流与加密流，明文可下载流置顶、加密重复项折叠置底（由 [encryptedDuplicates] 返回）。
+     */
+    fun mainVideos(items: List<SniffedMedia>): List<SniffedMedia> {
+        val all = items.filter { bucketOf(it) == SniffBucket.VIDEO }
+        val dupEncrypted = encryptedDuplicateUrls(all)
+        return all.filterNot { it.url in dupEncrypted }
+            .sortedByDescending { it.canDownload }
+    }
+
+    /** 与同域名同时长明文流重复的加密流（折叠置底） */
+    fun encryptedDuplicates(items: List<SniffedMedia>): List<SniffedMedia> {
+        val all = items.filter { bucketOf(it) == SniffBucket.VIDEO }
+        val dupUrls = encryptedDuplicateUrls(all)
+        return all.filter { it.url in dupUrls }
+    }
+
+    private fun encryptedDuplicateUrls(videos: List<SniffedMedia>): Set<String> {
+        val clearStreams = videos.filter { !it.isEncrypted && it.canDownload && it.durationSeconds != null }
+        if (clearStreams.isEmpty()) return emptySet()
+        return videos.filter { enc ->
+            enc.isEncrypted && enc.durationSeconds != null && clearStreams.any { clear ->
+                MediaSniffer.rootDomainOf(enc.url) == MediaSniffer.rootDomainOf(clear.url) &&
+                    kotlin.math.abs((enc.durationSeconds) - (clear.durationSeconds ?: 0.0)) <= 2.0
+            }
+        }.map { it.url }.toHashSet()
+    }
 
     /** `<60s` 短视频列表（默认折叠不删） */
     fun shortVideos(items: List<SniffedMedia>): List<SniffedMedia> =
@@ -94,9 +119,14 @@ object SniffBuckets {
     fun audios(items: List<SniffedMedia>): List<SniffedMedia> =
         items.filter { bucketOf(it) == SniffBucket.AUDIO }
 
-    /** 其他/短片段列表：短视频在前，其他文件居中，分片兜底置底 */
-    fun othersAndShort(items: List<SniffedMedia>): List<SniffedMedia> =
-        items.filter { bucketOf(it) == SniffBucket.OTHER_OR_SHORT }
+    /**
+     * 其他/短片段列表：短视频在前，其他文件居中，分片兜底置底；
+     * 若当前页已检出某根域的 `.m3u8`，自动去噪折叠同源 `*.m4s` / `*.ts` 实时分片。
+     */
+    fun othersAndShort(items: List<SniffedMedia>): List<SniffedMedia> {
+        val m3u8Roots = items.filter { it.isHls }.mapNotNull { MediaSniffer.rootDomainOf(it.url) }.toHashSet()
+        return items.filter { bucketOf(it) == SniffBucket.OTHER_OR_SHORT }
+            .filterNot { it.isSegmentFallback && m3u8Roots.isNotEmpty() && MediaSniffer.rootDomainOf(it.url) in m3u8Roots }
             .sortedBy {
                 when {
                     it.isShortVideo -> 0
@@ -104,6 +134,7 @@ object SniffBuckets {
                     else -> 2
                 }
             }
+    }
 }
 
 /** 文件名工具 */

@@ -1,14 +1,21 @@
 package com.bx.xiutanmu.core.ai
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.os.StatFs
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
 import androidx.core.os.LocaleListCompat
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.BuildConfig
 import com.bx.xiutanmu.core.browser.BrowserController
+import com.bx.xiutanmu.core.diagnostics.DiagnosticsLog
 import com.bx.xiutanmu.core.download.DownloadRequest
 import com.bx.xiutanmu.core.download.DownloadStatus
+import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
 import com.bx.xiutanmu.core.settings.SearchEngine
@@ -100,6 +107,9 @@ class SiftkeepToolExecutor(
                 domain = args.optString("domain").trim(),
             )
             "get_diagnostics" -> getDiagnostics()
+            "run_self_check" -> runSelfCheck()
+            "get_recent_errors" -> getRecentErrors(args.optInt("limit", 20).coerceIn(1, 50))
+            "inspect_current_page" -> inspectCurrentPage()
             else -> JSONObject().put("ok", false).put("error", "不支持的工具：$name").toString()
         }
     }
@@ -566,6 +576,143 @@ class SiftkeepToolExecutor(
         )
     }
 
+    /** 只读自我体检：引擎状态、规则数、存储余量与 SAF 可写性、库异常条目统计、权限状态（严禁含私密路径/凭证） */
+    private suspend fun runSelfCheck(): String = withContext(Dispatchers.IO) {
+        val nativeDir = context.applicationInfo.nativeLibraryDir
+        val hasYtDlpNative = BuildConfig.IS_FULL && runCatching {
+            java.io.File(nativeDir).list()?.any { it.contains("python", true) } == true
+        }.getOrDefault(false)
+        val hasFfmpegNative = BuildConfig.IS_FULL && runCatching {
+            java.io.File(nativeDir).list()?.any { it.contains("ffmpeg", true) } == true
+        }.getOrDefault(false)
+
+        val freeMb = runCatching {
+            val st = StatFs(context.filesDir.path)
+            st.availableBytes / (1024L * 1024L)
+        }.getOrDefault(-1L)
+
+        val customTreeStr = container.settings.customStorageTreeUri.first()
+        val safConfigured = customTreeStr.isNotBlank()
+        val safWritable = if (!safConfigured) {
+            true
+        } else {
+            runCatching {
+                val u = Uri.parse(customTreeStr)
+                context.contentResolver.persistedUriPermissions.any { it.uri == u && it.isWritePermission }
+            }.getOrDefault(false)
+        }
+
+        val allRecords = container.downloads.records.first()
+        val done = allRecords.filter { it.status == DownloadStatus.DONE }
+        val thumbDir = java.io.File(context.cacheDir, "thumbs_v2")
+        var missingCover = 0
+        var unknownDuration = 0
+        var brokenIndex = 0
+        done.forEach { rec ->
+            if (rec.durationMs <= 0L) unknownDuration++
+            if (!java.io.File(thumbDir, "${rec.id}.jpg").exists()) missingCover++
+            val u = rec.contentUri
+            if (u.isNullOrBlank() || !ExternalShare.fileExists(context, Uri.parse(u))) brokenIndex++
+        }
+
+        val micGranted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val notifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+
+        JSONObject()
+            .put("ok", true)
+            .put("app_version", formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL))
+            .put("is_full_edition", BuildConfig.IS_FULL)
+            .put("ytdlp_native_present", hasYtDlpNative)
+            .put("ffmpeg_native_present", hasFfmpegNative)
+            .put("builtin_rules_count", container.adBlocker.ruleCount.value)
+            .put("custom_allow_count", container.adBlocker.allowedHosts.value.size)
+            .put("custom_block_count", container.adBlocker.userBlockHosts.value.size)
+            .put("free_storage_mb", freeMb)
+            .put("saf_custom_dir_configured", safConfigured)
+            .put("saf_custom_dir_writable", safWritable)
+            .put("library_total", done.size)
+            .put("library_missing_cover", missingCover)
+            .put("library_unknown_duration", unknownDuration)
+            .put("library_broken_index", brokenIndex)
+            .put("permission_record_audio", micGranted)
+            .put("permission_notifications", notifGranted)
+            .toString()
+    }
+
+    /** 只读最近 N 条脱敏运行错误（解析异常、下载失败、WebView HTTP/SSL 错误、嗅探超时） */
+    private suspend fun getRecentErrors(limit: Int): String = withContext(Dispatchers.IO) {
+        val items = JSONArray()
+        DiagnosticsLog.snapshot().takeLast(limit).forEach { entry ->
+            items.put(
+                JSONObject()
+                    .put("source", entry.source)
+                    .put("host", entry.host)
+                    .put("http_code", entry.httpStatus ?: JSONObject.NULL)
+                    .put("reason", entry.httpStatus?.let { "HTTP $it" } ?: "web_error"),
+            )
+        }
+        val failedDownloads = container.downloads.records.first()
+            .filter { it.status == DownloadStatus.FAILED }
+            .take(limit)
+        failedDownloads.forEach { d ->
+            val host = runCatching { URI(d.url).host.orEmpty() }.getOrDefault("")
+            val safeErr = (d.error ?: "download_failed")
+                .replace(Regex("/storage/emulated/\\d+/[^\\s]+"), "<local_path>")
+                .take(120)
+            items.put(
+                JSONObject()
+                    .put("source", "download")
+                    .put("host", host)
+                    .put("reason", safeErr),
+            )
+        }
+        JSONObject()
+            .put("ok", true)
+            .put("count", items.length())
+            .put("errors", items)
+            .toString()
+    }
+
+    /** 只读检测当前浏览器页面状态（UA、移动版跳转、可见视频链接数、blob 流数、疑似下载提示条/遮罩数） */
+    private suspend fun inspectCurrentPage(): String {
+        val st = controller.state.value
+        val url = st.url
+        if (!st.active || url.isBlank()) {
+            return JSONObject().put("ok", true).put("active", false).put("note", "当前未打开网页").toString()
+        }
+        val isMobileList = url.contains("m.bilibili.com/space/", true) ||
+            url.contains("iesdouyin.com/share/", true) ||
+            url.contains("m.douyin.com/", true)
+        val domJson = withContext(Dispatchers.Main) {
+            withTimeoutOrNull(2_000L) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    controller.webView.evaluateJavascript(INSPECT_PAGE_JS) { raw ->
+                        if (cont.isActive) cont.resume(raw)
+                    }
+                }
+            }
+        }
+        val parsedDom = runCatching {
+            if (domJson.isNullOrBlank() || domJson == "null") null
+            else JSONObject(JSONObject("{\"v\":$domJson}").getString("v"))
+        }.getOrNull()
+
+        return JSONObject()
+            .put("ok", true)
+            .put("active", true)
+            .put("url", sanitizeUrlForAi(url))
+            .put("ua_mode", if (controller.isDesktopUaActive()) "desktop" else "mobile")
+            .put("redirected_to_mobile_list", isMobileList)
+            .put("visible_video_links", parsedDom?.optInt("videoLinks", 0) ?: 0)
+            .put("blob_stream_count", parsedDom?.optInt("blobStreams", 0) ?: 0)
+            .put("suspected_app_banners", parsedDom?.optInt("appBanners", 0) ?: 0)
+            .toString()
+    }
+
     companion object {
         /** 规范化版本号，避免 `0.6.2-full-full` 重复拼接后缀 */
         fun formatAppVersion(versionName: String, isFull: Boolean): String {
@@ -772,7 +919,56 @@ class SiftkeepToolExecutor(
                 ),
             )
             put(toolDef("get_diagnostics", "获取脱敏应用与页面诊断信息", JSONObject(), emptyList()))
+            put(
+                toolDef(
+                    "run_self_check",
+                    "只读自我体检：检查 yt-dlp/ffmpeg 状态、广告规则数、存储余量与 SAF 目录可写性、库异常条目统计与当前权限状态",
+                    JSONObject(),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "get_recent_errors",
+                    "获取最近 N 条脱敏运行错误（解析异常、下载失败、WebView 错误、嗅探超时）",
+                    JSONObject().put("limit", prop("integer", "返回条数上限，默认 20")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "inspect_current_page",
+                    "检测当前浏览器页面：UA 模式、是否跳转移动版列表页、可见视频链接数、blob 流计数、疑似弹窗或下载提示条数",
+                    JSONObject(),
+                    emptyList(),
+                ),
+            )
         }
+
+        private const val INSPECT_PAGE_JS = """
+            (function(){try{
+              var vLinks=0;
+              document.querySelectorAll('a[href]').forEach(function(a){
+                var h=a.href||'';
+                if(/(\/video\/|\/note\/|\/BV|watch\?v=)/i.test(h)) vLinks++;
+              });
+              var blobs=0;
+              document.querySelectorAll('video,audio,source').forEach(function(m){
+                var s=m.currentSrc||m.src||'';
+                if(s.indexOf('blob:')===0) blobs++;
+              });
+              var banners=0;
+              document.querySelectorAll('div,section,aside,a,button').forEach(function(el){
+                var st=window.getComputedStyle(el);
+                if(st.display==='none'||st.visibility==='hidden') return;
+                if(st.position==='fixed'||st.position==='sticky'){
+                  var t=(el.innerText||'').trim();
+                  if(t.length>0&&t.length<40&&/(打开App|打开看看|下载App|Open in App|打开抖音|下载客户端)/i.test(t)) banners++;
+                }
+              });
+              return JSON.stringify({videoLinks:vLinks,blobStreams:blobs,appBanners:banners});
+            }catch(e){return '{}';}})();
+        """
 
         private fun prop(type: String, desc: String): JSONObject =
             JSONObject().put("type", type).put("description", desc)

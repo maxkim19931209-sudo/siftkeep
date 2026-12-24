@@ -580,6 +580,13 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
             if (isEn) "$matched matched" else "命中 $matched 条"
         }
         "get_diagnostics" -> if (failed) (if (isEn) "failed" else "诊断失败") else (if (isEn) "ready" else "已获取诊断")
+        "run_self_check" -> if (failed) (if (isEn) "check failed" else "体检失败") else (if (isEn) "check complete" else "体检完成")
+        "get_recent_errors" -> {
+            if (failed) return if (isEn) "query failed" else "读取失败"
+            val n = obj!!.optInt("count", 0)
+            if (isEn) "$n recent errors" else "近期 $n 条错误"
+        }
+        "inspect_current_page" -> if (failed) (if (isEn) "inspect failed" else "检测失败") else (if (isEn) "page inspected" else "已检测页面")
         "extract_page_links" -> {
             if (failed) return if (isEn) "extract failed" else "提取失败"
             val count = obj!!.optInt("count", 0)

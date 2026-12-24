@@ -76,7 +76,8 @@ class AiAssistantClient(
                     "2) Search & Download: call open_url (e.g. https://search.bilibili.com/all?keyword=...) -> extract_page_links -> download_url on the Nth real video URL. " +
                     "3) Library & Playback: use search_library (report `matched`, never confuse with `total_items_in_library`), update_library_meta, play_library_item / play_queue, control_playback, set_sleep_timer. " +
                     "4) Subtitles: call parse_url to read public subtitles and summarize in 3 bullets + timestamped chapters. " +
-                    "5) Broken links: if parse_url fails and a title is known, search Bilibili/YouTube via open_url + extract_page_links to suggest 1-3 public alternatives (never DRM/VIP)."
+                    "5) Broken links: if parse_url fails and a title is known, search Bilibili/YouTube via open_url + extract_page_links to suggest 1-3 public alternatives (never DRM/VIP). " +
+                    "6) Self-Check: when asked to test/audit/check issues, call get_diagnostics -> run_self_check -> get_recent_errors (and inspect_current_page if active), then output a sanitized developer issue list grouped by P0/P1/P2."
             } else {
                 "你是 Siftkeep 的语音/文字软件管家。请自主串联提供的本地工具完成指令，并用简洁简体中文与短列表简短汇报结果。" +
                     "严禁输出 Markdown 表格（|---|---|）。" +
@@ -85,7 +86,8 @@ class AiAssistantClient(
                     "2) 搜索并下载：收到「去某站搜 XX 下载第 N 个」时，依次调用 open_url（如 https://search.bilibili.com/all?keyword=关键词）→ extract_page_links → download_url；" +
                     "3) 库整理与连播：调用 search_library（务必用 matched 汇报命中数，绝不与 total_items_in_library 混淆）、update_library_meta（仅改索引不动原文件）、play_library_item / play_queue、control_playback、set_sleep_timer；" +
                     "4) 字幕摘要：调用 parse_url 读取公开字幕并输出 3 行核心摘要 + 带时间戳章节；" +
-                    "5) 失效链接找替代源：若 parse_url 失败且已知标题，自动用 open_url + extract_page_links 在 B 站/YouTube 搜同名公开视频，列出 1–3 个候选供用户确认（严禁碰 DRM/VIP）。"
+                    "5) 失效链接找替代源：若 parse_url 失败且已知标题，自动用 open_url + extract_page_links 在 B 站/YouTube 搜同名公开视频，列出 1–3 个候选供用户确认（严禁碰 DRM/VIP）；" +
+                    "6) 自我体检：收到「帮我测试 / 体检 / 还有哪些要修的」时，依次调用 get_diagnostics → run_self_check → get_recent_errors（若当前打开了网页可顺带 inspect_current_page），最后按 P0 / P1 / P2 优先级输出一段可直接复制给开发者的脱敏问题清单。"
             }
             val messages = JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", sysPrompt))

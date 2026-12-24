@@ -29,4 +29,4 @@
 
 ## 内置数据声明
 
-- `app/src/main/assets/adblock/domains.txt`：由本项目自行整理的公开广告与行为追踪域名基础快照，未复制第三方规则列表。若未来引入任何第三方规则清单，必须在此处补充其出处与许可证说明。
+- `app/src/main/assets/adblock/domains.txt`：内置 15,000 条离线广告/追踪域名快照，基于公开标准源 **AdGuard DNS Filter**（https://github.com/AdguardTeam/AdGuardSDNSFilter）精简编译并自动剔除主流视频站媒体 CDN。

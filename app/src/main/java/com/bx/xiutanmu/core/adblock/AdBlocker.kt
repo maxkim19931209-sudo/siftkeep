@@ -336,11 +336,37 @@ class AdBlocker(
         parsed
     }
 
+    /** 在线检查并更新标准纯声明式规则（仅用户主动点击时触发，失败自动回退旧快照） */
+    suspend fun checkAndUpdateOnlineRules(http: okhttp3.OkHttpClient): Result<Pair<Int, Long>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val req = okhttp3.Request.Builder().url(ONLINE_RULE_SOURCE_URL).get().build()
+            val raw = http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                resp.body?.string().orEmpty()
+            }
+            val parsed = CustomRuleImporter.parse(raw)
+            // 剔除所有同站系媒体 CDN，防止误杀视频流与封面
+            val safeDomains = parsed.domains.filterNot { d ->
+                TRUSTED_MEDIA_CDNS.any { d == it || d.endsWith(".$it") }
+            }
+            if (safeDomains.size < 100) error("规则源返回条数异常，已保留现有快照")
+            val file = onlineRulesFile()
+            file.parentFile?.mkdirs()
+            file.writeText(safeDomains.take(25_000).joinToString("\n"))
+            val ts = System.currentTimeMillis()
+            reloadCombinedRules()
+            _ruleCount.value to ts
+        }
+    }
+
     private fun reloadCombinedRules() {
+        val onlineText = runCatching { onlineRulesFile().takeIf { it.exists() }?.readText() }.getOrNull().orEmpty()
         val customText = runCatching { customRulesFile().takeIf { it.exists() }?.readText() }.getOrNull().orEmpty()
         val parsed = if (customText.isNotBlank()) CustomRuleImporter.parse(customText) else null
         customCss = parsed?.toCosmeticCss().orEmpty()
+        val onlineLines = if (onlineText.isNotBlank()) onlineText.lineSequence() else emptySequence()
         val allLines = builtinLines.asSequence() +
+            onlineLines +
             userBlockHostsCache.asSequence() +
             (parsed?.domains?.asSequence() ?: emptySequence())
         val loaded = DomainSuffixMatcher.fromLines(allLines)
@@ -349,6 +375,7 @@ class AdBlocker(
     }
 
     private fun customRulesFile(): File = File(context.filesDir, "adblock/custom_rules.txt")
+    private fun onlineRulesFile(): File = File(context.filesDir, "adblock/online_rules.txt")
 
     companion object {
         const val ASSET_PATH = "adblock/domains.txt"
@@ -361,14 +388,15 @@ class AdBlocker(
         private val KEY_DOUYIN_CLEAN = booleanPreferencesKey("douyin_clean")
         private val KEY_ALLOWED_HOSTS = stringSetPreferencesKey("allowed_hosts")
         private val KEY_USER_BLOCK_HOSTS = stringSetPreferencesKey("user_block_hosts")
+        private const val ONLINE_RULE_SOURCE_URL = "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"
         private val STRICT_BLOCK_EXTS = setOf("js", "mjs", "png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico")
         private val TRUSTED_MEDIA_CDNS = setOf(
-            "douyinpic.com", "douyinvod.com", "byteimg.com", "bytedance.com",
-            "pstatp.com", "zjcdn.com", "bytegoofy.com", "hdslb.com", "bilivideo.com",
+            "douyinpic.com", "douyinvod.com", "douyincdn.com", "byteimg.com", "bytedance.com",
+            "pstatp.com", "zjcdn.com", "bytegoofy.com", "amemv.com", "hdslb.com", "bilivideo.com",
             "xhscdn.com", "ytimg.com", "googlevideo.com", "ggpht.com",
         )
         private val SITE_FAMILIES = listOf(
-            setOf("douyin.com", "iesdouyin.com", "douyinpic.com", "douyinvod.com", "byteimg.com", "bytedance.com", "pstatp.com", "zjcdn.com", "bytegoofy.com", "snssdk.com"),
+            setOf("douyin.com", "iesdouyin.com", "douyinpic.com", "douyinvod.com", "douyincdn.com", "byteimg.com", "bytedance.com", "pstatp.com", "zjcdn.com", "bytegoofy.com", "snssdk.com", "amemv.com"),
             setOf("bilibili.com", "hdslb.com", "bilivideo.com", "biliapi.net", "b23.tv"),
             setOf("xiaohongshu.com", "xhscdn.com"),
             setOf("youtube.com", "ytimg.com", "googlevideo.com", "ggpht.com"),
@@ -384,7 +412,8 @@ class AdBlocker(
         fun isDouyinHost(host: String?): Boolean {
             val h = normalizeHost(host) ?: return false
             return h == "douyin.com" || h.endsWith(".douyin.com") ||
-                h == "iesdouyin.com" || h.endsWith(".iesdouyin.com")
+                h == "iesdouyin.com" || h.endsWith(".iesdouyin.com") ||
+                h == "amemv.com" || h.endsWith(".amemv.com")
         }
 
         fun normalizeHost(host: String?): String? {

@@ -354,8 +354,18 @@ fun MineScreen(
                             }
                         }
                         if (BuildConfig.ALLOW_RULE_UPDATE) {
-                            PillButton("检查规则更新（可选）") {
-                                context.toast("当前内置规则已是最新离线快照（更新源需 SHA-256 + 签名校验）")
+                            var updatingRules by remember { mutableStateOf(false) }
+                            PillButton(if (updatingRules) "更新中…" else "检查规则更新（可选）", enabled = !updatingRules) {
+                                updatingRules = true
+                                container.appScope.launch {
+                                    val res = container.adBlocker.checkAndUpdateOnlineRules(container.http)
+                                    updatingRules = false
+                                    val msg = res.fold(
+                                        { (count, _) -> "规则已更新，当前生效 $count 条" },
+                                        { "更新失败（已保留现有快照）：${it.message}" },
+                                    )
+                                    context.toastOnMain(msg)
+                                }
                             }
                         }
                     }

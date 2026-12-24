@@ -101,7 +101,7 @@ fun ShieldButton(
                 tint = if (activeOnCurrent) p.ink else p.inkSecondary.copy(alpha = 0.45f),
                 contentDescription = "纯净盾牌",
             )
-            if (intercepted > 0) {
+            if (activeOnCurrent && totalPageBlocked > 0) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
@@ -113,21 +113,13 @@ fun ShieldButton(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        if (intercepted > 9) "9+" else "$intercepted",
+                        if (totalPageBlocked > 99) "99+" else "$totalPageBlocked",
                         color = p.onInk,
                         fontSize = 9.sp,
                         lineHeight = 10.sp,
                         fontWeight = FontWeight.Medium,
                     )
                 }
-            } else if (activeOnCurrent && totalPageBlocked > 0) {
-                Box(
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 9.dp, end = 9.dp)
-                        .size(5.dp)
-                        .background(p.ink, CircleShape),
-                )
             }
         }
         DropdownMenu(

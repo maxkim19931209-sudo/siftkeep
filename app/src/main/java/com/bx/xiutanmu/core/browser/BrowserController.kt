@@ -604,25 +604,25 @@ class BrowserController(
         }
 
         /**
-         * 抖音（iesdouyin / douyin / m.douyin）节流 MutationObserver 运行时兜底：
+         * 抖音（iesdouyin / douyin / m.douyin / webcast.amemv.com / live.douyin.com）节流 MutationObserver：
          * 仅针对 fixed/sticky 浮层且文本/aria-label 命中唤端关键词的条幅与红胶囊做隐藏，
-         * 严格跳过含 <video>、轮播图、xgplayer、作者栏与点赞评论区的容器。
+         * 严格跳过含 <video>、轮播图、xgplayer、直播评论区与作者栏的容器。
          */
         private const val DOUYIN_OBSERVER_JS = """
             (function(){try{
             if(window.__xiuDyObs)return;window.__xiuDyObs=1;
-            var kw=/打开抖音|打开看看|去App查看|立即打开|下载抖音/i;
+            var kw=/打开抖音|打开APP|打开看看|去App查看|立即打开|下载抖音|下载直播伴侣|体验高清直播/i;
             var timer=null;
             function sweep(){
               var nodes=document.querySelectorAll('div,a,button,section,header,footer');
               for(var i=0;i<nodes.length;i++){
                 var el=nodes[i];
                 if(!el||el.dataset.xiuHid)continue;
-                if(el.querySelector('video,.xgplayer,[class*="swiper"],[class*="carousel"]'))continue;
+                if(el.querySelector('video,.xgplayer,[class*="swiper"],[class*="carousel"],[class*="comment"]'))continue;
                 var st=window.getComputedStyle(el);
                 if(st.position!=='fixed'&&st.position!=='sticky')continue;
                 var txt=((el.innerText||'')+' '+(el.getAttribute('aria-label')||'')).trim();
-                if(txt.length>0&&txt.length<=40&&kw.test(txt)){
+                if(txt.length>0&&txt.length<=44&&kw.test(txt)&&txt.indexOf('评论')<0){
                   el.style.setProperty('display','none','important');
                   el.dataset.xiuHid='1';
                 }

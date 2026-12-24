@@ -42,9 +42,21 @@ object TitleCleaner {
         "小红书", "哔哩哔哩", "bilibili", "汽水音乐", "youtube", "快手", "微博",
     )
 
+    /** 风控/过渡页标题黑名单：命中时跳过该候选，回退正文描述或时间戳 */
+    private val BLOCKED_TITLE_KEYWORDS = listOf(
+        "验证码中间页", "安全验证", "请稍候", "跳转中", "访问验证",
+        "人机验证", "验证中", "正在跳转", "加载中", "captcha", "verify",
+    )
+
+    fun isBlockedTitle(title: String): Boolean {
+        val lower = title.trim().lowercase(Locale.US)
+        if (lower.isEmpty() || lower in GENERIC_TITLES) return true
+        return BLOCKED_TITLE_KEYWORDS.any { lower.contains(it) }
+    }
+
     /**
-     * 按优先级选取首个非空且非泛称的候选标题并清洗（`og:title` → `h1` → `document.title` → 页面正文/描述兜底）；
-     * 若全部为空或清洗后为空，返回 null。
+     * 按优先级选取首个非空且非风控/泛称的候选标题并清洗（`og:title` → `h1` → `document.title` → 页面正文/描述兜底）；
+     * 若全部为空或命中黑名单，返回 null（由调用方回退原文件名/时间戳）。
      */
     fun pickAndClean(
         ogTitle: String? = null,
@@ -55,7 +67,7 @@ object TitleCleaner {
         val candidates = listOf(ogTitle, h1Title, docTitle, descFallback)
         for (raw in candidates) {
             val cleaned = clean(raw)
-            if (cleaned.isNotEmpty() && cleaned.lowercase(Locale.US) !in GENERIC_TITLES) {
+            if (cleaned.isNotEmpty() && !isBlockedTitle(cleaned)) {
                 return cleaned
             }
         }

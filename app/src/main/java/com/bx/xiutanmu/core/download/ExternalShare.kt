@@ -74,6 +74,8 @@ object ExternalShare {
         "douyin.com",
         "iesdouyin.com",
         "douyinvod.com",
+        "douyincdn.com",
+        "amemv.com",
         "snssdk.com",
         "bilivideo.com",
         "hdslb.com",

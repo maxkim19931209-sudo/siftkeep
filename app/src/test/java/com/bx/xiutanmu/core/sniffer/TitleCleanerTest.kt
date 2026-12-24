@@ -96,4 +96,18 @@ class TitleCleanerTest {
         assertEquals(1, merged.size)
         assertEquals(b.url, merged.first().url)
     }
+
+    @Test
+    fun `标题黑名单过滤验证码中间页与过渡页标题，回退正文描述`() {
+        assertEquals(
+            "山间晨雾延时摄影",
+            TitleCleaner.pickAndClean(
+                ogTitle = "验证码中间页",
+                h1Title = "安全验证",
+                docTitle = "请稍候",
+                descFallback = "山间晨雾延时摄影 - 抖音",
+            ),
+        )
+        assertNull(TitleCleaner.pickAndClean("验证码中间页", "跳转中", "抖音", ""))
+    }
 }

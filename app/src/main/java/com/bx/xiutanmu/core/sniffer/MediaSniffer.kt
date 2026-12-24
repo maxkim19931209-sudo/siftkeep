@@ -162,7 +162,12 @@ class MediaSniffer(
     ) {
         val key = url.substringBefore('#')
         if (!seen.add(key)) return
-        val displayName = if (!isSegmentFallback && kind != MediaKind.IMAGE) {
+        val looksLive = isLiveStreamUrl(key)
+        val rawName = if (looksLive && !fileName.contains("直播")) {
+            val ext = fileName.substringAfterLast('.', "flv")
+            val base = currentPageTitle?.takeIf { it.isNotBlank() } ?: "直播流"
+            FileNames.sanitize("${base}_直播.$ext")
+        } else if (!isSegmentFallback && kind != MediaKind.IMAGE) {
             TitleCleaner.toFileName(currentPageTitle, null, fileName)
         } else {
             fileName
@@ -171,10 +176,11 @@ class MediaSniffer(
             url = key,
             kind = kind,
             mimeType = mime,
-            fileName = displayName,
+            fileName = rawName,
             pageUrl = pageUrl,
             source = source,
             sizeBytes = size,
+            isLive = looksLive,
             isSegmentFallback = isSegmentFallback,
             coverUrl = if (!isSegmentFallback) currentPageCover else null,
         )
@@ -354,7 +360,29 @@ class MediaSniffer(
             // 条件 3：URL path 完全相同（忽略主机与签名 query）
             val pathA = normalizedPathOf(a.url)
             val pathB = normalizedPathOf(b.url)
-            return pathA != null && pathA == pathB
+            if (pathA != null && pathA == pathB) return true
+
+            // 条件 4：直播流同根域同格式（如多条 flive.douyincdn.com 的 .flv 或同清晰度 .m3u8）按流名去重合并
+            if ((a.isLive || b.isLive) && extOf(a.url) == extOf(b.url)) {
+                val stemA = liveStreamStem(a.url)
+                val stemB = liveStreamStem(b.url)
+                if (stemA != null && stemA == stemB) return true
+            }
+            return false
+        }
+
+        private fun isLiveStreamUrl(url: String): Boolean {
+            val l = url.lowercase(Locale.US)
+            val ext = extOf(url)
+            if (ext != "flv" && ext != "m3u8") return false
+            return l.contains("flive.") || l.contains("pull-") || l.contains("douyincdn.com") || l.contains("/live/")
+        }
+
+        private fun liveStreamStem(url: String): String? {
+            val last = url.substringBefore('#').substringBefore('?').substringAfterLast('/').substringBeforeLast('.')
+            if (last.length < 6) return null
+            // 去掉常见清晰度/码率后缀（如 _or4 / _sd5 / _hd5 / _uhd）后比对主流名
+            return last.replace(Regex("""_(or|sd|hd|uhd|ld|md|origin)\d*$""", RegexOption.IGNORE_CASE), "")
         }
 
         private const val NEAR_SIZE_MIN_BYTES = 512L * 1024

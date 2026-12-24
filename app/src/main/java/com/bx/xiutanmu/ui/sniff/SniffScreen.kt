@@ -318,18 +318,14 @@ fun SniffScreen(
     externalWarnTarget?.let { media ->
         XiuDialog(onDismiss = { externalWarnTarget = null }, title = "用外部播放器打开") {
             Text(
-                "部分系统自带播放器（如三星自带）会丢弃请求头导致报错，建议用 MX / VLC / mpv，或直接点「内置预览」/ 下载后在「库」里打开。",
+                "此站点校验请求头，外部播放器可能无法直接播放，建议用内置预览或下载后播放。",
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                PillButton("内置预览") {
-                    externalWarnTarget = null
-                    previewInApp(media)
-                }
-                PillButton("仍外部打开", filled = true) {
+                PillButton("仍尝试外部打开") {
                     externalWarnTarget = null
                     ExternalShare.openLinkWith(
                         context,
@@ -337,6 +333,10 @@ fun SniffScreen(
                         media.mimeType,
                         container.webHeaders.forUrl(media.url, media.pageUrl),
                     )
+                }
+                PillButton("内置播放", filled = true) {
+                    externalWarnTarget = null
+                    previewInApp(media)
                 }
             }
         }
@@ -515,7 +515,11 @@ private fun SniffCard(
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             PillButton(
-                text = if (media.isHls && media.canDownload) "下载合并" else "下载",
+                text = when {
+                    media.isLive -> "录制直播"
+                    media.isHls && media.canDownload -> "下载合并"
+                    else -> "下载"
+                },
                 filled = !media.isSegmentFallback,
                 enabled = media.canDownload,
                 icon = R.drawable.ic_download,

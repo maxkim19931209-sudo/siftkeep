@@ -31,6 +31,7 @@ data class AiRunResult(
 class AiAssistantClient(
     private val http: OkHttpClient,
     private val keyStore: AiKeyStore,
+    private val usageTracker: AiUsageTracker? = null,
 ) {
     /** 测试连接：发送极简 1-token 对话，返回成功或真实 HTTP 状态码/错误原因 */
     suspend fun testConnection(baseUrl: String, model: String, overrideKey: String? = null): Result<String> =
@@ -67,14 +68,20 @@ class AiAssistantClient(
         executor: SiftkeepToolExecutor,
         history: List<AiChatMessage> = emptyList(),
         imageDataUrl: String? = null,
+        memoryBlock: String? = null,
         onStepProgress: (step: Int, maxSteps: Int, label: String) -> Unit = { _, _, _ -> },
         onToolEvent: (toolName: String, rawResultJson: String) -> Unit,
     ): Result<AiRunResult> = withContext(Dispatchers.IO) {
-        runCatching {
+        val startedAt = System.currentTimeMillis()
+        var accInputTokens = 0
+        var accOutputTokens = 0
+        var accEstimated = false
+        val actualModel = model.ifBlank { "gpt-4o-mini" }
+        val result = runCatching {
             val apiKey = keyStore.loadApiKey() ?: throw IllegalStateException("尚未配置 API Key，请先在设置中填写")
             val endpoint = normalizeCompletionsUrl(baseUrl)
             val isEn = java.util.Locale.getDefault().language == "en"
-            val sysPrompt = if (isEn) {
+            val baseSysPrompt = if (isEn) {
                 "You are Siftkeep's assistant. Talk like a reliable friend: natural, concise, short spoken-friendly sentences, minimal symbols, NO robotic openings like 'Sure, I have...'. NEVER output Markdown tables (|---|---|). " +
                     "TWO-LAYER SECURITY BOUNDARY: " +
                     "ALLOWED: You may assist the user with the built-in browser to open public web pages, jump to public search pages of common sites, inspect regular savable media on the current page, view or control the task queue, and work with all files the user saved or imported into local Library (videos, audio, images, PDFs, docs, notes). " +
@@ -95,6 +102,7 @@ class AiAssistantClient(
                     "2) 库内资料与笔记：search_library、read_library_note、extract_and_summarize_media、inspect_video_frames、update_library_meta（仅改索引，绝不删原文件）；" +
                     "3) 播放与体检：play_library_item、play_queue、control_playback、set_sleep_timer、get_download_queue、control_download、get_diagnostics、run_self_check、get_recent_errors。"
             }
+            val sysPrompt = if (!memoryBlock.isNullOrBlank()) "$baseSysPrompt\n\n$memoryBlock" else baseSysPrompt
             val messages = JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", sysPrompt))
                 history
@@ -122,7 +130,7 @@ class AiAssistantClient(
             repeat(MAX_TOOL_STEPS) { stepIdx ->
                 onStepProgress(stepIdx + 1, MAX_TOOL_STEPS, if (isEn) "Thinking…" else "思考中…")
                 val reqBody = JSONObject()
-                    .put("model", model.ifBlank { "gpt-4o-mini" })
+                    .put("model", actualModel)
                     .put("messages", messages)
                     .put("tools", tools)
                     .put("tool_choice", "auto")
@@ -143,6 +151,14 @@ class AiAssistantClient(
                     }
                     throw e
                 }
+                val usageObj = resp.optJSONObject("usage")
+                if (usageObj != null && (usageObj.optInt("prompt_tokens", 0) > 0 || usageObj.optInt("completion_tokens", 0) > 0)) {
+                    accInputTokens += usageObj.optInt("prompt_tokens", 0)
+                    accOutputTokens += usageObj.optInt("completion_tokens", 0)
+                } else {
+                    accEstimated = true
+                    accInputTokens += AiMemoryRepository.estimateTokens(userPrompt) + 180
+                }
                 val choice = resp.optJSONArray("choices")?.optJSONObject(0)
                     ?: throw IllegalStateException("模型未返回 choices")
                 val msg = choice.optJSONObject("message")
@@ -154,6 +170,7 @@ class AiAssistantClient(
                     val finalReply = text.ifEmpty {
                         lastOpenedGuide ?: if (isEn) "Done." else "已完成操作。"
                     }
+                    if (accEstimated) accOutputTokens += AiMemoryRepository.estimateTokens(finalReply)
                     return@runCatching AiRunResult(finalReply, reachedStepLimit = false)
                 }
 
@@ -187,6 +204,16 @@ class AiAssistantClient(
                 reachedStepLimit = lastOpenedGuide == null,
             )
         }
+        usageTracker?.record(
+            model = actualModel,
+            callType = AiUsageTracker.TYPE_CHAT,
+            inputTokens = accInputTokens,
+            outputTokens = accOutputTokens,
+            estimated = accEstimated,
+            success = result.isSuccess,
+            latencyMs = System.currentTimeMillis() - startedAt,
+        )
+        result
     }
 
     /** 针对公开字幕文本生成「3 行核心摘要 + 带时间戳章节」结构化 JSON */

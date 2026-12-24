@@ -272,6 +272,94 @@ interface MediaFtsDao {
     suspend fun searchLike(like: String): List<Long>
 }
 
+/** 本地 AI 记忆条目（「模型是租的，记忆是你的」，严格排除任何 API Key / 密码 / 保险箱内容） */
+@Entity(tableName = "ai_memories")
+data class AiMemoryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** PREFERENCE（偏好）| RULE（规则）| CORRECTION（纠错） */
+    val category: String,
+    val title: String,
+    val content: String,
+    val enabled: Boolean = true,
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface AiMemoryDao {
+    @Query("SELECT * FROM ai_memories ORDER BY updatedAt DESC, id DESC")
+    fun observeAll(): Flow<List<AiMemoryEntity>>
+
+    @Query("SELECT * FROM ai_memories WHERE enabled = 1 ORDER BY updatedAt DESC, id DESC")
+    suspend fun getEnabled(): List<AiMemoryEntity>
+
+    @Query("SELECT * FROM ai_memories ORDER BY updatedAt DESC, id DESC")
+    suspend fun getAll(): List<AiMemoryEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: AiMemoryEntity): Long
+
+    @Query("UPDATE ai_memories SET enabled = :enabled, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun setEnabled(id: Long, enabled: Boolean, updatedAt: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM ai_memories WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM ai_memories")
+    suspend fun deleteAll()
+}
+
+/** 个人技能 / 常用指令模板 */
+@Entity(tableName = "ai_skills")
+data class AiSkillEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val prompt: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface AiSkillDao {
+    @Query("SELECT * FROM ai_skills ORDER BY updatedAt DESC, id ASC")
+    fun observeAll(): Flow<List<AiSkillEntity>>
+
+    @Query("SELECT COUNT(*) FROM ai_skills")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: AiSkillEntity): Long
+
+    @Query("DELETE FROM ai_skills WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+/** 轻量本地 AI 用量日志（零上报，仅本地聚合统计） */
+@Entity(tableName = "ai_usage_logs", indices = [Index("timestamp"), Index("model")])
+data class AiUsageLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val timestamp: Long = System.currentTimeMillis(),
+    val model: String,
+    /** CHAT | SUMMARY | ASR | TTS */
+    val callType: String,
+    val inputTokens: Int = 0,
+    val outputTokens: Int = 0,
+    val estimated: Boolean = false,
+    val success: Boolean = true,
+    val latencyMs: Long = 0L,
+)
+
+@Dao
+interface AiUsageLogDao {
+    @Query("SELECT * FROM ai_usage_logs ORDER BY timestamp DESC")
+    fun observeAll(): Flow<List<AiUsageLogEntity>>
+
+    @Insert
+    suspend fun insert(entity: AiUsageLogEntity): Long
+
+    @Query("DELETE FROM ai_usage_logs")
+    suspend fun deleteAll()
+}
+
 @Database(
     entities = [
         BookmarkEntity::class,
@@ -280,8 +368,11 @@ interface MediaFtsDao {
         PlaylistEntity::class,
         PlaylistItemEntity::class,
         MediaFtsEntity::class,
+        AiMemoryEntity::class,
+        AiSkillEntity::class,
+        AiUsageLogEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -290,6 +381,9 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun mediaKnowledgeDao(): MediaKnowledgeDao
     abstract fun playlistDao(): PlaylistDao
     abstract fun mediaFtsDao(): MediaFtsDao
+    abstract fun aiMemoryDao(): AiMemoryDao
+    abstract fun aiSkillDao(): AiSkillDao
+    abstract fun aiUsageLogDao(): AiUsageLogDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -367,9 +461,54 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_memories` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `category` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `content` TEXT NOT NULL,
+                        `enabled` INTEGER NOT NULL DEFAULT 1,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_skills` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `prompt` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `ai_usage_logs` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        `model` TEXT NOT NULL,
+                        `callType` TEXT NOT NULL,
+                        `inputTokens` INTEGER NOT NULL DEFAULT 0,
+                        `outputTokens` INTEGER NOT NULL DEFAULT 0,
+                        `estimated` INTEGER NOT NULL DEFAULT 0,
+                        `success` INTEGER NOT NULL DEFAULT 1,
+                        `latencyMs` INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_usage_logs_timestamp` ON `ai_usage_logs` (`timestamp`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_ai_usage_logs_model` ON `ai_usage_logs` (`model`)")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "xiutanmu.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }

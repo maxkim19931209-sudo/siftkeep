@@ -383,6 +383,58 @@ class NasPusher(
         return b.build()
     }
 
+    /** WebDAV 上传纯文本/JSON 备份文件（用于 AI 记忆一键备份，严格排除 Key 与保险箱数据） */
+    suspend fun uploadWebDavText(
+        endpoint: String,
+        fileName: String,
+        content: String,
+        webDavUsername: String = "",
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val policyErr = validateEndpointPolicy(endpoint)
+        if (policyErr != null) return@withContext Result.failure(IOException(policyErr))
+        val secret = credentialStore.loadSecret(NasProtocol.WEBDAV).orEmpty()
+        runCatching {
+            val target = buildWebDavTargetUrl(endpoint, fileName)
+            val req = Request.Builder()
+                .url(target)
+                .header("Connection", "close")
+                .put(content.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .also { applyBasicAuth(it, webDavUsername.trim(), secret) }
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (resp.code == 401 || resp.code == 403) throw IOException("WebDAV 鉴权失败（HTTP ${resp.code}）")
+                if (!resp.isSuccessful) throw IOException("WebDAV 备份失败（HTTP ${resp.code}）")
+                "已备份至 WebDAV"
+            }
+        }
+    }
+
+    /** WebDAV 下载纯文本/JSON 备份文件（用于 AI 记忆一键恢复） */
+    suspend fun downloadWebDavText(
+        endpoint: String,
+        fileName: String,
+        webDavUsername: String = "",
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val policyErr = validateEndpointPolicy(endpoint)
+        if (policyErr != null) return@withContext Result.failure(IOException(policyErr))
+        val secret = credentialStore.loadSecret(NasProtocol.WEBDAV).orEmpty()
+        runCatching {
+            val target = buildWebDavTargetUrl(endpoint, fileName)
+            val req = Request.Builder()
+                .url(target)
+                .header("Connection", "close")
+                .get()
+                .also { applyBasicAuth(it, webDavUsername.trim(), secret) }
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (resp.code == 401 || resp.code == 403) throw IOException("WebDAV 鉴权失败（HTTP ${resp.code}）")
+                if (resp.code == 404) throw IOException("WebDAV 上未找到记忆备份文件")
+                if (!resp.isSuccessful) throw IOException("WebDAV 拉取失败（HTTP ${resp.code}）")
+                resp.body?.string() ?: throw IOException("备份文件为空")
+            }
+        }
+    }
+
     private fun applyBasicAuth(builder: Request.Builder, username: String, password: String) {
         if (username.isBlank() && password.isBlank()) return
         val raw = if (username.isNotBlank()) "$username:$password" else password

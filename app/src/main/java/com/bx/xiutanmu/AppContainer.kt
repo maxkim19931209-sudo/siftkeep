@@ -118,7 +118,19 @@ class AppContainer(context: Context) {
     val nasPusher: NasPusher by lazy { NasPusher(app, http, nasCredentials) }
     val aiKeyStore: AiKeyStore by lazy { AiKeyStore(app) }
     val aiChatStore: AiChatStore by lazy { AiChatStore(app) }
-    val aiClient: AiAssistantClient by lazy { AiAssistantClient(http, aiKeyStore) }
+    val aiMemories: com.bx.xiutanmu.core.ai.AiMemoryRepository by lazy {
+        com.bx.xiutanmu.core.ai.AiMemoryRepository(database.aiMemoryDao())
+    }
+    val aiSkills: com.bx.xiutanmu.core.ai.AiSkillRepository by lazy {
+        com.bx.xiutanmu.core.ai.AiSkillRepository(database.aiSkillDao())
+    }
+    val aiUsage: com.bx.xiutanmu.core.ai.AiUsageTracker by lazy {
+        com.bx.xiutanmu.core.ai.AiUsageTracker(database.aiUsageLogDao())
+    }
+    val aiClient: AiAssistantClient by lazy { AiAssistantClient(http, aiKeyStore, aiUsage) }
+    val vault: com.bx.xiutanmu.core.vault.VaultRepository by lazy {
+        com.bx.xiutanmu.core.vault.VaultRepository(app, mediaStore)
+    }
     val thumbnails: ThumbnailCache by lazy { ThumbnailCache(app, database.downloadDao()) }
     val player: NativePlayerController by lazy { NativePlayerController(app, database.downloadDao(), appScope) }
     val playlists: PlaylistRepository by lazy { PlaylistRepository(database.playlistDao(), database.downloadDao()) }

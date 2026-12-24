@@ -189,6 +189,7 @@ fun LibraryScreen(
     val multiSelect = manualMultiSelect || selectedIds.isNotEmpty()
 
     var actionItem by remember { mutableStateOf<DownloadEntity?>(null) }
+    var confirmVaultMoveItem by remember { mutableStateOf<DownloadEntity?>(null) }
     var tagDialogIds by remember { mutableStateOf<List<Long>?>(null) }
     var missingRecord by remember { mutableStateOf<DownloadEntity?>(null) }
     var extractingId by remember { mutableStateOf<Long?>(null) }
@@ -774,6 +775,12 @@ fun LibraryScreen(
                 actionItem = null
                 withExistingFile(rec) { ExternalShare.shareFile(context, it, rec.mimeType) }
             }
+            if (!isNoteOrText) {
+                SheetAction("移入本地加密保险箱") {
+                    actionItem = null
+                    confirmVaultMoveItem = rec
+                }
+            }
             if (nasEndpoint.isNotBlank()) {
                 SheetAction(stringResource(R.string.library_action_push_nas)) {
                     actionItem = null
@@ -846,6 +853,49 @@ fun LibraryScreen(
                 )
             }
             SheetAction(stringResource(R.string.action_cancel), secondary = true) { actionItem = null }
+        }
+    }
+
+    // 移入本地加密保险箱二次确认弹窗（明确告知是否保留库记录，绝不静默删相册原件）
+    confirmVaultMoveItem?.let { rec ->
+        XiuBottomSheet(onDismiss = { confirmVaultMoveItem = null }, title = "移入本地加密保险箱") {
+            Text(
+                "将「${stripMediaExtension(rec.fileName)}」以 AES-256-GCM 流式加密存入独立私有目录？\n移入后该副本对系统相册与 AI 均不可见；相册原文件请按需自行处理。",
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("取消", modifier = Modifier.weight(0.9f)) { confirmVaultMoveItem = null }
+                PillButton("保留库记录", modifier = Modifier.weight(1.1f)) {
+                    val target = rec
+                    confirmVaultMoveItem = null
+                    withExistingFile(target) { uri ->
+                        uiScope.launch {
+                            container.vault.importFromUri(uri, target.fileName, target.mimeType, target.durationMs).fold(
+                                onSuccess = { context.toast("已加密存入保险箱（原件与库记录已保留）") },
+                                onFailure = { context.toast("移入失败：${it.message}") },
+                            )
+                        }
+                    }
+                }
+                PillButton("移入并移出库", filled = true, modifier = Modifier.weight(1.2f)) {
+                    val target = rec
+                    confirmVaultMoveItem = null
+                    withExistingFile(target) { uri ->
+                        uiScope.launch {
+                            container.vault.importFromUri(uri, target.fileName, target.mimeType, target.durationMs).fold(
+                                onSuccess = {
+                                    container.downloads.removeRecords(listOf(target.id))
+                                    context.toast("已加密存入保险箱并移出库索引（相册原件未删）")
+                                },
+                                onFailure = { context.toast("移入失败：${it.message}") },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

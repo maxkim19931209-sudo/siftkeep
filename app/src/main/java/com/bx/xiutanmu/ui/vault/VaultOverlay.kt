@@ -1,0 +1,858 @@
+package com.bx.xiutanmu.ui.vault
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.SurfaceTexture
+import android.hardware.biometrics.BiometricPrompt
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.os.Build
+import android.os.CancellationSignal
+import android.view.Surface
+import android.view.TextureView
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bx.xiutanmu.AppContainer
+import com.bx.xiutanmu.R
+import com.bx.xiutanmu.core.vault.VaultItem
+import com.bx.xiutanmu.core.vault.VaultPinAuth
+import com.bx.xiutanmu.ui.common.CircleIconButton
+import com.bx.xiutanmu.ui.theme.MistBackdrop
+import com.bx.xiutanmu.ui.common.PillButton
+import com.bx.xiutanmu.ui.common.SheetAction
+import com.bx.xiutanmu.ui.common.SiftkeepHaptics
+import com.bx.xiutanmu.ui.common.XiuBottomSheet
+import com.bx.xiutanmu.ui.common.XiuSecretField
+import com.bx.xiutanmu.ui.common.formatBytes
+import com.bx.xiutanmu.ui.common.formatDuration
+import com.bx.xiutanmu.ui.common.toast
+import com.bx.xiutanmu.ui.components.XiuIcon
+import com.bx.xiutanmu.ui.theme.Xiu
+import com.bx.xiutanmu.ui.theme.XiuRadius
+import com.bx.xiutanmu.ui.theme.xiuSurface
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * 本地加密保险箱全屏二级页（物理隔离硬红线）：
+ * - 全程强制 Window FLAG_SECURE 防截屏、防录屏、防多任务预览；
+ * - 支持系统原生 BiometricPrompt（指纹/面容）+ 加盐 PBKDF2 6 位数字备用 PIN；
+ * - 切后台自动重新上锁（默认立即 / 可选 1 分钟）并安全覆写清理所有解密临时文件；
+ * - 保险箱内文件与播放状态绝不进入 AI 工具检索、记忆层、全文索引、播单或呼吸光标。
+ */
+@Composable
+fun VaultOverlay(
+    container: AppContainer,
+    onClose: () -> Unit,
+) {
+    val p = Xiu.palette
+    val context = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // 全程强制 FLAG_SECURE 防截屏/录屏/多任务预览，离开页面自动恢复并清理临时解密文件
+    DisposableEffect(context) {
+        val window = (context as? Activity)?.window
+        window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {
+            window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            container.vault.lockAndWipeMemory()
+        }
+    }
+
+    var hasPin by remember { mutableStateOf(container.vault.hasPin()) }
+    var unlocked by remember { mutableStateOf(false) }
+    var autoLockMs by remember { mutableLongStateOf(container.vault.getAutoLockDelayMs()) }
+    var backgroundAtMs by remember { mutableLongStateOf(0L) }
+    var previewingItem by remember { mutableStateOf<VaultItem?>(null) }
+
+    // 监听切后台自动重新上锁（默认立即 / 可选 1 分钟）
+    DisposableEffect(lifecycleOwner, unlocked, autoLockMs) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (unlocked) {
+                        backgroundAtMs = System.currentTimeMillis()
+                        if (autoLockMs <= 0L) {
+                            previewingItem = null
+                            unlocked = false
+                            container.vault.lockAndWipeMemory()
+                        }
+                    }
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (unlocked && backgroundAtMs > 0L && autoLockMs > 0L) {
+                        if (System.currentTimeMillis() - backgroundAtMs >= autoLockMs) {
+                            previewingItem = null
+                            unlocked = false
+                            container.vault.lockAndWipeMemory()
+                        }
+                    }
+                    backgroundAtMs = 0L
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(unlocked) {
+        if (unlocked) {
+            container.vault.refreshIndex()
+        }
+    }
+
+    val items by container.vault.items.collectAsStateWithLifecycle()
+    var importing by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    var actionItem by remember { mutableStateOf<VaultItem?>(null) }
+    var confirmExportItem by remember { mutableStateOf<VaultItem?>(null) }
+    var confirmDeleteItem by remember { mutableStateOf<VaultItem?>(null) }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        importing = true
+        scope.launch {
+            var ok = 0
+            uris.forEach { uri ->
+                val res = container.vault.importFromUri(uri)
+                if (res.isSuccess) ok++
+            }
+            importing = false
+            context.toast(if (ok > 0) "已加密移入 $ok 个文件（原相册文件保持不变）" else "加密移入失败")
+        }
+    }
+
+    BackHandler {
+        if (previewingItem != null) {
+            previewingItem = null
+            container.vault.wipeTempCache()
+        } else {
+            onClose()
+        }
+    }
+
+    // 保险箱内部安全预览层（独立 MediaPlayer/Image，全程 FLAG_SECURE，不写库进度、不触发呼吸光标）
+    previewingItem?.let { item ->
+        VaultSecurePreview(
+            container = container,
+            item = item,
+            onClose = {
+                previewingItem = null
+                container.vault.wipeTempCache()
+            },
+        )
+        return
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        MistBackdrop()
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
+        ) {
+            // 顶栏
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircleIconButton(R.drawable.ic_back, "关闭保险箱", onClick = onClose)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("本地加密保险箱", color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    Text("AES-256-GCM 独立加密 · 防截屏 · AI 不可见", color = p.inkSecondary, fontSize = 11.sp)
+                }
+                if (unlocked) {
+                    CircleIconButton(R.drawable.ic_add, "加密导入文件") {
+                        SiftkeepHaptics.tick(view)
+                        importLauncher.launch(arrayOf("video/*", "audio/*", "image/*", "application/pdf"))
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    CircleIconButton(R.drawable.ic_settings, "保险箱安全设置") {
+                        SiftkeepHaptics.tick(view)
+                        showSettingsSheet = true
+                    }
+                }
+            }
+
+            if (!hasPin) {
+                VaultSetupPinPane(
+                    onPinSaved = { pin ->
+                        scope.launch {
+                            container.vault.setPin(pin).fold(
+                                onSuccess = {
+                                    hasPin = true
+                                    unlocked = true
+                                    SiftkeepHaptics.confirm(view)
+                                    context.toast("已设置 6 位保险箱 PIN")
+                                },
+                                onFailure = { context.toast(it.message ?: "设置失败") },
+                            )
+                        }
+                    },
+                )
+            } else if (!unlocked) {
+                VaultUnlockPane(
+                    onBiometricClick = {
+                        triggerBiometricUnlock(
+                            context = context,
+                            onSuccess = {
+                                SiftkeepHaptics.confirm(view)
+                                unlocked = true
+                            },
+                            onError = { msg -> context.toast(msg) },
+                        )
+                    },
+                    onVerifyPin = { pin, onFail ->
+                        scope.launch {
+                            if (container.vault.verifyPin(pin)) {
+                                SiftkeepHaptics.confirm(view)
+                                unlocked = true
+                            } else {
+                                SiftkeepHaptics.reject(view)
+                                onFail("PIN 错误，请重试")
+                            }
+                        }
+                    },
+                )
+            } else {
+                if (importing) {
+                    Text(
+                        "正在流式加密写入私有目录…",
+                        color = p.inkSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+                    )
+                }
+                if (items.isEmpty()) {
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            XiuIcon(R.drawable.ic_shield, size = 36.dp, tint = p.inkMuted, contentDescription = null)
+                            Spacer(Modifier.height(12.dp))
+                            Text("保险箱为空", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "点击右上角 + 加密导入文件，或在「库」条目菜单选择「移入加密保险箱」。\n文件经 AES-256-GCM 独立加密，不入系统相册，AI 绝对不可见。",
+                                color = p.inkSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
+                                textAlign = TextAlign.Center,
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            PillButton("+ 加密导入文件", filled = true) {
+                                importLauncher.launch(arrayOf("video/*", "audio/*", "image/*", "application/pdf"))
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(items, key = { it.id }) { item ->
+                            VaultItemRow(
+                                item = item,
+                                container = container,
+                                onClick = {
+                                    SiftkeepHaptics.tick(view)
+                                    previewingItem = item
+                                },
+                                onMore = { actionItem = item },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    actionItem?.let { item ->
+        XiuBottomSheet(onDismiss = { actionItem = null }, title = item.title) {
+            Text(
+                "${formatBytes(item.sizeBytes)} · 已加密存储（AI 与系统相册不可见）",
+                color = p.inkSecondary,
+                fontSize = 12.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+            Spacer(Modifier.height(8.dp))
+            SheetAction("安全打开 / 播放") {
+                actionItem = null
+                previewingItem = item
+            }
+            SheetAction("解密导回相册 / 公共目录") {
+                actionItem = null
+                confirmExportItem = item
+            }
+            SheetAction("永久粉碎删除（不可恢复）") {
+                actionItem = null
+                confirmDeleteItem = item
+            }
+        }
+    }
+
+    confirmExportItem?.let { item ->
+        XiuBottomSheet(onDismiss = { confirmExportItem = null }, title = "确认移出保险箱") {
+            Text(
+                "将「${item.title}」解密导回系统相册/下载目录？导出后该文件将对系统相册可见。",
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("取消", modifier = Modifier.weight(1f)) { confirmExportItem = null }
+                PillButton("导出并保留密文", modifier = Modifier.weight(1.1f)) {
+                    val target = item
+                    confirmExportItem = null
+                    scope.launch {
+                        container.vault.exportToPublicStorage(target).fold(
+                            onSuccess = { context.toast("已解密导出到公共目录") },
+                            onFailure = { context.toast("导出失败：${it.message}") },
+                        )
+                    }
+                }
+                PillButton("移出并删密文", filled = true, modifier = Modifier.weight(1.1f)) {
+                    val target = item
+                    confirmExportItem = null
+                    scope.launch {
+                        container.vault.exportToPublicStorage(target).fold(
+                            onSuccess = {
+                                container.vault.deleteItem(target.id)
+                                context.toast("已移出至公共目录并清除密文")
+                            },
+                            onFailure = { context.toast("移出失败：${it.message}") },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    confirmDeleteItem?.let { item ->
+        XiuBottomSheet(onDismiss = { confirmDeleteItem = null }, title = "永久粉碎删除") {
+            Text(
+                "确认永久删除保险箱内的「${item.title}」？此操作会覆写并删除加密文件，无法恢复。",
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("取消", modifier = Modifier.weight(1f)) { confirmDeleteItem = null }
+                PillButton("确认永久删除", filled = true, modifier = Modifier.weight(1f)) {
+                    val target = item
+                    confirmDeleteItem = null
+                    scope.launch {
+                        container.vault.deleteItem(target.id)
+                        context.toast("已永久删除加密文件")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSettingsSheet) {
+        var newPin by remember { mutableStateOf("") }
+        XiuBottomSheet(onDismiss = { showSettingsSheet = false }, title = "保险箱安全设置") {
+            Text("切后台自动重新上锁", color = p.inkSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("立即上锁（默认）", filled = autoLockMs == 0L, modifier = Modifier.weight(1f)) {
+                    autoLockMs = 0L
+                    container.vault.setAutoLockDelayMs(0L)
+                }
+                PillButton("1 分钟后", filled = autoLockMs == 60_000L, modifier = Modifier.weight(1f)) {
+                    autoLockMs = 60_000L
+                    container.vault.setAutoLockDelayMs(60_000L)
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Text("修改 6 位备用 PIN", color = p.inkSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            XiuSecretField(
+                value = newPin,
+                onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) newPin = it },
+                placeholder = "输入新的 6 位数字 PIN",
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("立即上锁", modifier = Modifier.weight(1f)) {
+                    showSettingsSheet = false
+                    unlocked = false
+                    container.vault.lockAndWipeMemory()
+                }
+                PillButton("更新 PIN", filled = true, enabled = VaultPinAuth.isValidPinFormat(newPin), modifier = Modifier.weight(1f)) {
+                    scope.launch {
+                        container.vault.setPin(newPin).fold(
+                            onSuccess = {
+                                newPin = ""
+                                showSettingsSheet = false
+                                context.toast("已更新 6 位 PIN")
+                            },
+                            onFailure = { context.toast(it.message ?: "更新失败") },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultSetupPinPane(onPinSaved: (String) -> Unit) {
+    val p = Xiu.palette
+    var pin1 by remember { mutableStateOf("") }
+    var pin2 by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 4.dp, opaque = true)
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("首次启用 · 设置 6 位备用 PIN", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "生物识别不可用时将使用此 6 位 PIN 解锁。PIN 经加盐 PBKDF2 哈希存本机，绝不上传。",
+                color = p.inkSecondary,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+            )
+            XiuSecretField(
+                value = pin1,
+                onValueChange = {
+                    if (it.length <= 6 && it.all(Char::isDigit)) {
+                        pin1 = it
+                        err = null
+                    }
+                },
+                placeholder = "输入 6 位数字 PIN",
+            )
+            XiuSecretField(
+                value = pin2,
+                onValueChange = {
+                    if (it.length <= 6 && it.all(Char::isDigit)) {
+                        pin2 = it
+                        err = null
+                    }
+                },
+                placeholder = "再次输入确认 6 位 PIN",
+            )
+            err?.let { Text(it, color = Color(0xFFB83A3A), fontSize = 12.sp) }
+            PillButton("完成设置并进入保险箱", filled = true, modifier = Modifier.fillMaxWidth()) {
+                when {
+                    !VaultPinAuth.isValidPinFormat(pin1) -> err = "请输入 6 位纯数字 PIN"
+                    pin1 != pin2 -> err = "两次输入的 PIN 不一致"
+                    else -> onPinSaved(pin1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultUnlockPane(
+    onBiometricClick: () -> Unit,
+    onVerifyPin: (String, (String) -> Unit) -> Unit,
+) {
+    val p = Xiu.palette
+    var pin by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            onBiometricClick()
+        }
+    }
+
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 4.dp, opaque = true)
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            XiuIcon(R.drawable.ic_shield, size = 32.dp, tint = p.ink, contentDescription = null)
+            Text("保险箱已锁定", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("请验证指纹/面容或输入 6 位备用 PIN", color = p.inkSecondary, fontSize = 12.sp)
+            XiuSecretField(
+                value = pin,
+                onValueChange = {
+                    if (it.length <= 6 && it.all(Char::isDigit)) {
+                        pin = it
+                        err = null
+                    }
+                },
+                placeholder = "6 位数字 PIN",
+            )
+            err?.let { Text(it, color = Color(0xFFB83A3A), fontSize = 12.sp) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    PillButton("指纹 / 面容", modifier = Modifier.weight(1f), onClick = onBiometricClick)
+                }
+                PillButton("PIN 解锁", filled = true, enabled = pin.length == 6, modifier = Modifier.weight(1f)) {
+                    onVerifyPin(pin) { msg ->
+                        err = msg
+                        pin = ""
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultItemRow(
+    item: VaultItem,
+    container: AppContainer,
+    onClick: () -> Unit,
+    onMore: () -> Unit,
+) {
+    val p = Xiu.palette
+    var thumb by remember(item.id) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(item.id) {
+        thumb = container.vault.loadThumb(item)
+    }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 1.5.dp)
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(width = 68.dp, height = 50.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(p.surfaceMuted),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bmp = thumb
+            if (bmp != null) {
+                Image(bmp.asImageBitmap(), contentDescription = item.title, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                val iconRes = when (item.kind) {
+                    "AUDIO" -> R.drawable.ic_audio
+                    "IMAGE" -> R.drawable.ic_image
+                    "DOCUMENT" -> R.drawable.ic_article
+                    else -> R.drawable.ic_video
+                }
+                XiuIcon(iconRes, size = 20.dp, tint = p.inkMuted, contentDescription = null)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.title, color = p.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            val sub = listOfNotNull(
+                formatDuration(item.durationMs / 1000.0),
+                formatBytes(item.sizeBytes),
+                "已加密",
+            ).joinToString(" · ")
+            Text(sub, color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1)
+        }
+        Text(
+            "⋯",
+            color = p.inkSecondary,
+            fontSize = 16.sp,
+            modifier = Modifier.clip(CircleShape).clickable(onClick = onMore).padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/** 保险箱内部隔离安全预览器（不触碰主播放器、呼吸光标与数据库，退出立即粉碎临时解密文件） */
+@Composable
+private fun VaultSecurePreview(
+    container: AppContainer,
+    item: VaultItem,
+    onClose: () -> Unit,
+) {
+    var tempFile by remember(item.id) { mutableStateOf<File?>(null) }
+    var imageBmp by remember(item.id) { mutableStateOf<Bitmap?>(null) }
+    var errorMsg by remember(item.id) { mutableStateOf<String?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var videoW by remember { mutableStateOf(0) }
+    var videoH by remember { mutableStateOf(0) }
+    var mpRef by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    LaunchedEffect(item.id) {
+        container.vault.decryptToTempFile(item).fold(
+            onSuccess = { f ->
+                tempFile = f
+                if (item.kind == "IMAGE") {
+                    imageBmp = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(f.absolutePath) }
+                }
+            },
+            onFailure = { errorMsg = it.message ?: "解密失败" },
+        )
+    }
+
+    DisposableEffect(item.id) {
+        onDispose {
+            runCatching { mpRef?.stop(); mpRef?.release() }
+            mpRef = null
+            container.vault.wipeTempCache()
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0A0B0E))
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircleIconButton(R.drawable.ic_back, "返回保险箱", tint = Color(0xFFF4F3EF), onClick = onClose)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                item.title,
+                color = Color(0xFFF4F3EF),
+                fontSize = 14.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                "防截屏隔离播放",
+                color = Color(0x99F4F3EF),
+                fontSize = 10.5.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0x1FFFFFFF))
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+            )
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            val file = tempFile
+            when {
+                errorMsg != null -> Text(errorMsg!!, color = Color(0xFFE0866B), fontSize = 13.sp)
+                file == null -> Text("正在安全解密…", color = Color(0x99F4F3EF), fontSize = 13.sp)
+                item.kind == "IMAGE" -> {
+                    val bmp = imageBmp
+                    if (bmp != null) {
+                        Image(bmp.asImageBitmap(), contentDescription = item.title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                    }
+                }
+                item.kind == "VIDEO" || item.kind == "AUDIO" -> {
+                    if (item.kind == "VIDEO") {
+                        val fitW: androidx.compose.ui.unit.Dp
+                        val fitH: androidx.compose.ui.unit.Dp
+                        if (videoW > 0 && videoH > 0) {
+                            val r = videoW.toFloat() / videoH.toFloat()
+                            val boxR = maxWidth.value / maxHeight.value.coerceAtLeast(1f)
+                            if (r > boxR) {
+                                fitW = maxWidth
+                                fitH = maxWidth / r
+                            } else {
+                                fitH = maxHeight
+                                fitW = maxHeight * r
+                            }
+                        } else {
+                            fitW = maxWidth
+                            fitH = maxHeight
+                        }
+                        AndroidView(
+                            factory = { ctx ->
+                                TextureView(ctx).apply {
+                                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                            val mp = MediaPlayer().apply {
+                                                setAudioAttributes(
+                                                    AudioAttributes.Builder()
+                                                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                                                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                                        .build(),
+                                                )
+                                                setDataSource(file.absolutePath)
+                                                setSurface(Surface(st))
+                                                setOnVideoSizeChangedListener { _, vw, vh ->
+                                                    if (vw > 0 && vh > 0) {
+                                                        videoW = vw
+                                                        videoH = vh
+                                                    }
+                                                }
+                                                setOnPreparedListener {
+                                                    it.start()
+                                                    isPlaying = true
+                                                }
+                                                prepareAsync()
+                                            }
+                                            mpRef = mp
+                                        }
+                                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
+                                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
+                                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                                    }
+                                }
+                            },
+                            modifier = Modifier.size(fitW, fitH),
+                        )
+                    } else {
+                        LaunchedEffect(file.absolutePath) {
+                            val mp = MediaPlayer().apply {
+                                setAudioAttributes(
+                                    AudioAttributes.Builder()
+                                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                        .build(),
+                                )
+                                setDataSource(file.absolutePath)
+                                setOnPreparedListener {
+                                    it.start()
+                                    isPlaying = true
+                                }
+                                prepareAsync()
+                            }
+                            mpRef = mp
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            XiuIcon(R.drawable.ic_audio, size = 48.dp, tint = Color(0xFFF4F3EF), contentDescription = null)
+                            Spacer(Modifier.height(10.dp))
+                            Text(if (isPlaying) "正在保险箱内安全播放" else "已暂停", color = Color(0xB8F4F3EF), fontSize = 13.sp)
+                        }
+                    }
+                }
+                else -> Text("已解密至隔离沙箱，该文档类型暂不支持内嵌预览，可在菜单选择「解密导回」查看。", color = Color(0xB8F4F3EF), fontSize = 13.sp, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center)
+            }
+        }
+        if (item.kind == "VIDEO" || item.kind == "AUDIO") {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Box(
+                    Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFF4F3EF))
+                        .clickable {
+                            val mp = mpRef ?: return@clickable
+                            if (mp.isPlaying) {
+                                mp.pause()
+                                isPlaying = false
+                            } else {
+                                mp.start()
+                                isPlaying = true
+                            }
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    XiuIcon(
+                        res = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
+                        size = 22.dp,
+                        tint = Color(0xFF0A0B0E),
+                        contentDescription = if (isPlaying) "暂停" else "播放",
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 调用 Android 系统原生 BiometricPrompt（API 28+，零第三方依赖） */
+private fun triggerBiometricUnlock(
+    context: android.content.Context,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+        onError("当前系统版本请使用 6 位 PIN 解锁")
+        return
+    }
+    runCatching {
+        val executor = ContextCompat.getMainExecutor(context)
+        val prompt = BiometricPrompt.Builder(context)
+            .setTitle("解锁本地加密保险箱")
+            .setSubtitle("验证指纹或面容以查看加密文件")
+            .setNegativeButton("改用 6 位 PIN", executor) { _, _ -> }
+            .build()
+        prompt.authenticate(
+            CancellationSignal(),
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
+                    onSuccess()
+                }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                    if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED && errorCode != 13) {
+                        onError(errString?.toString() ?: "生物识别不可用，请用 6 位 PIN")
+                    }
+                }
+            },
+        )
+    }.onFailure {
+        onError("设备未开启生物识别，请使用 6 位 PIN 解锁")
+    }
+}

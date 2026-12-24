@@ -195,6 +195,12 @@ fun MineScreen(
     var showHistory by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showAiAssistant by remember { mutableStateOf(false) }
+    var showAiMemory by remember { mutableStateOf(false) }
+    var showVault by remember { mutableStateOf(false) }
+    var showClearUsageConfirm by remember { mutableStateOf(false) }
+    val aiMemoryList by container.aiMemories.memories.collectAsStateWithLifecycle(initialValue = emptyList())
+    val aiUsageLogs by container.aiUsage.logs.collectAsStateWithLifecycle(initialValue = emptyList())
+    val aiUsageSummary = remember(aiUsageLogs) { com.bx.xiutanmu.core.ai.AiUsageTracker.aggregate(aiUsageLogs) }
     var showFeedback by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showChangelog by remember { mutableStateOf(false) }
@@ -211,7 +217,7 @@ fun MineScreen(
     var brokenLibraryIds by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     // 任意二级页/抽屉打开时自动隐藏悬浮底栏，避免遮挡设置底部与 AI 输入框
-    val anySecondary = showSettings || showAiAssistant || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
+    val anySecondary = showSettings || showAiAssistant || showAiMemory || showVault || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
         showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet || showIconSheet || showShareAppSheet
     LaunchedEffect(anySecondary) { onSecondaryPageChanged(anySecondary) }
     DisposableEffect(Unit) { onDispose { onSecondaryPageChanged(false) } }
@@ -458,6 +464,8 @@ fun MineScreen(
                 )
                 MineGroupCard(stringResource(R.string.mine_group_tools)) {
                     MineIconRow(R.drawable.ic_sparkles, stringResource(R.string.mine_ai_command), aiStatusLabel) { showAiAssistant = true }
+                    MineIconRow(R.drawable.ic_book, "AI 记忆", if (aiMemoryList.isNotEmpty()) "${aiMemoryList.size} 条" else "跨模型生效") { showAiMemory = true }
+                    MineIconRow(R.drawable.ic_shield, "本地加密保险箱", "AES-256 · 防截屏") { showVault = true }
                     if (BuildConfig.IS_FULL) {
                         MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
                     }
@@ -1221,6 +1229,7 @@ fun MineScreen(
                                                     model = ttsModelInput,
                                                     voice = ttsVoiceInput,
                                                     apiKey = keyToUse,
+                                                    usageTracker = container.aiUsage,
                                                     onFallbackToLocal = { reason ->
                                                         context.toast("云端语音失败（$reason），已切回本地")
                                                     },
@@ -1254,6 +1263,90 @@ fun MineScreen(
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp,
                                 )
+                                HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                                // 轻量本地 AI 用量看板（纯 SQLite 本地统计，零上报）
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("本地 AI 用量看板（零上报）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                    if (aiUsageLogs.isNotEmpty()) {
+                                        Text(
+                                            "一键清零",
+                                            color = p.inkSecondary,
+                                            fontSize = 11.5.sp,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { showClearUsageConfirm = true }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Column(
+                                        Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(p.surfaceMuted)
+                                            .padding(10.dp),
+                                    ) {
+                                        Text("今日", color = p.inkMuted, fontSize = 11.sp)
+                                        Text(
+                                            "${aiUsageSummary.todayCalls} 次",
+                                            color = p.ink,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                        )
+                                        Text(
+                                            com.bx.xiutanmu.core.ai.AiUsageTracker.formatTokenCount(aiUsageSummary.todayTokens, aiUsageSummary.todayEstimated) + " tok",
+                                            color = p.inkSecondary,
+                                            fontSize = 11.sp,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                        )
+                                    }
+                                    Column(
+                                        Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(p.surfaceMuted)
+                                            .padding(10.dp),
+                                    ) {
+                                        Text("本月", color = p.inkMuted, fontSize = 11.sp)
+                                        Text(
+                                            "${aiUsageSummary.monthCalls} 次",
+                                            color = p.ink,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                        )
+                                        Text(
+                                            com.bx.xiutanmu.core.ai.AiUsageTracker.formatTokenCount(aiUsageSummary.monthTokens, aiUsageSummary.monthEstimated) + " tok",
+                                            color = p.inkSecondary,
+                                            fontSize = 11.sp,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                        )
+                                    }
+                                }
+                                if (aiUsageSummary.byModel.isNotEmpty()) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        aiUsageSummary.byModel.take(5).forEach { m ->
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    m.model,
+                                                    color = p.inkSecondary,
+                                                    fontSize = 11.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text(
+                                                    "${m.calls} 次 · ${com.bx.xiutanmu.core.ai.AiUsageTracker.formatTokenCount(m.totalTokens, m.hasEstimated)} tok",
+                                                    color = p.inkMuted,
+                                                    fontSize = 11.sp,
+                                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1270,8 +1363,38 @@ fun MineScreen(
                 controller = controller,
                 onSwitchToBrowse = onSwitchToBrowse,
                 onOpenSettings = { showSettings = true },
+                onOpenMemories = { showAiMemory = true },
                 onClose = { showAiAssistant = false },
             )
+        }
+
+        if (showAiMemory) {
+            AiMemoryOverlay(
+                container = container,
+                onClose = { showAiMemory = false },
+            )
+        }
+
+        if (showVault) {
+            com.bx.xiutanmu.ui.vault.VaultOverlay(
+                container = container,
+                onClose = { showVault = false },
+            )
+        }
+
+        if (showClearUsageConfirm) {
+            XiuBottomSheet(onDismiss = { showClearUsageConfirm = false }, title = "清零本地 AI 用量统计") {
+                Text("确认清空本机记录的所有 AI 调用次数与 Token 统计？不会影响已保存的对话与记忆。", color = p.inkSecondary, fontSize = 13.sp)
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("取消", modifier = Modifier.weight(1f)) { showClearUsageConfirm = false }
+                    PillButton("确认清零", filled = true, modifier = Modifier.weight(1f)) {
+                        container.appScope.launch { container.aiUsage.clearAll() }
+                        showClearUsageConfirm = false
+                        context.toast("已清零本地 AI 用量统计")
+                    }
+                }
+            }
         }
 
         if (showChangelog) {

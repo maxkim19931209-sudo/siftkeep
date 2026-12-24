@@ -120,6 +120,7 @@ fun AiAssistantOverlay(
     controller: BrowserController,
     onSwitchToBrowse: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenMemories: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     val p = Xiu.palette
@@ -145,6 +146,13 @@ fun AiAssistantOverlay(
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var showContinueBtn by remember { mutableStateOf(false) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var showSkillsSheet by remember { mutableStateOf(false) }
+    var editingSkill by remember { mutableStateOf<com.bx.xiutanmu.core.database.AiSkillEntity?>(null) }
+    var showSkillEditor by remember { mutableStateOf(false) }
+    val skills by container.aiSkills.skills.collectAsStateWithLifecycle(initialValue = emptyList())
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { container.aiSkills.ensureDefaultsSeeded() }
+    }
 
     // 选图预览（零存储权限 Photo Picker + 本地压缩 base64）
     var pendingImageBmp by remember { mutableStateOf<Bitmap?>(null) }
@@ -263,6 +271,8 @@ fun AiAssistantOverlay(
         // 使用 appScope 执行，避免 open_url / open_site_search 切到浏览页导致 UI scope 取消而丢失第二轮最终回复
         activeJob = container.appScope.launch {
             try {
+                // 按需注入精简启用记忆（硬上限 ≤800 tokens，严禁含 Key/密码/保险箱）
+                val memBlock = withContext(Dispatchers.IO) { container.aiMemories.getEnabledPromptBlock() }
                 val res = container.aiClient.runInstruction(
                     baseUrl = aiBaseUrl,
                     model = aiModel,
@@ -270,6 +280,7 @@ fun AiAssistantOverlay(
                     executor = executor,
                     history = priorHistory,
                     imageDataUrl = attachedImageDataUrl,
+                    memoryBlock = memBlock,
                     onStepProgress = { step, max, label ->
                         container.appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                             stepLabel = "$step/$max · $label"
@@ -322,6 +333,7 @@ fun AiAssistantOverlay(
                                     model = ttsModel,
                                     voice = ttsVoice,
                                     apiKey = container.aiKeyStore.loadTtsApiKey(),
+                                    usageTracker = container.aiUsage,
                                     onFallbackToLocal = { reason ->
                                         context.toast("云端语音失败（$reason），已切回本地")
                                     },
@@ -451,6 +463,34 @@ fun AiAssistantOverlay(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            item(key = "skills_entry") {
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(p.ink)
+                        .clickable {
+                            SiftkeepHaptics.tick(view)
+                            showSkillsSheet = true
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text("模板 (${skills.size})", color = p.onInk, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                }
+            }
+            item(key = "memory_entry") {
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(p.surface)
+                        .clickable {
+                            SiftkeepHaptics.tick(view)
+                            onOpenMemories()
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text("AI 记忆", color = p.ink, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                }
+            }
             items(chips) { (label, prompt) ->
                 Box(
                     Modifier
@@ -788,6 +828,94 @@ fun AiAssistantOverlay(
             }
         }
     }
+    }
+
+    // 个人技能 / 常用指令模板抽屉（一键执行、填入输入框、新建/编辑/删除）
+    if (showSkillsSheet) {
+        com.bx.xiutanmu.ui.common.XiuBottomSheet(
+            onDismiss = { showSkillsSheet = false },
+            title = "常用指令模板",
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("点击直接执行，或点编辑修改提示词", color = p.inkSecondary, fontSize = 12.sp)
+                PillButton("+ 新建", filled = true) {
+                    editingSkill = null
+                    showSkillsSheet = false
+                    showSkillEditor = true
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            skills.forEach { sk ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(p.surfaceMuted)
+                        .clickable {
+                            showSkillsSheet = false
+                            send(sk.prompt)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(sk.title, color = p.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Spacer(Modifier.height(2.dp))
+                        Text(sk.prompt, color = p.inkSecondary, fontSize = 11.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "改",
+                        color = p.inkSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                editingSkill = sk
+                                showSkillsSheet = false
+                                showSkillEditor = true
+                            }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    if (showSkillEditor) {
+        val init = editingSkill
+        var skTitle by remember(init) { mutableStateOf(init?.title.orEmpty()) }
+        var skPrompt by remember(init) { mutableStateOf(init?.prompt.orEmpty()) }
+        com.bx.xiutanmu.ui.common.XiuBottomSheet(
+            onDismiss = { showSkillEditor = false },
+            title = if (init == null) "新建指令模板" else "编辑指令模板",
+        ) {
+            com.bx.xiutanmu.ui.common.XiuTextField(skTitle, { skTitle = it }, "模板名称（如：整理成行动清单）")
+            Spacer(Modifier.height(8.dp))
+            com.bx.xiutanmu.ui.common.XiuTextField(skPrompt, { skPrompt = it }, "提示词内容")
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (init != null) {
+                    PillButton("删除", modifier = Modifier.weight(0.8f)) {
+                        container.appScope.launch { container.aiSkills.delete(init.id) }
+                        showSkillEditor = false
+                        context.toast("已删除模板")
+                    }
+                }
+                PillButton("保存", filled = true, modifier = Modifier.weight(1.2f)) {
+                    scope.launch {
+                        container.aiSkills.upsert(init?.id ?: 0L, skTitle, skPrompt).fold(
+                            onSuccess = {
+                                showSkillEditor = false
+                                context.toast("已保存指令模板")
+                            },
+                            onFailure = { context.toast(it.message ?: "保存失败") },
+                        )
+                    }
+                }
+            }
+        }
     }
 
     // 清空对话二次确认弹窗（含本地保留 + 20 条上下文说明）

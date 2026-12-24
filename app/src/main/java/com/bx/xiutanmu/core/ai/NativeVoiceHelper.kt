@@ -140,6 +140,7 @@ class NativeVoiceHelper(private val context: Context) {
         model: String = "tts-1",
         voice: String = "alloy",
         apiKey: String? = null,
+        usageTracker: AiUsageTracker? = null,
         onFallbackToLocal: ((String) -> Unit)? = null,
     ): TtsPlaybackResult {
         val clean = ttsSanitizer(raw) ?: return TtsPlaybackResult(false, "本地语音", 0L, "文本为空")
@@ -159,6 +160,15 @@ class NativeVoiceHelper(private val context: Context) {
                 return TtsPlaybackResult(false, provider, 0L, err)
             }
             val result = trySpeakViaCustomApi(http, baseUrl, model, voice, trimmedKey, clean)
+            usageTracker?.record(
+                model = model.trim().ifEmpty { if (isFishAudioUrl(baseUrl)) "s3-pro" else "tts-1" },
+                callType = AiUsageTracker.TYPE_TTS,
+                inputTokens = AiMemoryRepository.estimateTokens(clean),
+                outputTokens = 0,
+                estimated = true,
+                success = result.usedCloud,
+                latencyMs = result.elapsedMs,
+            )
             if (result.usedCloud) return result
             val err = result.errorSummary ?: "请求失败"
             withContext(Dispatchers.Main) { onFallbackToLocal?.invoke(err) }

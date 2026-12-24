@@ -52,6 +52,10 @@ class SiftkeepToolExecutor(
         val args = runCatching { JSONObject(argumentsJson.ifBlank { "{}" }) }.getOrDefault(JSONObject())
         return when (name) {
             // 仅在用户主动发起时操作内置浏览器公开网页与当前页常规可保存媒体（严禁后台静默批量爬取）
+            "open_site_search" -> openSiteSearch(
+                site = args.optString("site").trim(),
+                keyword = args.optString("keyword").trim(),
+            )
             "open_url" -> openUrl(
                 url = args.optString("url").trim(),
                 desktopUa = if (args.has("desktop_ua")) args.optBoolean("desktop_ua") else null,
@@ -131,6 +135,30 @@ class SiftkeepToolExecutor(
     }
 
     // ---------- 1. 浏览器与提取 ----------
+
+    /** 在内置浏览器直接打开常见站点的公开搜索结果页，并切到「浏览」Tab */
+    private suspend fun openSiteSearch(site: String, keyword: String): String {
+        val kw = keyword.trim()
+        if (kw.isEmpty()) {
+            return JSONObject().put("ok", false).put("error", "请提供要搜索的关键词或 UP 主名").toString()
+        }
+        val (normalizedSite, url) = buildSiteSearchUrl(site, kw)
+        withContext(Dispatchers.Main) {
+            when (normalizedSite) {
+                "bilibili" -> controller.setDesktopUaForHost("bilibili.com", true)
+                "douyin" -> controller.setDesktopUaForHost("douyin.com", true)
+            }
+            controller.load(url)
+            onSwitchToBrowse()
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("status", "opened")
+            .put("site", normalizedSite)
+            .put("url", url)
+            .put("note", "已打开公开搜索页，请用户点进目标页面后再识别或保存")
+            .toString()
+    }
 
     private suspend fun openUrl(url: String, desktopUa: Boolean?, switchToBrowser: Boolean): String {
         val clean = AuthorFeedFetcher.cleanSharedUrl(url)
@@ -1043,8 +1071,40 @@ class SiftkeepToolExecutor(
                 .toString()
         }
 
+        /** 构造常见站点公开搜索页 URL（纯 Kotlin 可单测） */
+        fun buildSiteSearchUrl(site: String, keyword: String): Pair<String, String> {
+            val encoded = java.net.URLEncoder.encode(keyword.trim(), "UTF-8")
+            val key = site.trim().lowercase()
+            return when {
+                key in setOf("bilibili", "bili", "b站", "哔哩哔哩") ->
+                    "bilibili" to "https://search.bilibili.com/all?keyword=$encoded"
+                key in setOf("douyin", "抖音") ->
+                    "douyin" to "https://www.douyin.com/search/$encoded"
+                key in setOf("youtube", "yt", "油管") ->
+                    "youtube" to "https://www.youtube.com/results?search_query=$encoded"
+                key in setOf("xiaohongshu", "xhs", "小红书") ->
+                    "xiaohongshu" to "https://www.xiaohongshu.com/search_result?keyword=$encoded"
+                key in setOf("baidu", "百度") ->
+                    "baidu" to "https://www.baidu.com/s?wd=$encoded"
+                key in setOf("google", "谷歌") ->
+                    "google" to "https://www.google.com/search?q=$encoded"
+                else ->
+                    "bing" to "https://www.bing.com/search?q=$encoded"
+            }
+        }
+
         /** OpenAI Function Calling 双层受控工具白名单（内置浏览器公开网页 + 本地库内资料与只读体检；严禁后台批量爬取与扫盘） */
         fun toolDefinitionsJson(): JSONArray = JSONArray().apply {
+            put(
+                toolDef(
+                    "open_site_search",
+                    "在内置浏览器中打开指定站点的公开搜索结果页并切换到浏览页（遇到“去B站/抖音/YouTube/某站搜XX”时优先调用）",
+                    JSONObject()
+                        .put("site", prop("string", "站点标识：bilibili / douyin / youtube / xiaohongshu / bing / baidu / google"))
+                        .put("keyword", prop("string", "必填：搜索关键词或作者/UP主名")),
+                    listOf("site", "keyword"),
+                ),
+            )
             put(
                 toolDef(
                     "open_url",

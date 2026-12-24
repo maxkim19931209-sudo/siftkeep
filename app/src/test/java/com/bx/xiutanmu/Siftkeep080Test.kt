@@ -108,5 +108,21 @@ class Siftkeep080Test {
         assertTrue(ddg.startsWith("https://duckduckgo.com/?q="))
         assertTrue(baidu.startsWith("https://www.baidu.com/s?wd="))
         assertTrue(google.startsWith("https://www.google.com/search?q="))
+
+        val (bSite, bUrl) = com.bx.xiutanmu.core.ai.SiftkeepToolExecutor.buildSiteSearchUrl("bilibili", "弹簧会长")
+        assertEquals("bilibili", bSite)
+        assertTrue(bUrl.startsWith("https://search.bilibili.com/all?keyword="))
+        val (dSite, dUrl) = com.bx.xiutanmu.core.ai.SiftkeepToolExecutor.buildSiteSearchUrl("douyin", "极简")
+        assertEquals("douyin", dSite)
+        assertTrue(dUrl.startsWith("https://www.douyin.com/search/"))
+        val (ySite, yUrl) = com.bx.xiutanmu.core.ai.SiftkeepToolExecutor.buildSiteSearchUrl("youtube", "ambient")
+        assertEquals("youtube", ySite)
+        assertEquals("https://www.youtube.com/results?search_query=ambient", yUrl)
+        val (xSite, xUrl) = com.bx.xiutanmu.core.ai.SiftkeepToolExecutor.buildSiteSearchUrl("xiaohongshu", "桌面")
+        assertEquals("xiaohongshu", xSite)
+        assertTrue(xUrl.startsWith("https://www.xiaohongshu.com/search_result?keyword="))
+        val (defSite, defUrl) = com.bx.xiutanmu.core.ai.SiftkeepToolExecutor.buildSiteSearchUrl("unknown", "test")
+        assertEquals("bing", defSite)
+        assertEquals("https://www.bing.com/search?q=test", defUrl)
     }
 }

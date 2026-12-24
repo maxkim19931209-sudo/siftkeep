@@ -97,7 +97,7 @@ internal fun BreathingResumeBeacon(
 
     Box(
         modifier = modifier.fillMaxWidth(),
-        contentAlignment = Alignment.CenterEnd,
+        contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(
             targetState = expanded,
@@ -120,7 +120,6 @@ internal fun BreathingResumeBeacon(
                         onInteract()
                         onExpandChange(true)
                     },
-                    modifier = Modifier.padding(end = 16.dp),
                 )
             } else {
                 ExpandedResumeCard(
@@ -163,59 +162,70 @@ private fun CollapsedGlowOrb(
 ) {
     val p = Xiu.palette
     val inf = rememberInfiniteTransition(label = "orb_breath")
-    val breathAlpha by inf.animateFloat(
-        initialValue = 0.14f,
-        targetValue = 0.36f,
+    // 外层封面主色径向光晕缓慢呼吸（alpha 0.18 ↔ 0.42）
+    val glowAlpha by inf.animateFloat(
+        initialValue = 0.18f,
+        targetValue = 0.42f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
+            animation = tween(1700, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "glow_alpha",
     )
-    // 4 根 2.5dp 细圆角光带错峰律动
+    // 暂停时整体透明度柔和缓呼吸（0.70 ↔ 0.90）
+    val pausedAlpha by inf.animateFloat(
+        initialValue = 0.70f,
+        targetValue = 0.90f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "paused_alpha",
+    )
+    // 4 根竖向圆角光带（宽 3dp、间距 3.5dp）：不同周期错峰持续波浪起伏（6dp ↔ 20dp）
     val bar0 by inf.animateFloat(
-        initialValue = 5f,
-        targetValue = 16f,
-        animationSpec = infiniteRepeatable(tween(540, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = 6f,
+        targetValue = 19f,
+        animationSpec = infiniteRepeatable(tween(480, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "bar0",
     )
     val bar1 by inf.animateFloat(
-        initialValue = 17f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(tween(680, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = 20f,
+        targetValue = 7f,
+        animationSpec = infiniteRepeatable(tween(620, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "bar1",
     )
     val bar2 by inf.animateFloat(
         initialValue = 7f,
-        targetValue = 19f,
-        animationSpec = infiniteRepeatable(tween(600, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        targetValue = 20f,
+        animationSpec = infiniteRepeatable(tween(540, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "bar2",
     )
     val bar3 by inf.animateFloat(
-        initialValue = 14f,
-        targetValue = 5f,
-        animationSpec = infiniteRepeatable(tween(720, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        initialValue = 18f,
+        targetValue = 6f,
+        animationSpec = infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "bar3",
     )
 
-    val containerAlpha by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.50f,
-        animationSpec = tween(260),
-        label = "orb_alpha",
-    )
-    val h0 by animateDpAsState(if (isPlaying) bar0.dp else 4.dp, tween(220), label = "h0")
-    val h1 by animateDpAsState(if (isPlaying) bar1.dp else 4.dp, tween(220), label = "h1")
-    val h2 by animateDpAsState(if (isPlaying) bar2.dp else 4.dp, tween(220), label = "h2")
-    val h3 by animateDpAsState(if (isPlaying) bar3.dp else 4.dp, tween(220), label = "h3")
+    // 暂停时保持高低错落的静帧光带（8dp / 18dp / 11dp / 15dp），绝不缩成 4 个圆点
+    val h0 by animateDpAsState(if (isPlaying) bar0.dp else 8.dp, tween(220), label = "h0")
+    val h1 by animateDpAsState(if (isPlaying) bar1.dp else 18.dp, tween(220), label = "h1")
+    val h2 by animateDpAsState(if (isPlaying) bar2.dp else 11.dp, tween(220), label = "h2")
+    val h3 by animateDpAsState(if (isPlaying) bar3.dp else 15.dp, tween(220), label = "h3")
 
-    val glassBg = if (p.isDark) Color(0xCC16181D) else Color(0xDCFFFFFF)
-    val effectiveGlowAlpha = if (isPlaying) breathAlpha else 0.06f
+    // 高反差材质：浅色模式用深曜黑微胶囊 + 暖白光带；暗色模式用浅雾白微胶囊 + 深炭光带
+    val capsuleBg = if (p.isDark) Color(0xE8ECEEF2) else Color(0xE61A1C20)
+    val barColor = if (p.isDark) Color(0xFF14161A) else Color(0xFFF6F5F1)
+    val borderColor = if (p.isDark) Color(0x40FFFFFF) else Color(0x28FFFFFF)
+    val effectiveContainerAlpha = if (isPlaying) 1f else pausedAlpha
+    val capsuleShape = RoundedCornerShape(18.dp)
 
-    // 外圈 54dp 承载极淡径向封面主色微光，内圆 44dp 为高通透毛玻璃浮标
+    // 外层比胶囊大 14dp 承载低饱和封面主色径向光晕，内层为 52x36dp 高对比微胶囊
     Box(
         modifier = modifier
-            .size(54.dp)
-            .alpha(containerAlpha),
+            .size(width = 68.dp, height = 50.dp)
+            .alpha(effectiveContainerAlpha),
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -223,31 +233,31 @@ private fun CollapsedGlowOrb(
                 .fillMaxSize()
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(glowBase.copy(alpha = effectiveGlowAlpha), Color.Transparent),
+                        colors = listOf(glowBase.copy(alpha = glowAlpha), Color.Transparent),
                     ),
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(25.dp),
                 ),
         )
         Box(
             Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(glassBg)
-                .border(0.6.dp, p.glassBorder, CircleShape)
+                .size(width = 52.dp, height = 36.dp)
+                .clip(capsuleShape)
+                .background(capsuleBg)
+                .border(0.6.dp, borderColor, capsuleShape)
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(2.8.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 listOf(h0, h1, h2, h3).forEach { barH ->
                     Box(
                         Modifier
-                            .width(2.5.dp)
+                            .width(3.dp)
                             .height(barH)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(p.ink),
+                            .background(barColor),
                     )
                 }
             }

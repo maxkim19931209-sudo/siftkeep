@@ -973,6 +973,7 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
             if (isEn) "$n active" else "队列 $n 条"
         }
         "control_download" -> if (failed) (if (isEn) "failed" else "操作失败") else (if (isEn) "updated" else "已更新任务")
+        "open_site_search" -> if (failed) (if (isEn) "search failed" else "打开搜索页失败") else (if (isEn) "search page opened" else "已打开搜索结果页")
         "open_url" -> if (failed) (if (isEn) "open failed" else "打开失败") else (if (isEn) "opened" else "已打开")
         "reload_current_page" -> if (failed) (if (isEn) "reload failed" else "刷新失败") else (if (isEn) "reloaded" else "已刷新")
         "update_library_meta" -> if (failed) (if (isEn) "update failed" else "更新失败") else (if (isEn) "metadata updated" else "已更新索引")

@@ -1,19 +1,19 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
-<!-- Siftkeep 鏋佺畝鍝佺墝鍥炬爣锛氫笂瀹戒笅绐勫弻鏉?+ 搴曢儴鏂瑰潡 -->
+﻿<!-- 左上角品牌几何棱镜 Logo：1.5dp 纤细线性 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#FF000000"
-        android:pathData="M3,5h18a1.5,1.5 0,0 1,0 3H3a1.5,1.5 0,0 1,0 -3z" />
+        android:pathData="M12,2.8 L20.5,12 L12,21.2 L3.5,12 Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
-        android:fillColor="#FF000000"
-        android:pathData="M6,10.5h12a1.5,1.5 0,0 1,0 3H6a1.5,1.5 0,0 1,0 -3z" />
-    <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FF000000"
-        android:strokeWidth="1.75"
-        android:pathData="M10,16h4a2,2 0,0 1,2 2v1a2,2 0,0 1,-2 2h-4a2,2 0,0 1,-2 -2v-1a2,2 0,0 1,2 -2z" />
+        android:pathData="M12,7.2 L16.4,12 L12,16.8 L7.6,12 Z"
+        android:strokeColor="#000000"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

@@ -77,8 +77,9 @@ fun XiuBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = if (p.isDark) Color(0xEB131519) else Color(0xEBFFFFFF),
+        containerColor = p.sheetSurface,
         contentColor = p.ink,
+        scrimColor = Color(0x73000000),
         shape = RoundedCornerShape(topStart = XiuRadius.SheetTop, topEnd = XiuRadius.SheetTop),
         dragHandle = {
             Box(
@@ -287,7 +288,7 @@ fun PillButton(
     }
 }
 
-/** 圆润饱满的拟物玻璃滑块开关（Design System v2.0） */
+/** 无边框细长扁平胶囊开关（高 26dp / 宽 46dp，滑块带轻投影） */
 @Composable
 fun XiuSwitch(
     checked: Boolean,
@@ -297,27 +298,26 @@ fun XiuSwitch(
     val p = Xiu.palette
     val view = LocalView.current
     val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 20.dp else 2.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (checked) 22.dp else 2.dp,
+        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium),
         label = "switchOffset",
     )
     val trackBg = when {
-        checked && !p.isDark -> Color(0xFF1A1C20)
-        checked && p.isDark -> Color(0xFFF4F3EF)
-        !checked && !p.isDark -> Color(0xFFDCDAD3)
-        else -> Color(0xFF282C34)
+        checked && !p.isDark -> Color(0xFF14161A)
+        checked && p.isDark -> Color(0xFFF2F4F7)
+        !checked && !p.isDark -> Color(0xFFE2E5EA)
+        else -> Color(0xFF2A2E37)
     }
     val thumbBg = when {
-        checked && p.isDark -> Color(0xFF111214)
+        checked && p.isDark -> Color(0xFF14161A)
         else -> Color(0xFFFFFFFF)
     }
 
     Box(
         modifier = modifier
-            .size(width = 46.dp, height = 28.dp)
+            .size(width = 46.dp, height = 26.dp)
             .clip(CircleShape)
             .background(trackBg)
-            .border(1.dp, p.glassBorder, CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -332,7 +332,7 @@ fun XiuSwitch(
             Modifier
                 .offset(x = thumbOffset)
                 .size(22.dp)
-                .shadow(3.dp, CircleShape, clip = false, ambientColor = Color(0x28000000))
+                .shadow(2.dp, CircleShape, clip = false, ambientColor = Color(0x22000000), spotColor = Color(0x1E000000))
                 .clip(CircleShape)
                 .background(thumbBg),
         )

@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.adblock.AdBlocker
 import com.bx.xiutanmu.ui.common.PillButton
+import com.bx.xiutanmu.ui.common.XiuSwitch
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import kotlinx.coroutines.launch
@@ -126,19 +127,19 @@ fun ShieldButton(
             expanded = open,
             onDismissRequest = { open = false },
             shape = RoundedCornerShape(18.dp),
-            containerColor = p.surface,
+            containerColor = p.sheetSurface,
         ) {
             Column(
                 Modifier
-                    .width(276.dp)
-                    .heightIn(max = 460.dp)
+                    .width(248.dp)
+                    .heightIn(max = 440.dp)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("纯净阅读总开关", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text("纯净阅读总开关", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
-                    Switch(checked = enabled, onCheckedChange = { v -> scope.launch { adBlocker.setEnabled(v) } })
+                    XiuSwitch(checked = enabled, onCheckedChange = { v -> scope.launch { adBlocker.setEnabled(v) } })
                 }
                 Text("内置规则 $rules 条 · 已放行 ${allowedHosts.size} 站", color = p.inkSecondary, fontSize = 11.sp)
 
@@ -175,7 +176,7 @@ fun ShieldButton(
                                 Text("强力净化（本页）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                 Text("拦第三方图/脚本，放行视频流", color = p.inkSecondary, fontSize = 11.sp)
                             }
-                            Switch(
+                            XiuSwitch(
                                 checked = strictPurify,
                                 onCheckedChange = { v ->
                                     adBlocker.setStrictPurify(v)
@@ -190,7 +191,7 @@ fun ShieldButton(
                                     Text("抖音纯净去边框", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                     Text("隐藏唤端条、侧栏与遮罩", color = p.inkSecondary, fontSize = 11.sp)
                                 }
-                                Switch(
+                                XiuSwitch(
                                     checked = douyinClean,
                                     onCheckedChange = { v ->
                                         open = false
@@ -231,13 +232,13 @@ private fun CategorySwitchRow(
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val p = Xiu.palette
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             "$label ($count)",
             color = p.ink,
             fontSize = 13.sp,
             modifier = Modifier.weight(1f).clickable(onClick = onRowClick).padding(vertical = 4.dp),
         )
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        XiuSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

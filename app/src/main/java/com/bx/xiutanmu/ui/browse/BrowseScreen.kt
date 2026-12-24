@@ -270,7 +270,6 @@ private fun HomePane(
                 letterSpacing = (-0.4).sp,
             )
             Spacer(Modifier.weight(1f))
-            ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
             ShieldButton(container.adBlocker)
         }
         Spacer(Modifier.height(30.dp))

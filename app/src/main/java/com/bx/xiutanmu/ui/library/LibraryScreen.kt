@@ -111,6 +111,13 @@ internal fun stripMediaExtension(name: String): String {
     return name.replace(Regex("""(?i)\.(mp4|m4a|mp3|ts|webm|mkv|flv|aac|wav|ogg|mov|m3u8)$"""), "")
 }
 
+/** 合规标签规范化：剥离历史残留的「下载」后缀（如「抖音下载」→「抖音」） */
+internal fun normalizeComplianceTag(tag: String): String {
+    val t = tag.trim()
+    if (t.isEmpty()) return ""
+    return t.replace("下载", "").trim().ifEmpty { t }
+}
+
 /**
  * 「库」Tab（0.6.5 资产视图）：
  * 缩略图网格 + 顶部搜索 + 固定 5 项筛选（全部/视频/音频/收藏/标签抽屉）+ 排序 + 长按多选批量操作。
@@ -135,8 +142,9 @@ fun LibraryScreen(
     val doneItems = remember(records) { records.filter { it.status == DownloadStatus.DONE } }
     val tagCounts = remember(doneItems) {
         doneItems
-            .filter { it.tag.isNotBlank() }
-            .groupingBy { it.tag }
+            .map { normalizeComplianceTag(it.tag) }
+            .filter { it.isNotBlank() }
+            .groupingBy { it }
             .eachCount()
             .entries
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
@@ -238,7 +246,7 @@ fun LibraryScreen(
                 LibraryFilter.AUDIO -> rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
                 LibraryFilter.FAVORITE -> rec.isFavorite
             }
-            val matchTag = selectedTag == null || rec.tag == selectedTag
+            val matchTag = selectedTag == null || normalizeComplianceTag(rec.tag) == selectedTag
             val matchQuery = q.isEmpty() || rec.fileName.lowercase().contains(q) || rec.tag.lowercase().contains(q)
             matchFilter && matchTag && matchQuery
         }
@@ -294,24 +302,34 @@ fun LibraryScreen(
             }
         } else {
             Row(
-                Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = 20.dp),
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     stringResource(R.string.library_title),
                     color = p.ink,
-                    fontSize = 26.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.SemiBold,
-                    letterSpacing = (-0.4).sp,
+                    letterSpacing = (-0.3).sp,
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("${doneItems.size}", color = p.inkSecondary, fontSize = 15.sp)
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(p.surfaceMuted)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        "${doneItems.size}",
+                        color = p.inkSecondary,
+                        fontSize = 11.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 PillButton(stringResource(R.string.library_sort_prefix, stringResource(sort.labelRes))) {
                     showSortSheet = true
                 }
-                Spacer(Modifier.width(6.dp))
-                ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
             }
             undoTagSnapshot?.let { snapshot ->
                 Row(
@@ -870,19 +888,36 @@ private fun AssetGridCard(
             }
         }
         Row(
-            Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.Top,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(stripMediaExtension(rec.fileName), color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sub = listOfNotNull(formatBytes(rec.totalBytes), rec.tag.takeIf { it.isNotBlank() }?.let { "#$it" }).joinToString(" · ")
-                Text(sub, color = p.inkSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    stripMediaExtension(rec.fileName),
+                    color = p.ink,
+                    fontSize = 12.5.sp,
+                    lineHeight = 16.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(4.dp))
+                val normTag = normalizeComplianceTag(rec.tag)
+                val sub = listOfNotNull(formatBytes(rec.totalBytes), normTag.takeIf { it.isNotBlank() }?.let { "#$it" }).joinToString(" · ")
+                Text(
+                    sub,
+                    color = p.inkSecondary,
+                    fontSize = 10.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Text(
                 "⋯",
                 color = p.inkSecondary,
-                fontSize = 16.sp,
-                modifier = Modifier.clip(CircleShape).clickable(onClick = onMore).padding(horizontal = 8.dp, vertical = 4.dp),
+                fontSize = 15.sp,
+                modifier = Modifier.clip(CircleShape).clickable(onClick = onMore).padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
     }

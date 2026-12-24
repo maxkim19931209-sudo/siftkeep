@@ -1,5 +1,6 @@
 package com.bx.xiutanmu.ui.sniff
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,9 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -233,18 +236,29 @@ fun SniffScreen(
         }
 
         if (currentEmpty) {
-            Box(Modifier.fillMaxSize().padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
-                Text(
-                    when (bucket) {
-                        SniffBucket.VIDEO -> stringResource(R.string.media_detect_empty)
-                        SniffBucket.AUDIO -> "当前页面暂未识别到音频直链\n（音频不受 60 秒时长限制）。"
-                        SniffBucket.OTHER_OR_SHORT -> "暂无短片段、分片或其他文件。"
-                    },
-                    color = p.inkSecondary,
-                    fontSize = 13.sp,
-                    lineHeight = 20.sp,
-                    textAlign = TextAlign.Center,
-                )
+            Box(Modifier.fillMaxSize().padding(horizontal = 32.dp).padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(
+                        painter = painterResource(
+                            if (p.isDark) R.drawable.empty_obsidian_prism else R.drawable.empty_chalk_prism,
+                        ),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(104.dp).clip(RoundedCornerShape(24.dp)),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        when (bucket) {
+                            SniffBucket.VIDEO -> stringResource(R.string.media_detect_empty)
+                            SniffBucket.AUDIO -> "当前页面暂未识别到音频直链\n（音频不受 60 秒时长限制）。"
+                            SniffBucket.OTHER_OR_SHORT -> "暂无短片段、分片或其他文件。"
+                        },
+                        color = p.inkSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         } else {
             LazyColumn(
@@ -442,12 +456,12 @@ private fun SniffSegmentBar(
     val tabs = listOf(
         SniffBucket.VIDEO to if (videoCount > 0) "视频 $videoCount" else "视频",
         SniffBucket.AUDIO to if (audioCount > 0) "音频 $audioCount" else "音频",
-        SniffBucket.OTHER_OR_SHORT to "其他/短片段($otherCount)",
+        SniffBucket.OTHER_OR_SHORT to if (otherCount > 0) "短片段 $otherCount" else "短片段",
     )
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .xiuSurface(p, CircleShape, elevation = 3.dp)
+            .xiuSurface(p, CircleShape, elevation = 2.dp)
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -455,7 +469,7 @@ private fun SniffSegmentBar(
             val active = bucket == selected
             Box(
                 modifier = Modifier
-                    .weight(if (bucket == SniffBucket.OTHER_OR_SHORT) 1.35f else 1f)
+                    .weight(1f)
                     .height(34.dp)
                     .clip(CircleShape)
                     .background(if (active) p.ink else p.surface)

@@ -291,8 +291,10 @@
     <string name="mine_app_icon">App Icon</string>
     <string name="mine_icon_titanium">Titanium Dark</string>
     <string name="mine_icon_glass">Frosted Light</string>
-    <string name="mine_icon_saved_hint">Icon preference saved (launcher skin coming soon)</string>
-    <string name="mine_icon_desc">Switch between Titanium Dark and Frosted Glass icon styles.</string>
+    <string name="mine_icon_saved_hint">Launcher icon will refresh in a few seconds</string>
+    <string name="mine_icon_desc">Switch between Titanium Dark and Frosted Glass launcher icons.</string>
+    <string name="mine_ai_status_on">Enabled</string>
+    <string name="mine_ai_status_off">Not configured</string>
     <string name="mine_haptics">Haptic Feedback</string>
     <string name="mine_all_settings">All Settings</string>
     <string name="mine_xiaohongshu">Xiaohongshu</string>

@@ -48,12 +48,12 @@ enum class XiuTab(@StringRes val labelRes: Int, @DrawableRes val icon: Int) {
     Mine(R.string.nav_mine, R.drawable.ic_nav_mine),
 }
 
-/** 悬浮磨砂药丸导航为内容区预留的底部高度（不含系统导航栏） */
-val NavBarReserve = 82.dp
+/** 悬浮胶囊导航为内容区预留的底部高度（不含系统导航栏） */
+val NavBarReserve = 92.dp
 
 /**
- * 底部悬浮拟物毛玻璃胶囊三栏导航（Design System v2.0）：
- * 减薄 56dp + 毛玻璃通透层次 + 选中态柔和圆角高亮底衬（去掉贴字下方小黑点）。
+ * 底部悬浮胶囊三栏导航（Design System v2.1）：
+ * 高度 60dp + 高不透明度实底（素白 0.94f / 曜黑 0.92f）+ 0.5dp 描边 + 柔和轻色选中胶囊。
  */
 @Composable
 fun FloatingNavBar(
@@ -63,32 +63,33 @@ fun FloatingNavBar(
 ) {
     val p = Xiu.palette
     val view = LocalView.current
-    val shape = RoundedCornerShape(28.dp)
-    val activeChipBg = if (p.isDark) Color(0x22FFFFFF) else Color(0x14111214)
+    val shape = RoundedCornerShape(30.dp)
+    val navBg = if (p.isDark) Color(0xEB16181D) else Color(0xF0FFFFFF)
+    val activeChipBg = if (p.isDark) Color(0xFF252830) else Color(0xFFEFF1F4)
 
     Row(
         modifier = modifier
             .navigationBarsPadding()
             .padding(horizontal = 24.dp, vertical = 10.dp)
             .fillMaxWidth()
-            .height(56.dp)
+            .height(60.dp)
             .shadow(
-                elevation = if (p.isDark) 8.dp else 12.dp,
+                elevation = if (p.isDark) 6.dp else 8.dp,
                 shape = shape,
                 clip = false,
-                ambientColor = Color(0x1E111214),
-                spotColor = Color(0x18111214),
+                ambientColor = Color(0x1214161A),
+                spotColor = Color(0x1014161A),
             )
             .clip(shape)
-            .background(p.glassSurface)
-            .border(1.dp, p.glassBorder, shape)
+            .background(navBg)
+            .border(0.5.dp, p.glassBorder, shape)
             .padding(horizontal = 6.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         XiuTab.entries.forEach { tab ->
             val active = tab == selected
-            val color = if (active) p.ink else p.inkSecondary
+            val color = if (active) p.ink else p.inkSecondary.copy(alpha = 0.65f)
             val label = stringResource(tab.labelRes)
             val interactionSource = remember { MutableInteractionSource() }
             val pressed by interactionSource.collectIsPressedAsState()
@@ -102,7 +103,7 @@ fun FloatingNavBar(
                     .weight(1f)
                     .fillMaxHeight()
                     .graphicsLayer { scaleX = scale; scaleY = scale }
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(24.dp))
                     .background(if (active) activeChipBg else Color.Transparent)
                     .clickable(
                         interactionSource = interactionSource,
@@ -114,8 +115,8 @@ fun FloatingNavBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                XiuIcon(tab.icon, size = 22.dp, tint = color, contentDescription = label)
-                Spacer(Modifier.height(1.dp))
+                XiuIcon(tab.icon, size = 21.dp, tint = color, contentDescription = label)
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = label,
                     color = color,

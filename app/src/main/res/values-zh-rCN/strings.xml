@@ -291,8 +291,10 @@
     <string name="mine_app_icon">APP 图标</string>
     <string name="mine_icon_titanium">深色钛黑</string>
     <string name="mine_icon_glass">浅色玻璃</string>
-    <string name="mine_icon_saved_hint">已记录皮肤偏好（桌面多图标切换预留中）</string>
-    <string name="mine_icon_desc">预留深色钛黑与浅色玻璃两套桌面图标皮肤。</string>
+    <string name="mine_icon_saved_hint">桌面图标刷新约需数秒</string>
+    <string name="mine_icon_desc">支持深色钛黑与浅色玻璃两套桌面图标实时切换。</string>
+    <string name="mine_ai_status_on">已开启</string>
+    <string name="mine_ai_status_off">未配置</string>
     <string name="mine_haptics">震动反馈</string>
     <string name="mine_all_settings">全部设置</string>
     <string name="mine_xiaohongshu">小红书</string>

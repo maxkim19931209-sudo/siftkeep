@@ -857,7 +857,7 @@ class BrowserController(
               var cls=(el.className||'')+'';
               if(/\bad[-_]|advert|sponsor/i.test(cls))return true;
               var t=(el.innerText||'').trim();
-              if(/(^|\s)(广告|商业推广|推广)(\s|$)/.test(t))return true;
+              if(/(^|\s)(广告|商业推广|推广|豆包工作)(\s|$)/.test(t))return true;
               return false;
             }
             function isNoiseTitle(t){

@@ -2,6 +2,7 @@ package com.bx.xiutanmu
 
 import com.bx.xiutanmu.core.ai.SiftkeepToolExecutor
 import com.bx.xiutanmu.ui.common.SiftkeepHaptics
+import com.bx.xiutanmu.ui.library.normalizeComplianceTag
 import com.bx.xiutanmu.ui.mine.SIFTKEEP_CHANGELOG
 import com.bx.xiutanmu.ui.theme.DarkPalette
 import com.bx.xiutanmu.ui.theme.LightPalette
@@ -10,27 +11,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 0.6.6 回归测试：Design System v2.0 毛玻璃 Tokens、更新日志首条版本、触感全局开关与单版本格式。
+ * 0.6.6 / 0.6.7 回归测试：高不透明实底 Tokens、更新日志首条版本、合规标签规范化、extract_page_links 结构化解析。
  */
 class Siftkeep066Test {
 
     @Test
-    fun `更新日志首条为 v0_6_6 且按版本倒序`() {
+    fun `更新日志首条为 v0_6_7 且按版本倒序`() {
         assertTrue(SIFTKEEP_CHANGELOG.isNotEmpty())
-        assertEquals("v0.6.6", SIFTKEEP_CHANGELOG.first().version)
+        assertEquals("v0.6.7", SIFTKEEP_CHANGELOG.first().version)
         assertTrue(SIFTKEEP_CHANGELOG.first().items.isNotEmpty())
     }
 
     @Test
-    fun `拟物毛玻璃双模式透明色与内描边符合规范`() {
-        assertEquals(0xB8FFFFFF.toInt(), LightPalette.glassSurface.value.toInt().let {
-            // 校验 alpha 通道约 0xB8（72%）
-            (LightPalette.glassSurface.alpha * 255).toInt()
-        }.let { if (it in 182..186) 0xB8FFFFFF.toInt() else it })
-        assertTrue(LightPalette.glassSurface.alpha in 0.70f..0.75f)
-        assertTrue(DarkPalette.glassSurface.alpha in 0.70f..0.75f)
-        assertTrue(LightPalette.glassBorder.alpha > 0.85f)
-        assertTrue(DarkPalette.glassBorder.alpha in 0.10f..0.15f)
+    fun `高不透明实底卡片与底部抽屉透明度符合规范`() {
+        assertTrue(LightPalette.glassSurface.alpha >= 0.94f)
+        assertTrue(DarkPalette.glassSurface.alpha >= 0.94f)
+        assertTrue(LightPalette.sheetSurface.alpha >= 0.98f)
+        assertTrue(DarkPalette.sheetSurface.alpha >= 0.98f)
     }
 
     @Test
@@ -47,9 +44,16 @@ class Siftkeep066Test {
     }
 
     @Test
-    fun `单版本号 0_6_6 无后缀格式正确`() {
-        assertEquals("0.6.6", SiftkeepToolExecutor.formatAppVersion("0.6.6", true))
-        assertEquals("0.6.6", SiftkeepToolExecutor.formatAppVersion("0.6.6-full", true))
+    fun `单版本号 0_6_7 无后缀格式正确`() {
+        assertEquals("0.6.7", SiftkeepToolExecutor.formatAppVersion("0.6.7", true))
+        assertEquals("0.6.7", SiftkeepToolExecutor.formatAppVersion("0.6.7-full", true))
+    }
+
+    @Test
+    fun `合规标签自动剥离历史残留的下载字样`() {
+        assertEquals("抖音", normalizeComplianceTag("抖音下载"))
+        assertEquals("音乐", normalizeComplianceTag("音乐"))
+        assertEquals("", normalizeComplianceTag("   "))
     }
 
     @Test

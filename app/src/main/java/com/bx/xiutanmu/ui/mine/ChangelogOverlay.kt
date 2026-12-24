@@ -50,6 +50,16 @@ internal data class ReleaseNotes(
 
 internal val SIFTKEEP_CHANGELOG: List<ReleaseNotes> = listOf(
     ReleaseNotes(
+        version = "v0.6.7",
+        date = "2026-12-24",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, "重做清透冷白 / 深邃钛黑弥散底图，全站卡片、底栏与抽屉改用高不透明实底 + 0.5dp 细边消除重影"),
+            ChangeItem(ChangeKind.NEW, "真正接入「APP 图标」深色钛黑 / 浅色玻璃动态切换，补齐「我的」页 16 项语义圆头图标与 3dp 细轨仪表卡"),
+            ChangeItem(ChangeKind.IMPROVE, "瘦身无边框扁平开关、净化顶栏、统一首页 52dp 书签容器、库页 2 行标题与已识别媒体棱镜空态"),
+            ChangeItem(ChangeKind.FIX, "升级 extract_page_links 区分创作者空间与视频列表、过滤广告链接，强化 AI 防幻觉约束与高清截图压缩"),
+        ),
+    ),
+    ReleaseNotes(
         version = "v0.6.6",
         date = "2026-12-24",
         items = listOf(

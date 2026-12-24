@@ -86,6 +86,7 @@ import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import com.bx.xiutanmu.core.resolver.AuthorWorkItem
 import com.bx.xiutanmu.core.resolver.ResolvedLink
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
+import com.bx.xiutanmu.core.settings.AppIconManager
 import com.bx.xiutanmu.core.settings.AppLanguage
 import com.bx.xiutanmu.core.settings.NasProtocol
 import com.bx.xiutanmu.core.settings.SearchEngine
@@ -318,7 +319,7 @@ fun MineScreen(
         )
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = bottomReserve + 18.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = maxOf(bottomReserve + 18.dp, 104.dp)),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             // 顶部标题与陪伴文案（轻重字重对比）
@@ -390,24 +391,27 @@ fun MineScreen(
                         )
                     }
                     Spacer(Modifier.height(14.dp))
-                    // 细线分段占比条（视频 / 音频 / 收藏）
-                    val segTotal = (videoCount + audioCount + favorites.size).coerceAtLeast(1)
+                    // 3dp 细轨道（按 视频 / 音频 / 其他 比例绘制，无数据时显示浅色空轨）
+                    val otherCount = (saved.size - videoCount - audioCount).coerceAtLeast(0)
+                    val segTotal = saved.size
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .height(5.dp)
+                            .height(3.dp)
                             .clip(CircleShape)
                             .background(p.surfaceMuted),
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        if (videoCount > 0) {
-                            Box(Modifier.weight(videoCount.toFloat() / segTotal).fillMaxSize().background(p.ink))
-                        }
-                        if (audioCount > 0) {
-                            Box(Modifier.weight(audioCount.toFloat() / segTotal).fillMaxSize().background(p.inkSecondary))
-                        }
-                        if (favorites.size > 0) {
-                            Box(Modifier.weight(favorites.size.toFloat() / segTotal).fillMaxSize().background(p.inkMuted))
+                        if (segTotal > 0) {
+                            if (videoCount > 0) {
+                                Box(Modifier.weight(videoCount.toFloat() / segTotal).fillMaxSize().background(p.ink))
+                            }
+                            if (audioCount > 0) {
+                                Box(Modifier.weight(audioCount.toFloat() / segTotal).fillMaxSize().background(p.inkSecondary))
+                            }
+                            if (otherCount > 0) {
+                                Box(Modifier.weight(otherCount.toFloat() / segTotal).fillMaxSize().background(p.inkMuted))
+                            }
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -422,12 +426,15 @@ fun MineScreen(
 
             // 常用工具分组
             item {
+                val aiStatusLabel = stringResource(
+                    if (aiEnabled && container.aiKeyStore.hasApiKey()) R.string.mine_ai_status_on else R.string.mine_ai_status_off,
+                )
                 MineGroupCard(stringResource(R.string.mine_group_tools)) {
-                    MineIconRow(R.drawable.ic_aperture, stringResource(R.string.mine_ai_command), if (aiEnabled) "ON" else "") { showAiAssistant = true }
+                    MineIconRow(R.drawable.ic_sparkles, stringResource(R.string.mine_ai_command), aiStatusLabel) { showAiAssistant = true }
                     if (BuildConfig.IS_FULL) {
                         MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
                     }
-                    MineIconRow(R.drawable.ic_play, stringResource(R.string.mine_history), "${history.size}") { showHistory = true }
+                    MineIconRow(R.drawable.ic_history, stringResource(R.string.mine_history), "${history.size}") { showHistory = true }
                     MineIconRow(R.drawable.ic_download, stringResource(R.string.mine_bookmarks_json), "") { showBookmarkSheet = true }
                 }
             }
@@ -435,21 +442,27 @@ fun MineScreen(
             // 偏好设置分组
             item {
                 MineGroupCard(stringResource(R.string.mine_group_preferences)) {
-                    MineIconRow(R.drawable.ic_aperture, stringResource(R.string.mine_theme_setting), themeLabel) { showThemeSheet = true }
-                    MineIconRow(R.drawable.ic_shield, stringResource(R.string.mine_app_icon), skinLabel) { showIconSheet = true }
+                    MineIconRow(R.drawable.ic_palette, stringResource(R.string.mine_theme_setting), themeLabel) { showThemeSheet = true }
+                    MineIconRow(R.drawable.ic_grid, stringResource(R.string.mine_app_icon), skinLabel) { showIconSheet = true }
                     Row(
-                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        Modifier.fillMaxWidth().height(52.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        XiuIcon(R.drawable.ic_volume, size = 20.dp, tint = p.inkSecondary, contentDescription = null)
+                        XiuIcon(R.drawable.ic_vibration, size = 20.dp, tint = p.inkSecondary, contentDescription = null)
                         Spacer(Modifier.width(12.dp))
-                        Text(stringResource(R.string.mine_haptics), color = p.ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                        Text(
+                            stringResource(R.string.mine_haptics),
+                            color = p.ink,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
                         XiuSwitch(
                             checked = hapticsEnabled,
                             onCheckedChange = { v -> container.appScope.launch { container.settings.setHapticsEnabled(v) } },
                         )
                     }
-                    MineIconRow(R.drawable.ic_search, stringResource(R.string.mine_all_settings), "") { showSettings = true }
+                    MineIconRow(R.drawable.ic_settings, stringResource(R.string.mine_all_settings), "") { showSettings = true }
                 }
             }
 
@@ -461,12 +474,12 @@ fun MineScreen(
                         stringResource(R.string.mine_self_check),
                         if (checkingLibrary) stringResource(R.string.library_checking) else "",
                     ) { runLibrarySelfCheck() }
-                    MineIconRow(R.drawable.ic_share, stringResource(R.string.mine_xiaohongshu), "@Siftkeep") {
+                    MineIconRow(R.drawable.ic_book, stringResource(R.string.mine_xiaohongshu), "@Siftkeep") {
                         clipboard.setText(AnnotatedString("@Siftkeep"))
                         context.toast(context.getString(R.string.mine_xhs_copied))
                     }
-                    MineIconRow(R.drawable.ic_open_external, stringResource(R.string.mine_feedback_email), "") { openFeedback() }
-                    MineIconRow(R.drawable.ic_add, stringResource(R.string.mine_issues_wish), "") { openFeedback() }
+                    MineIconRow(R.drawable.ic_mail, stringResource(R.string.mine_feedback_email), "") { openFeedback() }
+                    MineIconRow(R.drawable.ic_lightbulb, stringResource(R.string.mine_issues_wish), "") { openFeedback() }
                 }
             }
 
@@ -480,11 +493,11 @@ fun MineScreen(
                         }
                         runCatching { context.startActivity(Intent.createChooser(share, context.getString(R.string.mine_share_app))) }
                     }
-                    MineIconRow(R.drawable.ic_nav_browse, stringResource(R.string.mine_changelog), "v${BuildConfig.VERSION_NAME}") { showChangelog = true }
+                    MineIconRow(R.drawable.ic_article, stringResource(R.string.mine_changelog), "v${BuildConfig.VERSION_NAME}") { showChangelog = true }
                     MineIconRow(R.drawable.ic_refresh, stringResource(R.string.mine_check_update), "") {
                         context.toast(context.getString(R.string.mine_latest_version_toast, BuildConfig.VERSION_NAME))
                     }
-                    MineIconRow(R.drawable.ic_aperture, stringResource(R.string.mine_about_brand), "") { showAbout = true }
+                    MineIconRow(R.drawable.ic_info, stringResource(R.string.mine_about_brand), "") { showAbout = true }
                 }
             }
         }
@@ -1262,19 +1275,21 @@ fun MineScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PillButton(
                     stringResource(R.string.mine_icon_titanium),
-                    filled = appIconSkin != "glass",
+                    filled = appIconSkin != AppIconManager.SKIN_GLASS,
                     modifier = Modifier.weight(1f),
                 ) {
-                    container.appScope.launch { container.settings.setAppIconSkin("titanium") }
+                    container.appScope.launch { container.settings.setAppIconSkin(AppIconManager.SKIN_TITANIUM) }
+                    AppIconManager.applySkin(context, AppIconManager.SKIN_TITANIUM)
                     context.toast(context.getString(R.string.mine_icon_saved_hint))
                     showIconSheet = false
                 }
                 PillButton(
                     stringResource(R.string.mine_icon_glass),
-                    filled = appIconSkin == "glass",
+                    filled = appIconSkin == AppIconManager.SKIN_GLASS,
                     modifier = Modifier.weight(1f),
                 ) {
-                    container.appScope.launch { container.settings.setAppIconSkin("glass") }
+                    container.appScope.launch { container.settings.setAppIconSkin(AppIconManager.SKIN_GLASS) }
+                    AppIconManager.applySkin(context, AppIconManager.SKIN_GLASS)
                     context.toast(context.getString(R.string.mine_icon_saved_hint))
                     showIconSheet = false
                 }
@@ -1462,16 +1477,22 @@ private fun MineIconRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .height(52.dp)
             .clickable {
                 SiftkeepHaptics.tick(view)
                 onClick()
-            }
-            .padding(vertical = 13.dp),
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         XiuIcon(icon, size = 20.dp, tint = p.inkSecondary, contentDescription = null)
         Spacer(Modifier.width(12.dp))
-        Text(title, color = p.ink, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(
+            title,
+            color = p.ink,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
         if (trailing.isNotEmpty()) {
             Text(
                 trailing,
@@ -1483,7 +1504,7 @@ private fun MineIconRow(
             )
             Spacer(Modifier.width(6.dp))
         }
-        Text("›", color = p.inkMuted, fontSize = 16.sp)
+        Text("›", color = p.ink.copy(alpha = 0.35f), fontSize = 14.sp)
     }
 }
 

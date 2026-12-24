@@ -46,6 +46,8 @@ import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.formatBytes
 import com.bx.xiutanmu.ui.common.rememberNotificationGate
 import com.bx.xiutanmu.ui.common.rememberStorageGate
+import com.bx.xiutanmu.ui.library.stripMediaExtension
+import com.bx.xiutanmu.ui.theme.MistBackdrop
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
 
@@ -76,25 +78,26 @@ fun ProcessOverlay(
 
     BackHandler { onClose() }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(p.background)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    Box(Modifier.fillMaxSize()) {
+        MistBackdrop()
+        Column(
+            Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding(),
         ) {
-            CircleIconButton(R.drawable.ic_back, "返回", onClick = onClose)
-            Spacer(Modifier.width(8.dp))
             Row(
-                Modifier
-                    .weight(1f)
-                    .xiuSurface(p, CircleShape, elevation = 3.dp)
-                    .padding(4.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
+                CircleIconButton(R.drawable.ic_back, "返回", onClick = onClose)
+                Spacer(Modifier.width(14.dp))
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .xiuSurface(p, CircleShape, elevation = 2.dp)
+                        .padding(4.dp),
+                ) {
                 listOf("已识别媒体 (${sniffItems.size})", "任务 (${queueItems.count { it.status != DownloadStatus.DONE }})").forEachIndexed { idx, label ->
                     val active = tab == idx
                     Box(
@@ -144,6 +147,7 @@ fun ProcessOverlay(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -190,7 +194,7 @@ private fun QueueTaskCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(rec.fileName, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stripMediaExtension(rec.fileName), color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(2.dp))
                 Text(status, color = p.inkSecondary, fontSize = 12.sp, maxLines = 2)
             }

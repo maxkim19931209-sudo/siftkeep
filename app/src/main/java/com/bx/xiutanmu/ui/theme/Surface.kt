@@ -17,23 +17,24 @@ import androidx.compose.ui.unit.dp
 import com.bx.xiutanmu.R
 
 /**
- * 澄镜 · Siftkeep Design System v2.0 拟物毛玻璃表面修饰：
- * - 素白：`#FFFFFFB8` + `1dp` 亮白内描边（`#FFFFFFE6`）+ 极轻柔雾影；
- * - 曜黑：`#131519B8` + `1dp` 高光细描边（`#FFFFFF1F`）。
+ * 澄镜 · Siftkeep Design System v2.1 高不透明实底卡片 + 0.5dp 细高光边：
+ * - 素白：纯白 #FFFFFF（alpha 0.96）+ 0.5dp #EAECEF 描边 + 极轻阴影（elevation <= 2dp，alpha <= 0.05）；
+ * - 曜黑：#16181D（alpha 0.95）+ 0.5dp 微光内描边（#FFFFFF @ 0.08）。
  */
 fun Modifier.xiuSurface(
     palette: XiuPalette,
     shape: Shape,
-    elevation: Dp = 6.dp,
+    elevation: Dp = 2.dp,
     opaque: Boolean = false,
 ): Modifier {
-    val shadowed = if (!palette.isDark && elevation > 0.dp) {
+    val clampedElev = elevation.coerceAtMost(2.dp)
+    val shadowed = if (!palette.isDark && clampedElev > 0.dp) {
         this.shadow(
-            elevation = elevation,
+            elevation = clampedElev,
             shape = shape,
             clip = false,
-            ambientColor = Color(0x1E111214),
-            spotColor = Color(0x16111214),
+            ambientColor = Color(0x0D14161A),
+            spotColor = Color(0x0A14161A),
         )
     } else {
         this
@@ -42,10 +43,10 @@ fun Modifier.xiuSurface(
     return shadowed
         .clip(shape)
         .background(bg)
-        .border(width = 1.dp, color = palette.glassBorder, shape = shape)
+        .border(width = 0.5.dp, color = palette.glassBorder, shape = shape)
 }
 
-/** 全局 9:16 弥散氛围底图（素白 / 曜黑自动切换） */
+/** 全局 9:16 清透弥散氛围底图（素白冷白顶部冰蓝雾紫 / 曜黑钛黑顶部冷青靛蓝） */
 @Composable
 fun MistBackdrop(modifier: Modifier = Modifier) {
     val p = Xiu.palette

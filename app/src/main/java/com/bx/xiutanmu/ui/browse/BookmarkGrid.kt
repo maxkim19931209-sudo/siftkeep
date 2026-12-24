@@ -199,8 +199,8 @@ private fun BookmarkTile(item: BookmarkEntity, lifted: Boolean, favicons: Favico
         Spacer(Modifier.height(4.dp))
         Box(
             Modifier
-                .size(64.dp)
-                .xiuSurface(p, RoundedCornerShape(18.dp), elevation = if (lifted) 14.dp else 5.dp),
+                .size(52.dp)
+                .xiuSurface(p, RoundedCornerShape(16.dp), elevation = if (lifted) 6.dp else 1.dp),
             contentAlignment = Alignment.Center,
         ) {
             val bmp = iconBmp
@@ -209,25 +209,25 @@ private fun BookmarkTile(item: BookmarkEntity, lifted: Boolean, favicons: Favico
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = displayTitle,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)),
+                    modifier = Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)),
                 )
             } else {
-                Text(monogram(displayTitle), color = p.ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+                Text(monogram(displayTitle), color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.Medium)
             }
             if (item.pinned) {
                 Box(
                     Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 8.dp, end = 8.dp)
-                        .size(5.dp)
+                        .padding(top = 6.dp, end = 6.dp)
+                        .size(4.5.dp)
                         .background(p.ink, CircleShape),
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(7.dp))
         Text(
             displayTitle,
-            color = p.ink,
+            color = p.inkSecondary,
             fontSize = 12.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -243,13 +243,13 @@ private fun AddTile() {
         Spacer(Modifier.height(4.dp))
         Box(
             Modifier
-                .size(64.dp)
-                .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 2.dp),
+                .size(52.dp)
+                .xiuSurface(p, RoundedCornerShape(16.dp), elevation = 1.dp),
             contentAlignment = Alignment.Center,
         ) {
-            XiuIcon(R.drawable.ic_add, size = 24.dp, tint = p.inkSecondary, contentDescription = "添加书签")
+            XiuIcon(R.drawable.ic_add, size = 21.dp, tint = p.inkSecondary, contentDescription = "添加书签")
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(7.dp))
         Text("添加", color = p.inkSecondary, fontSize = 12.sp)
     }
 }

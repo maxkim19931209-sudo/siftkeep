@@ -1191,21 +1191,27 @@ fun MineScreen(
                                     var ttsTestStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         PillButton("保存语音配置", filled = true) {
+                                            val urlSnap = ttsUrlInput.trim()
+                                            val modelSnap = ttsModelInput.trim()
+                                            val voiceSnap = ttsVoiceInput.trim()
+                                            val cleanKeySnap = com.bx.xiutanmu.core.ai.AiKeyStore.normalizeApiKey(ttsKeyInput)
+                                            if (cleanKeySnap.isNotEmpty()) {
+                                                // 立即同步覆盖 Keystore 密文文件，杜绝刚点保存就点「测试发音」读到旧 Key 的竞态
+                                                container.aiKeyStore.saveTtsApiKey(cleanKeySnap)
+                                                ttsKeyInput = ""
+                                            }
                                             container.appScope.launch {
-                                                container.settings.setTtsBaseUrl(ttsUrlInput)
-                                                container.settings.setTtsModel(ttsModelInput)
-                                                container.settings.setTtsVoice(ttsVoiceInput)
-                                                if (ttsKeyInput.isNotBlank()) {
-                                                    container.aiKeyStore.saveTtsApiKey(ttsKeyInput)
-                                                    ttsKeyInput = ""
-                                                }
+                                                container.settings.setTtsBaseUrl(urlSnap)
+                                                container.settings.setTtsModel(modelSnap)
+                                                container.settings.setTtsVoice(voiceSnap)
                                             }
                                             context.toast("已保存 TTS 语音配置")
                                         }
                                         PillButton(if (ttsTesting) "试听中…" else "测试发音", enabled = !ttsTesting) {
                                             ttsTesting = true
                                             ttsTestStatus = null
-                                            val keyToUse = ttsKeyInput.trim().ifBlank { container.aiKeyStore.loadTtsApiKey() }
+                                            val keyToUse = com.bx.xiutanmu.core.ai.AiKeyStore.normalizeApiKey(ttsKeyInput)
+                                                .ifEmpty { container.aiKeyStore.loadTtsApiKey().orEmpty() }
                                             container.appScope.launch {
                                                 val res = testVoiceHelper.speakReply(
                                                     raw = "你好，这是澄镜的语音播报测试。",

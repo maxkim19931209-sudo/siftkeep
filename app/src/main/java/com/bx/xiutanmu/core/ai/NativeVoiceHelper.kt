@@ -143,7 +143,7 @@ class NativeVoiceHelper(private val context: Context) {
         onFallbackToLocal: ((String) -> Unit)? = null,
     ): TtsPlaybackResult {
         val clean = ttsSanitizer(raw) ?: return TtsPlaybackResult(false, "本地语音", 0L, "文本为空")
-        val trimmedKey = apiKey?.trim().orEmpty()
+        val trimmedKey = AiKeyStore.normalizeApiKey(apiKey)
         val provider = if (isFishAudioUrl(baseUrl)) "Fish Audio" else "云端语音"
         if (useCustomApi) {
             if (http == null || baseUrl.isBlank()) {
@@ -183,12 +183,13 @@ class NativeVoiceHelper(private val context: Context) {
         val isFish = isFishAudioUrl(baseUrl)
         val provider = if (isFish) "Fish Audio" else "云端语音"
         try {
+            val cleanKey = AiKeyStore.normalizeApiKey(apiKey)
             val req = if (isFish) {
                 val endpoint = normalizeFishAudioUrl(baseUrl)
                 val payload = buildFishAudioPayload(cleanText.take(600), voice.trim())
                 Request.Builder()
                     .url(endpoint)
-                    .header("Authorization", "Bearer ${apiKey.trim()}")
+                    .header("Authorization", "Bearer $cleanKey")
                     .header("Content-Type", "application/json")
                     .header("model", model.trim().ifEmpty { "s3-pro" })
                     .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -202,7 +203,7 @@ class NativeVoiceHelper(private val context: Context) {
                     .put("response_format", "mp3")
                 Request.Builder()
                     .url(endpoint)
-                    .header("Authorization", "Bearer ${apiKey.trim()}")
+                    .header("Authorization", "Bearer $cleanKey")
                     .header("Content-Type", "application/json")
                     .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .build()

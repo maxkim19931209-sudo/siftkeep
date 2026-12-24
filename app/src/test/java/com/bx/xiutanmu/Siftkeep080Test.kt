@@ -93,6 +93,9 @@ class Siftkeep080Test {
         assertTrue(!masked.contains("sk-secret"))
         assertTrue(!masked.contains("<html>"))
         assertEquals("连接超时 (25s)", NativeVoiceHelper.mapTtsThrowable(java.net.SocketTimeoutException("timeout")))
+        // 校验 Key 清洗：剔除重复 Bearer 前缀、引号、换行符与零宽字符
+        assertEquals("sk-fish-abc123", com.bx.xiutanmu.core.ai.AiKeyStore.normalizeApiKey("  Bearer Bearer \"sk-fish-abc123\"\r\n"))
+        assertEquals("sk-fish-xyz", com.bx.xiutanmu.core.ai.AiKeyStore.normalizeApiKey("\uFEFFbearer sk-fish-xyz\u200B"))
     }
 
     @Test

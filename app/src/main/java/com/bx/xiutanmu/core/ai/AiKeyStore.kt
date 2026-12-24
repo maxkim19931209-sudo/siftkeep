@@ -47,14 +47,14 @@ class AiKeyStore(private val context: Context) {
     fun hasTtsApiKey(): Boolean = ttsFile.exists() && ttsFile.length() > 8L
 
     private fun saveTo(target: File, plain: String) {
-        val trimmed = plain.trim()
-        if (trimmed.isEmpty()) {
+        val cleaned = normalizeApiKey(plain)
+        if (cleaned.isEmpty()) {
             target.delete()
             return
         }
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        val encrypted = cipher.doFinal(trimmed.toByteArray(Charsets.UTF_8))
+        val encrypted = cipher.doFinal(cleaned.toByteArray(Charsets.UTF_8))
         val ivB64 = Base64.getEncoder().encodeToString(cipher.iv)
         val dataB64 = Base64.getEncoder().encodeToString(encrypted)
         target.parentFile?.mkdirs()
@@ -69,7 +69,7 @@ class AiKeyStore(private val context: Context) {
         val data = Base64.getDecoder().decode(parts[1])
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
-        String(cipher.doFinal(data), Charsets.UTF_8)
+        normalizeApiKey(String(cipher.doFinal(data), Charsets.UTF_8)).ifEmpty { null }
     }.getOrNull()
 
     private fun getOrCreateKey(): SecretKey {
@@ -90,5 +90,28 @@ class AiKeyStore(private val context: Context) {
         private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
         private const val KEY_ALIAS = "siftkeep_ai_api_key_aes_gcm"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
+
+        /**
+         * 统一清洗 API Key：
+         * - 去除首尾空白、换行符、回车符与零宽字符；
+         * - 剥离首尾误粘的引号；
+         * - 循环剔除误粘的 `Bearer ` 前缀（忽略大小写），确保拼装请求头时严格为单层 `Authorization: Bearer {key}`。
+         */
+        fun normalizeApiKey(raw: String?): String {
+            if (raw.isNullOrBlank()) return ""
+            var s = raw
+                .replace("\uFEFF", "")
+                .replace("\u200B", "")
+                .replace("\r", "")
+                .replace("\n", "")
+                .trim()
+                .trim('"', '\'')
+                .trim()
+            val bearerPrefix = Regex("""(?i)^bearer\s+""")
+            while (bearerPrefix.containsMatchIn(s)) {
+                s = s.replaceFirst(bearerPrefix, "").trim()
+            }
+            return s.trim('"', '\'').trim()
+        }
     }
 }

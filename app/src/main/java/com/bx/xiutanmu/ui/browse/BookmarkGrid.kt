@@ -1,7 +1,9 @@
 package com.bx.xiutanmu.ui.browse
 
+import android.graphics.Bitmap
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -30,8 +32,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
@@ -45,6 +50,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.bx.xiutanmu.R
+import com.bx.xiutanmu.core.bookmarks.BookmarkRepository
+import com.bx.xiutanmu.core.bookmarks.FaviconCache
 import com.bx.xiutanmu.core.database.BookmarkEntity
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
@@ -69,6 +76,7 @@ fun BookmarkGrid(
     onAdd: () -> Unit,
     onMenu: (BookmarkEntity) -> Unit,
     onReorder: (List<BookmarkEntity>, Long) -> Unit,
+    favicons: FaviconCache? = null,
 ) {
     val haptic = LocalHapticFeedback.current
     var local by remember { mutableStateOf(items) }
@@ -145,7 +153,7 @@ fun BookmarkGrid(
                                 }
                             },
                     ) {
-                        BookmarkTile(item, lifted = dragging)
+                        BookmarkTile(item, lifted = dragging, favicons = favicons)
                     }
                 }
             }
@@ -169,9 +177,16 @@ fun BookmarkGrid(
 }
 
 @Composable
-private fun BookmarkTile(item: BookmarkEntity, lifted: Boolean) {
+private fun BookmarkTile(item: BookmarkEntity, lifted: Boolean, favicons: FaviconCache? = null) {
     val p = Xiu.palette
     val scale by animateFloatAsState(if (lifted) 1.08f else 1f, label = "lift")
+    val displayTitle = remember(item.title, item.url) { BookmarkRepository.cleanBookmarkTitle(item.title, item.url) }
+    var iconBmp by remember(item.url) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(item.url, favicons) {
+        if (favicons != null) {
+            iconBmp = favicons.load(item.url)
+        }
+    }
     Column(
         Modifier
             .fillMaxSize()
@@ -188,7 +203,17 @@ private fun BookmarkTile(item: BookmarkEntity, lifted: Boolean) {
                 .xiuSurface(p, RoundedCornerShape(18.dp), elevation = if (lifted) 14.dp else 5.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(monogram(item.title), color = p.ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+            val bmp = iconBmp
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = displayTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)),
+                )
+            } else {
+                Text(monogram(displayTitle), color = p.ink, fontSize = 24.sp, fontWeight = FontWeight.Medium)
+            }
             if (item.pinned) {
                 Box(
                     Modifier
@@ -201,7 +226,7 @@ private fun BookmarkTile(item: BookmarkEntity, lifted: Boolean) {
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            item.title,
+            displayTitle,
             color = p.ink,
             fontSize = 12.sp,
             maxLines = 1,

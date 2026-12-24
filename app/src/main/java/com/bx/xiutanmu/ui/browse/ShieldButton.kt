@@ -145,9 +145,9 @@ fun ShieldButton(
                 if (enabled) {
                     Spacer(Modifier.height(8.dp))
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    CategorySwitchRow("广告与追踪", blocked, blockAds) { v -> scope.launch { adBlocker.setBlockAds(v) } }
-                    CategorySwitchRow("App 唤起与跳转", intercepted, blockAppJump) { v -> scope.launch { adBlocker.setBlockAppJump(v) } }
-                    CategorySwitchRow("弹窗遮罩", overlayBlocked, blockOverlay) { v -> scope.launch { adBlocker.setBlockOverlay(v) } }
+                    CategorySwitchRow("广告与追踪", blocked, blockAds, onRowClick = { if (blockedDomains.isNotEmpty()) showDomains = !showDomains }) { v -> scope.launch { adBlocker.setBlockAds(v) } }
+                    CategorySwitchRow("App 唤起与跳转", intercepted, blockAppJump, onRowClick = { if (blockedDomains.isNotEmpty()) showDomains = !showDomains }) { v -> scope.launch { adBlocker.setBlockAppJump(v) } }
+                    CategorySwitchRow("弹窗遮罩", overlayBlocked, blockOverlay, onRowClick = { if (blockedDomains.isNotEmpty()) showDomains = !showDomains }) { v -> scope.launch { adBlocker.setBlockOverlay(v) } }
 
                     if (blockedDomains.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
@@ -223,10 +223,21 @@ fun ShieldButton(
 }
 
 @Composable
-private fun CategorySwitchRow(label: String, count: Int, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+private fun CategorySwitchRow(
+    label: String,
+    count: Int,
+    checked: Boolean,
+    onRowClick: () -> Unit = {},
+    onCheckedChange: (Boolean) -> Unit,
+) {
     val p = Xiu.palette
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("$label ($count)", color = p.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text(
+            "$label ($count)",
+            color = p.ink,
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f).clickable(onClick = onRowClick).padding(vertical = 4.dp),
+        )
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

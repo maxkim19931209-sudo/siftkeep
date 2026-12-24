@@ -63,6 +63,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
+import com.bx.xiutanmu.core.bookmarks.BookmarkRepository
 import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.browser.BrowserEvent
 import com.bx.xiutanmu.core.browser.BrowserState
@@ -119,10 +120,13 @@ fun BrowseScreen(
     var editTarget by remember { mutableStateOf<EditTarget?>(null) }
 
     LaunchedEffect(controller) {
+        controller.onFaviconReceived = { pageUrl, icon ->
+            container.favicons.saveBitmap(pageUrl, icon)
+        }
         controller.events.collect { e ->
             when (e) {
                 is BrowserEvent.Image -> imageHit = e.hit
-                is BrowserEvent.DownloadOffered -> context.toast("已加入嗅探列表：${e.fileName}")
+                is BrowserEvent.DownloadOffered -> context.toast("已加入媒体列表：${e.fileName}")
             }
         }
     }
@@ -140,7 +144,7 @@ fun BrowseScreen(
                 bottomReserve = bottomReserve,
                 processBadge = processBadge,
                 onOpenProcess = onOpenProcess,
-                onAddBookmark = { editTarget = EditTarget(0, state.title.take(20), state.url) },
+                onAddBookmark = { editTarget = EditTarget(0, BookmarkRepository.cleanBookmarkTitle(state.title, state.url), state.url) },
             )
         } else {
             HomePane(
@@ -313,6 +317,7 @@ private fun HomePane(
             onMenu = onMenu,
             // 排序写入走应用级作用域：拖完立刻点开网页也不会中断写入
             onReorder = { list, movedId -> container.appScope.launch { container.bookmarks.reorder(list, movedId) } },
+            favicons = container.favicons,
         )
         if (bookmarks.isEmpty()) {
             val view = LocalView.current
@@ -645,31 +650,65 @@ private fun WebPane(
             },
             onDownloadSelected = { chosen ->
                 channelBWorks = null
-                context.toast("开始限速解析并入队 ${chosen.size} 条作品")
+                context.toast("开始限速识别并入队 ${chosen.size} 条作品")
+                val ua = controller.currentUserAgent()
                 container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     var okCount = 0
                     chosen.forEachIndexed { idx, w ->
-                        if (idx > 0) delay(1_200L)
+                        if (idx > 0) delay(1_000L)
+                        // 1. 优先尝试 yt-dlp（附带完整 Netscape Cookies、WebView UA 与 Referer）
                         val direct = YtDlpBridge.resolveDirectMedia(context, w.url, audioOnly = false).getOrNull()
                         if (direct != null) {
                             val fileName = TitleCleaner.toFileName(w.title.ifBlank { direct.title }, "mp4", "${w.id}.mp4")
+                            val ref = if (w.url.contains("douyin.com", true)) "https://www.douyin.com/" else w.url
+                            val headers = container.webHeaders.forUrl(direct.directUrl, ref).toMutableMap().apply {
+                                put("User-Agent", ua)
+                            }
                             container.downloads.enqueue(
                                 DownloadRequest(
                                     url = direct.directUrl,
                                     fileName = fileName,
                                     mimeType = direct.mimeType,
                                     kind = MediaKind.VIDEO,
-                                    referer = w.url,
+                                    referer = ref,
                                     coverUrl = w.coverUrl ?: direct.coverUrl,
-                                    headers = container.webHeaders.forUrl(direct.directUrl, w.url),
+                                    headers = headers,
                                 ),
                             )
                             okCount++
+                        } else {
+                            // 2. 自动队列化 WebView 会话兜底（复用已登录抖音 Cookie 与 Referer，每条最多等待 10s）
+                            val fallback = controller.resolvePlayableStreamInSession(w.url, timeoutMs = 10_000L)
+                            if (fallback != null) {
+                                val (streamUrl, streamCover) = fallback
+                                val isHls = streamUrl.contains(".m3u8", ignoreCase = true)
+                                val fileName = TitleCleaner.toFileName(
+                                    w.title,
+                                    if (isHls) "m3u8" else "mp4",
+                                    "${w.id}.mp4",
+                                )
+                                val ref = if (w.url.contains("douyin.com", true)) "https://www.douyin.com/" else w.url
+                                val headers = container.webHeaders.forUrl(streamUrl, ref).toMutableMap().apply {
+                                    put("User-Agent", ua)
+                                }
+                                container.downloads.enqueue(
+                                    DownloadRequest(
+                                        url = streamUrl,
+                                        fileName = fileName,
+                                        mimeType = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
+                                        kind = MediaKind.VIDEO,
+                                        referer = ref,
+                                        coverUrl = w.coverUrl ?: streamCover,
+                                        headers = headers,
+                                    ),
+                                )
+                                okCount++
+                            }
                         }
                     }
                     context.toastOnMain(
                         if (okCount > 0) "已加入下载队列 $okCount/${chosen.size} 条"
-                        else "所选条目需登录态解析，请点击「打开」在浏览器内播放并嗅探下载",
+                        else "未能自动识别播放流，可点击「打开」在页面内播放后保存",
                     )
                 }
             },

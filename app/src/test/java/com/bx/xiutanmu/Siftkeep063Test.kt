@@ -39,6 +39,6 @@ class Siftkeep063Test {
 
     @Test
     fun version063FormattedCleanly() {
-        assertEquals("0.6.3-full", SiftkeepToolExecutor.formatAppVersion("0.6.3-full", isFull = true))
+        assertEquals("0.6.3", SiftkeepToolExecutor.formatAppVersion("0.6.3-full", isFull = true))
     }
 }

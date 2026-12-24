@@ -95,7 +95,7 @@ class AiAssistantClient(
                     "3) 库整理与连播：search_library（务必以命中数汇报）、update_library_meta（仅改索引不动原文件）、play_library_item / play_queue、control_playback、set_sleep_timer；" +
                     "4) 字幕摘要：parse_url 读取公开字幕，输出 3 行核心摘要 + 带时间戳章节；" +
                     "5) 失效链接找替代源：parse_url 失败且已知标题时，在 B 站/YouTube 搜同名公开候选供确认（严禁碰 DRM/VIP）；" +
-                    "6) 自我体检：依次 get_diagnostics → run_self_check → get_recent_errors，按 P0 / P1 / P2 输出脱敏问题清单（搜索列表页无嗅探、自定义规则为 0、未配 SAF 属正常默认，勿误报）。"
+                    "6) 自我体检：依次 get_diagnostics → run_self_check → get_recent_errors，按 P0 / P1 / P2 输出脱敏问题清单（搜索列表页无已识别媒体、自定义规则为 0、未配 SAF 属正常默认，勿误报）。"
             }
             val messages = JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", sysPrompt))

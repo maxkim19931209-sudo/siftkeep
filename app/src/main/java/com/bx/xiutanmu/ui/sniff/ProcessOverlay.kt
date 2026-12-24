@@ -95,7 +95,7 @@ fun ProcessOverlay(
                     .xiuSurface(p, CircleShape, elevation = 3.dp)
                     .padding(4.dp),
             ) {
-                listOf("嗅探 (${sniffItems.size})", "任务 (${queueItems.count { it.status != DownloadStatus.DONE }})").forEachIndexed { idx, label ->
+                listOf("已识别媒体 (${sniffItems.size})", "任务 (${queueItems.count { it.status != DownloadStatus.DONE }})").forEachIndexed { idx, label ->
                     val active = tab == idx
                     Box(
                         Modifier

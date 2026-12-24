@@ -17,6 +17,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -102,11 +104,16 @@ enum class LibrarySort(val labelRes: Int) {
     SIZE(R.string.library_sort_size),
 }
 
+/** 展示标题时剥离常见媒体文件扩展名（不改磁盘原文件名） */
+internal fun stripMediaExtension(name: String): String {
+    return name.replace(Regex("""(?i)\.(mp4|m4a|mp3|ts|webm|mkv|flv|aac|wav|ogg|mov|m3u8)$"""), "")
+}
+
 /**
- * 「库」Tab（0.4.0 资产视图）：
- * 缩略图网格（原生异步抽帧 + 等宽时长角标）+ 顶部搜索 + 胶囊筛选 + 自建分类标签 + 排序 + 长按多选批量操作。
+ * 「库」Tab（0.6.5 资产视图）：
+ * 缩略图网格 + 顶部搜索 + 固定 5 项筛选（全部/视频/音频/收藏/标签抽屉）+ 排序 + 长按多选批量操作。
  */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun LibraryScreen(
     container: AppContainer,
@@ -124,12 +131,20 @@ fun LibraryScreen(
 
     val records by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
     val doneItems = remember(records) { records.filter { it.status == DownloadStatus.DONE } }
-    val allTags = remember(doneItems) { doneItems.map { it.tag }.filter { it.isNotBlank() }.distinct().sorted() }
+    val tagCounts = remember(doneItems) {
+        doneItems
+            .filter { it.tag.isNotBlank() }
+            .groupingBy { it.tag }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+    }
 
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(LibrarySort.TIME) }
+    var showTagsSheet by remember { mutableStateOf(false) }
 
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val multiSelect = selectedIds.isNotEmpty()
@@ -138,8 +153,6 @@ fun LibraryScreen(
     var tagDialogIds by remember { mutableStateOf<List<Long>?>(null) }
     var missingRecord by remember { mutableStateOf<DownloadEntity?>(null) }
     var extractingId by remember { mutableStateOf<Long?>(null) }
-    var missingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
-    var scanningMissing by remember { mutableStateOf(false) }
     // 批量/单条改标签短暂撤销快照（5 秒后自动消失，仅操作索引绝不动原文件）
     var undoTagSnapshot by remember { mutableStateOf<List<Pair<Long, String>>?>(null) }
 
@@ -275,8 +288,6 @@ fun LibraryScreen(
                 }
             }
         } else {
-            val allIntactMsg = stringResource(R.string.library_all_intact)
-            val removedToast = stringResource(R.string.library_removed_toast)
             Row(
                 Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -291,29 +302,6 @@ fun LibraryScreen(
                 Spacer(Modifier.width(8.dp))
                 Text("${doneItems.size}", color = p.inkSecondary, fontSize = 15.sp)
                 Spacer(Modifier.weight(1f))
-                PillButton(if (scanningMissing) stringResource(R.string.library_checking) else stringResource(R.string.library_check_files)) {
-                    if (scanningMissing) return@PillButton
-                    scanningMissing = true
-                    uiScope.launch {
-                        val broken = withContext(Dispatchers.IO) {
-                            doneItems.filter { rec ->
-                                val u = rec.contentUri ?: return@filter true
-                                val missing = !ExternalShare.fileExists(context, Uri.parse(u))
-                                // 顺带识别此前残留的假 MP4（如 129.6 KB HTML 且时长为 0）标记为失效以便一键清理
-                                val fakeMp4 = (rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")) &&
-                                    rec.durationMs <= 0L && rec.totalBytes in 1L..262_144L
-                                missing || fakeMp4
-                            }.map { it.id }.toSet()
-                        }
-                        missingIds = broken
-                        scanningMissing = false
-                        context.toast(
-                            if (broken.isEmpty()) allIntactMsg
-                            else context.getString(R.string.library_missing_found, broken.size),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
                 PillButton(stringResource(R.string.library_sort_prefix, stringResource(sort.labelRes))) {
                     SiftkeepHaptics.tick(view)
                     val entries = LibrarySort.entries
@@ -321,19 +309,6 @@ fun LibraryScreen(
                 }
                 Spacer(Modifier.width(6.dp))
                 ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
-            }
-            if (missingIds.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.library_missing_banner, missingIds.size), color = p.inkSecondary, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    PillButton(stringResource(R.string.library_clean_missing), filled = true) {
-                        container.downloads.removeRecords(missingIds.toList())
-                        missingIds = emptySet()
-                        context.toast(removedToast)
-                    }
-                }
             }
             undoTagSnapshot?.let { snapshot ->
                 Row(
@@ -384,7 +359,7 @@ fun LibraryScreen(
             }
         }
 
-        // 胶囊筛选 + 自建分类标签
+        // 顶部固定 5 项筛选：全部 / 视频 / 音频 / 收藏 / 标签 ▾（选中标签后高亮显示 #标签名 ×）
         Row(
             Modifier
                 .fillMaxWidth()
@@ -400,17 +375,23 @@ fun LibraryScreen(
                     selectedTag = null
                 }
             }
-            allTags.forEach { tag ->
-                FilterChipPill("#$tag", selectedTag == tag) {
+            val curTag = selectedTag
+            if (curTag != null) {
+                FilterChipPill("#$curTag ×", active = true) {
                     SiftkeepHaptics.tick(view)
-                    selectedTag = if (selectedTag == tag) null else tag
+                    selectedTag = null
+                }
+            } else {
+                FilterChipPill(stringResource(R.string.library_tags_button), active = false) {
+                    SiftkeepHaptics.tick(view)
+                    showTagsSheet = true
                 }
             }
         }
 
-        // 「继续观看」精选卡（仅在全部、无搜索词且有观看进度时呈现）
+        // 「继续观看」精选卡（库内总数 > 2 且在全部、无搜索词、无标签筛选且有进度时呈现，避免重复显示）
         val continueItem = remember(doneItems, filter, query, selectedTag) {
-            if (filter == LibraryFilter.ALL && query.isBlank() && selectedTag == null) {
+            if (doneItems.size > 2 && filter == LibraryFilter.ALL && query.isBlank() && selectedTag == null) {
                 doneItems.filter { it.lastPlayedAt > 0L && it.lastPositionMs > 1_000L }
                     .maxByOrNull { it.lastPlayedAt }
             } else {
@@ -477,7 +458,7 @@ fun LibraryScreen(
                         rec = rec,
                         container = container,
                         selected = checked,
-                        missing = rec.id in missingIds,
+                        missing = false,
                         onClick = {
                             if (multiSelect) {
                                 selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
@@ -498,7 +479,7 @@ fun LibraryScreen(
     // 单条操作底部抽屉（28dp 圆角 + 抓手条）
     actionItem?.let { rec ->
         val isMp4 = rec.fileName.endsWith(".mp4", ignoreCase = true) || rec.mimeType.equals("video/mp4", ignoreCase = true)
-        XiuBottomSheet(onDismiss = { actionItem = null }, title = rec.fileName) {
+        XiuBottomSheet(onDismiss = { actionItem = null }, title = stripMediaExtension(rec.fileName)) {
             Text("${formatBytes(rec.totalBytes)}" + if (rec.tag.isNotBlank()) " · #${rec.tag}" else "", color = p.inkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
             SheetAction(stringResource(R.string.library_action_play)) { actionItem = null; withExistingFile(rec) { onPlayItem(rec) } }
@@ -574,13 +555,162 @@ fun LibraryScreen(
     // 文件缺失提示
     missingRecord?.let { rec ->
         XiuDialog(onDismiss = { missingRecord = null }, title = stringResource(R.string.library_missing_title)) {
-            Text(stringResource(R.string.library_missing_desc, rec.fileName), color = p.inkSecondary, fontSize = 13.sp)
+            Text(stringResource(R.string.library_missing_desc, stripMediaExtension(rec.fileName)), color = p.inkSecondary, fontSize = 13.sp)
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
                 PillButton(stringResource(R.string.library_keep_record), textOnly = true) { missingRecord = null }
                 PillButton(stringResource(R.string.library_delete_record), filled = true) {
                     container.downloads.deleteRecord(rec.id)
                     missingRecord = null
+                }
+            }
+        }
+    }
+
+    // 全部标签抽屉（顶部搜索 + FlowRow 自动换行 + tnum 条数 + 长按/管理态重命名与删除 + 底部清除/新建）
+    if (showTagsSheet) {
+        var tagSearch by remember { mutableStateOf("") }
+        var managing by remember { mutableStateOf(false) }
+        var renameTarget by remember { mutableStateOf<String?>(null) }
+        var renameInput by remember { mutableStateOf("") }
+
+        val visibleTags = remember(tagCounts, tagSearch) {
+            val q = tagSearch.trim().lowercase()
+            if (q.isEmpty()) tagCounts else tagCounts.filter { it.key.lowercase().contains(q) }
+        }
+
+        XiuBottomSheet(
+            onDismiss = { showTagsSheet = false },
+            title = stringResource(R.string.library_tags_sheet_title),
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    XiuTextField(tagSearch, { tagSearch = it }, stringResource(R.string.library_tags_search_hint))
+                }
+                if (tagCounts.isNotEmpty()) {
+                    Spacer(Modifier.width(8.dp))
+                    PillButton(
+                        if (managing) stringResource(R.string.settings_done) else stringResource(R.string.library_tags_manage),
+                        outlined = !managing,
+                        filled = managing,
+                    ) { managing = !managing }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            if (visibleTags.isEmpty()) {
+                Text(
+                    stringResource(R.string.library_tags_empty),
+                    color = p.inkSecondary,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(vertical = 14.dp),
+                )
+            } else {
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    visibleTags.forEach { (tag, count) ->
+                        val active = selectedTag == tag
+                        Row(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (active) p.ink else p.surfaceMuted)
+                                .combinedClickable(
+                                    onClick = {
+                                        SiftkeepHaptics.tick(view)
+                                        if (managing) {
+                                            renameTarget = tag
+                                            renameInput = tag
+                                        } else {
+                                            selectedTag = tag
+                                            showTagsSheet = false
+                                        }
+                                    },
+                                    onLongClick = {
+                                        SiftkeepHaptics.tick(view)
+                                        renameTarget = tag
+                                        renameInput = tag
+                                    },
+                                )
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "$tag · $count",
+                                color = if (active) p.onInk else p.ink,
+                                fontSize = 12.sp,
+                                fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                            if (managing) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "×",
+                                    color = if (active) p.onInk else p.inkSecondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.clickable {
+                                        val affected = doneItems.filter { it.tag == tag }
+                                        if (affected.isNotEmpty()) {
+                                            undoTagSnapshot = affected.map { it.id to it.tag }
+                                            container.downloads.setTag(affected.map { it.id }, "")
+                                        }
+                                        if (selectedTag == tag) selectedTag = null
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(stringResource(R.string.library_tags_clear), textOnly = true) {
+                    selectedTag = null
+                    showTagsSheet = false
+                }
+                Spacer(Modifier.weight(1f))
+                PillButton(stringResource(R.string.library_tags_new), filled = true) {
+                    showTagsSheet = false
+                    val targetId = doneItems.firstOrNull()?.id
+                    if (targetId != null) {
+                        tagDialogIds = listOf(targetId)
+                    } else {
+                        context.toast(context.getString(R.string.library_empty_tagline))
+                    }
+                }
+            }
+        }
+
+        renameTarget?.let { oldTag ->
+            XiuDialog(onDismiss = { renameTarget = null }, title = stringResource(R.string.library_tags_rename)) {
+                XiuTextField(renameInput, { renameInput = it }, stringResource(R.string.library_tag_hint))
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton(stringResource(R.string.library_tags_delete), textOnly = true) {
+                        val affected = doneItems.filter { it.tag == oldTag }
+                        if (affected.isNotEmpty()) {
+                            undoTagSnapshot = affected.map { it.id to it.tag }
+                            container.downloads.setTag(affected.map { it.id }, "")
+                        }
+                        if (selectedTag == oldTag) selectedTag = null
+                        renameTarget = null
+                    }
+                    Spacer(Modifier.weight(1f))
+                    PillButton(stringResource(R.string.action_cancel), textOnly = true) { renameTarget = null }
+                    PillButton(stringResource(R.string.action_save), filled = true) {
+                        val newName = renameInput.trim()
+                        if (newName.isNotEmpty() && newName != oldTag) {
+                            val affected = doneItems.filter { it.tag == oldTag }
+                            if (affected.isNotEmpty()) {
+                                undoTagSnapshot = affected.map { it.id to it.tag }
+                                container.downloads.setTag(affected.map { it.id }, newName)
+                            }
+                            if (selectedTag == oldTag) selectedTag = newName
+                        }
+                        renameTarget = null
+                    }
                 }
             }
         }
@@ -693,7 +823,7 @@ private fun AssetGridCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(rec.fileName, color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(stripMediaExtension(rec.fileName), color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val sub = listOfNotNull(formatBytes(rec.totalBytes), rec.tag.takeIf { it.isNotBlank() }?.let { "#$it" }).joinToString(" · ")
                 Text(sub, color = p.inkSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
@@ -748,7 +878,7 @@ private fun ContinueWatchingCard(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.library_continue_watching), color = p.inkMuted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            Text(rec.fileName, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(stripMediaExtension(rec.fileName), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(5.dp))
             Box(Modifier.fillMaxWidth().height(3.dp).clip(CircleShape).background(p.surfaceMuted)) {
                 Box(Modifier.fillMaxWidth(progress).height(3.dp).background(p.ink, CircleShape))
@@ -775,7 +905,7 @@ private fun FilterChipPill(label: String, active: Boolean, onClick: () -> Unit) 
     }
 }
 
-/** 右上角「下载/嗅探」图标（带数字角标） */
+/** 右上角「媒体检测与任务」图标（带数字角标） */
 @Composable
 fun ProcessBadgeButton(count: Int, onClick: () -> Unit) {
     val p = Xiu.palette
@@ -783,7 +913,7 @@ fun ProcessBadgeButton(count: Int, onClick: () -> Unit) {
         Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        XiuIcon(R.drawable.ic_nav_sniff, size = 21.dp, contentDescription = "下载与嗅探")
+        XiuIcon(R.drawable.ic_nav_sniff, size = 21.dp, contentDescription = "已识别媒体与任务")
         if (count > 0) {
             Box(
                 Modifier

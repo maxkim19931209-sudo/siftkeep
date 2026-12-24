@@ -23,7 +23,7 @@
     <string name="browse_incognito_title">Siftkeep · Private</string>
     <string name="browse_address_placeholder">Enter URL or paste link</string>
     <string name="browse_empty_tagline">Keep what is worth watching again.</string>
-    <string name="browse_empty_hint">Add bookmarks for one-tap access, or paste any link to browse &amp; capture.</string>
+    <string name="browse_empty_hint">Add bookmarks for quick access, or paste any link to browse and detect media.</string>
     <string name="browse_paste_link">Paste Link</string>
     <string name="browse_try_sample">Try Sample</string>
     <string name="browse_address_sheet_title">Address</string>
@@ -37,14 +37,15 @@
     <string name="browse_new_tab">New Tab</string>
     <string name="browse_new_private">New Private</string>
 
-    <!-- Sniff -->
-    <string name="sniff_title">Sniff</string>
+    <!-- Media Detection -->
+    <string name="sniff_title">Detected Media</string>
     <string name="sniff_video">Video</string>
     <string name="sniff_audio">Audio</string>
     <string name="sniff_other">Other (%1$d)</string>
-    <string name="sniff_download">Download</string>
+    <string name="sniff_download">Save</string>
     <string name="sniff_preview">Preview</string>
-    <string name="sniff_parse_ytdlp">Parse</string>
+    <string name="sniff_parse_ytdlp">Resolve</string>
+    <string name="media_detect_empty">Media detection is active. Open a playable page to identify media automatically.</string>
 
     <!-- Library -->
     <string name="library_title">Library</string>
@@ -53,6 +54,14 @@
     <string name="library_filter_video">Video</string>
     <string name="library_filter_audio">Audio</string>
     <string name="library_filter_fav">Favorites</string>
+    <string name="library_filter_tags">Tags ▾</string>
+    <string name="library_all_tags_title">All Tags</string>
+    <string name="library_search_tags_hint">Search tags…</string>
+    <string name="library_clear_tag_filter">Clear Filter</string>
+    <string name="library_new_tag">New Tag</string>
+    <string name="library_rename_tag">Rename Tag</string>
+    <string name="library_delete_tag">Delete Tag</string>
+    <string name="library_no_tags">No custom tags yet</string>
     <string name="library_sort_prefix">Sort: %1$s</string>
     <string name="library_sort_time">Latest</string>
     <string name="library_sort_name">Name</string>
@@ -103,8 +112,9 @@
     <string name="mine_stat_history">History</string>
     <string name="mine_history">Watch History</string>
     <string name="mine_favorites">Favorites</string>
-    <string name="mine_author_batch">Creator Batch Fetch</string>
+    <string name="mine_author_batch">Page Works</string>
     <string name="mine_ai_command">AI Command</string>
+    <string name="mine_self_check">Library Check</string>
     <string name="mine_bookmarks_json">Bookmarks JSON</string>
     <string name="mine_feedback">Feedback</string>
     <string name="mine_settings">Settings</string>
@@ -231,8 +241,8 @@
     <string name="ai_chip_queue_prompt">Check my current download queue</string>
     <string name="ai_chip_diag">Diagnose page</string>
     <string name="ai_chip_diag_prompt">Diagnose the current web page and blocked domains</string>
-    <string name="ai_chip_fetch">Fetch creator</string>
-    <string name="ai_chip_fetch_prompt">Help me parse a public video or creator link — tell me what you need</string>
+    <string name="ai_chip_fetch">Page Works</string>
+    <string name="ai_chip_fetch_prompt">Help me check public works on a creator page — tell me what you need</string>
     <string name="ai_capabilities_title">Local Capabilities</string>
     <string name="ai_capabilities_body">· Search saved videos &amp; audio in Library (no private paths)\n· Inspect sanitized page diagnostics &amp; shield blocks\n· Open links in Browser, parse metadata, or queue downloads</string>
     <string name="ai_disabled_error">AI Assistant is turned off. Enable it and add an API Key in Settings → AI Assistant.</string>
@@ -248,6 +258,18 @@
     <string name="ai_voice_input">Voice input</string>
     <string name="ai_voice_listening">Listening…</string>
     <string name="ai_tts_toggle">Voice reply</string>
+
+    <!-- Library Tags Sheet & Mine Library Check -->
+    <string name="library_tags_button">Tags ▾</string>
+    <string name="library_tags_sheet_title">All Tags</string>
+    <string name="library_tags_search_hint">Search tags</string>
+    <string name="library_tags_manage">Manage</string>
+    <string name="library_tags_empty">No tags yet</string>
+    <string name="library_tags_clear">Clear filter</string>
+    <string name="library_tags_new">New tag</string>
+    <string name="library_tags_rename">Rename tag</string>
+    <string name="library_tags_delete">Delete</string>
+    <string name="mine_library_check">Library File Check</string>
     <string name="ai_continue">Continue</string>
     <string name="ai_back_to_bottom">Back to bottom</string>
     <string name="ai_pick_image">Add image</string>

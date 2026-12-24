@@ -28,6 +28,6 @@ class Siftkeep064Test {
 
     @Test
     fun version064FormattedCleanly() {
-        assertEquals("0.6.4-full", SiftkeepToolExecutor.formatAppVersion("0.6.4-full", isFull = true))
+        assertEquals("0.6.4", SiftkeepToolExecutor.formatAppVersion("0.6.4-full", isFull = true))
     }
 }

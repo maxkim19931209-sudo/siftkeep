@@ -61,7 +61,6 @@ android {
         }
         create("full") {
             dimension = "tier"
-            versionNameSuffix = "-full"
             buildConfigField("Boolean", "IS_FULL", "true")
         }
         create("github") {

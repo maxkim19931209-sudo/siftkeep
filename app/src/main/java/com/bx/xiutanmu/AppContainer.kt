@@ -13,6 +13,7 @@ import com.bx.xiutanmu.core.nas.NasPusher
 import kotlinx.coroutines.launch
 import com.bx.xiutanmu.core.settings.AppSettings
 import com.bx.xiutanmu.core.bookmarks.BookmarkRepository
+import com.bx.xiutanmu.core.bookmarks.FaviconCache
 import com.bx.xiutanmu.core.browser.ImageSaver
 import com.bx.xiutanmu.core.browser.NetworkGuard
 import com.bx.xiutanmu.core.browser.WebHeaders
@@ -66,6 +67,7 @@ class AppContainer(context: Context) {
     val bookmarks: BookmarkRepository by lazy {
         BookmarkRepository(database.bookmarkDao(), java.io.File(app.filesDir, "bookmarks_backup"))
     }
+    val favicons: FaviconCache by lazy { FaviconCache(app, http, appScope) }
     val mediaStore: MediaStoreWriter by lazy {
         MediaStoreWriter(app, customTreeUriProvider = { customStorageTreeUri })
     }

@@ -23,7 +23,7 @@
     <string name="browse_incognito_title">Siftkeep · 无痕</string>
     <string name="browse_address_placeholder">输入网址或粘贴链接</string>
     <string name="browse_empty_tagline">留住值得再看的东西。</string>
-    <string name="browse_empty_hint">点「添加」把常用网站放到首页，或直接粘贴链接开始浏览与嗅探。</string>
+    <string name="browse_empty_hint">点「添加」把常用网站放到首页，或粘贴链接开始浏览与媒体识别。</string>
     <string name="browse_paste_link">粘贴链接</string>
     <string name="browse_try_sample">体验示例</string>
     <string name="browse_address_sheet_title">地址</string>
@@ -37,14 +37,15 @@
     <string name="browse_new_tab">新建标签</string>
     <string name="browse_new_private">新建无痕</string>
 
-    <!-- 嗅探 -->
-    <string name="sniff_title">嗅探</string>
+    <!-- 媒体检测 -->
+    <string name="sniff_title">已识别媒体</string>
     <string name="sniff_video">视频</string>
     <string name="sniff_audio">音频</string>
     <string name="sniff_other">其他/短片段(%1$d)</string>
-    <string name="sniff_download">下载</string>
+    <string name="sniff_download">保存</string>
     <string name="sniff_preview">预览</string>
-    <string name="sniff_parse_ytdlp">yt-dlp 解析</string>
+    <string name="sniff_parse_ytdlp">解析</string>
+    <string name="media_detect_empty">媒体检测已开启，打开含播放内容的页面后会自动识别。</string>
 
     <!-- 库 -->
     <string name="library_title">库</string>
@@ -53,6 +54,14 @@
     <string name="library_filter_video">视频</string>
     <string name="library_filter_audio">音频</string>
     <string name="library_filter_fav">收藏</string>
+    <string name="library_filter_tags">标签 ▾</string>
+    <string name="library_all_tags_title">全部标签</string>
+    <string name="library_search_tags_hint">搜索标签…</string>
+    <string name="library_clear_tag_filter">清除筛选</string>
+    <string name="library_new_tag">新建标签</string>
+    <string name="library_rename_tag">重命名标签</string>
+    <string name="library_delete_tag">删除标签</string>
+    <string name="library_no_tags">暂无自定义标签</string>
     <string name="library_sort_prefix">排序:%1$s</string>
     <string name="library_sort_time">最新</string>
     <string name="library_sort_name">名称</string>
@@ -103,8 +112,9 @@
     <string name="mine_stat_history">历史</string>
     <string name="mine_history">观看历史</string>
     <string name="mine_favorites">我的收藏</string>
-    <string name="mine_author_batch">作者主页批量拉取</string>
+    <string name="mine_author_batch">批量查看作品</string>
     <string name="mine_ai_command">AI 指令</string>
+    <string name="mine_self_check">库文件自检</string>
     <string name="mine_bookmarks_json">书签 JSON 导入导出</string>
     <string name="mine_feedback">意见反馈</string>
     <string name="mine_settings">设置</string>
@@ -168,7 +178,7 @@
     <string name="setting_ai_enable_title">启用 AI 助手</string>
     <string name="setting_ai_enable_desc">默认关闭，关闭时零后台请求；支持 OpenAI 兼容接口</string>
     <string name="setting_ai_auto_organize_title">入库自动洗标题与打标签</string>
-    <string name="setting_ai_auto_organize_desc">下载完成后自动去噪并补标签（仅改索引，不动原文件）</string>
+    <string name="setting_ai_auto_organize_desc">下载后自动去噪并补标签（仅改索引）</string>
     <string name="setting_ai_url_hint">API Base URL（如 https://api.openai.com/v1）</string>
     <string name="setting_ai_key_saved">已加密保存（留空保持不变）</string>
     <string name="setting_ai_key_hint">输入 API Key（Keystore 加密）</string>
@@ -178,9 +188,9 @@
     <string name="setting_ai_testing">测试中…</string>
 
     <!-- 所有权与关于 -->
-    <string name="ownership_line_1">移出库仅删记录，绝不删相册或目录原文件。</string>
-    <string name="ownership_line_2">全部数据本地归你所有：支持一键导出 JSON 索引与 SAF 自选目录。</string>
-    <string name="ownership_line_3">隐私盾牌透明计数：仅展示本地已静音的追踪与唤端次数，零上传。</string>
+    <string name="ownership_line_1">移出库仅删索引记录，相册与目录原文件始终保留。</string>
+    <string name="ownership_line_2">全部数据本地归你所有，支持导出 JSON 索引与自选目录。</string>
+    <string name="ownership_line_3">隐私盾牌仅在本地统计已静音的追踪与唤端次数，全程零上传。</string>
 
     <string name="about_license">开源协议</string>
     <string name="about_engine">内置引擎</string>
@@ -197,8 +207,8 @@
 
     <!-- 作者主页 -->
     <string name="author_url_hint">粘贴主页 / 播放列表 / 短链</string>
-    <string name="author_fetch_first">拉取第一页</string>
-    <string name="author_fetching">拉取中…</string>
+    <string name="author_fetch_first">查看第一页</string>
+    <string name="author_fetching">加载中…</string>
     <string name="author_open_browser">在浏览中打开</string>
     <string name="author_view_list">查看列表 (%1$d)</string>
 
@@ -231,8 +241,8 @@
     <string name="ai_chip_queue_prompt">看看当前下载队列里有哪些任务</string>
     <string name="ai_chip_diag">诊断当前页</string>
     <string name="ai_chip_diag_prompt">诊断一下刚才的页面</string>
-    <string name="ai_chip_fetch">拉取主页</string>
-    <string name="ai_chip_fetch_prompt">帮我解析一个公开视频或主页链接，先告诉我需要提供什么</string>
+    <string name="ai_chip_fetch">页面作品</string>
+    <string name="ai_chip_fetch_prompt">帮我查看作者主页的公开作品列表，告诉我需要提供什么</string>
     <string name="ai_capabilities_title">可用本机能力</string>
     <string name="ai_capabilities_body">· 查询本地「库」中的视频/音频（不暴露敏感路径）\n· 获取当前页脱敏诊断与盾牌拦截域名\n· 在内置浏览器打开链接、解析元数据或加入下载队列</string>
     <string name="ai_disabled_error">AI 助手当前处于关闭状态，请先在「设置 → AI 助手」中开启并配置 API Key。</string>
@@ -248,6 +258,18 @@
     <string name="ai_voice_input">语音输入</string>
     <string name="ai_voice_listening">正在聆听…</string>
     <string name="ai_tts_toggle">语音播报</string>
+
+    <!-- 库标签抽屉与库文件自检 -->
+    <string name="library_tags_button">标签 ▾</string>
+    <string name="library_tags_sheet_title">全部标签</string>
+    <string name="library_tags_search_hint">搜索标签</string>
+    <string name="library_tags_manage">管理</string>
+    <string name="library_tags_empty">暂无自定义标签</string>
+    <string name="library_tags_clear">清除筛选</string>
+    <string name="library_tags_new">新建标签</string>
+    <string name="library_tags_rename">重命名标签</string>
+    <string name="library_tags_delete">删除</string>
+    <string name="mine_library_check">库文件自检</string>
     <string name="ai_continue">继续执行</string>
     <string name="ai_back_to_bottom">回到底部</string>
     <string name="ai_pick_image">添加图片</string>

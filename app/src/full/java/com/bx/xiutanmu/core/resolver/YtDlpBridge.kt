@@ -102,19 +102,24 @@ object YtDlpBridge {
         url: String,
         workDir: File,
         audioOnly: Boolean = false,
+        userAgent: String? = null,
     ): Result<YtDlpDownloadedFile> = runCatching {
         ensureInit(context)
         workDir.mkdirs()
-        val referer = runCatching {
-            val u = URI(url)
-            "${u.scheme ?: "https"}://${u.host}/"
-        }.getOrDefault(url)
+        val referer = when {
+            url.contains("douyin.com", true) -> "https://www.douyin.com/"
+            else -> runCatching {
+                val u = URI(url)
+                "${u.scheme ?: "https"}://${u.host}/"
+            }.getOrDefault(url)
+        }
+        val effectiveUa = userAgent?.takeIf { it.isNotBlank() } ?: DESKTOP_UA
         withTempCookiesFile(context, url) { cookieFile ->
             val req = YoutubeDLRequest(url).apply {
                 addOption("--no-playlist")
                 addOption("--no-warnings")
                 addOption("--write-info-json")
-                addOption("--user-agent", DESKTOP_UA)
+                addOption("--user-agent", effectiveUa)
                 addOption("--add-header", "Referer:$referer")
                 addOption("-o", File(workDir, "media.%(ext)s").absolutePath)
                 if (audioOnly) {
@@ -250,28 +255,45 @@ object YtDlpBridge {
         val host = URI(url).host?.lowercase()?.trim().orEmpty()
         if (host.isEmpty()) return null
         val cm = CookieManager.getInstance()
-        val rawCookie = cm.getCookie(url)?.takeIf { it.isNotBlank() }
-            ?: cm.getCookie("https://$host")?.takeIf { it.isNotBlank() }
-            ?: return null
-        val domain = if (host.endsWith("bilibili.com")) ".bilibili.com"
-        else if (host.endsWith("douyin.com")) ".douyin.com"
-        else if (host.endsWith("youtube.com")) ".youtube.com"
-        else ".$host"
-
-        val sb = StringBuilder("# Netscape HTTP Cookie File\n")
-        var count = 0
-        rawCookie.split(';').forEach { pair ->
-            val idx = pair.indexOf('=')
-            if (idx > 0) {
-                val name = pair.substring(0, idx).trim()
-                val value = pair.substring(idx + 1).trim()
-                if (name.isNotEmpty() && !name.contains('\t') && !value.contains('\n')) {
-                    sb.append(domain).append("\tTRUE\t/\tTRUE\t0\t").append(name).append('\t').append(value).append('\n')
-                    count++
+        val lookupUrls = buildList {
+            add(url)
+            add("https://$host/")
+            if (host.endsWith("douyin.com")) {
+                add("https://www.douyin.com/")
+                add("https://douyin.com/")
+                add("https://www.iesdouyin.com/")
+            } else if (host.endsWith("bilibili.com")) {
+                add("https://www.bilibili.com/")
+                add("https://space.bilibili.com/")
+            }
+        }
+        val merged = LinkedHashMap<String, String>()
+        lookupUrls.forEach { u ->
+            cm.getCookie(u)?.split(';')?.forEach { pair ->
+                val idx = pair.indexOf('=')
+                if (idx > 0) {
+                    val name = pair.substring(0, idx).trim()
+                    val value = pair.substring(idx + 1).trim()
+                    if (name.isNotEmpty() && !name.contains('\t') && !value.contains('\n')) {
+                        merged[name] = value
+                    }
                 }
             }
         }
-        if (count == 0) return null
+        if (merged.isEmpty()) return null
+        val domain = when {
+            host.endsWith("bilibili.com") -> ".bilibili.com"
+            host.endsWith("douyin.com") -> ".douyin.com"
+            host.endsWith("youtube.com") -> ".youtube.com"
+            else -> ".$host"
+        }
+        val sb = StringBuilder("# Netscape HTTP Cookie File\n")
+        merged.forEach { (name, value) ->
+            sb.append(domain).append("\tTRUE\t/\tTRUE\t0\t").append(name).append('\t').append(value).append('\n')
+            if (domain == ".douyin.com") {
+                sb.append("www.douyin.com").append("\tFALSE\t/\tTRUE\t0\t").append(name).append('\t').append(value).append('\n')
+            }
+        }
         File(context.cacheDir, "ytdlp_ck_${UUID.randomUUID()}.txt").apply {
             writeText(sb.toString(), Charsets.UTF_8)
         }

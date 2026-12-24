@@ -77,7 +77,9 @@ import com.bx.xiutanmu.core.diagnostics.DiagnosticsReport
 import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.core.download.DownloadRequest
 import com.bx.xiutanmu.core.download.DownloadStatus
+import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.core.download.LibraryIndexJson
+import com.bx.xiutanmu.ui.library.stripMediaExtension
 import com.bx.xiutanmu.core.nas.NasPusher
 import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import com.bx.xiutanmu.core.resolver.AuthorWorkItem
@@ -172,6 +174,8 @@ fun MineScreen(
     var showDomainManager by remember { mutableStateOf(false) }
     var showAuthorBatch by remember { mutableStateOf(false) }
     var feedbackText by remember { mutableStateOf("") }
+    var checkingLibrary by remember { mutableStateOf(false) }
+    var brokenLibraryIds by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     // 任意二级页/抽屉打开时自动隐藏悬浮底栏，避免遮挡设置底部与 AI 输入框
     val anySecondary = showSettings || showAiAssistant || showDomainManager ||
@@ -317,6 +321,29 @@ fun MineScreen(
                     MineRow(stringResource(R.string.mine_ai_command), if (aiEnabled) "ON" else "") { showAiAssistant = true }
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
                     MineRow(stringResource(R.string.mine_bookmarks_json), "") { showBookmarkSheet = true }
+                    HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
+                    MineRow(
+                        stringResource(R.string.mine_library_check),
+                        if (checkingLibrary) stringResource(R.string.library_checking) else "",
+                    ) {
+                        if (checkingLibrary) return@MineRow
+                        checkingLibrary = true
+                        container.appScope.launch(Dispatchers.IO) {
+                            val broken = saved.filter { rec ->
+                                val u = rec.contentUri ?: return@filter true
+                                val missing = !ExternalShare.fileExists(context, Uri.parse(u))
+                                val fakeMp4 = (rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")) &&
+                                    rec.durationMs <= 0L && rec.totalBytes in 1L..262_144L
+                                missing || fakeMp4
+                            }.map { it.id }
+                            checkingLibrary = false
+                            if (broken.isEmpty()) {
+                                context.toastOnMain(context.getString(R.string.library_all_intact))
+                            } else {
+                                brokenLibraryIds = broken
+                            }
+                        }
+                    }
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
                     MineRow(stringResource(R.string.mine_feedback), "") { openFeedback() }
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
@@ -879,31 +906,63 @@ fun MineScreen(
                 onDownloadSelected = { chosen ->
                     showBatchList = false
                     showAuthorBatch = false
-                    context.toast("开始限速解析并入队 ${chosen.size} 条作品")
+                    context.toast("开始限速识别并入队 ${chosen.size} 条作品")
+                    val ua = controller.currentUserAgent()
                     container.appScope.launch(Dispatchers.IO) {
                         var okCount = 0
                         chosen.forEachIndexed { idx, w ->
-                            if (idx > 0) delay(1_200L)
+                            if (idx > 0) delay(1_000L)
                             val direct = YtDlpBridge.resolveDirectMedia(context, w.url, audioOnly = false).getOrNull()
                             if (direct != null) {
                                 val fileName = TitleCleaner.toFileName(w.title.ifBlank { direct.title }, "mp4", "${w.id}.mp4")
+                                val ref = if (w.url.contains("douyin.com", true)) "https://www.douyin.com/" else w.url
+                                val headers = container.webHeaders.forUrl(direct.directUrl, ref).toMutableMap().apply {
+                                    put("User-Agent", ua)
+                                }
                                 container.downloads.enqueue(
                                     DownloadRequest(
                                         url = direct.directUrl,
                                         fileName = fileName,
                                         mimeType = direct.mimeType,
                                         kind = MediaKind.VIDEO,
-                                        referer = w.url,
+                                        referer = ref,
                                         coverUrl = w.coverUrl ?: direct.coverUrl,
-                                        headers = container.webHeaders.forUrl(direct.directUrl, w.url),
+                                        headers = headers,
                                     ),
                                 )
                                 okCount++
+                            } else {
+                                val fallback = controller.resolvePlayableStreamInSession(w.url, timeoutMs = 10_000L)
+                                if (fallback != null) {
+                                    val (streamUrl, streamCover) = fallback
+                                    val isHls = streamUrl.contains(".m3u8", ignoreCase = true)
+                                    val fileName = TitleCleaner.toFileName(
+                                        w.title,
+                                        if (isHls) "m3u8" else "mp4",
+                                        "${w.id}.mp4",
+                                    )
+                                    val ref = if (w.url.contains("douyin.com", true)) "https://www.douyin.com/" else w.url
+                                    val headers = container.webHeaders.forUrl(streamUrl, ref).toMutableMap().apply {
+                                        put("User-Agent", ua)
+                                    }
+                                    container.downloads.enqueue(
+                                        DownloadRequest(
+                                            url = streamUrl,
+                                            fileName = fileName,
+                                            mimeType = if (isHls) "application/vnd.apple.mpegurl" else "video/mp4",
+                                            kind = MediaKind.VIDEO,
+                                            referer = ref,
+                                            coverUrl = w.coverUrl ?: streamCover,
+                                            headers = headers,
+                                        ),
+                                    )
+                                    okCount++
+                                }
                             }
                         }
                         context.toastOnMain(
                             if (okCount > 0) "已加入下载队列 $okCount/${chosen.size} 条"
-                            else "解析失败，可点击条目「打开」在浏览器内播放并嗅探下载",
+                            else "未能自动识别播放流，可点击条目「打开」在页面内播放后保存",
                         )
                     }
                 },
@@ -954,7 +1013,7 @@ fun MineScreen(
             } else {
                 Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
                     history.take(30).forEach { rec ->
-                        SheetAction(rec.fileName) {
+                        SheetAction(stripMediaExtension(rec.fileName)) {
                             showHistory = false
                             onPlayItem(rec)
                         }
@@ -1023,6 +1082,22 @@ fun MineScreen(
         }
     }
 
+    if (brokenLibraryIds.isNotEmpty()) {
+        val removedToast = stringResource(R.string.library_removed_toast)
+        XiuDialog(onDismiss = { brokenLibraryIds = emptyList() }, title = stringResource(R.string.mine_library_check)) {
+            Text(stringResource(R.string.library_missing_banner, brokenLibraryIds.size), color = p.inkSecondary, fontSize = 13.sp)
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PillButton(stringResource(R.string.action_cancel), textOnly = true) { brokenLibraryIds = emptyList() }
+                PillButton(stringResource(R.string.library_clean_missing), filled = true) {
+                    container.downloads.removeRecords(brokenLibraryIds)
+                    brokenLibraryIds = emptyList()
+                    context.toast(removedToast)
+                }
+            }
+        }
+    }
+
     if (showAbout) {
         XiuDialog(onDismiss = { showAbout = false }, title = "") {
             Column(
@@ -1053,7 +1128,7 @@ fun MineScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            AboutInfoRow(stringResource(R.string.about_license), if (BuildConfig.IS_FULL) "GPL-3.0" else "Apache-2.0")
+            AboutInfoRow(stringResource(R.string.about_license), "GPL-3.0")
             HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
             AboutInfoRow(stringResource(R.string.about_engine), if (BuildConfig.IS_FULL) "yt-dlp · ffmpeg" else "MediaCodec")
             HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
@@ -1160,7 +1235,7 @@ private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onC
     val p = Xiu.palette
     val view = LocalView.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, color = p.ink, fontSize = 13.sp)
             Text(subtitle, color = p.inkSecondary, fontSize = 11.sp)
         }

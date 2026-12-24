@@ -41,5 +41,6 @@ object YtDlpBridge {
         url: String,
         workDir: File,
         audioOnly: Boolean = false,
+        userAgent: String? = null,
     ): Result<YtDlpDownloadedFile> = Result.failure(UnsupportedOperationException("Lite 版未内置 yt-dlp"))
 }

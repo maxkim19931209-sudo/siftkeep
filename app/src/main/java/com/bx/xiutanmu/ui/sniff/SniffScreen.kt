@@ -236,8 +236,8 @@ fun SniffScreen(
             Box(Modifier.fillMaxSize().padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
                 Text(
                     when (bucket) {
-                        SniffBucket.VIDEO -> "嗅探已开启，点进具体视频页会自动抓取\n（列表或搜索页无直链属正常状态）。"
-                        SniffBucket.AUDIO -> "当前页面暂未发现音频直链\n（音频自动绕过 60 秒规则）。"
+                        SniffBucket.VIDEO -> stringResource(R.string.media_detect_empty)
+                        SniffBucket.AUDIO -> "当前页面暂未识别到音频直链\n（音频不受 60 秒时长限制）。"
                         SniffBucket.OTHER_OR_SHORT -> "暂无短片段、分片或其他文件。"
                     },
                     color = p.inkSecondary,

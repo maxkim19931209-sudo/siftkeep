@@ -22,9 +22,9 @@ class Siftkeep061Test {
 
     @Test
     fun versionNameDoesNotDuplicateSuffix() {
-        assertEquals("0.6.1-full", SiftkeepToolExecutor.formatAppVersion("0.6.1-full", isFull = true))
-        assertEquals("0.6.1-full", SiftkeepToolExecutor.formatAppVersion("0.6.1", isFull = true))
-        assertEquals("0.6.1-lite", SiftkeepToolExecutor.formatAppVersion("0.6.1", isFull = false))
+        assertEquals("0.6.1", SiftkeepToolExecutor.formatAppVersion("0.6.1-full", isFull = true))
+        assertEquals("0.6.1", SiftkeepToolExecutor.formatAppVersion("0.6.1", isFull = true))
+        assertEquals("0.6.1", SiftkeepToolExecutor.formatAppVersion("0.6.1", isFull = false))
     }
 
     @Test

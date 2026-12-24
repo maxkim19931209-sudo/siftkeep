@@ -21,7 +21,7 @@ class BookmarkRepository(
     val bookmarks: Flow<List<BookmarkEntity>> = dao.observeAll()
 
     suspend fun add(title: String, url: String) = write {
-        val t = title.trim().ifEmpty { BookmarkJson.hostOf(url) }
+        val t = cleanBookmarkTitle(title, url)
         dao.insert(BookmarkEntity(title = t.take(40), url = url.trim(), position = dao.maxPosition() + 1))
     }
 
@@ -122,4 +122,42 @@ class BookmarkRepository(
 
     private suspend inline fun <T> write(crossinline block: suspend () -> T): T =
         withContext(NonCancellable) { block() }
+
+    companion object {
+        private val KNOWN_BRAND_PREFIXES = listOf(
+            "抖音" to "抖音",
+            "汽水音乐" to "汽水音乐",
+            "哔哩哔哩" to "哔哩哔哩",
+            "小红书" to "小红书",
+            "快手" to "快手",
+            "微博" to "微博",
+            "知乎" to "知乎",
+            "豆瓣" to "豆瓣",
+        )
+
+        /**
+         * 清洗书签默认标题：去除「抖音-记录美好生活」「哔哩哔哩 (゜-゜)つロ 干杯~-bilibili」等冗长副标题。
+         */
+        fun cleanBookmarkTitle(rawTitle: String, url: String): String {
+            val trimmed = rawTitle.trim()
+            if (trimmed.isEmpty()) return BookmarkJson.hostOf(url)
+            for ((prefix, clean) in KNOWN_BRAND_PREFIXES) {
+                if (trimmed.startsWith(prefix) && trimmed.length > prefix.length) {
+                    val rest = trimmed.substring(prefix.length)
+                    if (rest.startsWith("-") || rest.startsWith(" ") || rest.startsWith("_") ||
+                        rest.startsWith("|") || rest.startsWith("｜") || rest.startsWith("·") ||
+                        rest.startsWith("(") || rest.startsWith("（") || rest.startsWith("—")
+                    ) {
+                        return clean
+                    }
+                }
+            }
+            val head = trimmed
+                .split(" - ", " — ", " | ", "｜", " _ ", "_")
+                .firstOrNull { it.trim().length in 2..20 }
+                ?.trim()
+            if (!head.isNullOrBlank()) return head.take(20)
+            return trimmed.take(20)
+        }
+    }
 }

@@ -723,12 +723,9 @@ class SiftkeepToolExecutor(
     }
 
     companion object {
-        /** 规范化版本号，避免 `0.6.2-full-full` 重复拼接后缀 */
-        fun formatAppVersion(versionName: String, isFull: Boolean): String {
-            val clean = versionName.trim()
-            if (clean.endsWith("-full") || clean.endsWith("-lite")) return clean
-            return if (isFull) "$clean-full" else "$clean-lite"
-        }
+        /** 规范化单一版本号（0.6.5 起不再拼接 -full / -lite 后缀） */
+        fun formatAppVersion(versionName: String, isFull: Boolean = true): String =
+            versionName.trim().replace(Regex("(?i)(-(full|lite))+$"), "")
 
         /** 脱敏 URL：去除 query 中的敏感参数（token/key/cookie/auth/sig 等） */
         fun sanitizeUrlForAi(url: String): String {
@@ -939,7 +936,7 @@ class SiftkeepToolExecutor(
             put(
                 toolDef(
                     "get_recent_errors",
-                    "获取最近 N 条脱敏运行错误（解析异常、下载失败、WebView 错误、嗅探超时）",
+                    "获取最近 N 条脱敏运行错误（解析异常、下载失败、WebView 错误、媒体检测超时）",
                     JSONObject().put("limit", prop("integer", "返回条数上限，默认 20")),
                     emptyList(),
                 ),

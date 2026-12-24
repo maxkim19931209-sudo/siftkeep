@@ -98,6 +98,9 @@ class BrowserController(
     private val _events = MutableSharedFlow<BrowserEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<BrowserEvent> = _events.asSharedFlow()
 
+    /** WebView 捕获网站图标时的回调，用于写入 FaviconCache */
+    var onFaviconReceived: ((String, Bitmap) -> Unit)? = null
+
     @Volatile
     private var currentPageUrl: String? = null
 
@@ -334,6 +337,36 @@ class BrowserController(
         syncActiveTab(url = normalized)
         _state.update { it.copy(active = true, url = normalized, progress = 0, tabCount = _tabs.value.size, findActive = false, findMatches = 0, findIndex = 0) }
         webView.loadUrl(normalized)
+    }
+
+    fun currentUserAgent(): String = webView.settings.userAgentString
+
+    /**
+     * 已登录 WebView 会话内自动兜底识别作品真实播放流（用于抖音等强登录态站点）：
+     * 在当前 WebView 加载目标页，最多等待 [timeoutMs] 毫秒监听响应拦截或 `<video>` src，
+     * 命中真实 mp4 直链（排除 bytednsdoc 宣传片）即刻返回（url, coverUrl）。
+     */
+    suspend fun resolvePlayableStreamInSession(
+        workUrl: String,
+        timeoutMs: Long = 10_000L,
+    ): Pair<String, String?>? {
+        val target = com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.normalizeAuthorUrl(workUrl)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            if (target.contains("douyin.com", true)) setDesktopUaForHost("douyin.com", true)
+            sniffer.clear()
+            load(target)
+        }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            val found = sniffer.items.value.firstOrNull { m ->
+                !m.isSegmentFallback && !m.isEncrypted && m.source != "ytdlp" &&
+                    !MediaSniffer.isBlacklistedMediaHost(m.url) &&
+                    (m.kind == com.bx.xiutanmu.core.sniffer.MediaKind.VIDEO || m.url.contains("douyinvod.com", true))
+            }
+            if (found != null) return found.url to found.coverUrl
+            kotlinx.coroutines.delay(500L)
+        }
+        return null
     }
 
     /** 返回上一页；无历史时返回 false */
@@ -594,6 +627,13 @@ class BrowserController(
 
         override fun onReceivedTitle(view: WebView, title: String?) {
             _state.update { it.copy(title = title.orEmpty()) }
+        }
+
+        override fun onReceivedIcon(view: WebView?, icon: Bitmap?) {
+            val u = view?.url ?: currentPageUrl
+            if (icon != null && !u.isNullOrBlank()) {
+                onFaviconReceived?.invoke(u, icon)
+            }
         }
 
         override fun onCreateWindow(

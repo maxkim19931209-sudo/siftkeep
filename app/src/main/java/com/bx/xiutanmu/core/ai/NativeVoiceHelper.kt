@@ -118,11 +118,19 @@ class NativeVoiceHelper(private val context: Context) {
         recognizer = null
     }
 
+    /** 云端/本地 TTS 播报结果（严格脱敏，绝不含 API Key 或完整请求头） */
+    data class TtsPlaybackResult(
+        val usedCloud: Boolean,
+        val provider: String,
+        val elapsedMs: Long,
+        val errorSummary: String? = null,
+    )
+
     /**
      * 播报最终回复：
      * - 当 Base URL 包含 `api.fish.audio` 时走 Fish Audio 原生 `/v1/tts` 协议；
      * - 否则保持 OpenAI 兼容 `/v1/audio/speech` 格式；
-     * - 非 2xx / 断网 / 超时 / Key 错误时静默回落至清洗后的系统本地 TTS，并触发 [onFallbackToLocal]。
+     * - 非 2xx / 断网 / 超时 / Key 错误时回落至清洗后的系统本地 TTS，并通过 [onFallbackToLocal] 返回脱敏错误摘要。
      */
     suspend fun speakReply(
         raw: String,
@@ -132,17 +140,35 @@ class NativeVoiceHelper(private val context: Context) {
         model: String = "tts-1",
         voice: String = "alloy",
         apiKey: String? = null,
-        onFallbackToLocal: (() -> Unit)? = null,
-    ) {
-        val clean = ttsSanitizer(raw) ?: return
-        if (useCustomApi && http != null && baseUrl.isNotBlank() && !apiKey.isNullOrBlank()) {
-            val played = trySpeakViaCustomApi(http, baseUrl, model, voice, apiKey, clean)
-            if (played) return
-            withContext(Dispatchers.Main) { onFallbackToLocal?.invoke() }
+        onFallbackToLocal: ((String) -> Unit)? = null,
+    ): TtsPlaybackResult {
+        val clean = ttsSanitizer(raw) ?: return TtsPlaybackResult(false, "本地语音", 0L, "文本为空")
+        val trimmedKey = apiKey?.trim().orEmpty()
+        val provider = if (isFishAudioUrl(baseUrl)) "Fish Audio" else "云端语音"
+        if (useCustomApi) {
+            if (http == null || baseUrl.isBlank()) {
+                val err = "未填写接口地址"
+                withContext(Dispatchers.Main) { onFallbackToLocal?.invoke(err) }
+                withContext(Dispatchers.Main) { speakShortReply(clean) }
+                return TtsPlaybackResult(false, provider, 0L, err)
+            }
+            if (trimmedKey.isEmpty()) {
+                val err = "未填写 API Key"
+                withContext(Dispatchers.Main) { onFallbackToLocal?.invoke(err) }
+                withContext(Dispatchers.Main) { speakShortReply(clean) }
+                return TtsPlaybackResult(false, provider, 0L, err)
+            }
+            val result = trySpeakViaCustomApi(http, baseUrl, model, voice, trimmedKey, clean)
+            if (result.usedCloud) return result
+            val err = result.errorSummary ?: "请求失败"
+            withContext(Dispatchers.Main) { onFallbackToLocal?.invoke(err) }
+            withContext(Dispatchers.Main) { speakShortReply(clean) }
+            return result
         }
         withContext(Dispatchers.Main) {
             speakShortReply(clean)
         }
+        return TtsPlaybackResult(false, "本地语音", 0L, null)
     }
 
     private suspend fun trySpeakViaCustomApi(
@@ -152,15 +178,17 @@ class NativeVoiceHelper(private val context: Context) {
         voice: String,
         apiKey: String,
         cleanText: String,
-    ): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val isFish = isFishAudioUrl(baseUrl)
+    ): TtsPlaybackResult = withContext(Dispatchers.IO) {
+        val startedAt = System.currentTimeMillis()
+        val isFish = isFishAudioUrl(baseUrl)
+        val provider = if (isFish) "Fish Audio" else "云端语音"
+        try {
             val req = if (isFish) {
                 val endpoint = normalizeFishAudioUrl(baseUrl)
-                val payload = buildFishAudioPayload(cleanText.take(600), voice)
+                val payload = buildFishAudioPayload(cleanText.take(600), voice.trim())
                 Request.Builder()
                     .url(endpoint)
-                    .header("Authorization", "Bearer $apiKey")
+                    .header("Authorization", "Bearer ${apiKey.trim()}")
                     .header("Content-Type", "application/json")
                     .header("model", model.trim().ifEmpty { "s3-pro" })
                     .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -168,13 +196,13 @@ class NativeVoiceHelper(private val context: Context) {
             } else {
                 val endpoint = normalizeSpeechUrl(baseUrl)
                 val payload = JSONObject()
-                    .put("model", model.ifBlank { "tts-1" })
-                    .put("voice", voice.ifBlank { "alloy" })
+                    .put("model", model.trim().ifBlank { "tts-1" })
+                    .put("voice", voice.trim().ifBlank { "alloy" })
                     .put("input", cleanText.take(600))
                     .put("response_format", "mp3")
                 Request.Builder()
                     .url(endpoint)
-                    .header("Authorization", "Bearer $apiKey")
+                    .header("Authorization", "Bearer ${apiKey.trim()}")
                     .header("Content-Type", "application/json")
                     .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .build()
@@ -184,41 +212,56 @@ class NativeVoiceHelper(private val context: Context) {
                 .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
                 .build()
             val bytes = ttsClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) error("HTTP ${resp.code}")
-                resp.body?.bytes() ?: error("empty body")
+                if (!resp.isSuccessful) {
+                    val rawSnippet = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
+                    val cleanSnippet = sanitizeTtsError(rawSnippet, apiKey)
+                    val msg = if (cleanSnippet.isNotBlank()) "HTTP ${resp.code}：$cleanSnippet" else "HTTP ${resp.code}"
+                    return@withContext TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, msg)
+                }
+                resp.body?.bytes()
             }
-            if (bytes.size < 256) error("invalid audio")
+            if (bytes == null || bytes.size < 256) {
+                return@withContext TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, "空音频流")
+            }
             val tmp = File(context.cacheDir, "tts_${System.currentTimeMillis()}.mp3")
             tmp.writeBytes(bytes)
-            withContext(Dispatchers.Main) {
-                stopSpeaking()
-                apiTempFile = tmp
-                val mp = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build(),
-                    )
-                    setDataSource(tmp.absolutePath)
-                    setOnCompletionListener {
-                        runCatching { it.release() }
-                        if (apiAudioPlayer === it) apiAudioPlayer = null
-                        runCatching { tmp.delete() }
+            try {
+                withContext(Dispatchers.Main) {
+                    stopSpeaking()
+                    apiTempFile = tmp
+                    val mp = MediaPlayer().apply {
+                        setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_MEDIA)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                                .build(),
+                        )
+                        setDataSource(tmp.absolutePath)
+                        setOnCompletionListener {
+                            runCatching { it.release() }
+                            if (apiAudioPlayer === it) apiAudioPlayer = null
+                            runCatching { tmp.delete() }
+                        }
+                        setOnErrorListener { p, _, _ ->
+                            runCatching { p.release() }
+                            if (apiAudioPlayer === p) apiAudioPlayer = null
+                            runCatching { tmp.delete() }
+                            true
+                        }
+                        prepare()
+                        start()
                     }
-                    setOnErrorListener { p, _, _ ->
-                        runCatching { p.release() }
-                        if (apiAudioPlayer === p) apiAudioPlayer = null
-                        runCatching { tmp.delete() }
-                        true
-                    }
-                    prepare()
-                    start()
+                    apiAudioPlayer = mp
                 }
-                apiAudioPlayer = mp
+            } catch (_: Throwable) {
+                runCatching { tmp.delete() }
+                return@withContext TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, "解码失败")
             }
-            true
-        }.getOrDefault(false)
+            TtsPlaybackResult(true, provider, System.currentTimeMillis() - startedAt, null)
+        } catch (t: Throwable) {
+            val summary = mapTtsThrowable(t, apiKey)
+            TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, summary)
+        }
     }
 
     /** 清洗后按自然标点短句队列朗读（默认语速 0.96f、音调 1.02f，句间停顿 180ms） */
@@ -354,6 +397,35 @@ class NativeVoiceHelper(private val context: Context) {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .take(8)
+        }
+
+        /** 脱敏 TTS 响应体错误片段（剥离 HTML 标签、疑似 Key/Token，并截断至 60 字符） */
+        internal fun sanitizeTtsError(raw: String, apiKey: String? = null): String {
+            var s = raw
+                .replace(Regex("""<[^>]+>"""), " ")
+                .replace(Regex("""[\r\n\t]+"""), " ")
+                .replace(Regex("""(?i)bearer\s+[A-Za-z0-9._\-]+"""), "Bearer ***")
+                .replace(Regex("""\b(sk-[A-Za-z0-9_\-]{8,}|[A-Fa-f0-9]{24,}|[A-Za-z0-9_\-]{28,})\b"""), "***")
+            val trimmedKey = apiKey?.trim().orEmpty()
+            if (trimmedKey.length >= 6) {
+                s = s.replace(trimmedKey, "***")
+            }
+            return s.replace(Regex("""\s{2,}"""), " ").trim().take(60)
+        }
+
+        /** 将网络/TLS/解析异常映射为简短脱敏中文诊断 */
+        internal fun mapTtsThrowable(t: Throwable, apiKey: String? = null): String {
+            return when (t) {
+                is java.net.SocketTimeoutException -> "连接超时 (25s)"
+                is java.net.UnknownHostException -> "无法解析域名"
+                is javax.net.ssl.SSLException -> "TLS 握手失败"
+                is java.net.ConnectException -> "无法连接服务器"
+                else -> {
+                    val detail = sanitizeTtsError(t.message.orEmpty(), apiKey)
+                    if (detail.isNotBlank()) "${t.javaClass.simpleName}: $detail".take(60)
+                    else t.javaClass.simpleName
+                }
+            }
         }
     }
 }

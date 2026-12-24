@@ -88,6 +88,11 @@ class Siftkeep080Test {
         assertEquals("ref_123", fishWithVoice.getString("reference_id"))
         val fishNoVoice = NativeVoiceHelper.buildFishAudioPayload("测试语音", "   ")
         assertTrue(!fishNoVoice.has("reference_id"))
+        // 校验脱敏错误摘要绝不泄露 API Key 且剥离 HTML
+        val masked = NativeVoiceHelper.sanitizeTtsError("<html>401 Invalid token sk-secret1234567890</html>", "sk-secret1234567890")
+        assertTrue(!masked.contains("sk-secret"))
+        assertTrue(!masked.contains("<html>"))
+        assertEquals("连接超时 (25s)", NativeVoiceHelper.mapTtsThrowable(java.net.SocketTimeoutException("timeout")))
     }
 
     @Test

@@ -152,19 +152,7 @@ fun LibraryScreen(
     val knowledgeMap = remember(knowledgeList) { knowledgeList.associateBy { it.downloadId } }
     val playlists by container.playlists.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
     val playlistAllItems by container.playlists.allItems.collectAsStateWithLifecycle(initialValue = emptyList())
-    val playerState by container.player.state.collectAsStateWithLifecycle()
     val doneItems = remember(records) { records.filter { it.status == DownloadStatus.DONE } }
-    var dismissedMiniId by rememberSaveable { mutableStateOf<Long?>(null) }
-    val activeMiniItem = playerState.activeItem?.takeIf { playerState.minimized && it.id > 0L }
-    val resumeCandidate = remember(doneItems) {
-        doneItems
-            .filter { rec ->
-                val playable = rec.kind == "VIDEO" || rec.kind == "AUDIO" || rec.mimeType.startsWith("video/") || rec.mimeType.startsWith("audio/")
-                playable && rec.lastPositionMs > 0L && (rec.durationMs <= 0L || rec.lastPositionMs < rec.durationMs - 1_500L)
-            }
-            .maxByOrNull { it.lastPlayedAt }
-    }
-    val miniItem = activeMiniItem ?: resumeCandidate?.takeIf { it.id != dismissedMiniId }
     val tagCounts = remember(doneItems) {
         doneItems
             .map { normalizeComplianceTag(it.tag) }
@@ -326,8 +314,6 @@ fun LibraryScreen(
         }
     }
 
-    val showMiniBar = miniItem != null && !multiSelect
-    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         // 顶栏（多选模式 vs 正常模式）
         if (multiSelect) {
@@ -668,7 +654,7 @@ fun LibraryScreen(
                     start = 16.dp,
                     end = 16.dp,
                     top = 4.dp,
-                    bottom = maxOf(bottomReserve + if (showMiniBar) 96.dp else 28.dp, if (showMiniBar) 176.dp else 110.dp),
+                    bottom = bottomReserve + 20.dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -736,54 +722,6 @@ fun LibraryScreen(
                     }
                 }
             }
-        }
-    }
-
-        // 底部悬浮迷你续播条（置于底部悬浮导航栏正上方，仅隐藏不删文件）
-        if (showMiniBar && miniItem != null) {
-            val isLiveMini = activeMiniItem?.id == miniItem.id
-            val curPosMs = if (isLiveMini) playerState.positionMs else miniItem.lastPositionMs
-            val curDurMs = if (isLiveMini && playerState.durationMs > 0L) playerState.durationMs else miniItem.durationMs
-            val isPlayingNow = isLiveMini && playerState.isPlaying
-            val hasNextInQueue = isLiveMini && playerState.queue.size > 1
-            FloatingMiniPlayerBar(
-                rec = miniItem,
-                container = container,
-                positionMs = curPosMs,
-                durationMs = curDurMs,
-                isPlaying = isPlayingNow,
-                showNext = hasNextInQueue,
-                onClick = {
-                    SiftkeepHaptics.tick(view)
-                    if (isLiveMini) {
-                        container.player.expand()
-                    } else {
-                        withExistingFile(miniItem) { onPlayItem(miniItem) }
-                    }
-                },
-                onTogglePlay = {
-                    SiftkeepHaptics.tick(view)
-                    if (isLiveMini) {
-                        container.player.togglePlayPause()
-                    } else {
-                        withExistingFile(miniItem) { onPlayItem(miniItem) }
-                    }
-                },
-                onNext = {
-                    SiftkeepHaptics.tick(view)
-                    container.player.next()
-                },
-                onDismiss = {
-                    SiftkeepHaptics.tick(view)
-                    if (isLiveMini) {
-                        container.player.close()
-                    }
-                    dismissedMiniId = miniItem.id
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(start = 14.dp, end = 14.dp, bottom = bottomReserve + 8.dp),
-            )
         }
     }
 
@@ -1728,9 +1666,9 @@ private fun AssetListRow(
     }
 }
 
-/** 底部悬浮迷你续播条（56-64dp 圆角实底 + 左 40dp 缩略图 + 中单行标题与等宽进度 + 右播放/下一条/关闭 + 底边极细进度线） */
+/** 底部悬浮迷你续播条（20dp 圆角实底裁切 + 左 40dp 缩略图 + 中单行标题与等宽进度 + 右播放/下一条/关闭 + 底边极细进度线） */
 @Composable
-private fun FloatingMiniPlayerBar(
+internal fun FloatingMiniPlayerBar(
     rec: DownloadEntity,
     container: AppContainer,
     positionMs: Long,
@@ -1754,11 +1692,13 @@ private fun FloatingMiniPlayerBar(
     val posStr = formatDuration(positionMs / 1000.0) ?: "00:00"
     val durStr = formatDuration(durationMs / 1000.0)
     val subText = if (durStr != null) "$posStr / $durStr" else posStr
+    val barShape = RoundedCornerShape(20.dp)
 
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 6.dp, opaque = true)
+            .xiuSurface(p, barShape, elevation = 6.dp, opaque = true)
+            .clip(barShape)
             .clickable(onClick = onClick),
     ) {
         Row(

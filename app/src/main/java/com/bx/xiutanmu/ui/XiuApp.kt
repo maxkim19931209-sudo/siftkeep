@@ -82,6 +82,22 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val pendingAiPrompt by container.pendingAiPrompt.collectAsStateWithLifecycle()
     val pendingOpenSettings by container.pendingOpenSettings.collectAsStateWithLifecycle()
     val playerState by container.player.state.collectAsStateWithLifecycle()
+    val allRecords by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
+    var dismissedMiniId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val activeMiniItem = playerState.activeItem?.takeIf { playerState.minimized && it.id > 0L }
+    val resumeCandidate = remember(allRecords) {
+        allRecords
+            .filter { rec ->
+                val playable = rec.status == com.bx.xiutanmu.core.download.DownloadStatus.DONE &&
+                    (rec.kind == "VIDEO" || rec.kind == "AUDIO" || rec.mimeType.startsWith("video/") || rec.mimeType.startsWith("audio/"))
+                playable && rec.lastPositionMs > 0L && (rec.durationMs <= 0L || rec.lastPositionMs < rec.durationMs - 1_500L)
+            }
+            .maxByOrNull { it.lastPlayedAt }
+    }
+    val miniItem = activeMiniItem ?: resumeCandidate?.takeIf { it.id != dismissedMiniId }
+    val playerFullScreen = playerState.activeItem != null && !playerState.minimized
+    val showBottomDock = !inSecondaryPage && !showProcess && !playerFullScreen
+    val showMiniBar = showBottomDock && miniItem != null && (tab == XiuTab.Library || activeMiniItem != null)
     val defaultSpeed by container.settings.defaultPlaybackSpeed.collectAsStateWithLifecycle(initialValue = 1.0f)
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
     val aiAutoOrganize by container.settings.aiAutoOrganize.collectAsStateWithLifecycle(initialValue = false)
@@ -165,11 +181,13 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
         }
     }
 
-    BackHandler(enabled = tab != XiuTab.Browse && !showProcess && playerState.activeItem == null) {
+    BackHandler(enabled = tab != XiuTab.Browse && !showProcess && !playerFullScreen) {
         tab = XiuTab.Browse
     }
 
     val reserve = NavBarReserve + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // 迷你续播条（60dp）+ 8dp 间距，动态叠加到底部留白，避免遮挡列表最后一条
+    val dockReserve = reserve + if (showMiniBar) 72.dp else 0.dp
 
     Box(Modifier.fillMaxSize().background(p.background)) {
         MistBackdrop()
@@ -177,7 +195,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             XiuTab.Browse -> BrowseScreen(
                 container = container,
                 controller = controller,
-                bottomReserve = reserve,
+                bottomReserve = dockReserve,
                 processBadge = processBadge,
                 onOpenProcess = {
                     processInitialTab = if (activeDownloads > 0 && sniffed.isEmpty()) 1 else 0
@@ -186,7 +204,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             )
             XiuTab.Library -> LibraryScreen(
                 container = container,
-                bottomReserve = reserve,
+                bottomReserve = dockReserve,
                 initialFilter = libraryInitialFilter,
                 processBadge = processBadge,
                 onOpenProcess = {
@@ -198,7 +216,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             XiuTab.Mine -> MineScreen(
                 container = container,
                 controller = controller,
-                bottomReserve = reserve,
+                bottomReserve = dockReserve,
                 onJumpLibraryFavorites = {
                     libraryInitialFilter = LibraryFilter.FAVORITE
                     tab = XiuTab.Library
@@ -219,17 +237,56 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             )
         }
 
-        // 悬浮底栏仅在一级 Tab 根页显示；进入设置、AI 指令、关于、域名管理等二级页自动隐藏
-        if (!inSecondaryPage && !showProcess && playerState.activeItem == null) {
-            FloatingNavBar(
-                selected = tab,
-                onSelect = { t ->
-                    if (t == XiuTab.Browse && tab == XiuTab.Browse && browserState.active) controller.close()
-                    if (t == XiuTab.Library && tab != XiuTab.Library) libraryInitialFilter = LibraryFilter.ALL
-                    tab = t
-                },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
+        // 统一底部停靠容器：上方为迷你续播条，中间留白，下方为悬浮胶囊导航栏（绝不写死悬浮偏移）
+        if (showBottomDock) {
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (showMiniBar && miniItem != null) {
+                    val isLiveMini = activeMiniItem?.id == miniItem.id
+                    val curPosMs = if (isLiveMini) playerState.positionMs else miniItem.lastPositionMs
+                    val curDurMs = if (isLiveMini && playerState.durationMs > 0L) playerState.durationMs else miniItem.durationMs
+                    com.bx.xiutanmu.ui.library.FloatingMiniPlayerBar(
+                        rec = miniItem,
+                        container = container,
+                        positionMs = curPosMs,
+                        durationMs = curDurMs,
+                        isPlaying = isLiveMini && playerState.isPlaying,
+                        showNext = isLiveMini && playerState.queue.size > 1,
+                        onClick = {
+                            SiftkeepHaptics.tick(view)
+                            if (isLiveMini) container.player.expand()
+                            else container.player.open(miniItem, defaultSpeed)
+                        },
+                        onTogglePlay = {
+                            SiftkeepHaptics.tick(view)
+                            if (isLiveMini) container.player.togglePlayPause()
+                            else container.player.open(miniItem, defaultSpeed)
+                        },
+                        onNext = {
+                            SiftkeepHaptics.tick(view)
+                            container.player.next()
+                        },
+                        onDismiss = {
+                            SiftkeepHaptics.tick(view)
+                            if (isLiveMini) container.player.close()
+                            dismissedMiniId = miniItem.id
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
+                FloatingNavBar(
+                    selected = tab,
+                    onSelect = { t ->
+                        if (t == XiuTab.Browse && tab == XiuTab.Browse && browserState.active) controller.close()
+                        if (t == XiuTab.Library && tab != XiuTab.Library) libraryInitialFilter = LibraryFilter.ALL
+                        tab = t
+                    },
+                )
+            }
         }
 
         // 顶部下载完成轻提示「已存入库 · 打开」

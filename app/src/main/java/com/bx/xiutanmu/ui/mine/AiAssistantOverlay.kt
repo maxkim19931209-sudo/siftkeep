@@ -299,8 +299,8 @@ fun AiAssistantOverlay(
                                     model = ttsModel,
                                     voice = ttsVoice,
                                     apiKey = container.aiKeyStore.loadTtsApiKey(),
-                                    onFallbackToLocal = {
-                                        context.toast("云端语音暂不可用，已切回本地语音")
+                                    onFallbackToLocal = { reason ->
+                                        context.toast("云端语音失败（$reason），已切回本地")
                                     },
                                 )
                             }

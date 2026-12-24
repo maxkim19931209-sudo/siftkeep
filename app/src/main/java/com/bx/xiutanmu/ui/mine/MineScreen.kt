@@ -1188,6 +1188,7 @@ fun MineScreen(
                                             XiuTextField(ttsVoiceInput, { ttsVoiceInput = it }, "Voice / reference_id")
                                         }
                                     }
+                                    var ttsTestStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         PillButton("保存语音配置", filled = true) {
                                             container.appScope.launch {
@@ -1203,9 +1204,10 @@ fun MineScreen(
                                         }
                                         PillButton(if (ttsTesting) "试听中…" else "测试发音", enabled = !ttsTesting) {
                                             ttsTesting = true
+                                            ttsTestStatus = null
                                             val keyToUse = ttsKeyInput.trim().ifBlank { container.aiKeyStore.loadTtsApiKey() }
                                             container.appScope.launch {
-                                                testVoiceHelper.speakReply(
+                                                val res = testVoiceHelper.speakReply(
                                                     raw = "你好，这是澄镜的语音播报测试。",
                                                     http = container.http,
                                                     useCustomApi = true,
@@ -1213,13 +1215,31 @@ fun MineScreen(
                                                     model = ttsModelInput,
                                                     voice = ttsVoiceInput,
                                                     apiKey = keyToUse,
-                                                    onFallbackToLocal = {
-                                                        context.toast("云端语音暂不可用，已切回本地语音")
+                                                    onFallbackToLocal = { reason ->
+                                                        context.toast("云端语音失败（$reason），已切回本地")
                                                     },
                                                 )
+                                                ttsTestStatus = if (res.usedCloud) {
+                                                    true to "测试成功（${res.provider} · ${res.elapsedMs}ms）"
+                                                } else {
+                                                    false to "失败：${res.errorSummary ?: "未知错误"}，已回落本地"
+                                                }
                                                 ttsTesting = false
                                             }
                                         }
+                                    }
+                                    ttsTestStatus?.let { (ok, statusText) ->
+                                        Text(
+                                            text = statusText,
+                                            color = if (ok) {
+                                                if (p.isDark) androidx.compose.ui.graphics.Color(0xFF64D28A) else androidx.compose.ui.graphics.Color(0xFF1B7A43)
+                                            } else {
+                                                if (p.isDark) androidx.compose.ui.graphics.Color(0xFFE0866B) else androidx.compose.ui.graphics.Color(0xFFB83A3A)
+                                            },
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 16.sp,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                        )
                                     }
                                 }
                                 Text(

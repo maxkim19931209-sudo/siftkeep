@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -40,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -50,10 +52,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -560,16 +564,80 @@ private fun WebPane(
         Spacer(Modifier.height(bottomReserve))
     }
 
+    var confirmClearCookieHost by remember { mutableStateOf<String?>(null) }
+
     if (showAddressDialog) {
+        var addrField by remember(showAddressDialog) {
+            mutableStateOf(TextFieldValue(text, selection = TextRange(0, text.length)))
+        }
+        val submitAddress: () -> Unit = {
+            LinkResolver.resolveInput(addrField.text, webSearchEngine.template)?.let {
+                text = addrField.text
+                showAddressDialog = false
+                controller.load(it)
+            }
+        }
         XiuBottomSheet(onDismiss = { showAddressDialog = false }, title = stringResource(R.string.browse_address_sheet_title)) {
-            XiuTextField(text, { text = it }, stringResource(R.string.browse_address_placeholder), KeyboardType.Uri)
-            Spacer(Modifier.height(14.dp))
+            // 1. 单行紧凑圆角输入框：点开默认全选，右侧内嵌「× 一键清空」与「复制」小图标
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .xiuSurface(p, RoundedCornerShape(14.dp), elevation = 0.dp)
+                    .padding(start = 14.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (addrField.text.isEmpty()) {
+                        Text(
+                            stringResource(R.string.browse_address_placeholder),
+                            color = p.inkMuted,
+                            fontSize = 13.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = addrField,
+                        onValueChange = {
+                            addrField = it
+                            text = it.text
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(color = p.ink, fontSize = 13.5.sp),
+                        cursorBrush = SolidColor(p.ink),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { submitAddress() }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (addrField.text.isNotEmpty()) {
+                    CircleIconButton(R.drawable.ic_close, "清空网址", size = 30.dp, iconSize = 14.dp, tint = p.inkMuted) {
+                        addrField = TextFieldValue("")
+                        text = ""
+                    }
+                    CircleIconButton(R.drawable.ic_copy, "复制网址", size = 30.dp, iconSize = 15.dp, tint = p.inkSecondary) {
+                        clipboard.setText(AnnotatedString(addrField.text))
+                        context.toast("已复制链接")
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // 2. 主动作行（严格一行等高对齐：回首页 · 粘贴并前往 · 前往）
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(stringResource(R.string.browse_home), textOnly = true) {
+                PillButton(
+                    text = stringResource(R.string.browse_home),
+                    modifier = Modifier.weight(1f),
+                ) {
                     showAddressDialog = false
                     controller.close()
                 }
-                PillButton(stringResource(R.string.browse_paste_go)) {
+                PillButton(
+                    text = stringResource(R.string.browse_paste_go),
+                    modifier = Modifier.weight(1.25f),
+                ) {
                     val clip = clipboard.getText()?.text
                     val target = LinkResolver.resolveInput(clip.orEmpty(), webSearchEngine.template)
                     if (target == null) {
@@ -579,60 +647,138 @@ private fun WebPane(
                         controller.load(target)
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                PillButton(stringResource(R.string.browse_go), filled = true) {
-                    LinkResolver.resolveInput(text, webSearchEngine.template)?.let {
-                        showAddressDialog = false
-                        controller.load(it)
-                    }
+                PillButton(
+                    text = stringResource(R.string.browse_go),
+                    filled = true,
+                    modifier = Modifier.weight(0.9f),
+                ) {
+                    submitAddress()
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            FlowRow(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PillButton(stringResource(R.string.browse_tabs, state.tabCount), outlined = true) {
+
+            Spacer(Modifier.height(14.dp))
+
+            // 3. 常用操作：1 行 4 格等宽圆角图标磁贴（上图标 + 下 2-4 字短文案，零参差换行）
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AddressActionTile(
+                    icon = R.drawable.ic_grid,
+                    label = "标签 (${state.tabCount})",
+                    modifier = Modifier.weight(1f),
+                ) {
                     showAddressDialog = false
                     showTabsDialog = true
                 }
-                PillButton(
-                    if (loading) "停止加载" else "刷新页面",
-                    outlined = true,
+                AddressActionTile(
+                    icon = if (loading) R.drawable.ic_close else R.drawable.ic_refresh,
+                    label = if (loading) "停止" else "刷新",
+                    modifier = Modifier.weight(1f),
                 ) {
                     showAddressDialog = false
                     if (loading) controller.stopLoading() else controller.reload()
                 }
-                PillButton("加入首页书签", outlined = true) {
+                AddressActionTile(
+                    icon = R.drawable.ic_book,
+                    label = "存书签",
+                    modifier = Modifier.weight(1f),
+                ) {
                     showAddressDialog = false
                     onAddBookmark()
                 }
-                PillButton(
-                    if (state.desktopUa) "切回移动版" else "切换桌面版",
-                    outlined = true,
+                AddressActionTile(
+                    icon = R.drawable.ic_search,
+                    label = "页内查找",
+                    modifier = Modifier.weight(1f),
                 ) {
-                    showAddressDialog = false
-                    val nowDesktop = controller.toggleDesktopUaAndReload()
-                    context.toast(if (nowDesktop) "已切至桌面版并刷新" else "已切至移动版并刷新")
-                }
-                PillButton(stringResource(R.string.browse_find_in_page), outlined = true) {
                     showAddressDialog = false
                     controller.setFindActive(true)
                 }
-                PillButton(stringResource(R.string.browse_extract_works), outlined = true) {
-                    showAddressDialog = false
-                    controller.extractVisibleWorks { list ->
-                        if (list.isEmpty()) context.toast("当前页未找到可见作品链接")
-                        else channelBWorks = list
+            }
+
+            // 4. 分隔线下方收底：低频与敏感操作（轻量列表项）
+            val isNormalWebPage = state.url.startsWith("http://", ignoreCase = true) || state.url.startsWith("https://", ignoreCase = true)
+            if (isNormalWebPage || currentHost != null) {
+                Spacer(Modifier.height(12.dp))
+                Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.glassBorder))
+                Spacer(Modifier.height(6.dp))
+                if (isNormalWebPage) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                showAddressDialog = false
+                                controller.extractVisibleWorks { list ->
+                                    if (list.isEmpty()) context.toast("当前页未找到可见作品链接")
+                                    else channelBWorks = list
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        XiuIcon(R.drawable.ic_stream, size = 18.dp, tint = p.inkSecondary, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "提取当前页作品",
+                            color = p.ink,
+                            fontSize = 13.5.sp,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        XiuIcon(R.drawable.ic_arrow_right, size = 14.dp, tint = p.inkMuted, contentDescription = null)
                     }
                 }
                 if (currentHost != null) {
-                    PillButton(stringResource(R.string.browse_clear_cookies), outlined = true) {
-                        val ok = controller.clearCookiesForHost(currentHost)
-                        showAddressDialog = false
-                        context.toast(if (ok) "已清除 $currentHost 的 Cookie" else "本站暂无 Cookie")
+                    val dangerColor = if (p.isDark) Color(0xFFE07A7A) else Color(0xFFB83A3A)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                showAddressDialog = false
+                                confirmClearCookieHost = currentHost
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        XiuIcon(R.drawable.ic_trash, size = 17.dp, tint = dangerColor, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            "清除当前站点 Cookie",
+                            color = dangerColor,
+                            fontSize = 13.5.sp,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            currentHost,
+                            color = p.inkMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
+                }
+            }
+        }
+    }
+
+    confirmClearCookieHost?.let { host ->
+        XiuBottomSheet(onDismiss = { confirmClearCookieHost = null }, title = "清除站点 Cookie") {
+            Text(
+                "确认清除 $host 的本地 Cookie？清除后该站点的网页登录态将失效。",
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("取消", modifier = Modifier.weight(1f)) { confirmClearCookieHost = null }
+                PillButton("确认清除", filled = true, modifier = Modifier.weight(1f)) {
+                    val ok = controller.clearCookiesForHost(host)
+                    confirmClearCookieHost = null
+                    context.toast(if (ok) "已清除 $host 的 Cookie" else "本站暂无 Cookie")
                 }
             }
         }
@@ -750,6 +896,38 @@ private fun WebPane(
                     )
                 }
             },
+        )
+    }
+}
+
+/** 浏览器「地址」面板 1 行 4 格等宽圆角图标磁贴（上图标 + 下短文案，绝不换行） */
+@Composable
+private fun AddressActionTile(
+    icon: Int,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val p = Xiu.palette
+    Column(
+        modifier = modifier
+            .height(62.dp)
+            .xiuSurface(p, RoundedCornerShape(14.dp), elevation = 0.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        XiuIcon(res = icon, size = 19.dp, tint = p.ink, contentDescription = label)
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = label,
+            color = p.inkSecondary,
+            fontSize = 11.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

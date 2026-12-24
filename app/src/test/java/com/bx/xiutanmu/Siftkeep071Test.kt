@@ -3,9 +3,12 @@ package com.bx.xiutanmu
 import com.bx.xiutanmu.core.ai.MediaKnowledgeEngine
 import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.core.download.ThumbnailCache
+import com.bx.xiutanmu.core.nas.NasPusher
 import com.bx.xiutanmu.core.sniffer.MediaSniffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,5 +66,13 @@ class Siftkeep071Test {
         assertTrue(ThumbnailCache.isBlockedCoverUrl("https://example.com/static/gongshang_zhizhao.jpg"))
         assertTrue(ThumbnailCache.isBlockedCoverUrl("https://example.com/favicon.ico"))
         assertFalse(ThumbnailCache.isBlockedCoverUrl("https://p3-sign.douyinpic.com/tos-cn-i-0813/video_poster_1080p.jpeg"))
+    }
+
+    @Test
+    fun allowsTailscaleCgnatHttpForWebDavAndBlocksAdjacentPublicRange() {
+        assertNull(NasPusher.validateEndpointPolicy("http://100.64.0.1:5005/folder"))
+        assertNull(NasPusher.validateEndpointPolicy("http://100.127.255.254:5005/folder"))
+        assertNotNull(NasPusher.validateEndpointPolicy("http://100.63.255.254:5005/folder"))
+        assertNotNull(NasPusher.validateEndpointPolicy("http://100.128.0.1:5005/folder"))
     }
 }

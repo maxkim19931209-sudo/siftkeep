@@ -174,15 +174,10 @@ object MediaKnowledgeEngine {
         try {
             extractAudioTrackToTempFile(context, Uri.parse(uriStr), tempAudio)
             val transcript = if (isMiMoAsrEndpoint(asrBaseUrl, asrModel)) {
-                val mp3Res = YtDlpBridge.transcodeToLightMp3(context, tempAudio, tempMp3)
-                if (mp3Res.isSuccess) {
-                    callMiMoChatAsr(container, asrBaseUrl, asrModel, asrKey, mp3Res.getOrThrow(), format = "mp3")
-                } else if (tempAudio.exists() && tempAudio.length() in 1025L..(10L * 1024L * 1024L)) {
-                    // 兜底：若 ffmpeg 转码失败，尝试直接发送原生 MediaExtractor 抽出的轻量音轨
-                    callMiMoChatAsr(container, asrBaseUrl, asrModel, asrKey, tempAudio, format = "mp3")
-                } else {
-                    throw IOException("导出轻量音频失败：${mp3Res.exceptionOrNull()?.message.orEmpty()}", mp3Res.exceptionOrNull())
+                val mp3File = YtDlpBridge.transcodeToLightMp3(context, tempAudio, tempMp3).getOrElse { err ->
+                    throw IOException("导出轻量 MP3 失败：${err.message.orEmpty()}", err)
                 }
+                callMiMoChatAsr(container, asrBaseUrl, asrModel, asrKey, mp3File, format = "mp3")
             } else {
                 callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, tempAudio)
             }
@@ -333,7 +328,14 @@ object MediaKnowledgeEngine {
             }
             if (!resp.isSuccessful) {
                 val errMsg = runCatching {
-                    JSONObject(raw).optJSONObject("error")?.optString("message")
+                    val errObj = JSONObject(raw).optJSONObject("error")
+                    val msg = errObj?.optString("message")?.trim().orEmpty()
+                    val param = errObj?.optString("param")?.trim().orEmpty()
+                    when {
+                        msg.isNotEmpty() && param.isNotEmpty() && param != "null" -> "$msg (param: $param)"
+                        msg.isNotEmpty() -> msg
+                        else -> null
+                    }
                 }.getOrNull()?.takeIf { it.isNotBlank() }
                     ?: ErrorFormatter.stripHtmlError(raw, resp.code)
                 throw IOException("语音转写接口返回 HTTP ${resp.code}：$errMsg")
@@ -380,7 +382,14 @@ object MediaKnowledgeEngine {
             }
             if (!resp.isSuccessful) {
                 val errMsg = runCatching {
-                    JSONObject(raw).optJSONObject("error")?.optString("message")
+                    val errObj = JSONObject(raw).optJSONObject("error")
+                    val msg = errObj?.optString("message")?.trim().orEmpty()
+                    val param = errObj?.optString("param")?.trim().orEmpty()
+                    when {
+                        msg.isNotEmpty() && param.isNotEmpty() && param != "null" -> "$msg (param: $param)"
+                        msg.isNotEmpty() -> msg
+                        else -> null
+                    }
                 }.getOrNull()?.takeIf { it.isNotBlank() }
                     ?: ErrorFormatter.stripHtmlError(raw, resp.code)
                 throw IOException("语音转写接口返回 HTTP ${resp.code}：$errMsg")

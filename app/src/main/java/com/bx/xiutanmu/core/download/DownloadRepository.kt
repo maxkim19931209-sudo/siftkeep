@@ -476,60 +476,77 @@ class DownloadRepository(
                         val mergeDir = File(context.cacheDir, "dash_merge_$id").apply { mkdirs() }
                         extraTempDir = mergeDir
                         var repaired: File? = null
+                        val failReasons = mutableListOf<String>()
 
-                        // 优先尝试 1：查找同页互补音/视频轨并用内置 ffmpeg 无损合并
+                        // 优先尝试 1：查找同页互补音/视频轨并用内置 ffmpeg（含完整 LD_LIBRARY_PATH）无损合并
                         val companion = companionTrackProvider?.invoke(req.referer, needAudio, req.url)
                         if (companion != null) {
                             val compFile = File(mergeDir, "companion.part")
-                            val compDownloaded = runCatching {
+                            val compRes = runCatching {
                                 val cReq = Request.Builder().url(companion.url).apply {
                                     webHeaders.forUrl(companion.url, req.referer).forEach { (k, v) -> header(k, v) }
                                 }.build()
                                 http.newCall(cReq).execute().use { resp ->
-                                    if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                                    if (!resp.isSuccessful) error("互补轨 HTTP ${resp.code}")
                                     resp.body?.byteStream()?.use { inp ->
                                         compFile.outputStream().use { out -> inp.copyTo(out) }
                                     }
                                 }
-                                compFile.exists() && compFile.length() > 4096L
-                            }.getOrDefault(false)
-                            if (compDownloaded) {
+                                if (!compFile.exists() || compFile.length() <= 4096L) error("互补轨下载为空")
+                            }
+                            if (compRes.isSuccess) {
                                 val videoSrc = if (needAudio) part else compFile
                                 val audioSrc = if (needAudio) compFile else part
                                 val mergedOut = File(mergeDir, "merged.mp4")
-                                val muxed = YtDlpBridge.muxVideoAndAudio(context, videoSrc, audioSrc, mergedOut).getOrNull()
-                                if (muxed != null) {
+                                val muxRes = YtDlpBridge.muxVideoAndAudio(context, videoSrc, audioSrc, mergedOut)
+                                if (muxRes.isSuccess) {
+                                    val muxed = muxRes.getOrThrow()
                                     val mTracks = inspectMediaTracks(muxed)
                                     if (mTracks.hasVideo && mTracks.hasAudio && mTracks.durationMs > 0L) {
                                         repaired = muxed
                                         tracks = mTracks
+                                    } else {
+                                        failReasons += "ffmpeg 合并后轨道仍不完整"
                                     }
+                                } else {
+                                    failReasons += "ffmpeg 合并失败：${muxRes.exceptionOrNull()?.message.orEmpty().take(80)}"
                                 }
+                            } else {
+                                failReasons += "拉取互补轨失败：${compRes.exceptionOrNull()?.message.orEmpty().take(60)}"
                             }
+                        } else {
+                            failReasons += "当前页未识别到可配对的${if (needAudio) "音频" else "视频"}轨"
                         }
 
                         // 优先尝试 2：同页未配对成功且存在原网页 URL 时，回退 yt-dlp + ffmpeg 合并下载完整视频
                         if (repaired == null && !req.referer.isNullOrBlank() && req.referer.startsWith("http")) {
                             val ytdlpDir = File(mergeDir, "ytdlp").apply { mkdirs() }
-                            val fallback = YtDlpBridge.downloadMediaToFile(context, req.referer, ytdlpDir, audioOnly = false).getOrNull()
-                            if (fallback != null) {
+                            val fbRes = YtDlpBridge.downloadMediaToFile(context, req.referer, ytdlpDir, audioOnly = false)
+                            if (fbRes.isSuccess) {
+                                val fallback = fbRes.getOrThrow()
                                 val fTracks = inspectMediaTracks(fallback.file)
                                 if (fTracks.hasVideo && fTracks.hasAudio && fTracks.durationMs > 0L) {
                                     repaired = fallback.file
                                     tracks = fTracks
+                                } else {
+                                    failReasons += "yt-dlp 回退产物仍缺少音视频轨"
                                 }
+                            } else {
+                                failReasons += "yt-dlp 回退失败：${fbRes.exceptionOrNull()?.message.orEmpty().take(80)}"
                             }
                         }
 
                         if (repaired != null) {
                             finalPartFile = repaired
-                        } else if (!tracks.hasVideo) {
-                            // 绝不把纯音频（无画面）静默存为 .mp4 视频导致“有声音没画面”
+                        } else {
+                            // 禁止静默吞错或落盘无声/无画半成品，写入具体失败原因至任务状态
                             part.delete()
                             rangeMeta.delete()
                             mergeDir.deleteRecursively()
-                            DiagnosticsLog.recordRuntimeError("download_dash", req.url, "audio-only DASH stream rejected for video")
-                            throw IOException("识别到纯音频分离流（缺少视频画面轨），请在视频页重新识别或用页面链接解析合并")
+                            val missingDesc = if (!tracks.hasVideo) "缺少视频画面轨" else "缺少音轨（无声流）"
+                            val detail = failReasons.joinToString("；").ifBlank { "自动合并失败" }
+                            DiagnosticsLog.recordRuntimeError("download_dash", req.url, "$missingDesc：$detail")
+                            throw IOException("音视频分离流$missingDesc，自动合并未成功（$detail）")
                         }
                     }
                     verifiedDurationMs = tracks.durationMs

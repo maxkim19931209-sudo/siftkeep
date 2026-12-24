@@ -53,13 +53,20 @@ class NetworkGuard(
     companion object {
         private val IPV4 = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
 
-        /** 回环、私有、链路本地、未指定地址及 IPv6 ULA（fc00::/7）视为内网 */
+        /** 回环、私有、链路本地、未指定地址、CGNAT/Tailscale（100.64.0.0/10）及 IPv6 ULA（fc00::/7）视为内网 */
         fun isPrivateAddress(addr: InetAddress): Boolean {
             if (addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress || addr.isAnyLocalAddress) {
                 return true
             }
+            val bytes = addr.address
+            if (bytes.size == 4) {
+                val b0 = bytes[0].toInt() and 0xFF
+                val b1 = bytes[1].toInt() and 0xFF
+                // RFC 6598 CGNAT / Tailscale 私有内网段：100.64.0.0/10（100.64.x.x – 100.127.x.x）
+                if (b0 == 100 && b1 in 64..127) return true
+            }
             if (addr is Inet6Address) {
-                val first = addr.address[0].toInt() and 0xFE
+                val first = bytes[0].toInt() and 0xFE
                 if (first == 0xFC) return true
             }
             return false

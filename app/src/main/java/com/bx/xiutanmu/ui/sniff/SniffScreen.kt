@@ -236,7 +236,7 @@ fun SniffScreen(
             Box(Modifier.fillMaxSize().padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
                 Text(
                     when (bucket) {
-                        SniffBucket.VIDEO -> "在「浏览」中打开网页并开始播放，\n这里会列出可下载的视频与 .m3u8 流。"
+                        SniffBucket.VIDEO -> "嗅探已开启，点进具体视频页会自动抓取\n（列表或搜索页无直链属正常状态）。"
                         SniffBucket.AUDIO -> "当前页面暂未发现音频直链\n（音频自动绕过 60 秒规则）。"
                         SniffBucket.OTHER_OR_SHORT -> "暂无短片段、分片或其他文件。"
                     },

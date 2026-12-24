@@ -225,6 +225,10 @@
     <string name="ai_subtitle">Local tools only for this session · Key stays on device</string>
     <string name="ai_chip_audio">List local audio</string>
     <string name="ai_chip_audio_prompt">Show me the audio files saved in my library</string>
+    <string name="ai_chip_selfcheck">Self-Check</string>
+    <string name="ai_chip_selfcheck_prompt">Run a self-check and list any issues to fix</string>
+    <string name="ai_chip_queue">Download Queue</string>
+    <string name="ai_chip_queue_prompt">Check my current download queue</string>
     <string name="ai_chip_diag">Diagnose page</string>
     <string name="ai_chip_diag_prompt">Diagnose the current web page and blocked domains</string>
     <string name="ai_chip_fetch">Fetch creator</string>
@@ -244,5 +248,10 @@
     <string name="ai_voice_input">Voice input</string>
     <string name="ai_voice_listening">Listening…</string>
     <string name="ai_tts_toggle">Voice reply</string>
-    <string name="ai_input_hint">Ask Siftkeep, e.g. list my saved audio</string>
+    <string name="ai_continue">Continue</string>
+    <string name="ai_back_to_bottom">Back to bottom</string>
+    <string name="ai_pick_image">Add image</string>
+    <string name="ai_clear_confirm_title">Clear chat history?</string>
+    <string name="ai_clear_confirm_desc">All history stays locally on your device. Only the latest 20 messages are sent per request to save traffic and quota.</string>
+    <string name="ai_input_hint">Tell me what to do…</string>
 </resources>

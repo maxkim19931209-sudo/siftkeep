@@ -1,18 +1,26 @@
 package com.bx.xiutanmu.ui.mine
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,17 +30,22 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -44,12 +57,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -70,7 +87,7 @@ import com.bx.xiutanmu.core.diagnostics.ErrorFormatter
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.SiftkeepHaptics
-import com.bx.xiutanmu.ui.common.XiuTextField
+import com.bx.xiutanmu.ui.common.XiuDialog
 import com.bx.xiutanmu.ui.common.toast
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.XiuRadius
@@ -81,15 +98,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 
 /**
- * Siftkeep 语音/文字软件管家对话覆盖层（BYOK + Function Calling，零第三方语音 SDK）：
- * - 对话历史本地持久化 + 多轮记忆（最近 20 条）；
- * - 原生 SpeechRecognizer 语音输入（按需申请 RECORD_AUDIO，波形动效 + 识别完自动发送）+ 原生 TTS 播报开关；
- * - 最多 6 步连续 Tool Calling，过程展示步骤条 + 「停止」按钮；
- * - 折叠态工具卡片彻底去 JSON 化，点击展开原始脱敏 JSON。
+ * Siftkeep 语音/视觉/文字软件管家对话覆盖层（0.6.4）：
+ * - 浅凹槽无边框圆角输入栏 + 系统 Photo Picker 选图发图 + 原生语音输入（失败/取消保留已识别文字）；
+ * - 进入与新消息自动滚到底部，上滑出现「↓ 回到底部」；
+ * - 右上角垃圾桶图标 + 二次确认弹窗（提示本地全存、每次仅带最近 20 条）；
+ * - 顶部横向可滑快捷胶囊 + 6 步上限「继续执行」按钮 + 气泡长按复制/一键复制。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiAssistantOverlay(
     container: AppContainer,
@@ -110,14 +127,29 @@ fun AiAssistantOverlay(
     val ttsEnabled by container.settings.aiTtsEnabled.collectAsStateWithLifecycle(initialValue = false)
 
     val messages = remember { mutableStateListOf<AiChatMessage>() }
+    val listState = rememberLazyListState()
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var stepLabel by remember { mutableStateOf("") }
     var activeJob by remember { mutableStateOf<Job?>(null) }
+    var showContinueBtn by remember { mutableStateOf(false) }
+    var showClearDialog by remember { mutableStateOf(false) }
+
+    // 选图预览（零存储权限 Photo Picker + 本地压缩 base64）
+    var pendingImageBmp by remember { mutableStateOf<Bitmap?>(null) }
+    var pendingImageDataUrl by remember { mutableStateOf<String?>(null) }
 
     var listening by remember { mutableStateOf(false) }
     var voiceLevel by remember { mutableFloatStateOf(0.2f) }
     val voiceHelper = remember(context) { NativeVoiceHelper(context) }
+
+    val showScrollToBottom by remember {
+        derivedStateOf {
+            val total = listState.layoutInfo.totalItemsCount
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            total > 3 && lastVisible < total - 2
+        }
+    }
 
     DisposableEffect(voiceHelper) {
         onDispose {
@@ -133,10 +165,31 @@ fun AiAssistantOverlay(
         }
     }
 
+    // 进入页面或有新消息时自动滚到最底部
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.size - 1)
+        }
+    }
+
     fun persistMessages() {
         val snapshot = messages.toList()
         container.appScope.launch(Dispatchers.IO) {
             container.aiChatStore.save(snapshot)
+        }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) { compressImageToDataUrl(context, uri) }
+            if (loaded != null) {
+                pendingImageBmp = loaded.first
+                pendingImageDataUrl = loaded.second
+                SiftkeepHaptics.tick(view)
+            } else {
+                context.toast("图片读取失败")
+            }
         }
     }
 
@@ -156,9 +209,9 @@ fun AiAssistantOverlay(
     val noKeyErr = stringResource(R.string.ai_no_key_error)
     val clearedToast = stringResource(R.string.ai_cleared_toast)
 
-    fun send(prompt: String) {
+    fun send(prompt: String, attachedImageDataUrl: String? = pendingImageDataUrl) {
         val trimmed = prompt.trim()
-        if (trimmed.isEmpty() || busy) return
+        if ((trimmed.isEmpty() && attachedImageDataUrl == null) || busy) return
         if (!aiEnabled) {
             messages += AiChatMessage(role = "error", content = disabledErr)
             persistMessages()
@@ -170,8 +223,16 @@ fun AiAssistantOverlay(
             return
         }
         val priorHistory = messages.toList()
+        val displayPrompt = when {
+            attachedImageDataUrl != null && trimmed.isNotEmpty() -> "[图片] $trimmed"
+            attachedImageDataUrl != null -> "[图片]"
+            else -> trimmed
+        }
         input = ""
-        messages += AiChatMessage(role = "user", content = trimmed)
+        pendingImageBmp = null
+        pendingImageDataUrl = null
+        showContinueBtn = false
+        messages += AiChatMessage(role = "user", content = displayPrompt)
         persistMessages()
         busy = true
         stepLabel = ""
@@ -185,6 +246,7 @@ fun AiAssistantOverlay(
                     userPrompt = trimmed,
                     executor = executor,
                     history = priorHistory,
+                    imageDataUrl = attachedImageDataUrl,
                     onStepProgress = { step, max, label ->
                         scope.launch { stepLabel = "$step/$max · $label" }
                     },
@@ -203,13 +265,16 @@ fun AiAssistantOverlay(
                     },
                 )
                 res.fold(
-                    onSuccess = { reply ->
-                        messages += AiChatMessage(role = "assistant", content = reply)
-                        if (ttsEnabled) voiceHelper.speakShortReply(reply)
+                    onSuccess = { runRes ->
+                        messages += AiChatMessage(role = "assistant", content = runRes.reply)
+                        showContinueBtn = runRes.reachedStepLimit
+                        if (ttsEnabled) voiceHelper.speakShortReply(runRes.reply)
                     },
                     onFailure = { err ->
                         if (err !is CancellationException) {
-                            messages += AiChatMessage(role = "error", content = ErrorFormatter.toUserMessage(err))
+                            val msg = err.message?.takeIf { it.contains("不支持看图") || it.contains("does not support images") }
+                                ?: ErrorFormatter.toUserMessage(err)
+                            messages += AiChatMessage(role = "error", content = msg)
                         }
                     },
                 )
@@ -226,16 +291,18 @@ fun AiAssistantOverlay(
         SiftkeepHaptics.confirm(view)
         listening = true
         voiceHelper.startListening(
-            onPartial = { partial -> input = partial },
+            onPartial = { partial -> if (partial.isNotBlank()) input = partial },
             onRmsChanged = { lvl -> voiceLevel = lvl },
             onResult = { text ->
                 listening = false
                 SiftkeepHaptics.tick(view)
                 input = text
-                // 识别完成自动发送
                 send(text)
             },
-            onError = { msg -> context.toast(msg) },
+            onError = { msg ->
+                // 识别失败或取消时保留已识别文字，绝不清空 input
+                if (msg.isNotBlank()) context.toast(msg)
+            },
             onEnded = { listening = false },
         )
     }
@@ -263,6 +330,7 @@ fun AiAssistantOverlay(
             .background(p.background)
             .statusBarsPadding(),
     ) {
+        // 顶栏
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -273,7 +341,6 @@ fun AiAssistantOverlay(
                 Text(stringResource(R.string.mine_ai_command), color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                 Text(stringResource(R.string.ai_subtitle), color = p.inkSecondary, fontSize = 11.sp)
             }
-            // 原生 TTS 语音播报开关（默认关闭）
             Box(Modifier.alpha(if (ttsEnabled) 1f else 0.38f)) {
                 CircleIconButton(
                     icon = R.drawable.ic_volume,
@@ -293,26 +360,27 @@ fun AiAssistantOverlay(
                     onOpenSettings()
                 }
             } else if (messages.isNotEmpty() && !busy) {
-                CircleIconButton(R.drawable.ic_close, stringResource(R.string.ai_clear_chat)) {
+                CircleIconButton(R.drawable.ic_trash, stringResource(R.string.ai_clear_chat)) {
                     SiftkeepHaptics.tick(view)
-                    messages.clear()
-                    container.appScope.launch(Dispatchers.IO) { container.aiChatStore.clear() }
-                    context.toast(clearedToast)
+                    showClearDialog = true
                 }
             }
         }
 
-        // 快捷示例胶囊
-        FlowRow(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        // 横向可滑动快捷胶囊
+        val chips = listOf(
+            stringResource(R.string.ai_chip_selfcheck) to stringResource(R.string.ai_chip_selfcheck_prompt),
+            stringResource(R.string.ai_chip_audio) to stringResource(R.string.ai_chip_audio_prompt),
+            stringResource(R.string.ai_chip_queue) to stringResource(R.string.ai_chip_queue_prompt),
+            stringResource(R.string.ai_chip_diag) to stringResource(R.string.ai_chip_diag_prompt),
+            stringResource(R.string.ai_chip_fetch) to stringResource(R.string.ai_chip_fetch_prompt),
+        )
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            listOf(
-                stringResource(R.string.ai_chip_audio) to stringResource(R.string.ai_chip_audio_prompt),
-                stringResource(R.string.ai_chip_diag) to stringResource(R.string.ai_chip_diag_prompt),
-                stringResource(R.string.ai_chip_fetch) to stringResource(R.string.ai_chip_fetch_prompt),
-            ).forEach { (label, prompt) ->
+            items(chips) { (label, prompt) ->
                 Box(
                     Modifier
                         .clip(CircleShape)
@@ -320,7 +388,7 @@ fun AiAssistantOverlay(
                         .clickable { send(prompt) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text(label, color = p.ink, fontSize = 12.sp)
+                    Text(label, color = p.ink, fontSize = 12.sp, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -361,154 +429,292 @@ fun AiAssistantOverlay(
             }
         }
 
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (messages.isEmpty()) {
-                item {
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 2.dp)
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.ai_capabilities_title),
-                            color = p.ink,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            stringResource(R.string.ai_capabilities_body),
-                            color = p.inkSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                        )
-                    }
-                }
-            }
-            items(messages, key = { it.id }) { m ->
-                when (m.role) {
-                    "user" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Box(
+        // 消息列表 + 悬浮「↓ 回到底部」胶囊
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (messages.isEmpty()) {
+                    item {
+                        Column(
                             Modifier
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(p.ink)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .fillMaxWidth()
+                                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 2.dp)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Text(m.content, color = p.onInk, fontSize = 13.sp, lineHeight = 19.sp)
-                        }
-                    }
-
-                    "tool" -> CollapsibleToolCard(
-                        toolName = m.toolName.orEmpty(),
-                        rawResult = m.content,
-                    )
-
-                    "error" -> Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .xiuSurface(p, RoundedCornerShape(XiuRadius.Control), elevation = 1.dp)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.ai_notice_title),
-                            color = p.ink,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(m.content, color = p.inkSecondary, fontSize = 12.sp, lineHeight = 18.sp)
-                    }
-
-                    else -> Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .xiuSurface(p, RoundedCornerShape(16.dp), elevation = 2.dp)
-                            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
-                    ) {
-                        val rendered = remember(m.content) { parseSimpleMarkdown(m.content) }
-                        SelectionContainer {
                             Text(
-                                text = rendered,
+                                stringResource(R.string.ai_capabilities_title),
                                 color = p.ink,
                                 fontSize = 13.sp,
-                                lineHeight = 20.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Text(
+                                stringResource(R.string.ai_capabilities_body),
+                                color = p.inkSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 18.sp,
                             )
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            CircleIconButton(
-                                icon = R.drawable.ic_copy,
-                                contentDescription = "复制",
-                                size = 30.dp,
-                                iconSize = 15.dp,
-                                tint = p.inkSecondary,
+                    }
+                }
+                items(messages, key = { it.id }) { m ->
+                    when (m.role) {
+                        "user" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(p.ink)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                             ) {
+                                Text(m.content, color = p.onInk, fontSize = 13.sp, lineHeight = 19.sp)
+                            }
+                        }
+
+                        "tool" -> CollapsibleToolCard(
+                            toolName = m.toolName.orEmpty(),
+                            rawResult = m.content,
+                        )
+
+                        "error" -> Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .xiuSurface(p, RoundedCornerShape(XiuRadius.Control), elevation = 1.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.ai_notice_title),
+                                color = p.ink,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(m.content, color = p.inkSecondary, fontSize = 12.sp, lineHeight = 18.sp)
+                        }
+
+                        else -> Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .xiuSurface(p, RoundedCornerShape(16.dp), elevation = 2.dp)
+                                .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+                        ) {
+                            val rendered = remember(m.content) { parseSimpleMarkdown(m.content) }
+                            SelectionContainer {
+                                Text(
+                                    text = rendered,
+                                    color = p.ink,
+                                    fontSize = 13.sp,
+                                    lineHeight = 20.sp,
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                CircleIconButton(
+                                    icon = R.drawable.ic_copy,
+                                    contentDescription = "复制",
+                                    size = 30.dp,
+                                    iconSize = 15.dp,
+                                    tint = p.inkSecondary,
+                                ) {
+                                    SiftkeepHaptics.tick(view)
+                                    clipboard.setText(AnnotatedString(rendered.text))
+                                    context.toast("已复制")
+                                }
+                            }
+                        }
+                    }
+                }
+                if (showContinueBtn && !busy) {
+                    item(key = "continue_action") {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                            PillButton(stringResource(R.string.ai_continue), filled = true) {
                                 SiftkeepHaptics.tick(view)
-                                clipboard.setText(AnnotatedString(rendered.text))
-                                context.toast("已复制")
+                                send("继续完成上一步未完的操作")
                             }
                         }
                     }
                 }
             }
+
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showScrollToBottom,
+                enter = fadeIn(),
+                exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp),
+            ) {
+                Box(
+                    Modifier
+                        .xiuSurface(p, CircleShape, elevation = 6.dp)
+                        .clickable {
+                            scope.launch {
+                                if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        "↓ ${stringResource(R.string.ai_back_to_bottom)}",
+                        color = p.ink,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
         }
 
-        // 录音波形条（仅录音中展示）
         if (listening) {
             VoiceWaveformBar(level = voiceLevel)
         }
 
-        // 底部输入栏：左麦克风按钮 + 输入框 + 右发送/停止按钮（独立 navigationBarsPadding + imePadding）
-        Row(
+        // 底部浅凹槽无边框输入栏（支持上方选图缩略图预览）
+        Column(
             Modifier
                 .fillMaxWidth()
                 .background(p.surface)
                 .navigationBarsPadding()
                 .imePadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
         ) {
-            CircleIconButton(
-                icon = R.drawable.ic_mic,
-                contentDescription = stringResource(R.string.ai_voice_input),
-                filledBackground = listening,
-                enabled = !busy,
-            ) {
-                toggleVoice()
-            }
-            Box(Modifier.weight(1f)) {
-                XiuTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    label = stringResource(if (listening) R.string.ai_voice_listening else R.string.ai_input_hint),
-                )
-            }
-            // 顶部步骤条已有「停止」按钮时，底部保持禁用态「发送」按钮，避免出现两个重复「停止」
-            if (busy && stepLabel.isEmpty()) {
-                PillButton(stringResource(R.string.ai_stop), outlined = true) {
-                    SiftkeepHaptics.tick(view)
-                    activeJob?.cancel()
-                    busy = false
-                    stepLabel = ""
-                }
-            } else {
-                val canSend = !busy && input.isNotBlank()
-                PillButton(
-                    text = stringResource(R.string.ai_send),
-                    filled = canSend,
-                    enabled = canSend,
+            pendingImageBmp?.let { bmp ->
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp, start = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    send(input)
+                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp))) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    PillButton(stringResource(R.string.action_cancel), textOnly = true) {
+                        pendingImageBmp = null
+                        pendingImageDataUrl = null
+                    }
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CircleIconButton(
+                    icon = R.drawable.ic_image_add,
+                    contentDescription = stringResource(R.string.ai_pick_image),
+                    size = 36.dp,
+                    iconSize = 19.dp,
+                    enabled = !busy,
+                ) {
+                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                }
+                CircleIconButton(
+                    icon = R.drawable.ic_mic,
+                    contentDescription = stringResource(R.string.ai_voice_input),
+                    size = 36.dp,
+                    iconSize = 19.dp,
+                    filledBackground = listening,
+                    enabled = !busy,
+                ) {
+                    toggleVoice()
+                }
+                // 浅凹槽无边框圆角输入框（20dp 圆角，无黑边无压线 label）
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(p.surfaceMuted)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    BasicTextField(
+                        value = input,
+                        onValueChange = { input = it },
+                        textStyle = TextStyle(color = p.ink, fontSize = 14.sp, lineHeight = 20.sp),
+                        cursorBrush = SolidColor(p.ink),
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                        decorationBox = { inner ->
+                            if (input.isEmpty()) {
+                                Text(
+                                    stringResource(if (listening) R.string.ai_voice_listening else R.string.ai_input_hint),
+                                    color = p.inkMuted,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            inner()
+                        },
+                    )
+                }
+                if (busy && stepLabel.isEmpty()) {
+                    PillButton(stringResource(R.string.ai_stop), outlined = true) {
+                        SiftkeepHaptics.tick(view)
+                        activeJob?.cancel()
+                        busy = false
+                        stepLabel = ""
+                    }
+                } else {
+                    val canSend = !busy && (input.isNotBlank() || pendingImageDataUrl != null)
+                    PillButton(
+                        text = stringResource(R.string.ai_send),
+                        filled = canSend,
+                        enabled = canSend,
+                    ) {
+                        send(input)
+                    }
+                }
+            }
+        }
+    }
+
+    // 清空对话二次确认弹窗（含本地保留 + 20 条上下文说明）
+    if (showClearDialog) {
+        XiuDialog(onDismiss = { showClearDialog = false }, title = stringResource(R.string.ai_clear_confirm_title)) {
+            Text(
+                stringResource(R.string.ai_clear_confirm_desc),
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PillButton(stringResource(R.string.action_cancel), textOnly = true) { showClearDialog = false }
+                PillButton(stringResource(R.string.ai_clear_chat), filled = true) {
+                    showClearDialog = false
+                    SiftkeepHaptics.confirm(view)
+                    messages.clear()
+                    showContinueBtn = false
+                    container.appScope.launch(Dispatchers.IO) { container.aiChatStore.clear() }
+                    context.toast(clearedToast)
                 }
             }
         }
     }
 }
+
+/** 本地压缩选中的图片（最长边 <= 1024px，JPEG 78%）并编码为 OpenAI Vision data URL */
+private fun compressImageToDataUrl(context: Context, uri: Uri): Pair<Bitmap, String>? = runCatching {
+    val raw = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return null
+    val maxDim = maxOf(raw.width, raw.height)
+    val scaled = if (maxDim > 1024) {
+        val ratio = 1024f / maxDim
+        Bitmap.createScaledBitmap(raw, (raw.width * ratio).toInt().coerceAtLeast(1), (raw.height * ratio).toInt().coerceAtLeast(1), true)
+    } else {
+        raw
+    }
+    if (scaled !== raw) raw.recycle()
+    val out = ByteArrayOutputStream()
+    scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+    val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+    scaled to "data:image/jpeg;base64,$b64"
+}.getOrNull()
 
 /** 极简 5 条语音波形动效条 */
 @Composable
@@ -588,7 +794,7 @@ private fun CollapsibleToolCard(toolName: String, rawResult: String) {
     }
 }
 
-/** 将全部 17 个工具的原始 JSON 彻底去 JSON 化为干净的中/英文短状态，绝不截断暴露大括号 */
+/** 将全部 20 个工具的原始 JSON 彻底去 JSON 化为干净的中/英文短状态，绝不截断暴露大括号 */
 internal fun summarizeToolJson(toolName: String, raw: String): String {
     val isEn = java.util.Locale.getDefault().language == "en"
     val obj = runCatching { JSONObject(raw) }.getOrNull()
@@ -619,7 +825,11 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
             if (count > 0) (if (isEn) "$count items" else "解析 $count 条")
             else (if (isEn) "parsed" else "已解析")
         }
-        "download_url" -> if (failed) (if (isEn) "queue failed" else "入队失败") else (if (isEn) "queued" else "已入队")
+        "download_url" -> {
+            if (failed) return if (isEn) "queue failed" else "入队失败"
+            val f = obj!!.optString("enqueued_file").take(24)
+            if (f.isNotEmpty()) (if (isEn) "queued · $f" else "已入队 · $f") else (if (isEn) "queued" else "已入队")
+        }
         "batch_download" -> {
             if (failed) return if (isEn) "batch failed" else "批量入队失败"
             val n = obj!!.optInt("enqueued", 0)
@@ -633,7 +843,7 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
         "control_download" -> if (failed) (if (isEn) "failed" else "操作失败") else (if (isEn) "updated" else "已更新任务")
         "open_url" -> if (failed) (if (isEn) "open failed" else "打开失败") else (if (isEn) "opened" else "已打开")
         "reload_current_page" -> if (failed) (if (isEn) "reload failed" else "刷新失败") else (if (isEn) "reloaded" else "已刷新")
-        "update_library_meta" -> if (failed) (if (isEn) "update failed" else "更新失败") else (if (isEn) "updated" else "已更新索引")
+        "update_library_meta" -> if (failed) (if (isEn) "update failed" else "更新失败") else (if (isEn) "metadata updated" else "已更新索引")
         "play_library_item", "play_queue" -> if (failed) (if (isEn) "play failed" else "播放失败") else (if (isEn) "playing" else "开始播放")
         "control_playback" -> if (failed) (if (isEn) "failed" else "控制失败") else (if (isEn) "applied" else "已切换播放")
         "set_sleep_timer" -> if (failed) (if (isEn) "failed" else "设置失败") else (if (isEn) "timer set" else "已设睡眠定时")

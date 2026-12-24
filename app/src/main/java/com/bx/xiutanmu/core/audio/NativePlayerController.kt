@@ -30,6 +30,7 @@ data class PlayerState(
     val speed: Float = 1.0f,
     val looping: Boolean = false,
     val sleepRemainingMin: Int = 0,
+    val sleepRemainingSec: Int = 0,
     val sleepAfterCurrent: Boolean = false,
     val error: String? = null,
 )
@@ -179,11 +180,17 @@ class NativePlayerController(
             _state.value = PlayerState(activeItem = item, error = "找不到本地文件")
             return
         }
+        val prevSleepAfter = _state.value.sleepAfterCurrent
+        val prevSleepSec = _state.value.sleepRemainingSec
+        val prevSleepMin = _state.value.sleepRemainingMin
         _state.value = PlayerState(
             activeItem = item,
             positionMs = item.lastPositionMs,
             durationMs = item.durationMs,
             speed = defaultSpeed,
+            sleepAfterCurrent = prevSleepAfter,
+            sleepRemainingSec = prevSleepSec,
+            sleepRemainingMin = prevSleepMin,
         )
         try {
             val mp = MediaPlayer().apply {
@@ -294,25 +301,26 @@ class NativePlayerController(
     fun setSleepAfterCurrent() {
         sleepJob?.cancel()
         runCatching { player?.isLooping = false }
-        _state.update { it.copy(sleepRemainingMin = 0, sleepAfterCurrent = true, looping = false) }
+        _state.update { it.copy(sleepRemainingMin = 0, sleepRemainingSec = 0, sleepAfterCurrent = true, looping = false) }
     }
 
-    /** 设置睡眠定时关闭（0 表示关闭定时） */
+    /** 设置睡眠定时关闭（0 表示关闭定时；每秒实时递减倒计时） */
     fun setSleepTimer(minutes: Int) {
         sleepJob?.cancel()
         if (minutes <= 0) {
-            _state.update { it.copy(sleepRemainingMin = 0, sleepAfterCurrent = false) }
+            _state.update { it.copy(sleepRemainingMin = 0, sleepRemainingSec = 0, sleepAfterCurrent = false) }
             return
         }
-        _state.update { it.copy(sleepRemainingMin = minutes, sleepAfterCurrent = false) }
+        val totalSec = minutes * 60
+        _state.update { it.copy(sleepRemainingMin = minutes, sleepRemainingSec = totalSec, sleepAfterCurrent = false) }
         sleepJob = scope.launch {
-            var left = minutes
-            while (left > 0 && isActive) {
-                delay(60_000L)
-                left--
-                _state.update { it.copy(sleepRemainingMin = left) }
+            var leftSec = totalSec
+            while (leftSec > 0 && isActive) {
+                delay(1_000L)
+                leftSec--
+                _state.update { it.copy(sleepRemainingSec = leftSec, sleepRemainingMin = (leftSec + 59) / 60) }
             }
-            if (left == 0) {
+            if (leftSec == 0) {
                 val mp = player
                 if (mp != null && mp.isPlaying) {
                     mp.pause()

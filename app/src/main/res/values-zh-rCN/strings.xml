@@ -225,6 +225,10 @@
     <string name="ai_subtitle">仅在当前会话调用本机功能，Key 仅存本地</string>
     <string name="ai_chip_audio">查库内音频</string>
     <string name="ai_chip_audio_prompt">看看我库里存了哪些音频</string>
+    <string name="ai_chip_selfcheck">一键体检</string>
+    <string name="ai_chip_selfcheck_prompt">帮我做一次自我体检，看看还有哪些要修的问题</string>
+    <string name="ai_chip_queue">看下载队列</string>
+    <string name="ai_chip_queue_prompt">看看当前下载队列里有哪些任务</string>
     <string name="ai_chip_diag">诊断当前页</string>
     <string name="ai_chip_diag_prompt">诊断一下刚才的页面</string>
     <string name="ai_chip_fetch">拉取主页</string>
@@ -244,5 +248,10 @@
     <string name="ai_voice_input">语音输入</string>
     <string name="ai_voice_listening">正在聆听…</string>
     <string name="ai_tts_toggle">语音播报</string>
-    <string name="ai_input_hint">输入指令，如：看看我库里存了哪些音频</string>
+    <string name="ai_continue">继续执行</string>
+    <string name="ai_back_to_bottom">回到底部</string>
+    <string name="ai_pick_image">添加图片</string>
+    <string name="ai_clear_confirm_title">清空本地对话记录？</string>
+    <string name="ai_clear_confirm_desc">本地保留全部记录，每次请求仅带最近 20 条以节省流量/额度。</string>
+    <string name="ai_input_hint">说说想让我做什么…</string>
 </resources>

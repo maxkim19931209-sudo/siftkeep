@@ -140,6 +140,15 @@ fun LibraryScreen(
     var extractingId by remember { mutableStateOf<Long?>(null) }
     var missingIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var scanningMissing by remember { mutableStateOf(false) }
+    // 批量/单条改标签短暂撤销快照（5 秒后自动消失，仅操作索引绝不动原文件）
+    var undoTagSnapshot by remember { mutableStateOf<List<Pair<Long, String>>?>(null) }
+
+    LaunchedEffect(undoTagSnapshot) {
+        if (undoTagSnapshot != null) {
+            kotlinx.coroutines.delay(5_000L)
+            undoTagSnapshot = null
+        }
+    }
 
     val lockEnabled by container.settings.libraryBiometricLock.collectAsStateWithLifecycle(initialValue = false)
     var unlocked by rememberSaveable { mutableStateOf(false) }
@@ -323,6 +332,24 @@ fun LibraryScreen(
                         container.downloads.removeRecords(missingIds.toList())
                         missingIds = emptySet()
                         context.toast(removedToast)
+                    }
+                }
+            }
+            undoTagSnapshot?.let { snapshot ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(XiuRadius.Control))
+                        .background(p.surfaceMuted)
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("已更新 ${snapshot.size} 条标签（仅索引）", color = p.ink, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    PillButton("撤销", filled = true) {
+                        SiftkeepHaptics.tick(view)
+                        snapshot.forEach { (id, oldTag) -> container.downloads.setTag(listOf(id), oldTag) }
+                        undoTagSnapshot = null
                     }
                 }
             }
@@ -534,7 +561,9 @@ fun LibraryScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 PillButton(stringResource(R.string.action_cancel), textOnly = true) { tagDialogIds = null }
                 PillButton(stringResource(R.string.action_save), filled = true) {
+                    val snap = doneItems.filter { it.id in ids }.map { it.id to it.tag }
                     container.downloads.setTag(ids, tagText)
+                    undoTagSnapshot = snap
                     tagDialogIds = null
                     selectedIds = emptySet()
                 }

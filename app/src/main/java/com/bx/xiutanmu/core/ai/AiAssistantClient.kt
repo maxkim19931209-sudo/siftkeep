@@ -18,6 +18,12 @@ data class AiChatMessage(
     val timestamp: Long = System.currentTimeMillis(),
 )
 
+/** 单轮 AI 执行结果（含是否触及步数上限标志，供 UI 展示「继续执行」按钮） */
+data class AiRunResult(
+    val reply: String,
+    val reachedStepLimit: Boolean = false,
+)
+
 /**
  * 极简 OpenAI 兼容客户端（BYOK + Function Calling，零第三方 AI SDK）。
  * 仅在用户主动触发测试连接或发送指令时发起请求，默认关闭时零后台网络活动。
@@ -52,8 +58,7 @@ class AiAssistantClient(
         }
 
     /**
-     * 执行一轮用户指令，自动携带最近 [MAX_HISTORY_TURNS] 条历史对话作为上下文，
-     * 支持最多 [MAX_TOOL_STEPS] 步 OpenAI `tool_calls` 自动循环，并回调当前步骤供 UI 展示与停止。
+     * 执行一轮用户指令，支持可选图片（OpenAI Vision `image_url` base64）、最近 20 条历史上下文与最多 6 步工具循环。
      */
     suspend fun runInstruction(
         baseUrl: String,
@@ -61,35 +66,36 @@ class AiAssistantClient(
         userPrompt: String,
         executor: SiftkeepToolExecutor,
         history: List<AiChatMessage> = emptyList(),
+        imageDataUrl: String? = null,
         onStepProgress: (step: Int, maxSteps: Int, label: String) -> Unit = { _, _, _ -> },
         onToolEvent: (toolName: String, rawResultJson: String) -> Unit,
-    ): Result<String> = withContext(Dispatchers.IO) {
+    ): Result<AiRunResult> = withContext(Dispatchers.IO) {
         runCatching {
             val apiKey = keyStore.loadApiKey() ?: throw IllegalStateException("尚未配置 API Key，请先在设置中填写")
             val endpoint = normalizeCompletionsUrl(baseUrl)
             val isEn = java.util.Locale.getDefault().language == "en"
             val sysPrompt = if (isEn) {
-                "You are Siftkeep's voice & text app concierge. Autonomously chain the provided local tools to fulfill user requests, then report concisely. " +
-                    "Reply in plain English with short bullet lists. NEVER output Markdown tables (|---|---|). " +
+                "You are Siftkeep's voice & text app concierge. Autonomously chain the provided local tools, then reply in crisp human language: " +
+                    "start with 1 summary sentence, followed by 2-4 short bullets. NEVER output Markdown tables (|---|---|). " +
+                    "NEVER print raw internal field names like saf_custom_dir_configured, sniffed_items, total_items_in_library, or ytdlp_native_present in your reply. " +
                     "Workflows: " +
-                    "1) Settings/Rules: call update_app_setting (theme/language/search_engine/wifi_only_download/shield_mute/default_desktop_ua/clipboard_preview) or manage_shield_rule. " +
-                    "2) Search & Download: call open_url (e.g. https://search.bilibili.com/all?keyword=...) -> extract_page_links -> download_url on the Nth real video URL. " +
-                    "3) Library & Playback: use search_library (report `matched`, never confuse with `total_items_in_library`), update_library_meta, play_library_item / play_queue, control_playback, set_sleep_timer. " +
-                    "4) Subtitles: call parse_url to read public subtitles and summarize in 3 bullets + timestamped chapters. " +
-                    "5) Broken links: if parse_url fails and a title is known, search Bilibili/YouTube via open_url + extract_page_links to suggest 1-3 public alternatives (never DRM/VIP). " +
-                    "6) Self-Check: when asked to test/audit/check issues, call get_diagnostics -> run_self_check -> get_recent_errors (and inspect_current_page if active), then output a sanitized developer issue list grouped by P0/P1/P2. " +
-                    "NOTE: empty sniffed_items on search/list pages, 0 custom shield rules, and unconfigured optional SAF folder are NORMAL defaults — do NOT flag them as bugs."
+                    "1) Settings/Rules: call update_app_setting or manage_shield_rule. " +
+                    "2) Search & Download: open_url -> extract_page_links -> download_url, then report title & result cleanly. " +
+                    "3) Library & Playback: search_library (use matched count), update_library_meta, play_library_item / play_queue, control_playback, set_sleep_timer. " +
+                    "4) Subtitles: parse_url -> 3 bullets + timestamped chapters. " +
+                    "5) Broken links: search Bilibili/YouTube public alternatives (never DRM/VIP). " +
+                    "6) Self-Check: get_diagnostics -> run_self_check -> get_recent_errors, output P0/P1/P2 list. Empty sniffed_items on list pages, 0 custom rules, and unconfigured SAF folder are normal defaults."
             } else {
-                "你是 Siftkeep 的语音/文字软件管家。请自主串联提供的本地工具完成指令，并用简洁简体中文与短列表简短汇报结果。" +
-                    "严禁输出 Markdown 表格（|---|---|）。" +
+                "你是 Siftkeep 的语音/文字软件管家。请自主串联本地工具完成指令，再用自然人话简明汇报：" +
+                    "先给 1 行结论，再列 2–4 条短要点。严禁输出 Markdown 表格（|---|---|）。" +
+                    "严禁在正文中直接吐出 saf_custom_dir_configured、sniffed_items、total_items_in_library、ytdlp_native_present 等底层字段名（技术细节已自动折叠在工具条内）。" +
                     "核心工作流：" +
-                    "1) 设置与拦截：收到切曜黑/换英语/开仅 Wi-Fi 下载/拦掉域名等指令，调用 update_app_setting 或 manage_shield_rule；" +
-                    "2) 搜索并下载：收到「去某站搜 XX 下载第 N 个」时，依次调用 open_url（如 https://search.bilibili.com/all?keyword=关键词）→ extract_page_links → download_url；" +
-                    "3) 库整理与连播：调用 search_library（务必用 matched 汇报命中数，绝不与 total_items_in_library 混淆）、update_library_meta（仅改索引不动原文件）、play_library_item / play_queue、control_playback、set_sleep_timer；" +
-                    "4) 字幕摘要：调用 parse_url 读取公开字幕并输出 3 行核心摘要 + 带时间戳章节；" +
-                    "5) 失效链接找替代源：若 parse_url 失败且已知标题，自动用 open_url + extract_page_links 在 B 站/YouTube 搜同名公开视频，列出 1–3 个候选供用户确认（严禁碰 DRM/VIP）；" +
-                    "6) 自我体检：收到「帮我测试 / 体检 / 还有哪些要修的」时，依次调用 get_diagnostics → run_self_check → get_recent_errors（若当前打开了网页可顺带 inspect_current_page），最后按 P0 / P1 / P2 优先级输出一段可直接复制给开发者的脱敏问题清单。" +
-                    "注意：搜索列表页 sniffed_items 为空、自定义黑白名单为 0、未配置可选 SAF 目录均属正常默认状态，切勿误报为 Bug。"
+                    "1) 设置与拦截：调用 update_app_setting 或 manage_shield_rule；" +
+                    "2) 搜索并下载：依次 open_url（如 https://search.bilibili.com/all?keyword=关键词）→ extract_page_links → download_url，并简明汇报标题与结果；" +
+                    "3) 库整理与连播：search_library（务必以命中数汇报）、update_library_meta（仅改索引不动原文件）、play_library_item / play_queue、control_playback、set_sleep_timer；" +
+                    "4) 字幕摘要：parse_url 读取公开字幕，输出 3 行核心摘要 + 带时间戳章节；" +
+                    "5) 失效链接找替代源：parse_url 失败且已知标题时，在 B 站/YouTube 搜同名公开候选供确认（严禁碰 DRM/VIP）；" +
+                    "6) 自我体检：依次 get_diagnostics → run_self_check → get_recent_errors，按 P0 / P1 / P2 输出脱敏问题清单（搜索列表页无嗅探、自定义规则为 0、未配 SAF 属正常默认，勿误报）。"
             }
             val messages = JSONArray().apply {
                 put(JSONObject().put("role", "system").put("content", sysPrompt))
@@ -99,7 +105,18 @@ class AiAssistantClient(
                     .forEach { m ->
                         put(JSONObject().put("role", m.role).put("content", m.content.take(800)))
                     }
-                put(JSONObject().put("role", "user").put("content", userPrompt))
+                if (!imageDataUrl.isNullOrBlank()) {
+                    val parts = JSONArray()
+                        .put(JSONObject().put("type", "text").put("text", userPrompt.ifBlank { if (isEn) "Describe this image." else "请帮我看看这张图" }))
+                        .put(
+                            JSONObject()
+                                .put("type", "image_url")
+                                .put("image_url", JSONObject().put("url", imageDataUrl)),
+                        )
+                    put(JSONObject().put("role", "user").put("content", parts))
+                } else {
+                    put(JSONObject().put("role", "user").put("content", userPrompt))
+                }
             }
             val tools = SiftkeepToolExecutor.toolDefinitionsJson()
 
@@ -111,7 +128,18 @@ class AiAssistantClient(
                     .put("tools", tools)
                     .put("tool_choice", "auto")
 
-                val resp = postJson(endpoint, apiKey, reqBody)
+                val resp = try {
+                    postJson(endpoint, apiKey, reqBody)
+                } catch (e: Throwable) {
+                    if (!imageDataUrl.isNullOrBlank() && isVisionUnsupportedError(e.message)) {
+                        throw IllegalStateException(
+                            if (isEn) "Current model does not support images. Try switching to glm-4v-flash or gpt-4o-mini."
+                            else "当前模型不支持看图，可切换 glm-4v-flash / gpt-4o-mini",
+                            e,
+                        )
+                    }
+                    throw e
+                }
                 val choice = resp.optJSONArray("choices")?.optJSONObject(0)
                     ?: throw IllegalStateException("模型未返回 choices")
                 val msg = choice.optJSONObject("message")
@@ -120,7 +148,7 @@ class AiAssistantClient(
                 val toolCalls = msg.optJSONArray("tool_calls")
                 if (toolCalls == null || toolCalls.length() == 0) {
                     val text = msg.optString("content").trim()
-                    return@runCatching text.ifEmpty { "已完成操作。" }
+                    return@runCatching AiRunResult(text.ifEmpty { if (isEn) "Done." else "已完成操作。" }, reachedStepLimit = false)
                 }
 
                 messages.put(msg)
@@ -145,7 +173,11 @@ class AiAssistantClient(
                     )
                 }
             }
-            "已达到单轮工具调用步数上限（$MAX_TOOL_STEPS 步），请查看上方工具执行结果。"
+            AiRunResult(
+                reply = if (isEn) "Reached the 6-step limit for this turn. Tap Continue to finish."
+                else "本轮已执行 $MAX_TOOL_STEPS 步，点击下方「继续执行」即可接着完成。",
+                reachedStepLimit = true,
+            )
         }
     }
 
@@ -208,6 +240,13 @@ class AiAssistantClient(
                 "API Base URL 必须以 http:// 或 https:// 开头"
             }
             return if (trimmed.endsWith("/chat/completions")) trimmed else "$trimmed/chat/completions"
+        }
+
+        /** 判断是否属于纯文本模型不支持视觉输入（image_url）的常见报错 */
+        fun isVisionUnsupportedError(message: String?): Boolean {
+            val l = message?.lowercase().orEmpty()
+            return l.contains("image") || l.contains("vision") || l.contains("multimodal") ||
+                l.contains("expected a string") || l.contains("does not support") || l.contains("invalid_request")
         }
     }
 }

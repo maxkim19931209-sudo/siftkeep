@@ -329,6 +329,11 @@ fun PlayerOverlay(
                     }
                     val sleepLabel = when {
                         state.sleepAfterCurrent -> "播完停"
+                        state.sleepRemainingSec > 0 -> {
+                            val m = state.sleepRemainingSec / 60
+                            val s = state.sleepRemainingSec % 60
+                            "定时 %d:%02d".format(m, s)
+                        }
                         state.sleepRemainingMin > 0 -> "定时 ${state.sleepRemainingMin}m"
                         else -> "睡眠定时"
                     }

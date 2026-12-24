@@ -172,7 +172,7 @@ private fun QueueTaskCard(
         DownloadStatus.PAUSED -> rec.error ?: "已暂停 · 可继续"
         DownloadStatus.DONE -> "已存入库 · ${formatBytes(rec.totalBytes)}"
         DownloadStatus.CANCELED -> "已取消"
-        else -> "失败：${rec.error ?: "未知错误"}"
+        else -> "失败：${com.bx.xiutanmu.core.diagnostics.ErrorFormatter.toUserMessage(rec.error)}"
     }
     val fraction: Float? = when {
         running && progress != null && progress.isHls && progress.totalSegments > 0 ->

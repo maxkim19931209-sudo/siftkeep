@@ -31,6 +31,7 @@ data class SniffedMedia(
     val isEncrypted: Boolean = false,
     val isLive: Boolean = false,
     val isSegmentFallback: Boolean = false,
+    val coverUrl: String? = null,
     val detectedAt: Long = System.currentTimeMillis(),
 ) {
     /**

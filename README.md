@@ -1,6 +1,6 @@
 # 嗅探目（Xiutanmu）
 
-极简、开源（Apache-2.0）、**独立实现**的 Android 网页浏览与音视频直链/HLS 嗅探工具。
+极简、开源（Lite 版 **Apache-2.0**；Full 版因集成 `youtubedl-android`（yt-dlp + ffmpeg）遵循 **GPL-3.0**）、**独立实现**的 Android 网页浏览与音视频直链/HLS 嗅探工具。
 
 - 技术栈：Kotlin · Jetpack Compose（Material 3）· Coroutines/Flow · OkHttp · Room · DataStore
 - 平台要求：`minSdk 26` / `targetSdk 35` / JDK 17

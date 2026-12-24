@@ -55,6 +55,9 @@ class MediaSniffer(
     @Volatile
     private var currentPageTitle: String? = null
 
+    @Volatile
+    private var currentPageCover: String? = null
+
     /** 主框架开始加载新页面：页面（忽略 #锚点）变化时清空列表并取消旧页探测 */
     fun onPageStarted(url: String) {
         val old = _pageUrl.value
@@ -62,15 +65,27 @@ class MediaSniffer(
         if (old == null || old.substringBefore('#') != url.substringBefore('#')) clear()
     }
 
-    /** 更新当前页面的候选标题（由 JS 抓取 og:title → h1 → document.title → 页面正文/描述兜底） */
-    fun onPageTitle(ogTitle: String?, h1Title: String?, docTitle: String?, descFallback: String? = null) {
-        val cleaned = TitleCleaner.pickAndClean(ogTitle, h1Title, docTitle, descFallback) ?: return
-        currentPageTitle = cleaned
-        // 回填当前页已嗅探但尚未命名的常规视频/音频条目
+    /** 更新当前页面的候选标题与封面（og:title → h1 → document.title → 描述；og:image → poster → 大图） */
+    fun onPageTitle(
+        ogTitle: String?,
+        h1Title: String?,
+        docTitle: String?,
+        descFallback: String? = null,
+        coverUrl: String? = null,
+    ) {
+        if (!coverUrl.isNullOrBlank() && coverUrl.startsWith("http")) {
+            currentPageCover = coverUrl
+        }
+        val cleaned = TitleCleaner.pickAndClean(ogTitle, h1Title, docTitle, descFallback)
+        if (cleaned != null) currentPageTitle = cleaned
+        if (cleaned == null && currentPageCover == null) return
         _items.update { list ->
             list.map { item ->
                 if (item.isSegmentFallback || item.kind == MediaKind.IMAGE) item
-                else item.copy(fileName = TitleCleaner.toFileName(cleaned, null, item.fileName))
+                else item.copy(
+                    fileName = if (cleaned != null) TitleCleaner.toFileName(cleaned, null, item.fileName) else item.fileName,
+                    coverUrl = item.coverUrl ?: currentPageCover,
+                )
             }
         }
     }
@@ -131,6 +146,7 @@ class MediaSniffer(
         probesInPage.set(0)
         segmentsInPage.set(0)
         currentPageTitle = null
+        currentPageCover = null
         _items.value = emptyList()
     }
 
@@ -160,6 +176,7 @@ class MediaSniffer(
             source = source,
             sizeBytes = size,
             isSegmentFallback = isSegmentFallback,
+            coverUrl = if (!isSegmentFallback) currentPageCover else null,
         )
         _items.update { list -> mergeWithMirrorDedup(list, item).take(MAX_ITEMS) }
 

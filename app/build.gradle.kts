@@ -115,6 +115,10 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // youtubedl-android 需解压原生可执行库（Python / ffmpeg）
+            useLegacyPackaging = true
+        }
         resources {
             excludes += listOf(
                 "/META-INF/{AL2.0,LGPL2.1}",
@@ -168,6 +172,8 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.datastore.preferences)
+    "fullImplementation"(libs.youtubedl.library)
+    "fullImplementation"(libs.youtubedl.ffmpeg)
 
     testImplementation(libs.junit)
     testImplementation(libs.org.json)

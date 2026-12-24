@@ -1,6 +1,7 @@
 package com.bx.xiutanmu
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -15,10 +16,12 @@ import com.bx.xiutanmu.core.resolver.LinkResolver
 import com.bx.xiutanmu.core.settings.ThemeMode
 import com.bx.xiutanmu.ui.XiuApp
 import com.bx.xiutanmu.ui.theme.XiutanmuTheme
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class MainActivity : ComponentActivity() {
 
     private val container get() = (application as XiutanmuApp).container
+    private val inPipFlow = MutableStateFlow(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -26,13 +29,13 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             val themeMode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+            val inPip by inPipFlow.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
             val dark = when (themeMode) {
                 ThemeMode.SYSTEM -> systemDark
                 ThemeMode.PAPER -> false
                 ThemeMode.DARKROOM -> true
             }
-            // 主题切换时同步系统栏图标深浅（Activity 声明了 uiMode configChanges，不会重建）
             LaunchedEffect(dark) {
                 val style = if (dark) {
                     SystemBarStyle.dark(Color.TRANSPARENT)
@@ -42,9 +45,14 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             XiutanmuTheme(darkTheme = dark) {
-                XiuApp(container)
+                XiuApp(container = container, inPip = inPip)
             }
         }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPipFlow.value = isInPictureInPictureMode
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -52,7 +60,6 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
-    /** 接收其他 App 分享的文本（含分享文案）并提取链接 */
     private fun handleIntent(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return

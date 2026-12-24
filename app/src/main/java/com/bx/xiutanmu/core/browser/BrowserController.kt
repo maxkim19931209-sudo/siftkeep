@@ -337,6 +337,7 @@ class BrowserController(
                     h1Title = obj.optString("h1").takeIf { it.isNotBlank() },
                     docTitle = obj.optString("doc").takeIf { it.isNotBlank() },
                     descFallback = obj.optString("desc").takeIf { it.isNotBlank() },
+                    coverUrl = obj.optString("cover").takeIf { it.isNotBlank() },
                 )
                 val arr = obj.optJSONArray("urls") ?: JSONArray()
                 if (arr.length() > 0) {
@@ -517,7 +518,11 @@ class BrowserController(
             var doc=document.title||'';
             var dEl=document.querySelector('[data-e2e="video-desc"],[class*="desc"],[class*="caption"],meta[name="description"]');
             var desc=dEl?(dEl.content||dEl.innerText||'').trim():'';
-            return JSON.stringify({urls:o,og:og,h1:h1,doc:doc,desc:desc});
+            var cm=document.querySelector('meta[property="og:image"],meta[name="twitter:image"]');
+            var cover=cm&&cm.content?cm.content:'';
+            if(!cover){var v=document.querySelector('video[poster]');if(v)cover=v.poster||'';}
+            if(!cover){var imgs=document.querySelectorAll('img');for(var i=0;i<imgs.length;i++){var im=imgs[i];if(im.naturalWidth>=200&&im.naturalHeight>=200&&(im.currentSrc||im.src)){cover=im.currentSrc||im.src;break;}}}
+            return JSON.stringify({urls:o,og:og,h1:h1,doc:doc,desc:desc,cover:cover});
             }catch(e){return '{"urls":[]}';}})();
         """
     }

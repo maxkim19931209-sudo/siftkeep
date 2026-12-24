@@ -20,6 +20,8 @@ data class AuthorWorkItem(
     val id: String,
     val title: String,
     val url: String,
+    val coverUrl: String? = null,
+    val durationSec: Long? = null,
     val selected: Boolean = false,
     val status: WorkStatus = WorkStatus.IDLE,
     val error: String? = null,
@@ -46,6 +48,26 @@ class AuthorFeedQueue(
 
     fun setItems(list: List<AuthorWorkItem>) {
         _items.value = list
+    }
+
+    fun appendItems(more: List<AuthorWorkItem>) {
+        _items.update { cur ->
+            val seen = cur.map { it.url }.toHashSet()
+            cur + more.filter { seen.add(it.url) }
+        }
+    }
+
+    fun selectAll(selected: Boolean = true) {
+        _items.update { list -> list.map { it.copy(selected = selected) } }
+    }
+
+    fun invertSelection() {
+        _items.update { list -> list.map { it.copy(selected = !it.selected) } }
+    }
+
+    /** 仅勾选尚未下载过的作品 */
+    fun selectOnlyNotDownloaded(downloadedUrls: Set<String>) {
+        _items.update { list -> list.map { it.copy(selected = it.url !in downloadedUrls) } }
     }
 
     fun toggleSelect(id: String) {

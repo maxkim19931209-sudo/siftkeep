@@ -131,7 +131,14 @@ fun PillButton(
             XiuIcon(icon, size = 16.dp, tint = fg)
             Spacer(Modifier.width(6.dp))
         }
-        Text(text, color = fg, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Text(
+            text,
+            color = fg,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

@@ -24,9 +24,13 @@ data class PlayerState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+    val coverUrl: String? = null,
     val speed: Float = 1.0f,
     val looping: Boolean = false,
     val sleepRemainingMin: Int = 0,
+    val sleepAfterCurrent: Boolean = false,
     val error: String? = null,
 )
 
@@ -53,6 +57,7 @@ class NativePlayerController(
         title: String,
         mimeType: String,
         headers: Map<String, String>,
+        coverUrl: String? = null,
         defaultSpeed: Float = 1.0f,
     ) {
         releasePlayer(saveProgress = true)
@@ -65,7 +70,7 @@ class NativePlayerController(
             status = "PREVIEW",
             contentUri = url,
         )
-        _state.value = PlayerState(activeItem = previewEntity, speed = defaultSpeed)
+        _state.value = PlayerState(activeItem = previewEntity, coverUrl = coverUrl, speed = defaultSpeed)
         try {
             val mp = MediaPlayer().apply {
                 setAudioAttributes(
@@ -75,17 +80,30 @@ class NativePlayerController(
                         .build(),
                 )
                 setDataSource(context, Uri.parse(url), headers)
+                setOnVideoSizeChangedListener { _, w, h ->
+                    if (w > 0 && h > 0) _state.update { it.copy(videoWidth = w, videoHeight = h) }
+                }
                 setOnPreparedListener { ready ->
                     val dur = ready.duration.toLong().coerceAtLeast(0L)
+                    val vw = ready.videoWidth
+                    val vh = ready.videoHeight
                     runCatching { ready.playbackParams = ready.playbackParams.setSpeed(defaultSpeed) }
                     ready.start()
                     AudioPlaybackService.start(context, title)
-                    _state.update { it.copy(isPlaying = true, durationMs = dur, error = null) }
+                    _state.update {
+                        it.copy(
+                            isPlaying = true,
+                            durationMs = dur,
+                            videoWidth = if (vw > 0) vw else it.videoWidth,
+                            videoHeight = if (vh > 0) vh else it.videoHeight,
+                            error = null,
+                        )
+                    }
                     startTicker()
                 }
                 setOnCompletionListener {
-                    if (!_state.value.looping) {
-                        _state.update { it.copy(isPlaying = false, positionMs = it.durationMs) }
+                    if (_state.value.sleepAfterCurrent || !_state.value.looping) {
+                        _state.update { it.copy(isPlaying = false, positionMs = it.durationMs, sleepAfterCurrent = false) }
                         AudioPlaybackService.stop(context)
                     }
                 }
@@ -123,8 +141,13 @@ class NativePlayerController(
                         .build(),
                 )
                 setDataSource(context, Uri.parse(uriStr))
+                setOnVideoSizeChangedListener { _, w, h ->
+                    if (w > 0 && h > 0) _state.update { it.copy(videoWidth = w, videoHeight = h) }
+                }
                 setOnPreparedListener { ready ->
                     val dur = ready.duration.toLong().coerceAtLeast(0L)
+                    val vw = ready.videoWidth
+                    val vh = ready.videoHeight
                     if (dur > 0L) scope.launch(Dispatchers.IO) { dao.updateDurationIfMissing(item.id, dur) }
                     if (item.lastPositionMs in 1_000L until (dur - 2_000L).coerceAtLeast(1_000L)) {
                         runCatching { ready.seekTo(item.lastPositionMs.toInt()) }
@@ -132,12 +155,20 @@ class NativePlayerController(
                     runCatching { ready.playbackParams = ready.playbackParams.setSpeed(defaultSpeed) }
                     ready.start()
                     AudioPlaybackService.start(context, item.fileName)
-                    _state.update { it.copy(isPlaying = true, durationMs = dur, error = null) }
+                    _state.update {
+                        it.copy(
+                            isPlaying = true,
+                            durationMs = dur,
+                            videoWidth = if (vw > 0) vw else it.videoWidth,
+                            videoHeight = if (vh > 0) vh else it.videoHeight,
+                            error = null,
+                        )
+                    }
                     startTicker()
                 }
                 setOnCompletionListener {
-                    if (!_state.value.looping) {
-                        _state.update { it.copy(isPlaying = false, positionMs = it.durationMs) }
+                    if (_state.value.sleepAfterCurrent || !_state.value.looping) {
+                        _state.update { it.copy(isPlaying = false, positionMs = it.durationMs, sleepAfterCurrent = false) }
                         AudioPlaybackService.stop(context)
                         saveProgressNow(0L)
                     }
@@ -195,14 +226,21 @@ class NativePlayerController(
         _state.update { it.copy(looping = next) }
     }
 
+    /** 设置睡眠定时：播完当前条自动停 */
+    fun setSleepAfterCurrent() {
+        sleepJob?.cancel()
+        runCatching { player?.isLooping = false }
+        _state.update { it.copy(sleepRemainingMin = 0, sleepAfterCurrent = true, looping = false) }
+    }
+
     /** 设置睡眠定时关闭（0 表示关闭定时） */
     fun setSleepTimer(minutes: Int) {
         sleepJob?.cancel()
         if (minutes <= 0) {
-            _state.update { it.copy(sleepRemainingMin = 0) }
+            _state.update { it.copy(sleepRemainingMin = 0, sleepAfterCurrent = false) }
             return
         }
-        _state.update { it.copy(sleepRemainingMin = minutes) }
+        _state.update { it.copy(sleepRemainingMin = minutes, sleepAfterCurrent = false) }
         sleepJob = scope.launch {
             var left = minutes
             while (left > 0 && isActive) {

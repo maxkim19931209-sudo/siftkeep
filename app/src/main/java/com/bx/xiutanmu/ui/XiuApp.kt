@@ -54,7 +54,7 @@ import kotlinx.coroutines.delay
  * 过程面板（嗅探/任务队列）由右上角图标呼出；下载完成顶部轻提示「已存入库 · 打开」。
  */
 @Composable
-fun XiuApp(container: AppContainer) {
+fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val p = Xiu.palette
     val context = LocalContext.current
     val controller = remember { BrowserController(context, container.adBlocker, container.sniffer) }
@@ -200,7 +200,9 @@ fun XiuApp(container: AppContainer) {
         // 轻量内置原生播放器覆盖层
         if (playerState.activeItem != null) {
             PlayerOverlay(
+                container = container,
                 player = container.player,
+                inPip = inPip,
                 onClose = { container.player.close() },
             )
         }

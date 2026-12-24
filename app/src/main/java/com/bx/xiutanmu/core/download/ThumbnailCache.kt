@@ -41,7 +41,21 @@ class ThumbnailCache(
                 if (dur > 0L) {
                     dao.updateDurationIfMissing(id, dur)
                 }
-                if (isAudio) return@withContext null
+                if (isAudio) {
+                    // 音频优先尝试内嵌专辑封面
+                    val pic = retriever.embeddedPicture
+                    if (pic != null && pic.isNotEmpty()) {
+                        val bmp = BitmapFactory.decodeByteArray(pic, 0, pic.size)
+                        if (bmp != null) {
+                            val scaled = scaleDown(bmp, TARGET_WIDTH)
+                            if (scaled !== bmp) bmp.recycle()
+                            runCatching { file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 78, it) } }
+                            memCache.put(id, scaled)
+                            return@withContext scaled
+                        }
+                    }
+                    return@withContext null
+                }
 
                 val raw = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                     ?: retriever.getFrameAtTime(0L)
@@ -58,6 +72,19 @@ class ThumbnailCache(
             } finally {
                 runCatching { retriever.release() }
             }
+        }
+    }
+
+    /** 供纯音频播放器加载封面：优先本地内嵌封面，其次远程封面 URL */
+    suspend fun loadCover(id: Long, contentUri: String?, coverUrl: String?): Bitmap? {
+        if (id > 0L && contentUri != null) {
+            load(id, contentUri, isAudio = true)?.let { return it }
+        }
+        if (coverUrl.isNullOrBlank()) return null
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                java.net.URL(coverUrl).openStream().use { BitmapFactory.decodeStream(it) }
+            }.getOrNull()
         }
     }
 

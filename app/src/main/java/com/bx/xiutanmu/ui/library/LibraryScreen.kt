@@ -1,11 +1,11 @@
 package com.bx.xiutanmu.ui.library
 
+import android.app.Activity
+import android.app.KeyguardManager
 import android.graphics.Bitmap
-import android.hardware.biometrics.BiometricManager
-import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
-import android.os.Build
-import android.os.CancellationSignal
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -134,45 +134,48 @@ fun LibraryScreen(
 
     val lockEnabled by container.settings.libraryBiometricLock.collectAsStateWithLifecycle(initialValue = false)
     var unlocked by rememberSaveable { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
 
-    // 可选生物识别 / 锁屏保护「库」（默认关）
+    val authLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            unlocked = true
+            authError = null
+        } else {
+            // 严格 fail-closed：取消或失败绝不解锁
+            unlocked = false
+            authError = "验证未通过或已取消，无法访问「库」"
+        }
+    }
+
+    // 可选生物识别 / 锁屏保护「库」（严格 fail-closed：任何异常/未设锁屏/取消均禁止解锁）
     if (lockEnabled && !unlocked) {
         Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 32.dp),
+            ) {
                 Text("库已锁定", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
                 Text("验证生物识别或设备锁屏后访问", color = p.inkSecondary, fontSize = 12.sp)
+                authError?.let { err ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(err, color = p.ink, fontSize = 12.sp)
+                }
                 Spacer(Modifier.height(16.dp))
                 PillButton("验证解锁", filled = true) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        val builder = BiometricPrompt.Builder(context)
-                            .setTitle("解锁嗅探目「库」")
-                            .setSubtitle("验证身份以查看已存媒体")
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            builder.setAllowedAuthenticators(
-                                BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                                    BiometricManager.Authenticators.DEVICE_CREDENTIAL,
-                            )
-                        } else {
-                            @Suppress("DEPRECATION")
-                            builder.setDeviceCredentialAllowed(true)
-                        }
-                        runCatching {
-                            builder.build().authenticate(
-                                CancellationSignal(),
-                                context.mainExecutor,
-                                object : BiometricPrompt.AuthenticationCallback() {
-                                    override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult?) {
-                                        unlocked = true
-                                    }
-                                    override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
-                                        context.toast(errString?.toString() ?: "验证取消")
-                                    }
-                                },
-                            )
-                        }.onFailure { unlocked = true }
-                    } else {
-                        unlocked = true
+                    val km = context.getSystemService(KeyguardManager::class.java)
+                    if (km == null || !km.isDeviceSecure) {
+                        authError = "当前设备未设置锁屏密码或生物识别，无法验证解锁（请在系统设置中先开启锁屏保护）"
+                        return@PillButton
+                    }
+                    @Suppress("DEPRECATION")
+                    val intent = km.createConfirmDeviceCredentialIntent("解锁嗅探目「库」", "验证身份以查看已存媒体")
+                    if (intent == null) {
+                        authError = "系统未提供锁屏验证界面，已保持锁定"
+                        return@PillButton
+                    }
+                    runCatching { authLauncher.launch(intent) }.onFailure {
+                        authError = "拉起系统验证失败（${it.javaClass.simpleName}），已保持锁定"
                     }
                 }
             }

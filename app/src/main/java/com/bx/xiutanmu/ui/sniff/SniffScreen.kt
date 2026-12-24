@@ -99,7 +99,7 @@ fun SniffScreen(
         runCatching { android.webkit.CookieManager.getInstance().getCookie(m.url) }.getOrNull()
             ?.takeIf { it.isNotBlank() }
             ?.let { headers["Cookie"] = it }
-        container.player.openRemoteStream(m.url, m.fileName, m.mimeType, headers)
+        container.player.openRemoteStream(m.url, m.fileName, m.mimeType, headers, coverUrl = m.coverUrl)
     }
 
     LaunchedEffect(Unit) { controller.rescan(force = false) }

@@ -1,17 +1,22 @@
 package com.bx.xiutanmu.core.ai
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
 /**
  * AI 对话历史本地持久化存储（应用私有目录 JSON，零遥测、零云同步）。
- * 重启 App 或返回重进「AI 指令」页自动恢复，最多保留最近 100 条。
+ * 重启 App 或返回重进「AI 指令」页自动恢复，最多保留最近 100 条；通过 [version] 通知后台第二轮回复实时刷新。
  */
 class AiChatStore(private val context: Context) {
 
     private val file: File by lazy { File(context.filesDir, "ai/chat_history.json") }
+    private val _version = MutableStateFlow(0L)
+    val version: StateFlow<Long> = _version.asStateFlow()
 
     @Synchronized
     fun load(): List<AiChatMessage> = runCatching {
@@ -24,12 +29,14 @@ class AiChatStore(private val context: Context) {
         runCatching {
             file.parentFile?.mkdirs()
             file.writeText(encodeJson(messages.takeLast(MAX_STORED)), Charsets.UTF_8)
+            _version.value = _version.value + 1L
         }
     }
 
     @Synchronized
     fun clear() {
         runCatching { file.delete() }
+        _version.value = _version.value + 1L
     }
 
     companion object {

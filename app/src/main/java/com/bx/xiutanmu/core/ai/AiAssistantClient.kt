@@ -389,9 +389,9 @@ class AiAssistantClient(
                     else -> if (isEn) "Bing" else "必应"
                 }
                 if (isEn) {
-                    "Opened the $siteLabel search page for \"$keyword\" in the built-in browser. Tap into the creator or video you want, then tap the save icon or ask me to inspect the current page."
+                    "Opened the $siteLabel search page for \"$keyword\" in the built-in browser. Tap into the creator or video you want, then tap the save icon in the top-right or ask me to inspect the current page."
                 } else {
-                    "已为你打开 $siteLabel「$keyword」搜索页，点进目标主页或视频后，再点右上角保存图标或叫我识别当前页即可。"
+                    "已在内置浏览器打开 $siteLabel「$keyword」搜索页，点进她的主页或具体视频后，再点右上角保存图标（或叫我识别当前页）即可。"
                 }
             } else {
                 if (isEn) {

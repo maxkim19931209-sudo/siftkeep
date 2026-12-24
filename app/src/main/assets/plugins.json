@@ -14,7 +14,8 @@
       "mirrorUrl": "",
       "sha256": "builtin",
       "license": "GPL-3.0",
-      "builtin": true
+      "builtin": true,
+      "ready": true
     },
     {
       "id": "hands_ffmpeg_editor",
@@ -28,7 +29,8 @@
       "mirrorUrl": "",
       "sha256": "builtin",
       "license": "GPL-3.0",
-      "builtin": true
+      "builtin": true,
+      "ready": true
     },
     {
       "id": "hands_dedup_auditor",
@@ -42,7 +44,8 @@
       "mirrorUrl": "",
       "sha256": "builtin",
       "license": "GPL-3.0",
-      "builtin": true
+      "builtin": true,
+      "ready": true
     },
     {
       "id": "hands_nas_archiver",
@@ -56,7 +59,8 @@
       "mirrorUrl": "",
       "sha256": "builtin",
       "license": "GPL-3.0",
-      "builtin": true
+      "builtin": true,
+      "ready": true
     },
     {
       "id": "hands_web_reader",
@@ -70,7 +74,8 @@
       "mirrorUrl": "",
       "sha256": "builtin",
       "license": "GPL-3.0",
-      "builtin": true
+      "builtin": true,
+      "ready": true
     },
     {
       "id": "local_whisper_tiny",
@@ -78,13 +83,14 @@
       "category": "LOCAL_AI",
       "tier": "MID_6G",
       "minRamGb": 6,
-      "sizeMb": 75,
+      "sizeMb": 74,
       "description": "轻量多语种端侧语音转文字模型（ggml-tiny.bin），无网环境也能离线听写视频逐字稿。",
       "downloadUrl": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
       "mirrorUrl": "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
       "sha256": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
       "license": "MIT",
-      "builtin": false
+      "builtin": false,
+      "ready": true
     },
     {
       "id": "local_sherpa_tts_zh",
@@ -92,13 +98,14 @@
       "category": "LOCAL_AI",
       "tier": "MID_6G",
       "minRamGb": 6,
-      "sizeMb": 64,
+      "sizeMb": 160,
       "description": "端侧 VITS 中文离线语音合成包，断网也可流畅播报 AI 摘要与回复。",
       "downloadUrl": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-melo-tts-zh_en.tar.bz2",
-      "mirrorUrl": "https://hf-mirror.com/csukuangfj/vits-melo-tts-zh_en/resolve/main/model.onnx",
+      "mirrorUrl": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-melo-tts-zh_en.tar.bz2",
       "sha256": "verify_on_download",
       "license": "Apache-2.0",
-      "builtin": false
+      "builtin": false,
+      "ready": true
     },
     {
       "id": "local_ocr_v4",
@@ -106,13 +113,14 @@
       "category": "LOCAL_AI",
       "tier": "MID_6G",
       "minRamGb": 6,
-      "sizeMb": 28,
-      "description": "离线提取截图、PDF 与视频关键帧中的文字并写入本地库全文索引。",
-      "downloadUrl": "https://huggingface.co/monkt/paddleocr-onnx/resolve/main/detection/v4/det.onnx",
-      "mirrorUrl": "https://hf-mirror.com/monkt/paddleocr-onnx/resolve/main/detection/v4/det.onnx",
+      "sizeMb": 5,
+      "description": "RapidOCR PP-OCRv4 离线检测模型，提取截图、PDF 与视频关键帧文字写入本地库索引。",
+      "downloadUrl": "https://huggingface.co/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_det_infer.onnx",
+      "mirrorUrl": "https://hf-mirror.com/SWHL/RapidOCR/resolve/main/PP-OCRv4/ch_PP-OCRv4_det_infer.onnx",
       "sha256": "verify_on_download",
       "license": "Apache-2.0",
-      "builtin": false
+      "builtin": false,
+      "ready": true
     },
     {
       "id": "local_embed_bge",
@@ -120,27 +128,29 @@
       "category": "LOCAL_AI",
       "tier": "MID_6G",
       "minRamGb": 6,
-      "sizeMb": 95,
-      "description": "端侧向量化检索模型，支持按语义而非死记关键词检索本地库内笔记与逐字稿。",
-      "downloadUrl": "https://huggingface.co/BAAI/bge-small-zh-v1.5/resolve/main/onnx/model.onnx",
-      "mirrorUrl": "https://hf-mirror.com/BAAI/bge-small-zh-v1.5/resolve/main/onnx/model.onnx",
+      "sizeMb": 23,
+      "description": "BGE-small-zh-v1.5 量化 ONNX 向量模型，支持按语义检索本地库内笔记与逐字稿。",
+      "downloadUrl": "https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/main/onnx/model_quantized.onnx",
+      "mirrorUrl": "https://hf-mirror.com/Xenova/bge-small-zh-v1.5/resolve/main/onnx/model_quantized.onnx",
       "sha256": "verify_on_download",
       "license": "MIT",
-      "builtin": false
+      "builtin": false,
+      "ready": true
     },
     {
       "id": "local_llm_3b_q4",
-      "name": "1.5B–3B 端侧量化小模型",
+      "name": "1.5B 端侧量化小模型",
       "category": "LOCAL_AI",
       "tier": "MID_6G",
       "minRamGb": 6,
-      "sizeMb": 1850,
-      "description": "面向 6–8 GB 内存机型的端侧 4-bit 量化对话与摘要小模型，完全离线运行。",
+      "sizeMb": 1065,
+      "description": "Qwen2.5-1.5B-Instruct Q4_K_M 端侧量化模型，面向 6–8 GB 以上机型离线运行。",
       "downloadUrl": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
       "mirrorUrl": "https://hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
       "sha256": "verify_on_download",
       "license": "Apache-2.0",
-      "builtin": false
+      "builtin": false,
+      "ready": true
     },
     {
       "id": "local_vlm_2b_flagship",
@@ -149,12 +159,13 @@
       "tier": "FLAGSHIP_12G",
       "minRamGb": 12,
       "sizeMb": 2400,
-      "description": "面向 12 GB+ 旗舰机的本地多模态视觉理解模型，离线看懂视频关键帧细节。",
-      "downloadUrl": "https://huggingface.co/Qwen/Qwen2-VL-2B-Instruct-GGUF/resolve/main/qwen2-vl-2b-instruct-q4_k_m.gguf",
-      "mirrorUrl": "https://hf-mirror.com/Qwen/Qwen2-VL-2B-Instruct-GGUF/resolve/main/qwen2-vl-2b-instruct-q4_k_m.gguf",
-      "sha256": "verify_on_download",
+      "description": "模型清单已预留 · 面向 12 GB+ 旗舰机的本地多模态视觉理解模型。",
+      "downloadUrl": "",
+      "mirrorUrl": "",
+      "sha256": "",
       "license": "Apache-2.0",
-      "builtin": false
+      "builtin": false,
+      "ready": false
     },
     {
       "id": "local_vocal_denoise_flagship",
@@ -163,12 +174,13 @@
       "tier": "FLAGSHIP_12G",
       "minRamGb": 12,
       "sizeMb": 140,
-      "description": "面向 12 GB+ 旗舰机，本地消除环境风噪与背景杂音，显著提升转写清晰度。",
-      "downloadUrl": "https://huggingface.co/spaces/k2-fsa/speech-enhancement/resolve/main/gtcrn_simple.onnx",
-      "mirrorUrl": "https://hf-mirror.com/spaces/k2-fsa/speech-enhancement/resolve/main/gtcrn_simple.onnx",
-      "sha256": "verify_on_download",
+      "description": "模型清单已预留 · 面向 12 GB+ 旗舰机的本地人声分离与环境降噪引擎。",
+      "downloadUrl": "",
+      "mirrorUrl": "",
+      "sha256": "",
       "license": "MIT",
-      "builtin": false
+      "builtin": false,
+      "ready": false
     },
     {
       "id": "local_llm_7b_flagship",
@@ -177,12 +189,13 @@
       "tier": "FLAGSHIP_12G",
       "minRamGb": 12,
       "sizeMb": 4400,
-      "description": "面向 12 GB+ 旗舰机的离线长文综述、跨库对比与结构化笔记生成大脑。",
-      "downloadUrl": "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen2.5-7b-instruct-q4_k_m.gguf",
-      "mirrorUrl": "https://hf-mirror.com/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen2.5-7b-instruct-q4_k_m.gguf",
-      "sha256": "verify_on_download",
+      "description": "模型清单已预留 · 面向 12 GB+ 旗舰机的离线长文综述与跨库对比大脑。",
+      "downloadUrl": "",
+      "mirrorUrl": "",
+      "sha256": "",
       "license": "Apache-2.0",
-      "builtin": false
+      "builtin": false,
+      "ready": false
     },
     {
       "id": "local_llm_14b_ultra",
@@ -191,12 +204,13 @@
       "tier": "ULTRA_16G",
       "minRamGb": 16,
       "sizeMb": 8200,
-      "description": "面向 16–24 GB 顶配旗舰的离线深度推理与复杂研究报告生成模型。",
-      "downloadUrl": "https://huggingface.co/Qwen/Qwen2.5-14B-Instruct-GGUF/resolve/main/qwen2.5-14b-instruct-q4_k_m.gguf",
-      "mirrorUrl": "https://hf-mirror.com/Qwen/Qwen2.5-14B-Instruct-GGUF/resolve/main/qwen2.5-14b-instruct-q4_k_m.gguf",
-      "sha256": "verify_on_download",
+      "description": "模型清单已预留 · 面向 16–24 GB 顶配旗舰的离线深度推理大模型。",
+      "downloadUrl": "",
+      "mirrorUrl": "",
+      "sha256": "",
       "license": "Apache-2.0",
-      "builtin": false
+      "builtin": false,
+      "ready": false
     },
     {
       "id": "cloud_openai_compat",
@@ -210,7 +224,8 @@
       "mirrorUrl": "",
       "sha256": "builtin",
       "license": "GPL-3.0",
-      "builtin": true
+      "builtin": true,
+      "ready": true
     },
     {
       "id": "cloud_fish_audio_tts",
@@ -224,7 +239,8 @@
       "mirrorUrl": "",
       "sha256": "builtin",
       "license": "GPL-3.0",
-      "builtin": true
+      "builtin": true,
+      "ready": true
     },
     {
       "id": "cloud_gemini_native",
@@ -238,7 +254,8 @@
       "mirrorUrl": "",
       "sha256": "builtin",
       "license": "GPL-3.0",
-      "builtin": true
+      "builtin": true,
+      "ready": true
     }
   ]
 }

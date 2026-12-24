@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
@@ -126,7 +127,7 @@ fun PluginCenterOverlay(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("本机硬件自检", color = p.ink, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Text(
-                        "${hardware.totalRamGb} GB RAM · 可用 %.1f GB".format(hardware.freeStorageGb),
+                        "${hardware.effectiveTierGb} GB 档（实测 %.1f GB）· 可用 %.1f GB".format(hardware.totalRamGb, hardware.freeStorageGb),
                         color = p.inkSecondary,
                         fontSize = 11.5.sp,
                         style = TextStyle(fontFeatureSettings = "tnum"),
@@ -175,25 +176,28 @@ fun PluginCenterOverlay(
             } else {
                 Spacer(Modifier.height(8.dp))
             }
+            Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.glassBorder))
 
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(filtered, key = { it.id }) { spec ->
-                    val overloaded = !spec.builtin && spec.minRamGb > hardware.totalRamGb
-                    val installed = spec.id in installedIds
-                    val pct = downloadProgress[spec.id]
-                    val handOn = spec.id in enabledHands
+            Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(filtered, key = { it.id }) { spec ->
+                        val overloaded = !spec.builtin && spec.minRamGb > hardware.effectiveTierGb
+                        val notReady = !spec.builtin && !spec.ready
+                        val installed = spec.id in installedIds
+                        val pct = downloadProgress[spec.id]
+                        val handOn = spec.id in enabledHands
 
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .alpha(if (overloaded && !installed) 0.58f else 1f)
-                            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 1.5.dp)
-                            .padding(14.dp),
-                    ) {
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .alpha(if ((overloaded || notReady) && !installed) 0.58f else 1f)
+                                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 1.5.dp)
+                                .padding(14.dp),
+                        ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -318,6 +322,8 @@ fun PluginCenterOverlay(
                                                     context.toast("已卸载 ${spec.name} 并清理磁盘")
                                                 }
                                             }
+                                        } else if (notReady) {
+                                            PillButton("即将支持", enabled = false) {}
                                         } else {
                                             PillButton(if (overloaded) "超负荷仍下载" else "按需下载", filled = !overloaded) {
                                                 if (overloaded) {
@@ -351,13 +357,14 @@ fun PluginCenterOverlay(
                     }
                 }
             }
+            }
         }
     }
 
     confirmOverloadPlugin?.let { spec ->
         XiuBottomSheet(onDismiss = { confirmOverloadPlugin = null }, title = "高内存负载确认") {
             Text(
-                "「${spec.name}」建议至少 ${spec.minRamGb} GB RAM（当前设备约 ${hardware.totalRamGb} GB），体积约 ${spec.sizeMb} MB。仍要继续下载至应用私有目录吗？",
+                "「${spec.name}」建议至少 ${spec.minRamGb} GB RAM（当前设备为 ${hardware.effectiveTierGb} GB 档，实测 %.1f GB），体积约 ${spec.sizeMb} MB。仍要继续下载至应用私有目录吗？".format(hardware.totalRamGb),
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,

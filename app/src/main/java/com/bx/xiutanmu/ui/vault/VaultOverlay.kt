@@ -213,27 +213,62 @@ fun VaultOverlay(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            // 顶栏
+            // 顶栏：左「返回 + 加密保险箱 + 数量徽标」，右只留「+ 移入」「🔒 锁定/安全」
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CircleIconButton(R.drawable.ic_back, "关闭保险箱", onClick = onClose)
                 Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("本地加密保险箱", color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                    Text("AES-256-GCM 独立加密 · 防截屏 · AI 不可见", color = p.inkSecondary, fontSize = 11.sp)
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("加密保险箱", color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    if (unlocked) {
+                        Text(
+                            "${items.size}",
+                            color = p.inkSecondary,
+                            fontSize = 11.5.sp,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(p.surfaceMuted)
+                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
                 }
                 if (unlocked) {
-                    CircleIconButton(R.drawable.ic_add, "加密导入文件") {
+                    CircleIconButton(R.drawable.ic_add, "移入加密文件") {
                         SiftkeepHaptics.tick(view)
                         importLauncher.launch(arrayOf("video/*", "audio/*", "image/*", "application/pdf"))
                     }
                     Spacer(Modifier.width(4.dp))
-                    CircleIconButton(R.drawable.ic_settings, "保险箱安全设置") {
+                    CircleIconButton(R.drawable.ic_shield, "锁定与安全设置") {
                         SiftkeepHaptics.tick(view)
                         showSettingsSheet = true
                     }
+                }
+            }
+
+            if (unlocked) {
+                // 紧凑安全提示胶囊
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(p.surfaceMuted)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        "AES-256-GCM 本机加密 · 截屏已屏蔽 · 与 AI 隔离",
+                        color = p.inkSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
@@ -287,21 +322,30 @@ fun VaultOverlay(
                     )
                 }
                 if (items.isEmpty()) {
-                    Box(Modifier.weight(1f).fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            XiuIcon(R.drawable.ic_shield, size = 36.dp, tint = p.inkMuted, contentDescription = null)
-                            Spacer(Modifier.height(12.dp))
-                            Text("保险箱为空", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                            Box(
+                                Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(p.surfaceMuted),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                XiuIcon(R.drawable.ic_shield, size = 28.dp, tint = p.inkSecondary, contentDescription = null)
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Text("保险箱暂无文件", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "点击右上角 + 加密导入文件，或在「库」条目菜单选择「移入加密保险箱」。\n文件经 AES-256-GCM 独立加密，不入系统相册，AI 绝对不可见。",
+                                "点击右上角 + 移入文件，或在「库」菜单中选择移入。\n所有内容仅本机加密存储，系统相册与 AI 不可见。",
                                 color = p.inkSecondary,
-                                fontSize = 12.sp,
+                                fontSize = 12.5.sp,
                                 lineHeight = 18.sp,
+                                maxLines = 2,
                                 textAlign = TextAlign.Center,
                             )
-                            Spacer(Modifier.height(14.dp))
-                            PillButton("+ 加密导入文件", filled = true) {
+                            Spacer(Modifier.height(16.dp))
+                            PillButton("+ 移入加密文件", filled = true) {
                                 importLauncher.launch(arrayOf("video/*", "audio/*", "image/*", "application/pdf"))
                             }
                         }
@@ -468,21 +512,33 @@ private fun VaultSetupPinPane(onPinSaved: (String) -> Unit) {
     var pin2 by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
 
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 4.dp, opaque = true)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .xiuSurface(p, RoundedCornerShape(20.dp), elevation = 4.dp, opaque = true)
+                .padding(22.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("首次启用 · 设置 6 位备用 PIN", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(p.surfaceMuted),
+                contentAlignment = Alignment.Center,
+            ) {
+                XiuIcon(R.drawable.ic_shield, size = 28.dp, tint = p.ink, contentDescription = null)
+            }
+            Text("加密保险箱", color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "生物识别不可用时将使用此 6 位 PIN 解锁。PIN 经加盐 PBKDF2 哈希存本机，绝不上传。",
+                "仅本机加密存储，AI 与记忆无法读取",
                 color = p.inkSecondary,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+            PinDotsRow(filledCount = pin1.length)
             XiuSecretField(
                 value = pin1,
                 onValueChange = {
@@ -491,7 +547,7 @@ private fun VaultSetupPinPane(onPinSaved: (String) -> Unit) {
                         err = null
                     }
                 },
-                placeholder = "输入 6 位数字 PIN",
+                placeholder = "设置 6 位数字备用 PIN",
             )
             XiuSecretField(
                 value = pin2,
@@ -504,7 +560,7 @@ private fun VaultSetupPinPane(onPinSaved: (String) -> Unit) {
                 placeholder = "再次输入确认 6 位 PIN",
             )
             err?.let { Text(it, color = Color(0xFFB83A3A), fontSize = 12.sp) }
-            PillButton("完成设置并进入保险箱", filled = true, modifier = Modifier.fillMaxWidth()) {
+            PillButton("完成设置并进入", filled = true, modifier = Modifier.fillMaxWidth()) {
                 when {
                     !VaultPinAuth.isValidPinFormat(pin1) -> err = "请输入 6 位纯数字 PIN"
                     pin1 != pin2 -> err = "两次输入的 PIN 不一致"
@@ -530,18 +586,33 @@ private fun VaultUnlockPane(
         }
     }
 
-    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 4.dp, opaque = true)
-                .padding(20.dp),
+                .xiuSurface(p, RoundedCornerShape(20.dp), elevation = 4.dp, opaque = true)
+                .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            XiuIcon(R.drawable.ic_shield, size = 32.dp, tint = p.ink, contentDescription = null)
-            Text("保险箱已锁定", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("请验证指纹/面容或输入 6 位备用 PIN", color = p.inkSecondary, fontSize = 12.sp)
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(p.surfaceMuted),
+                contentAlignment = Alignment.Center,
+            ) {
+                XiuIcon(R.drawable.ic_shield, size = 28.dp, tint = p.ink, contentDescription = null)
+            }
+            Text("加密保险箱", color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                "仅本机加密存储，AI 与记忆无法读取",
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            PinDotsRow(filledCount = pin.length)
             XiuSecretField(
                 value = pin,
                 onValueChange = {
@@ -550,10 +621,10 @@ private fun VaultUnlockPane(
                         err = null
                     }
                 },
-                placeholder = "6 位数字 PIN",
+                placeholder = "输入 6 位数字 PIN",
             )
             err?.let { Text(it, color = Color(0xFFB83A3A), fontSize = 12.sp) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                     PillButton("指纹 / 面容", modifier = Modifier.weight(1f), onClick = onBiometricClick)
                 }
@@ -564,6 +635,25 @@ private fun VaultUnlockPane(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PinDotsRow(filledCount: Int) {
+    val p = Xiu.palette
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(vertical = 4.dp),
+    ) {
+        repeat(6) { idx ->
+            Box(
+                Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(if (idx < filledCount) p.ink else p.surfaceMuted),
+            )
         }
     }
 }
@@ -583,9 +673,9 @@ private fun VaultItemRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 1.5.dp)
+            .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 1.5.dp)
             .clickable(onClick = onClick)
-            .padding(10.dp),
+            .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

@@ -177,6 +177,14 @@ fun AiAssistantOverlay(
         }
     }
 
+    val storeVersion by container.aiChatStore.version.collectAsStateWithLifecycle()
+    LaunchedEffect(storeVersion) {
+        val saved = withContext(Dispatchers.IO) { container.aiChatStore.load() }
+        if (!busy && saved.size > messages.size) {
+            messages.clear()
+            messages.addAll(saved)
+        }
+    }
     LaunchedEffect(Unit) {
         val saved = withContext(Dispatchers.IO) { container.aiChatStore.load() }
         if (messages.isEmpty() && saved.isNotEmpty()) {

@@ -115,11 +115,11 @@ fun AiMemoryOverlay(
                 Column(Modifier.weight(1f)) {
                     Text("AI 记忆", color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "模型是租的，记忆是你的 · 已注入约 $enabledTokens / ${AiMemoryRepository.MAX_MEMORY_TOKENS} tokens",
+                        "模型是租的，记忆是你的",
                         color = p.inkSecondary,
-                        fontSize = 11.sp,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        fontSize = 12.sp,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
@@ -142,10 +142,11 @@ fun AiMemoryOverlay(
                 }
             }
 
-            // 分类筛选胶囊
+            // 分类筛选胶囊 + 最右侧 token 预算轻灰胶囊（零截断）
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 val cats: List<Pair<String, MemoryCategory?>> = listOf(
                     "全部" to null,
@@ -160,11 +161,24 @@ fun AiMemoryOverlay(
                             .clip(CircleShape)
                             .background(if (active) p.ink else p.surface)
                             .clickable { filterCat = cat }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
                     ) {
-                        Text(label, color = if (active) p.onInk else p.inkSecondary, fontSize = 12.sp)
+                        Text(label, color = if (active) p.onInk else p.inkSecondary, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "约 $enabledTokens/${AiMemoryRepository.MAX_MEMORY_TOKENS}",
+                    color = p.inkMuted,
+                    fontSize = 10.5.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(p.surfaceMuted)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
             }
 
             if (filtered.isEmpty()) {

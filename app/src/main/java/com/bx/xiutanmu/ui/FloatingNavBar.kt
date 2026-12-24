@@ -60,6 +60,7 @@ fun FloatingNavBar(
     selected: XiuTab,
     onSelect: (XiuTab) -> Unit,
     modifier: Modifier = Modifier,
+    compactDock: Boolean = false,
 ) {
     val p = Xiu.palette
     val view = LocalView.current
@@ -69,10 +70,12 @@ fun FloatingNavBar(
 
     Row(
         modifier = modifier
-            .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 10.dp)
+            .then(
+                if (compactDock) Modifier
+                else Modifier.navigationBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp),
+            )
             .fillMaxWidth()
-            .height(60.dp)
+            .height(58.dp)
             .shadow(
                 elevation = if (p.isDark) 6.dp else 8.dp,
                 shape = shape,

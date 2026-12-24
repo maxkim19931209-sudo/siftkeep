@@ -43,11 +43,13 @@ data class PluginSpec(
     val sha256: String,
     val license: String,
     val builtin: Boolean,
+    val ready: Boolean = true,
 )
 
 /** 本机硬件自检结果 */
 data class HardwareProfile(
-    val totalRamGb: Int,
+    val totalRamGb: Double,
+    val effectiveTierGb: Int,
     val freeStorageGb: Double,
     val recommendedTierLabel: String,
 )
@@ -91,13 +93,15 @@ class PluginRepository(
         val am = context.getSystemService(ActivityManager::class.java)
         val memInfo = ActivityManager.MemoryInfo()
         am?.getMemoryInfo(memInfo)
-        val ramGb = ((memInfo.totalMem + 512L * 1024 * 1024) / (1024L * 1024 * 1024)).toInt().coerceAtLeast(4)
+        val rawGb = memInfo.totalMem.toDouble() / (1024.0 * 1024.0 * 1024.0)
+        val tierGb = effectiveTierGbForRawRam(rawGb)
         val stat = StatFs(context.filesDir.absolutePath)
         val freeGb = stat.availableBytes.toDouble() / (1024.0 * 1024.0 * 1024.0)
         return HardwareProfile(
-            totalRamGb = ramGb,
+            totalRamGb = rawGb,
+            effectiveTierGb = tierGb,
             freeStorageGb = freeGb,
-            recommendedTierLabel = tierLabelForRam(ramGb),
+            recommendedTierLabel = tierLabelForRawRam(rawGb),
         )
     }
 
@@ -225,13 +229,27 @@ class PluginRepository(
                             sha256 = o.optString("sha256"),
                             license = o.optString("license", "MIT"),
                             builtin = o.optBoolean("builtin", false),
+                            ready = o.optBoolean("ready", true),
                         ),
                     )
                 }
             }
         }.getOrDefault(emptyList())
 
-        /** 纯 Kotlin 可单测：按设备 RAM 分级推荐 */
+        /**
+         * 纯 Kotlin 可单测：按 Android 真实上报的物理内存（GB）映射到标准机型档位：
+         * Android 12GB 旗舰通常上报 10.5–11.4GB，因此 >= 10.0 归入 12GB 旗舰档，>= 14.5 归入 16GB+ 顶配档。
+         */
+        fun effectiveTierGbForRawRam(rawGb: Double): Int = when {
+            rawGb >= 14.5 -> 16
+            rawGb >= 10.0 -> 12
+            rawGb >= 5.5 -> 6
+            else -> 4
+        }
+
+        fun tierLabelForRawRam(rawGb: Double): String = tierLabelForRam(effectiveTierGbForRawRam(rawGb))
+
+        /** 纯 Kotlin 可单测：按标准 RAM 档位推荐文案 */
         fun tierLabelForRam(ramGb: Int): String = when {
             ramGb >= 16 -> "16–24 GB 顶配旗舰档（可全量运行离线大模型）"
             ramGb >= 12 -> "12 GB+ 旗舰档（推荐视觉 VLM 与 4B–7B 大脑）"

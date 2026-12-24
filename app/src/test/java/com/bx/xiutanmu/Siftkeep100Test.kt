@@ -76,6 +76,15 @@ class Siftkeep100Test {
         assertTrue(PluginRepository.tierLabelForRam(8).contains("6–8 GB"))
         assertTrue(PluginRepository.tierLabelForRam(12).contains("12 GB+"))
         assertTrue(PluginRepository.tierLabelForRam(16).contains("16–24 GB"))
+        // Android 12GB 旗舰实测上报 10.8–11.2 GB 必须识别为 12 GB+ 旗舰档
+        assertEquals(12, PluginRepository.effectiveTierGbForRawRam(10.8))
+        assertEquals(12, PluginRepository.effectiveTierGbForRawRam(11.1))
+        assertEquals(16, PluginRepository.effectiveTierGbForRawRam(14.8))
+        assertEquals(6, PluginRepository.effectiveTierGbForRawRam(7.2))
+        // 确认 OCR 与 Embedding 均为 ready 且使用实测可用链接
+        assertTrue(localAi.first { it.id == "local_ocr_v4" }.ready)
+        assertTrue(localAi.first { it.id == "local_embed_bge" }.ready)
+        assertFalse(localAi.first { it.id == "local_llm_14b_ultra" }.ready)
 
         val fakeHash = "a".repeat(64)
         assertTrue(PluginRepository.verifySha256(fakeHash, fakeHash.uppercase()))

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -262,58 +263,90 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             )
         }
 
-        // 统一底部停靠容器：上方为呼吸律动微光光标（点击展开卡片），下方为悬浮胶囊导航栏
+        // 统一底部停靠容器：上方仅在点击圆标时弹出操作卡；下方为 3-Tab 导航栏与右侧并排呼吸圆标（无续播时底栏自动全宽）
         if (showBottomDock) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (showMiniBar && miniItem != null) {
-                    val isLiveMini = activeMiniItem?.id == miniItem.id
-                    val curPosMs = if (isLiveMini) playerState.positionMs else miniItem.lastPositionMs
-                    val curDurMs = if (isLiveMini && playerState.durationMs > 0L) playerState.durationMs else miniItem.durationMs
-                    com.bx.xiutanmu.ui.library.BreathingResumeBeacon(
-                        rec = miniItem,
-                        container = container,
-                        positionMs = curPosMs,
-                        durationMs = curDurMs,
-                        isPlaying = isLiveMini && playerState.isPlaying,
-                        showNext = isLiveMini && playerState.queue.size > 1,
-                        expanded = beaconExpanded,
-                        onExpandChange = { beaconExpanded = it },
-                        onInteract = { beaconTouchTick++ },
-                        onOpenFullPlayer = {
-                            SiftkeepHaptics.tick(view)
-                            if (isLiveMini) container.player.expand()
-                            else container.player.open(miniItem, defaultSpeed)
-                        },
-                        onTogglePlay = {
-                            SiftkeepHaptics.tick(view)
-                            if (isLiveMini) container.player.togglePlayPause()
-                            else container.player.open(miniItem, defaultSpeed)
-                        },
-                        onNext = {
-                            SiftkeepHaptics.tick(view)
-                            container.player.next()
-                        },
-                        onDismiss = {
-                            SiftkeepHaptics.tick(view)
-                            if (isLiveMini) container.player.close()
-                            dismissedMiniId = miniItem.id
-                        },
-                    )
+                AnimatedVisibility(
+                    visible = showMiniBar && beaconExpanded && miniItem != null,
+                    enter = fadeIn() + scaleIn(initialScale = 0.94f),
+                    exit = fadeOut() + scaleOut(targetScale = 0.95f),
+                ) {
+                    if (miniItem != null) {
+                        val isLiveMini = activeMiniItem?.id == miniItem.id
+                        val curPosMs = if (isLiveMini) playerState.positionMs else miniItem.lastPositionMs
+                        val curDurMs = if (isLiveMini && playerState.durationMs > 0L) playerState.durationMs else miniItem.durationMs
+                        com.bx.xiutanmu.ui.library.ExpandedResumePopupCard(
+                            rec = miniItem,
+                            container = container,
+                            positionMs = curPosMs,
+                            durationMs = curDurMs,
+                            isPlaying = isLiveMini && playerState.isPlaying,
+                            showNext = isLiveMini && playerState.queue.size > 1,
+                            onOpenFullPlayer = {
+                                SiftkeepHaptics.tick(view)
+                                beaconExpanded = false
+                                if (isLiveMini) container.player.expand()
+                                else container.player.open(miniItem, defaultSpeed)
+                            },
+                            onTogglePlay = {
+                                SiftkeepHaptics.tick(view)
+                                beaconTouchTick++
+                                if (isLiveMini) container.player.togglePlayPause()
+                                else container.player.open(miniItem, defaultSpeed)
+                            },
+                            onNext = {
+                                SiftkeepHaptics.tick(view)
+                                beaconTouchTick++
+                                container.player.next()
+                            },
+                            onDismiss = {
+                                SiftkeepHaptics.tick(view)
+                                beaconExpanded = false
+                                if (isLiveMini) container.player.close()
+                                dismissedMiniId = miniItem.id
+                            },
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                        )
+                    }
                 }
-                FloatingNavBar(
-                    selected = tab,
-                    onSelect = { t ->
-                        beaconExpanded = false
-                        if (t == XiuTab.Browse && tab == XiuTab.Browse && browserState.active) controller.close()
-                        if (t == XiuTab.Library && tab != XiuTab.Library) libraryInitialFilter = LibraryFilter.ALL
-                        tab = t
-                    },
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (showMiniBar) 16.dp else 24.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FloatingNavBar(
+                        selected = tab,
+                        onSelect = { t ->
+                            beaconExpanded = false
+                            if (t == XiuTab.Browse && tab == XiuTab.Browse && browserState.active) controller.close()
+                            if (t == XiuTab.Library && tab != XiuTab.Library) libraryInitialFilter = LibraryFilter.ALL
+                            tab = t
+                        },
+                        compactDock = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (showMiniBar && miniItem != null) {
+                        val isLiveMini = activeMiniItem?.id == miniItem.id
+                        Spacer(Modifier.width(8.dp))
+                        com.bx.xiutanmu.ui.library.DockedGlowOrb(
+                            rec = miniItem,
+                            container = container,
+                            isPlaying = isLiveMini && playerState.isPlaying,
+                            onClick = {
+                                SiftkeepHaptics.tick(view)
+                                beaconTouchTick++
+                                beaconExpanded = !beaconExpanded
+                            },
+                        )
+                    }
+                }
             }
         }
 

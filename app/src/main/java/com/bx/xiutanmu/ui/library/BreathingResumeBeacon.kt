@@ -64,11 +64,132 @@ import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
 
 /**
- * 底部「呼吸律动微光光标」与弹簧展开续播卡片：
- * - 收起态（默认）：44x44dp 圆形高通透毛玻璃浮标 + 极淡封面主色外发光 + 4 根 2.5dp 细圆角律动光带；
- *   播放中错峰呼吸起伏，暂停时收平静止并柔和渐隐至 0.50f，零厚重阴影、零宽缝遮挡。
- * - 展开态：弹簧动画就地展开为圆角 20dp 操作卡（严格 `.clip` 裁切底边 2dp 进度线不外溢）。
+ * 与底部悬浮导航栏右侧并排一体的圆形呼吸律动微光浮标（直径 56dp，与底栏等高）：
+ * - 浅色模式深曜黑高对比圆标 + 柔和封面主色径向光晕 + 4 根竖向错峰律动光带；
+ * - 播放中 4 根光带波浪起伏（6dp ↔ 20dp），暂停时保持高低错落静帧（8/18/11/15dp）并柔和缓呼吸。
  */
+@Composable
+internal fun DockedGlowOrb(
+    rec: DownloadEntity,
+    container: AppContainer,
+    isPlaying: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val p = Xiu.palette
+    val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+    var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(rec.id, rec.contentUri) {
+        val uri = rec.contentUri ?: return@LaunchedEffect
+        thumb = container.thumbnails.load(rec.id, uri, isAudio)
+    }
+    val glowBase = remember(thumb, p.isDark) { sampleMutedGlow(thumb, p.isDark) }
+    val inf = rememberInfiniteTransition(label = "dock_orb_breath")
+    val glowAlpha by inf.animateFloat(
+        initialValue = 0.18f,
+        targetValue = 0.42f,
+        animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "dock_glow_alpha",
+    )
+    val pausedAlpha by inf.animateFloat(
+        initialValue = 0.72f,
+        targetValue = 0.92f,
+        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "dock_paused_alpha",
+    )
+    val bar0 by inf.animateFloat(6f, 19f, infiniteRepeatable(tween(480, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "db0")
+    val bar1 by inf.animateFloat(20f, 7f, infiniteRepeatable(tween(620, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "db1")
+    val bar2 by inf.animateFloat(7f, 20f, infiniteRepeatable(tween(540, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "db2")
+    val bar3 by inf.animateFloat(18f, 6f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "db3")
+
+    val h0 by animateDpAsState(if (isPlaying) bar0.dp else 8.dp, tween(220), label = "dh0")
+    val h1 by animateDpAsState(if (isPlaying) bar1.dp else 18.dp, tween(220), label = "dh1")
+    val h2 by animateDpAsState(if (isPlaying) bar2.dp else 11.dp, tween(220), label = "dh2")
+    val h3 by animateDpAsState(if (isPlaying) bar3.dp else 15.dp, tween(220), label = "dh3")
+
+    val orbBg = if (p.isDark) Color(0xECECEEF2) else Color(0xEB1A1C20)
+    val barColor = if (p.isDark) Color(0xFF14161A) else Color(0xFFF6F5F1)
+    val borderColor = if (p.isDark) Color(0x40FFFFFF) else Color(0x28FFFFFF)
+
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .alpha(if (isPlaying) 1f else pausedAlpha),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.radialGradient(colors = listOf(glowBase.copy(alpha = glowAlpha), Color.Transparent)),
+                    shape = CircleShape,
+                ),
+        )
+        Box(
+            Modifier
+                .size(50.dp)
+                .clip(CircleShape)
+                .background(orbBg)
+                .border(0.6.dp, borderColor, CircleShape)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                listOf(h0, h1, h2, h3).forEach { barH ->
+                    Box(
+                        Modifier
+                            .width(2.8.dp)
+                            .height(barH)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(barColor),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 点击底栏右侧呼吸圆标时就地向上弹出的轻量操作卡片（严格 `.clip` 裁切底边进度线不外溢） */
+@Composable
+internal fun ExpandedResumePopupCard(
+    rec: DownloadEntity,
+    container: AppContainer,
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    showNext: Boolean,
+    onOpenFullPlayer: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+    var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(rec.id, rec.contentUri) {
+        val uri = rec.contentUri ?: return@LaunchedEffect
+        thumb = container.thumbnails.load(rec.id, uri, isAudio)
+    }
+    ExpandedResumeCard(
+        rec = rec,
+        thumb = thumb,
+        isAudio = isAudio,
+        positionMs = positionMs,
+        durationMs = durationMs,
+        isPlaying = isPlaying,
+        showNext = showNext,
+        onOpenFullPlayer = onOpenFullPlayer,
+        onTogglePlay = onTogglePlay,
+        onNext = onNext,
+        onDismiss = onDismiss,
+        modifier = modifier,
+    )
+}
+
+/** 底部「呼吸律动微光光标」与弹簧展开续播卡片 */
 @Composable
 internal fun BreathingResumeBeacon(
     rec: DownloadEntity,

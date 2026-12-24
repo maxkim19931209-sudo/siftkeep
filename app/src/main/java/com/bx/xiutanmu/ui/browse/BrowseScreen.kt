@@ -433,7 +433,7 @@ private fun WebPane(
             Box(
                 Modifier
                     .height(30.dp)
-                    .xiuSurface(p, RoundedCornerShape(15.dp), elevation = 2.dp)
+                    .xiuSurface(p, RoundedCornerShape(15.dp), elevation = 1.dp)
                     .clickable {
                         val nowDesktop = controller.toggleDesktopUaAndReload()
                         context.toast(if (nowDesktop) "已切至桌面版并刷新" else "已切至移动版并刷新")
@@ -451,13 +451,6 @@ private fun WebPane(
                 )
             }
             Spacer(Modifier.width(2.dp))
-            CircleIconButton(
-                if (loading) R.drawable.ic_close else R.drawable.ic_refresh,
-                if (loading) "停止" else "刷新",
-            ) {
-                if (loading) controller.stopLoading() else controller.reload()
-            }
-            CircleIconButton(R.drawable.ic_add, "添加到首页", onClick = onAddBookmark)
             ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
             ShieldButton(
                 adBlocker = container.adBlocker,
@@ -597,6 +590,17 @@ private fun WebPane(
                 PillButton(stringResource(R.string.browse_tabs, state.tabCount), outlined = true) {
                     showAddressDialog = false
                     showTabsDialog = true
+                }
+                PillButton(
+                    if (loading) "停止加载" else "刷新页面",
+                    outlined = true,
+                ) {
+                    showAddressDialog = false
+                    if (loading) controller.stopLoading() else controller.reload()
+                }
+                PillButton("加入首页书签", outlined = true) {
+                    showAddressDialog = false
+                    onAddBookmark()
                 }
                 PillButton(
                     if (state.desktopUa) "切回移动版" else "切换桌面版",

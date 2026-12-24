@@ -493,14 +493,15 @@ fun AiAssistantOverlay(
                 }
                 items(messages, key = { it.id }) { m ->
                     when (m.role) {
-                        "user" -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        // 用户消息：去掉厚重黑块，靠右简洁呈现
+                        "user" -> Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
                             Box(
                                 Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(p.ink)
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(p.surfaceMuted)
+                                    .padding(horizontal = 14.dp, vertical = 9.dp),
                             ) {
-                                Text(m.content, color = p.onInk, fontSize = 13.sp, lineHeight = 19.sp)
+                                Text(m.content, color = p.ink, fontSize = 13.5.sp, lineHeight = 20.sp)
                             }
                         }
 
@@ -509,48 +510,71 @@ fun AiAssistantOverlay(
                             rawResult = m.content,
                         )
 
-                        "error" -> Column(
+                        "error" -> Row(
                             Modifier
                                 .fillMaxWidth()
-                                .xiuSurface(p, RoundedCornerShape(XiuRadius.Control), elevation = 1.dp)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(vertical = 4.dp),
                         ) {
-                            Text(
-                                stringResource(R.string.ai_notice_title),
-                                color = p.ink,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                            Box(
+                                Modifier
+                                    .width(2.dp)
+                                    .height(34.dp)
+                                    .background(p.inkMuted, CircleShape),
                             )
-                            Spacer(Modifier.height(2.dp))
-                            Text(m.content, color = p.inkSecondary, fontSize = 12.sp, lineHeight = 18.sp)
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    stringResource(R.string.ai_notice_title),
+                                    color = p.ink,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text(m.content, color = p.inkSecondary, fontSize = 12.sp, lineHeight = 18.sp)
+                            }
                         }
 
+                        // AI 回答：去掉外框气泡，如编辑批注般印在纸面上（宽松行高 + 左侧极细竖线）
                         else -> Column(
                             Modifier
                                 .fillMaxWidth()
-                                .xiuSurface(p, RoundedCornerShape(16.dp), elevation = 2.dp)
-                                .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
+                                .padding(top = 2.dp, bottom = 6.dp),
                         ) {
                             val rendered = remember(m.content) { parseSimpleMarkdown(m.content) }
-                            SelectionContainer {
-                                Text(
-                                    text = rendered,
-                                    color = p.ink,
-                                    fontSize = 13.sp,
-                                    lineHeight = 20.sp,
+                            Row(Modifier.fillMaxWidth()) {
+                                Box(
+                                    Modifier
+                                        .padding(top = 4.dp)
+                                        .width(2.dp)
+                                        .height(16.dp)
+                                        .background(p.ink.copy(alpha = 0.28f), CircleShape),
                                 )
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                CircleIconButton(
-                                    icon = R.drawable.ic_copy,
-                                    contentDescription = "复制",
-                                    size = 30.dp,
-                                    iconSize = 15.dp,
-                                    tint = p.inkSecondary,
-                                ) {
-                                    SiftkeepHaptics.tick(view)
-                                    clipboard.setText(AnnotatedString(rendered.text))
-                                    context.toast("已复制")
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    SelectionContainer {
+                                        Text(
+                                            text = rendered,
+                                            color = p.ink,
+                                            fontSize = 14.sp,
+                                            lineHeight = 22.sp,
+                                        )
+                                    }
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        horizontalArrangement = Arrangement.End,
+                                    ) {
+                                        Text(
+                                            "复制",
+                                            color = p.inkMuted,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    SiftkeepHaptics.tick(view)
+                                                    clipboard.setText(AnnotatedString(rendered.text))
+                                                    context.toast("已复制")
+                                                }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -807,7 +831,7 @@ private fun VoiceWaveformBar(level: Float) {
     }
 }
 
-/** 默认折叠为单行状态条的工具执行卡片，点击展开/收起原始脱敏 JSON */
+/** 极轻灰字注脚样式的工具调用记录，默认折叠为单行，点击展开/收起脱敏 JSON */
 @Composable
 private fun CollapsibleToolCard(toolName: String, rawResult: String) {
     val p = Xiu.palette
@@ -821,16 +845,14 @@ private fun CollapsibleToolCard(toolName: String, rawResult: String) {
     Column(
         Modifier
             .fillMaxWidth()
-            .xiuSurface(p, RoundedCornerShape(XiuRadius.Control), elevation = 1.dp)
             .clickable(enabled = !running) { expanded = !expanded }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 2.dp),
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = stringResource(R.string.ai_tool_called, toolName, summary),
-                color = p.inkSecondary,
+                text = "· ${stringResource(R.string.ai_tool_called, toolName, summary)}",
+                color = p.inkMuted,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -839,19 +861,24 @@ private fun CollapsibleToolCard(toolName: String, rawResult: String) {
                 Text(
                     if (expanded) "▴" else "▾",
                     color = p.inkMuted,
-                    fontSize = 11.sp,
+                    fontSize = 10.sp,
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }
         }
         if (expanded) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 rawResult,
                 color = p.inkMuted,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
                 lineHeight = 14.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(p.surfaceMuted)
+                    .padding(10.dp),
             )
         }
     }

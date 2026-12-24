@@ -7,7 +7,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
@@ -17,14 +20,14 @@ import androidx.compose.ui.unit.dp
 import com.bx.xiutanmu.R
 
 /**
- * 澄镜 · Siftkeep Design System v2.1 高不透明实底卡片 + 0.5dp 细高光边：
- * - 素白：纯白 #FFFFFF（alpha 0.96）+ 0.5dp #EAECEF 描边 + 极轻阴影（elevation <= 2dp，alpha <= 0.05）；
- * - 曜黑：#16181D（alpha 0.95）+ 0.5dp 微光内描边（#FFFFFF @ 0.08）。
+ * 澄镜 · Siftkeep「滤光」三层物理材质承托面：
+ * - 去掉多余硬灰四周边框，靠 2%–4% 明暗阶差 + 顶部 0.5dp 极细微光边区分空间层次；
+ * - 素白配极轻柔影（elevation <= 1.5dp）；曜黑靠顶部微光呈现光学棱镜质感。
  */
 fun Modifier.xiuSurface(
     palette: XiuPalette,
     shape: Shape,
-    elevation: Dp = 2.dp,
+    elevation: Dp = 1.5.dp,
     opaque: Boolean = false,
 ): Modifier {
     val clampedElev = elevation.coerceAtMost(2.dp)
@@ -33,8 +36,8 @@ fun Modifier.xiuSurface(
             elevation = clampedElev,
             shape = shape,
             clip = false,
-            ambientColor = Color(0x0D14161A),
-            spotColor = Color(0x0A14161A),
+            ambientColor = Color(0x0A14161A),
+            spotColor = Color(0x0814161A),
         )
     } else {
         this
@@ -43,7 +46,18 @@ fun Modifier.xiuSurface(
     return shadowed
         .clip(shape)
         .background(bg)
-        .border(width = 0.5.dp, color = palette.glassBorder, shape = shape)
+        .drawWithContent {
+            drawContent()
+            // 仅在顶部绘制 0.5dp 极细微光边，避免四周边框的廉价货架感
+            drawLine(
+                brush = Brush.horizontalGradient(
+                    colors = listOf(Color.Transparent, palette.topGlow, Color.Transparent),
+                ),
+                start = Offset(0f, 0.5f),
+                end = Offset(size.width, 0.5f),
+                strokeWidth = 1f,
+            )
+        }
 }
 
 /** 全局 9:16 清透弥散氛围底图（素白冷白顶部冰蓝雾紫 / 曜黑钛黑顶部冷青靛蓝） */

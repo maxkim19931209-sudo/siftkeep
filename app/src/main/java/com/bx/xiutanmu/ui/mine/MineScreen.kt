@@ -199,6 +199,7 @@ fun MineScreen(
     var showAbout by remember { mutableStateOf(false) }
     var showChangelog by remember { mutableStateOf(false) }
     var showUserGuide by remember { mutableStateOf(false) }
+    var showStorageAudit by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
     var showIconSheet by remember { mutableStateOf(false) }
     var showBookmarkSheet by remember { mutableStateOf(false) }
@@ -209,7 +210,7 @@ fun MineScreen(
     var brokenLibraryIds by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     // 任意二级页/抽屉打开时自动隐藏悬浮底栏，避免遮挡设置底部与 AI 输入框
-    val anySecondary = showSettings || showAiAssistant || showDomainManager || showChangelog || showUserGuide ||
+    val anySecondary = showSettings || showAiAssistant || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
         showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet || showIconSheet
     LaunchedEffect(anySecondary) { onSecondaryPageChanged(anySecondary) }
     DisposableEffect(Unit) { onDispose { onSecondaryPageChanged(false) } }
@@ -491,9 +492,12 @@ fun MineScreen(
                 }
             }
 
-            // 建议反馈分组（精简重复入口，仅保留库文件自检与问题/许愿）
+            // 建议反馈分组（含两级空间体检、库文件自检与问题/许愿）
             item {
                 MineGroupCard(stringResource(R.string.mine_group_feedback)) {
+                    MineIconRow(R.drawable.ic_trash, "两级空间体检", "缓存清理 / 大文件审阅") {
+                        showStorageAudit = true
+                    }
                     MineIconRow(
                         R.drawable.ic_shield,
                         stringResource(R.string.mine_self_check),
@@ -1150,6 +1154,13 @@ fun MineScreen(
 
         if (showChangelog) {
             ChangelogOverlay(onClose = { showChangelog = false })
+        }
+
+        if (showStorageAudit) {
+            StorageAuditOverlay(
+                container = container,
+                onClose = { showStorageAudit = false },
+            )
         }
 
         if (showUserGuide) {

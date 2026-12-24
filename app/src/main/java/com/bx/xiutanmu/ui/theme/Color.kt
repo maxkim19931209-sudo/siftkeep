@@ -25,39 +25,39 @@ data class XiuPalette(
     val isDark: Boolean,
 )
 
-/** 素白（Chalk）Tokens：极净冷白 #F6F7F9 + 纯白卡片 #FFFFFF + 0.5dp #EAECEF */
+/** 素白（滤光·微冷雾纸白）Tokens：#F5F6F8 底层 + #FFFFFF 承托面（靠 2–4% 明暗阶差与极细顶部高光区分层次） */
 val LightPalette = XiuPalette(
-    background = Color(0xFFF6F7F9),
+    background = Color(0xFFF5F6F8),
     surface = Color(0xFFFFFFFF),
-    surfaceMuted = Color(0xFFEFF1F4),
-    glassSurface = Color(0xF5FFFFFF),
-    glassBorder = Color(0xFFEAECEF),
-    glassPill = Color(0xF5FFFFFF),
-    sheetSurface = Color(0xFCF8F7F4),
+    surfaceMuted = Color(0xFFECEEF2),
+    glassSurface = Color(0xFAFFFFFF),
+    glassBorder = Color(0x1214161A),
+    glassPill = Color(0xFAFFFFFF),
+    sheetSurface = Color(0xFDF7F8FA),
     ink = Color(0xFF14161A),
-    inkSecondary = Color(0xFF6B707A),
-    inkMuted = Color(0xFF9AA0AA),
+    inkSecondary = Color(0xFF676D77),
+    inkMuted = Color(0xFF989FA9),
     onInk = Color(0xFFFFFFFF),
-    hairline = Color(0xFFEAECEF),
-    topGlow = Color(0x26FFFFFF),
+    hairline = Color(0xFFE7E9EE),
+    topGlow = Color(0x66FFFFFF),
     isDark = false,
 )
 
-/** 曜黑（Obsidian）Tokens：深邃钛黑 #0C0D10 + #16181D 卡片 + #FFFFFF @ 0.08 内描边 */
+/** 曜黑（滤光·暗房炭黑）Tokens：#0B0C0F 底层 + #14161B 承托面 + 极细顶部微光 */
 val DarkPalette = XiuPalette(
-    background = Color(0xFF0C0D10),
-    surface = Color(0xFF16181D),
-    surfaceMuted = Color(0xFF252830),
-    glassSurface = Color(0xF216181D),
-    glassBorder = Color(0x14FFFFFF),
-    glassPill = Color(0xF21C1F26),
-    sheetSurface = Color(0xFC1B1D21),
+    background = Color(0xFF0B0C0F),
+    surface = Color(0xFF14161B),
+    surfaceMuted = Color(0xFF1E2129),
+    glassSurface = Color(0xF614161B),
+    glassBorder = Color(0x12FFFFFF),
+    glassPill = Color(0xF61B1E25),
+    sheetSurface = Color(0xFD16181E),
     ink = Color(0xFFF2F4F7),
-    inkSecondary = Color(0xFF9A9FA8),
-    inkMuted = Color(0xFF686D76),
-    onInk = Color(0xFF0C0D10),
-    hairline = Color(0xFF252830),
-    topGlow = Color(0x14FFFFFF),
+    inkSecondary = Color(0xFF989EA8),
+    inkMuted = Color(0xFF636973),
+    onInk = Color(0xFF0B0C0F),
+    hairline = Color(0xFF232730),
+    topGlow = Color(0x1CFFFFFF),
     isDark = true,
 )
 

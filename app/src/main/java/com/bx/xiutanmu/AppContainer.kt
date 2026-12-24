@@ -10,6 +10,8 @@ import com.bx.xiutanmu.core.audio.NativePlayerController
 import com.bx.xiutanmu.core.download.ThumbnailCache
 import com.bx.xiutanmu.core.nas.NasCredentialStore
 import com.bx.xiutanmu.core.nas.NasPusher
+import com.bx.xiutanmu.core.playlist.PlaylistRepository
+import com.bx.xiutanmu.core.storage.StorageAuditEngine
 import kotlinx.coroutines.launch
 import com.bx.xiutanmu.core.settings.AppSettings
 import com.bx.xiutanmu.core.bookmarks.BookmarkRepository
@@ -92,6 +94,8 @@ class AppContainer(context: Context) {
             companionTrackProvider = { pageUrl, needAudio, excludeUrl ->
                 sniffer.findCompanionTrack(pageUrl, needAudio, excludeUrl)
             },
+            knowledgeDao = database.mediaKnowledgeDao(),
+            ftsDao = database.mediaFtsDao(),
         )
     }
     val imageSaver: ImageSaver by lazy { ImageSaver(http, mediaStore, webHeaders) }
@@ -117,6 +121,8 @@ class AppContainer(context: Context) {
     val aiClient: AiAssistantClient by lazy { AiAssistantClient(http, aiKeyStore) }
     val thumbnails: ThumbnailCache by lazy { ThumbnailCache(app, database.downloadDao()) }
     val player: NativePlayerController by lazy { NativePlayerController(app, database.downloadDao(), appScope) }
+    val playlists: PlaylistRepository by lazy { PlaylistRepository(database.playlistDao(), database.downloadDao()) }
+    val storageAudit: StorageAuditEngine by lazy { StorageAuditEngine(app, database.downloadDao()) }
 
     /** 来自分享/外部打开的待处理链接，由界面消费后置空 */
     val pendingLink = MutableStateFlow<String?>(null)

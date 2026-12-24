@@ -18,6 +18,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+/** 播放队列循环模式 */
+enum class PlayMode(val label: String) {
+    SEQUENTIAL("顺序"),
+    SHUFFLE("随机"),
+    REPEAT_ALL("列表循环"),
+    REPEAT_ONE("单曲循环"),
+}
+
 /** 播放器状态 */
 data class PlayerState(
     val activeItem: DownloadEntity? = null,
@@ -29,6 +37,9 @@ data class PlayerState(
     val coverUrl: String? = null,
     val speed: Float = 1.0f,
     val looping: Boolean = false,
+    val playMode: PlayMode = PlayMode.SEQUENTIAL,
+    val queue: List<DownloadEntity> = emptyList(),
+    val queueIndex: Int = -1,
     val sleepRemainingMin: Int = 0,
     val sleepRemainingSec: Int = 0,
     val sleepAfterCurrent: Boolean = false,
@@ -60,24 +71,95 @@ class NativePlayerController(
     private var queue: List<DownloadEntity> = emptyList()
     private var queueIndex: Int = -1
 
-    /** 按场景连播多条本地媒体 */
-    fun openQueue(items: List<DownloadEntity>, defaultSpeed: Float = 1.0f) {
+    /** 按场景/播单连播多条本地媒体 */
+    fun openQueue(items: List<DownloadEntity>, defaultSpeed: Float = 1.0f, startIndex: Int = 0) {
         if (items.isEmpty()) return
-        queue = items
-        queueIndex = 0
-        openInternal(items[0], defaultSpeed, keepQueue = true)
+        queue = items.toList()
+        queueIndex = startIndex.coerceIn(0, queue.lastIndex)
+        openInternal(queue[queueIndex], defaultSpeed, keepQueue = true)
+    }
+
+    /** 打开条目并直接跳转到指定秒数（用于 FTS 全文搜索命中带时间戳逐字稿） */
+    fun openAtPosition(item: DownloadEntity, positionMs: Long, defaultSpeed: Float = 1.0f) {
+        val patched = item.copy(lastPositionMs = positionMs.coerceAtLeast(0L))
+        openInternal(patched, defaultSpeed, keepQueue = false)
+    }
+
+    /** 将条目追加到当前播放队列（若当前无队列则自动以当前项为起点建队） */
+    fun appendToQueue(item: DownloadEntity): Boolean {
+        val currentList = if (queue.isNotEmpty()) queue.toMutableList() else listOfNotNull(_state.value.activeItem).toMutableList()
+        if (currentList.any { it.id == item.id }) return false
+        currentList += item
+        queue = currentList
+        if (queueIndex < 0 && _state.value.activeItem != null) queueIndex = 0
+        _state.update { it.copy(queue = queue, queueIndex = queueIndex) }
+        return true
+    }
+
+    fun removeFromQueue(index: Int) {
+        if (index !in queue.indices) return
+        val list = queue.toMutableList()
+        list.removeAt(index)
+        queue = list
+        if (queue.isEmpty()) {
+            queueIndex = -1
+        } else if (index < queueIndex) {
+            queueIndex--
+        } else if (index == queueIndex) {
+            queueIndex = queueIndex.coerceAtMost(queue.lastIndex)
+        }
+        _state.update { it.copy(queue = queue, queueIndex = queueIndex) }
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        if (from !in queue.indices || to !in queue.indices || from == to) return
+        val list = queue.toMutableList()
+        val moved = list.removeAt(from)
+        list.add(to, moved)
+        queue = list
+        queueIndex = when {
+            queueIndex == from -> to
+            from < queueIndex && to >= queueIndex -> queueIndex - 1
+            from > queueIndex && to <= queueIndex -> queueIndex + 1
+            else -> queueIndex
+        }
+        _state.update { it.copy(queue = queue, queueIndex = queueIndex) }
+    }
+
+    fun playAtQueueIndex(index: Int) {
+        if (index !in queue.indices) return
+        queueIndex = index
+        openInternal(queue[index], _state.value.speed, keepQueue = true)
+    }
+
+    /** 四态循环切换：顺序 → 随机 → 列表循环 → 单曲循环 */
+    fun togglePlayMode(): PlayMode {
+        val modes = PlayMode.entries
+        val nextMode = modes[(modes.indexOf(_state.value.playMode) + 1) % modes.size]
+        val isSingleLoop = nextMode == PlayMode.REPEAT_ONE
+        runCatching { player?.isLooping = isSingleLoop }
+        _state.update { it.copy(playMode = nextMode, looping = isSingleLoop) }
+        return nextMode
     }
 
     fun next(): Boolean {
-        if (queue.isEmpty() || queueIndex + 1 >= queue.size) return false
-        queueIndex++
+        if (queue.isEmpty()) return false
+        val nextIdx = computeNextIndex(queue.size, queueIndex, _state.value.playMode)
+        if (nextIdx < 0) return false
+        queueIndex = nextIdx
         openInternal(queue[queueIndex], _state.value.speed, keepQueue = true)
         return true
     }
 
     fun prev(): Boolean {
-        if (queue.isEmpty() || queueIndex - 1 < 0) return false
-        queueIndex--
+        if (queue.isEmpty()) return false
+        val prevIdx = when {
+            queueIndex > 0 -> queueIndex - 1
+            _state.value.playMode == PlayMode.REPEAT_ALL -> queue.lastIndex
+            else -> -1
+        }
+        if (prevIdx < 0) return false
+        queueIndex = prevIdx
         openInternal(queue[queueIndex], _state.value.speed, keepQueue = true)
         return true
     }
@@ -280,11 +362,20 @@ class NativePlayerController(
         val prevSleepAfter = _state.value.sleepAfterCurrent
         val prevSleepSec = _state.value.sleepRemainingSec
         val prevSleepMin = _state.value.sleepRemainingMin
+        val prevMode = _state.value.playMode
+        if (!keepQueue) {
+            queue = listOf(item)
+            queueIndex = 0
+        }
         _state.value = PlayerState(
             activeItem = item,
             positionMs = item.lastPositionMs,
             durationMs = item.durationMs,
             speed = defaultSpeed,
+            looping = prevMode == PlayMode.REPEAT_ONE,
+            playMode = prevMode,
+            queue = queue,
+            queueIndex = queueIndex,
             sleepAfterCurrent = prevSleepAfter,
             sleepRemainingSec = prevSleepSec,
             sleepRemainingMin = prevSleepMin,
@@ -310,8 +401,16 @@ class NativePlayerController(
                         runCatching { ready.seekTo(item.lastPositionMs.toInt()) }
                     }
                     runCatching { ready.playbackParams = ready.playbackParams.setSpeed(defaultSpeed) }
+                    runCatching { ready.isLooping = _state.value.playMode == PlayMode.REPEAT_ONE }
                     ready.start()
-                    AudioPlaybackService.start(context, item.fileName)
+                    AudioPlaybackService.start(
+                        context = context,
+                        title = item.fileName,
+                        isPlaying = true,
+                        positionMs = ready.currentPosition.toLong(),
+                        durationMs = dur,
+                        speed = defaultSpeed,
+                    )
                     val localAudio = item.mimeType.startsWith("audio/") || item.kind == "AUDIO"
                     val trackHint = detectMissingTrackHint(ready, isAudioExpected = localAudio, vw = vw, vh = vh, isPreview = false)
                     _state.update {
@@ -367,14 +466,16 @@ class NativePlayerController(
         if (mp.isPlaying) {
             mp.pause()
             runCatching { companionAudioPlayer?.pause() }
-            _state.update { it.copy(isPlaying = false) }
-            AudioPlaybackService.stop(context)
-            saveProgressNow(mp.currentPosition.toLong())
+            val pos = runCatching { mp.currentPosition.toLong() }.getOrDefault(_state.value.positionMs)
+            _state.update { it.copy(isPlaying = false, positionMs = pos) }
+            AudioPlaybackService.start(context, item.fileName, isPlaying = false, positionMs = pos, durationMs = _state.value.durationMs, speed = _state.value.speed)
+            saveProgressNow(pos)
         } else {
             mp.start()
             runCatching { companionAudioPlayer?.start() }
-            _state.update { it.copy(isPlaying = true) }
-            AudioPlaybackService.start(context, item.fileName)
+            val pos = runCatching { mp.currentPosition.toLong() }.getOrDefault(_state.value.positionMs)
+            _state.update { it.copy(isPlaying = true, positionMs = pos) }
+            AudioPlaybackService.start(context, item.fileName, isPlaying = true, positionMs = pos, durationMs = _state.value.durationMs, speed = _state.value.speed)
         }
     }
 
@@ -482,5 +583,24 @@ class NativePlayerController(
         companionAudioPlayer = null
         player = null
         AudioPlaybackService.stop(context)
+    }
+
+    companion object {
+        /** 纯 Kotlin 可单测：按播放模式计算下一曲索引（-1 表示队列播放结束） */
+        internal fun computeNextIndex(size: Int, currentIndex: Int, mode: PlayMode): Int {
+            if (size <= 0) return -1
+            return when (mode) {
+                PlayMode.REPEAT_ONE -> currentIndex.coerceIn(0, size - 1)
+                PlayMode.SEQUENTIAL -> if (currentIndex + 1 < size) currentIndex + 1 else -1
+                PlayMode.REPEAT_ALL -> (currentIndex + 1) % size
+                PlayMode.SHUFFLE -> {
+                    if (size == 1) 0
+                    else {
+                        val candidates = (0 until size).filter { it != currentIndex }
+                        candidates.random()
+                    }
+                }
+            }
+        }
     }
 }

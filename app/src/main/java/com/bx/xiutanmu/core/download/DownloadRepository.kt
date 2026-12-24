@@ -8,6 +8,10 @@ import android.net.Uri
 import com.bx.xiutanmu.core.browser.WebHeaders
 import com.bx.xiutanmu.core.database.DownloadDao
 import com.bx.xiutanmu.core.database.DownloadEntity
+import com.bx.xiutanmu.core.database.MediaFtsDao
+import com.bx.xiutanmu.core.database.MediaFtsEntity
+import com.bx.xiutanmu.core.database.MediaKnowledgeDao
+import com.bx.xiutanmu.core.database.MediaKnowledgeEntity
 import com.bx.xiutanmu.core.diagnostics.DiagnosticsLog
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
 import com.bx.xiutanmu.core.sniffer.MediaClassifier
@@ -102,6 +106,8 @@ class DownloadRepository(
     private val scope: CoroutineScope,
     private val thumbnails: ThumbnailCache? = null,
     private val companionTrackProvider: ((pageUrl: String?, needAudio: Boolean, excludeUrl: String) -> SniffedMedia?)? = null,
+    private val knowledgeDao: MediaKnowledgeDao? = null,
+    private val ftsDao: MediaFtsDao? = null,
 ) {
     val records: Flow<List<DownloadEntity>> = dao.observeAll()
 
@@ -842,14 +848,18 @@ class DownloadRepository(
         }
     }
 
-    /** 导入本地音视频/录音至「库」（优先保存 SAF 持久授权引用；系统分享临时 Uri 则安全保留私有副本，移出库绝不删原文件） */
+    /** 通介质导入本地资产（视频 / 音频 / 图片 / PDF / 文本文档），自动读取文档正文写入 FTS 全文索引，移出库绝不删原文件 */
     suspend fun importLocalMedia(uris: List<Uri>, fromSystemShare: Boolean = false): List<DownloadEntity> =
         withContext(Dispatchers.IO) {
             val imported = mutableListOf<DownloadEntity>()
             for (uri in uris) {
                 runCatching {
-                    val mime = context.contentResolver.getType(uri).orEmpty().ifBlank { "video/mp4" }
+                    val mime = context.contentResolver.getType(uri).orEmpty().ifBlank { "application/octet-stream" }
                     val isAudio = mime.startsWith("audio/", ignoreCase = true)
+                    val isVideo = mime.startsWith("video/", ignoreCase = true)
+                    val isImage = mime.startsWith("image/", ignoreCase = true)
+                    val isTextDoc = mime.startsWith("text/", ignoreCase = true) || mime == "application/json"
+                    val isPdf = mime == "application/pdf"
                     var displayName = ""
                     var sizeBytes = -1L
                     context.contentResolver.query(
@@ -865,8 +875,15 @@ class DownloadRepository(
                         }
                     }
                     val safeName = displayName.ifBlank {
-                        val ext = if (isAudio) "m4a" else "mp4"
-                        "本地媒体_${System.currentTimeMillis()}.$ext"
+                        val ext = when {
+                            isAudio -> "m4a"
+                            isVideo -> "mp4"
+                            isImage -> "jpg"
+                            isPdf -> "pdf"
+                            isTextDoc -> "txt"
+                            else -> "bin"
+                        }
+                        "本地资产_${System.currentTimeMillis()}.$ext"
                     }
                     val persisted = if (!fromSystemShare) {
                         runCatching {
@@ -890,21 +907,34 @@ class DownloadRepository(
                         if (sizeBytes <= 0L) sizeBytes = dst.length()
                         Uri.fromFile(dst).toString()
                     }
-                    val durationMs = runCatching {
-                        val mmr = MediaMetadataRetriever()
-                        try {
-                            mmr.setDataSource(context, Uri.parse(finalUriStr))
-                            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                        } finally {
-                            runCatching { mmr.release() }
-                        }
-                    }.getOrDefault(0L)
-                    val tag = if (isAudio || safeName.contains("录音") || safeName.contains("record", true)) "录音" else "本地导入"
+                    val durationMs = if (isAudio || isVideo) {
+                        runCatching {
+                            val mmr = MediaMetadataRetriever()
+                            try {
+                                mmr.setDataSource(context, Uri.parse(finalUriStr))
+                                mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                            } finally {
+                                runCatching { mmr.release() }
+                            }
+                        }.getOrDefault(0L)
+                    } else 0L
+                    val kindStr = when {
+                        isAudio -> MediaKind.AUDIO.name
+                        isVideo -> MediaKind.VIDEO.name
+                        isImage -> MediaKind.IMAGE.name
+                        else -> "DOCUMENT"
+                    }
+                    val tag = when {
+                        isAudio || safeName.contains("录音") || safeName.contains("record", true) -> "录音"
+                        isImage -> "图片"
+                        isPdf || isTextDoc -> "文档"
+                        else -> "本地导入"
+                    }
                     val entity = DownloadEntity(
                         url = "",
                         fileName = safeName,
                         mimeType = mime,
-                        kind = if (isAudio) MediaKind.AUDIO.name else MediaKind.VIDEO.name,
+                        kind = kindStr,
                         status = DownloadStatus.DONE,
                         totalBytes = sizeBytes.coerceAtLeast(0L),
                         downloadedBytes = sizeBytes.coerceAtLeast(0L),
@@ -913,11 +943,116 @@ class DownloadRepository(
                         durationMs = durationMs,
                     )
                     val id = dao.insert(entity)
+                    // 文本类文档自动读取前 32KB 正文写入本地知识库与 FTS 全文索引
+                    var bodyText = ""
+                    if (isTextDoc || safeName.endsWith(".md", true) || safeName.endsWith(".txt", true)) {
+                        bodyText = runCatching {
+                            context.contentResolver.openInputStream(Uri.parse(finalUriStr))?.use { inp ->
+                                val buf = ByteArray(32 * 1024)
+                                val n = inp.read(buf)
+                                if (n > 0) String(buf, 0, n, Charsets.UTF_8) else ""
+                            }.orEmpty()
+                        }.getOrDefault("")
+                        if (bodyText.isNotBlank()) {
+                            knowledgeDao?.upsert(
+                                MediaKnowledgeEntity(
+                                    downloadId = id,
+                                    transcript = bodyText,
+                                    sourceType = "document",
+                                    updatedAt = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                    }
+                    runCatching {
+                        ftsDao?.deleteByDownloadId(id)
+                        ftsDao?.insert(MediaFtsEntity(downloadId = id, title = safeName, tag = tag, body = bodyText))
+                    }
                     imported += entity.copy(id = id)
                 }
             }
             imported
         }
+
+    /** 新建或更新库内「短笔记」（纯本地存储 + 自动入 FTS 全文索引） */
+    suspend fun saveQuickNote(title: String, body: String, tag: String = "笔记", existingId: Long = 0L): DownloadEntity =
+        withContext(Dispatchers.IO) {
+            val cleanTitle = title.trim().ifEmpty { body.trim().lineSequence().firstOrNull()?.take(24).orEmpty().ifEmpty { "未命名笔记" } }
+            val cleanBody = body.trim()
+            val cleanTag = tag.trim().ifEmpty { "笔记" }
+            val bytes = cleanBody.toByteArray(Charsets.UTF_8).size.toLong()
+            val id = if (existingId > 0L) {
+                val old = dao.getById(existingId)
+                if (old != null) {
+                    dao.update(old.copy(fileName = cleanTitle, tag = cleanTag, totalBytes = bytes, downloadedBytes = bytes))
+                    existingId
+                } else {
+                    dao.insert(
+                        DownloadEntity(
+                            url = "",
+                            fileName = cleanTitle,
+                            mimeType = "text/plain",
+                            kind = "NOTE",
+                            status = DownloadStatus.DONE,
+                            totalBytes = bytes,
+                            downloadedBytes = bytes,
+                            tag = cleanTag,
+                        ),
+                    )
+                }
+            } else {
+                dao.insert(
+                    DownloadEntity(
+                        url = "",
+                        fileName = cleanTitle,
+                        mimeType = "text/plain",
+                        kind = "NOTE",
+                        status = DownloadStatus.DONE,
+                        totalBytes = bytes,
+                        downloadedBytes = bytes,
+                        tag = cleanTag,
+                    ),
+                )
+            }
+            knowledgeDao?.upsert(
+                MediaKnowledgeEntity(
+                    downloadId = id,
+                    transcript = cleanBody,
+                    sourceType = "note",
+                    updatedAt = System.currentTimeMillis(),
+                ),
+            )
+            runCatching {
+                ftsDao?.deleteByDownloadId(id)
+                ftsDao?.insert(MediaFtsEntity(downloadId = id, title = cleanTitle, tag = cleanTag, body = cleanBody))
+            }
+            dao.getById(id) ?: DownloadEntity(
+                id = id,
+                url = "",
+                fileName = cleanTitle,
+                mimeType = "text/plain",
+                kind = "NOTE",
+                status = DownloadStatus.DONE,
+                totalBytes = bytes,
+                downloadedBytes = bytes,
+                tag = cleanTag,
+            )
+        }
+
+    /** 跨媒体本地 FTS 全文搜索（命中标题、标签、AI 摘要、逐字稿、短笔记与文档正文） */
+    suspend fun searchFullTextIds(query: String): Set<Long> = withContext(Dispatchers.IO) {
+        val q = query.trim()
+        if (q.isEmpty() || ftsDao == null) return@withContext emptySet()
+        val ids = HashSet<Long>()
+        runCatching {
+            val safeFts = q.replace("\"", " ").trim()
+            if (safeFts.isNotEmpty()) ids += ftsDao.searchMatch("\"$safeFts\"")
+        }
+        runCatching {
+            ids += ftsDao.searchLike("%$q%")
+        }
+        ids
+    }
 
     companion object {
         /** 严禁将 text/html / application/json / text/plain 响应存为音视频文件 */

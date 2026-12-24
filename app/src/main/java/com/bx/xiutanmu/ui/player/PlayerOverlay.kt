@@ -109,6 +109,7 @@ fun PlayerOverlay(
     val aiBaseUrl by container.settings.aiBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.openai.com/v1")
     val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
     var showSleepDialog by remember { mutableStateOf(false) }
+    var showQueueSheet by remember { mutableStateOf(false) }
     var showSummarySheet by remember { mutableStateOf(false) }
     var showVisionSheet by remember { mutableStateOf(false) }
     var distillStyle by remember { mutableStateOf(com.bx.xiutanmu.core.ai.DistillStyle.STUDY) }
@@ -394,27 +395,63 @@ fun PlayerOverlay(
                 )
                 Spacer(Modifier.height(4.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatDuration(state.positionMs / 1000.0) ?: "00:00", color = Color(0xFF8E8D89), fontSize = 11.sp)
-                    Text(formatDuration(state.durationMs / 1000.0) ?: "00:00", color = Color(0xFF8E8D89), fontSize = 11.sp)
+                    Text(
+                        formatDuration(state.positionMs / 1000.0) ?: "00:00",
+                        color = Color(0xFF989EA8),
+                        fontSize = 11.sp,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    Text(
+                        formatDuration(state.durationMs / 1000.0) ?: "00:00",
+                        color = Color(0xFF989EA8),
+                        fontSize = 11.sp,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                    )
                 }
                 Spacer(Modifier.height(10.dp))
+                // 播单/队列核心控制行：上一条 / 播放暂停 / 下一条
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (state.queue.size > 1) {
+                        PillButton("上一条") {
+                            SiftkeepHaptics.tick(view)
+                            player.prev()
+                        }
+                    }
                     PillButton(
                         text = if (state.isPlaying) "暂停" else "播放",
                         filled = true,
                         icon = if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
-                        onClick = player::togglePlayPause,
+                        onClick = {
+                            SiftkeepHaptics.tick(view)
+                            player.togglePlayPause()
+                        },
                     )
+                    if (state.queue.size > 1) {
+                        PillButton("下一条") {
+                            SiftkeepHaptics.tick(view)
+                            player.next()
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                // 辅助控制行：模式（顺序/随机/列表循环/单曲循环） / 倍速 / 睡眠定时 / 队列
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PillButton(state.playMode.label) {
+                        SiftkeepHaptics.tick(view)
+                        player.togglePlayMode()
+                    }
                     PillButton("${state.speed}x") {
+                        SiftkeepHaptics.tick(view)
                         val idx = SPEEDS.indexOfFirst { it == state.speed }.let { if (it < 0) 1 else (it + 1) % SPEEDS.size }
                         player.setSpeed(SPEEDS[idx])
-                    }
-                    PillButton(if (state.looping) "循环:开" else "循环") {
-                        player.toggleLooping()
                     }
                     val sleepLabel = when {
                         state.sleepAfterCurrent -> "播完停"
@@ -424,9 +461,12 @@ fun PlayerOverlay(
                             "定时 %d:%02d".format(m, s)
                         }
                         state.sleepRemainingMin > 0 -> "定时 ${state.sleepRemainingMin}m"
-                        else -> "睡眠定时"
+                        else -> "定时"
                     }
                     PillButton(sleepLabel) { showSleepDialog = true }
+                    if (state.queue.isNotEmpty()) {
+                        PillButton("队列 ${state.queue.size}") { showQueueSheet = true }
+                    }
                 }
             }
         }
@@ -647,6 +687,83 @@ fun PlayerOverlay(
             }
         }
     }
+    if (showQueueSheet && !inPip) {
+        val sheetP = com.bx.xiutanmu.ui.theme.Xiu.palette
+        XiuBottomSheet(
+            onDismiss = { showQueueSheet = false },
+            title = "当前播放队列（${state.queue.size} · ${state.playMode.label}）",
+        ) {
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                state.queue.forEachIndexed { idx, qItem ->
+                    val isCurrent = idx == state.queueIndex
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isCurrent) sheetP.surfaceMuted else Color.Transparent)
+                            .clickable {
+                                SiftkeepHaptics.tick(view)
+                                player.playAtQueueIndex(idx)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (isCurrent) "▶" else "${idx + 1}",
+                            color = if (isCurrent) sheetP.ink else sheetP.inkMuted,
+                            fontSize = 11.sp,
+                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                            modifier = Modifier.width(24.dp),
+                        )
+                        Text(
+                            qItem.fileName,
+                            color = sheetP.ink,
+                            fontSize = 13.sp,
+                            fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (idx > 0) {
+                            Text(
+                                "↑",
+                                color = sheetP.inkSecondary,
+                                fontSize = 13.sp,
+                                modifier = Modifier.clickable { player.moveQueueItem(idx, idx - 1) }.padding(horizontal = 6.dp),
+                            )
+                        }
+                        if (idx < state.queue.lastIndex) {
+                            Text(
+                                "↓",
+                                color = sheetP.inkSecondary,
+                                fontSize = 13.sp,
+                                modifier = Modifier.clickable { player.moveQueueItem(idx, idx + 1) }.padding(horizontal = 6.dp),
+                            )
+                        }
+                        if (state.queue.size > 1) {
+                            Text(
+                                "×",
+                                color = sheetP.inkSecondary,
+                                fontSize = 14.sp,
+                                modifier = Modifier.clickable { player.removeFromQueue(idx) }.padding(horizontal = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("切换模式：${state.playMode.label}", modifier = Modifier.weight(1f)) {
+                    SiftkeepHaptics.tick(view)
+                    player.togglePlayMode()
+                }
+                PillButton("关闭", filled = true) { showQueueSheet = false }
+            }
+        }
+    }
 }
 
 @Composable
@@ -657,61 +774,92 @@ private fun ThinSeekBar(
     onSeek: (Float) -> Unit,
 ) {
     var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf(fraction) }
     var lastMinuteMark by remember { mutableIntStateOf(-1) }
-    val trackHeight by animateDpAsState(if (dragging) 5.dp else 2.5.dp, label = "trackH")
-    val thumbSize by animateDpAsState(if (dragging) 14.dp else 10.dp, label = "thumbSz")
+    val displayFraction = if (dragging) dragFraction else fraction
+    val trackHeight by animateDpAsState(if (dragging) 6.dp else 2.dp, label = "trackH")
+    val thumbSize by animateDpAsState(if (dragging) 15.dp else 8.dp, label = "thumbSz")
 
-    BoxWithConstraints(
-        Modifier
-            .fillMaxWidth()
-            .height(26.dp)
-            .pointerInput(durationMs) {
-                detectTapGestures { offset ->
-                    if (size.width > 0) {
-                        val f = (offset.x / size.width).coerceIn(0f, 1f)
-                        onMinuteTick()
-                        onSeek(f)
-                    }
+    Column(Modifier.fillMaxWidth()) {
+        if (dragging) {
+            val previewSec = (displayFraction * durationMs) / 1000.0
+            Box(Modifier.fillMaxWidth().padding(bottom = 4.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(Color(0xD916181D))
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        formatDuration(previewSec) ?: "00:00",
+                        color = Color(0xFFF4F3EF),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                    )
                 }
             }
-            .pointerInput(durationMs) {
-                detectHorizontalDragGestures(
-                    onDragStart = { dragging = true; lastMinuteMark = -1 },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false },
-                ) { change, _ ->
-                    change.consume()
-                    if (size.width > 0) {
-                        val f = (change.position.x / size.width).coerceIn(0f, 1f)
-                        val curMin = ((f * durationMs) / 60_000L).toInt()
-                        if (lastMinuteMark >= 0 && curMin != lastMinuteMark) {
+        }
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(26.dp)
+                .pointerInput(durationMs) {
+                    detectTapGestures { offset ->
+                        if (size.width > 0) {
+                            val f = (offset.x / size.width).coerceIn(0f, 1f)
                             onMinuteTick()
+                            onSeek(f)
                         }
-                        lastMinuteMark = curMin
-                        onSeek(f)
                     }
                 }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            Modifier.fillMaxWidth().height(trackHeight).background(Color(0x33F4F3EF), CircleShape),
-        )
-        Box(
-            Modifier.fillMaxWidth(fraction).height(trackHeight).background(Color(0xFFF4F3EF), CircleShape),
-        )
-        Box(
-            Modifier
-                .padding(start = ((maxWidth - thumbSize) * fraction).coerceAtLeast(0.dp))
-                .size(thumbSize)
-                .background(Color(0xFFF4F3EF), CircleShape),
-        )
+                .pointerInput(durationMs) {
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            dragging = true
+                            dragFraction = fraction
+                            lastMinuteMark = -1
+                        },
+                        onDragEnd = {
+                            dragging = false
+                            onSeek(dragFraction)
+                        },
+                        onDragCancel = { dragging = false },
+                    ) { change, _ ->
+                        change.consume()
+                        if (size.width > 0) {
+                            val f = (change.position.x / size.width).coerceIn(0f, 1f)
+                            dragFraction = f
+                            val curMin = ((f * durationMs) / 60_000L).toInt()
+                            if (lastMinuteMark >= 0 && curMin != lastMinuteMark) {
+                                onMinuteTick()
+                            }
+                            lastMinuteMark = curMin
+                            onSeek(f)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                Modifier.fillMaxWidth().height(trackHeight).background(Color(0x33F4F3EF), CircleShape),
+            )
+            Box(
+                Modifier.fillMaxWidth(displayFraction).height(trackHeight).background(Color(0xFFF4F3EF), CircleShape),
+            )
+            Box(
+                Modifier
+                    .padding(start = ((maxWidth - thumbSize) * displayFraction).coerceAtLeast(0.dp))
+                    .size(thumbSize)
+                    .background(Color(0xFFF4F3EF), CircleShape),
+            )
+        }
     }
 }
 
-/** 轻量像素采样提取封面主色，压低饱和度并降至 22% 浓度做柔光背景（零第三方依赖） */
+/** 轻量像素采样提取封面主色，压低饱和度并降至 10% 低浓度做背景边缘情绪光（零第三方依赖） */
 private fun extractMutedAmbientColor(bmp: Bitmap?): Color {
-    if (bmp == null || bmp.width <= 0 || bmp.height <= 0) return Color(0xFF171A21)
+    if (bmp == null || bmp.width <= 0 || bmp.height <= 0) return Color(0xFF12141A)
     var rSum = 0L
     var gSum = 0L
     var bSum = 0L
@@ -731,15 +879,15 @@ private fun extractMutedAmbientColor(bmp: Bitmap?): Color {
         }
         y += stepY
     }
-    if (count == 0) return Color(0xFF171A21)
+    if (count == 0) return Color(0xFF12141A)
     val r = (rSum / count) / 255f
     val g = (gSum / count) / 255f
     val b = (bSum / count) / 255f
     val luma = 0.299f * r + 0.587f * g + 0.114f * b
-    // 压低饱和度到 25%，再与曜黑底混合成极克制微光
-    val mr = (luma + (r - luma) * 0.25f) * 0.26f + 0.04f
-    val mg = (luma + (g - luma) * 0.25f) * 0.26f + 0.045f
-    val mb = (luma + (b - luma) * 0.25f) * 0.26f + 0.055f
+    // 唯一动态情绪光：将饱和度压低至 10% 并融入暗房炭黑底，克制晕染
+    val mr = (luma + (r - luma) * 0.12f) * 0.18f + 0.045f
+    val mg = (luma + (g - luma) * 0.12f) * 0.18f + 0.048f
+    val mb = (luma + (b - luma) * 0.12f) * 0.18f + 0.056f
     return Color(mr.coerceIn(0f, 1f), mg.coerceIn(0f, 1f), mb.coerceIn(0f, 1f), 1f)
 }
 

@@ -1,0 +1,70 @@
+package com.bx.xiutanmu
+
+import com.bx.xiutanmu.core.audio.NativePlayerController
+import com.bx.xiutanmu.core.audio.PlayMode
+import com.bx.xiutanmu.core.database.DownloadEntity
+import com.bx.xiutanmu.core.download.DownloadStatus
+import com.bx.xiutanmu.core.storage.StorageAuditEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** v0.8.0 核心单测：播单四态切歌逻辑 + 两级空间体检第二级审阅分类（大文件/疑似重复/敏感关键词） */
+class Siftkeep080Test {
+
+    @Test
+    fun computesNextQueueIndexForAllPlayModes() {
+        assertEquals(1, NativePlayerController.computeNextIndex(3, 0, PlayMode.SEQUENTIAL))
+        assertEquals(-1, NativePlayerController.computeNextIndex(3, 2, PlayMode.SEQUENTIAL))
+        assertEquals(0, NativePlayerController.computeNextIndex(3, 2, PlayMode.REPEAT_ALL))
+        assertEquals(1, NativePlayerController.computeNextIndex(3, 1, PlayMode.REPEAT_ONE))
+        val shuf = NativePlayerController.computeNextIndex(3, 1, PlayMode.SHUFFLE)
+        assertTrue(shuf in listOf(0, 2))
+    }
+
+    @Test
+    fun classifiesStorageAuditTierTwoReviewBucketsWithoutAutoDeleting() {
+        val items = listOf(
+            DownloadEntity(
+                id = 1,
+                url = "",
+                fileName = "4K演示视频.mp4",
+                mimeType = "video/mp4",
+                kind = "VIDEO",
+                status = DownloadStatus.DONE,
+                totalBytes = 80L * 1024L * 1024L,
+            ),
+            DownloadEntity(
+                id = 2,
+                url = "",
+                fileName = "会议录音.m4a",
+                mimeType = "audio/mp4",
+                kind = "AUDIO",
+                status = DownloadStatus.DONE,
+                totalBytes = 2L * 1024L * 1024L,
+            ),
+            DownloadEntity(
+                id = 3,
+                url = "",
+                fileName = "会议录音.mp3",
+                mimeType = "audio/mpeg",
+                kind = "AUDIO",
+                status = DownloadStatus.DONE,
+                totalBytes = 2L * 1024L * 1024L,
+            ),
+            DownloadEntity(
+                id = 4,
+                url = "",
+                fileName = "身份证扫描件.pdf",
+                mimeType = "application/pdf",
+                kind = "DOCUMENT",
+                status = DownloadStatus.DONE,
+                totalBytes = 500_000L,
+            ),
+        )
+        val (large, dups, sensitive) = StorageAuditEngine.classifyReviewItems(items)
+        assertEquals(listOf(1L), large.map { it.downloadId })
+        assertEquals(listOf(3L), dups.map { it.downloadId })
+        assertEquals(listOf(4L), sensitive.map { it.downloadId })
+    }
+}

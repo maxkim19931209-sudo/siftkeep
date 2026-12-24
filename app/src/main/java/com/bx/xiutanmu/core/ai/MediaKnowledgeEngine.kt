@@ -133,6 +133,18 @@ object MediaKnowledgeEngine {
                         updatedAt = System.currentTimeMillis(),
                     ),
                 )
+                runCatching {
+                    val ftsDao = container.database.mediaFtsDao()
+                    ftsDao.deleteByDownloadId(item.id)
+                    ftsDao.insert(
+                        com.bx.xiutanmu.core.database.MediaFtsEntity(
+                            downloadId = item.id,
+                            title = item.fileName,
+                            tag = item.tag,
+                            body = "$transcript\n$summaryJson",
+                        ),
+                    )
+                }
             }
             parsed
         }

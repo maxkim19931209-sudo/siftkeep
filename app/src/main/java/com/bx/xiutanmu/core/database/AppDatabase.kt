@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Fts4
 import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -182,15 +183,113 @@ interface MediaKnowledgeDao {
     suspend fun deleteByDownloadId(downloadId: Long)
 }
 
+/** 独立播单（支持混排库内视频与音频） */
+@Entity(tableName = "playlists")
+data class PlaylistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+/** 播单条目映射（支持增删与手动排序） */
+@Entity(
+    tableName = "playlist_items",
+    indices = [Index("playlistId"), Index("downloadId")],
+)
+data class PlaylistItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val playlistId: Long,
+    val downloadId: Long,
+    val position: Int = 0,
+    val addedAt: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface PlaylistDao {
+    @Query("SELECT * FROM playlists ORDER BY updatedAt DESC, id DESC")
+    fun observePlaylists(): Flow<List<PlaylistEntity>>
+
+    @Query("SELECT * FROM playlist_items WHERE playlistId = :playlistId ORDER BY position ASC, id ASC")
+    fun observeItems(playlistId: Long): Flow<List<PlaylistItemEntity>>
+
+    @Query("SELECT * FROM playlist_items WHERE playlistId = :playlistId ORDER BY position ASC, id ASC")
+    suspend fun getItems(playlistId: Long): List<PlaylistItemEntity>
+
+    @Query("SELECT * FROM playlist_items")
+    fun observeAllItems(): Flow<List<PlaylistItemEntity>>
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM playlist_items WHERE playlistId = :playlistId")
+    suspend fun maxPosition(playlistId: Long): Int
+
+    @Insert
+    suspend fun insertPlaylist(entity: PlaylistEntity): Long
+
+    @Query("UPDATE playlists SET name = :name, updatedAt = :now WHERE id = :id")
+    suspend fun renamePlaylist(id: Long, name: String, now: Long = System.currentTimeMillis())
+
+    @Query("UPDATE playlists SET updatedAt = :now WHERE id = :id")
+    suspend fun touchPlaylist(id: Long, now: Long = System.currentTimeMillis())
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: Long)
+
+    @Query("DELETE FROM playlist_items WHERE playlistId = :playlistId")
+    suspend fun deleteItemsByPlaylist(playlistId: Long)
+
+    @Insert
+    suspend fun insertItem(item: PlaylistItemEntity): Long
+
+    @Query("DELETE FROM playlist_items WHERE id = :id")
+    suspend fun deleteItem(id: Long)
+
+    @Update
+    suspend fun updateItems(items: List<PlaylistItemEntity>)
+}
+
+/** 跨媒体本地全文索引（SQLite FTS4：索引标题、标签、AI 摘要、语音转写稿、短笔记与文档正文） */
+@Fts4
+@Entity(tableName = "media_fts")
+data class MediaFtsEntity(
+    val downloadId: Long,
+    val title: String,
+    val tag: String,
+    val body: String,
+)
+
+@Dao
+interface MediaFtsDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: MediaFtsEntity)
+
+    @Query("DELETE FROM media_fts WHERE downloadId = :downloadId")
+    suspend fun deleteByDownloadId(downloadId: Long)
+
+    @Query("SELECT DISTINCT downloadId FROM media_fts WHERE media_fts MATCH :ftsQuery")
+    suspend fun searchMatch(ftsQuery: String): List<Long>
+
+    @Query("SELECT DISTINCT downloadId FROM media_fts WHERE title LIKE :like OR tag LIKE :like OR body LIKE :like")
+    suspend fun searchLike(like: String): List<Long>
+}
+
 @Database(
-    entities = [BookmarkEntity::class, DownloadEntity::class, MediaKnowledgeEntity::class],
-    version = 4,
+    entities = [
+        BookmarkEntity::class,
+        DownloadEntity::class,
+        MediaKnowledgeEntity::class,
+        PlaylistEntity::class,
+        PlaylistItemEntity::class,
+        MediaFtsEntity::class,
+    ],
+    version = 5,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun bookmarkDao(): BookmarkDao
     abstract fun downloadDao(): DownloadDao
     abstract fun mediaKnowledgeDao(): MediaKnowledgeDao
+    abstract fun playlistDao(): PlaylistDao
+    abstract fun mediaFtsDao(): MediaFtsDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -230,9 +329,47 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `playlists` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `playlist_items` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `playlistId` INTEGER NOT NULL,
+                        `downloadId` INTEGER NOT NULL,
+                        `position` INTEGER NOT NULL,
+                        `addedAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_items_playlistId` ON `playlist_items` (`playlistId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_playlist_items_downloadId` ON `playlist_items` (`downloadId`)")
+                db.execSQL(
+                    """
+                    CREATE VIRTUAL TABLE IF NOT EXISTS `media_fts` USING FTS4(
+                        `downloadId` INTEGER NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `tag` TEXT NOT NULL,
+                        `body` TEXT NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "xiutanmu.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
     }
 }

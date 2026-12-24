@@ -92,10 +92,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class LibraryFilter(val labelRes: Int) {
+enum class LibraryFilter(val labelRes: Int, val fallbackLabel: String = "") {
     ALL(R.string.library_filter_all),
     VIDEO(R.string.library_filter_video),
     AUDIO(R.string.library_filter_audio),
+    IMAGE(R.string.library_filter_all, "图片"),
+    DOC_NOTE(R.string.library_filter_all, "文档/笔记"),
     FAVORITE(R.string.library_filter_fav),
 }
 
@@ -148,6 +150,8 @@ fun LibraryScreen(
     val records by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
     val knowledgeList by container.database.mediaKnowledgeDao().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
     val knowledgeMap = remember(knowledgeList) { knowledgeList.associateBy { it.downloadId } }
+    val playlists by container.playlists.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
+    val playlistAllItems by container.playlists.allItems.collectAsStateWithLifecycle(initialValue = emptyList())
     val doneItems = remember(records) { records.filter { it.status == DownloadStatus.DONE } }
     val tagCounts = remember(doneItems) {
         doneItems
@@ -160,12 +164,23 @@ fun LibraryScreen(
     }
 
     var query by rememberSaveable { mutableStateOf("") }
+    var ftsMatchedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    LaunchedEffect(query) {
+        ftsMatchedIds = if (query.isBlank()) emptySet() else container.downloads.searchFullTextIds(query)
+    }
     var filter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(LibrarySort.TIME) }
     val viewMode by container.settings.libraryViewMode.collectAsStateWithLifecycle(initialValue = "grid")
     var showSortSheet by remember { mutableStateOf(false) }
     var showTagsSheet by remember { mutableStateOf(false) }
+    var showPlaylistsSheet by remember { mutableStateOf(false) }
+    var addToPlaylistItem by remember { mutableStateOf<DownloadEntity?>(null) }
+    var showNoteEditor by remember { mutableStateOf(false) }
+    var editingNoteId by remember { mutableStateOf(0L) }
+    var noteTitleDraft by remember { mutableStateOf("") }
+    var noteBodyDraft by remember { mutableStateOf("") }
+    var viewingNoteItem by remember { mutableStateOf<DownloadEntity?>(null) }
 
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var manualMultiSelect by remember { mutableStateOf(false) }
@@ -252,18 +267,21 @@ fun LibraryScreen(
         return
     }
 
-    val filtered = remember(doneItems, knowledgeMap, query, filter, selectedTag, sort) {
+    val filtered = remember(doneItems, knowledgeMap, ftsMatchedIds, query, filter, selectedTag, sort) {
         val q = query.trim().lowercase()
         val list = doneItems.filter { rec ->
             val matchFilter = when (filter) {
                 LibraryFilter.ALL -> true
                 LibraryFilter.VIDEO -> rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")
                 LibraryFilter.AUDIO -> rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+                LibraryFilter.IMAGE -> rec.kind == "IMAGE" || rec.mimeType.startsWith("image/")
+                LibraryFilter.DOC_NOTE -> rec.kind == "NOTE" || rec.kind == "DOCUMENT" || rec.mimeType == "application/pdf" || rec.mimeType.startsWith("text/")
                 LibraryFilter.FAVORITE -> rec.isFavorite
             }
             val matchTag = selectedTag == null || normalizeComplianceTag(rec.tag) == selectedTag
             val k = knowledgeMap[rec.id]
             val matchQuery = q.isEmpty() ||
+                rec.id in ftsMatchedIds ||
                 rec.fileName.lowercase().contains(q) ||
                 rec.tag.lowercase().contains(q) ||
                 (k != null && (k.transcript.lowercase().contains(q) || k.summaryJson.lowercase().contains(q)))
@@ -388,13 +406,24 @@ fun LibraryScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                CircleIconButton(R.drawable.ic_add, "导入本地音视频或录音", size = 34.dp, iconSize = 18.dp) {
-                    importLocalLauncher.launch(arrayOf("audio/*", "video/*"))
+                CircleIconButton(R.drawable.ic_add, "导入音视频、图片或文档", size = 34.dp, iconSize = 18.dp) {
+                    importLocalLauncher.launch(arrayOf("audio/*", "video/*", "image/*", "application/pdf", "text/*"))
+                }
+                Spacer(Modifier.width(4.dp))
+                PillButton("记笔记") {
+                    editingNoteId = 0L
+                    noteTitleDraft = ""
+                    noteBodyDraft = ""
+                    showNoteEditor = true
+                }
+                Spacer(Modifier.width(4.dp))
+                PillButton("播单${if (playlists.isNotEmpty()) " ${playlists.size}" else ""}") {
+                    showPlaylistsSheet = true
                 }
                 Spacer(Modifier.width(4.dp))
                 if (doneItems.size >= 2) {
                     PillButton("多选") { manualMultiSelect = true }
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                 }
                 PillButton(stringResource(R.string.library_sort_prefix, stringResource(sort.labelRes))) {
                     showSortSheet = true
@@ -478,7 +507,8 @@ fun LibraryScreen(
         ) {
             LibraryFilter.entries.forEach { f ->
                 val active = filter == f && selectedTag == null
-                FilterChipPill(stringResource(f.labelRes), active) {
+                val label = f.fallbackLabel.ifEmpty { stringResource(f.labelRes) }
+                FilterChipPill(label, active) {
                     SiftkeepHaptics.tick(view)
                     filter = f
                     selectedTag = null
@@ -580,6 +610,10 @@ fun LibraryScreen(
                             onClick = {
                                 if (multiSelect) {
                                     selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
+                                } else if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/")) {
+                                    viewingNoteItem = rec
+                                } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/") || rec.mimeType == "application/pdf") {
+                                    withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
                                 } else {
                                     withExistingFile(rec) { onPlayItem(rec) }
                                 }
@@ -602,6 +636,10 @@ fun LibraryScreen(
                             onClick = {
                                 if (multiSelect) {
                                     selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
+                                } else if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/")) {
+                                    viewingNoteItem = rec
+                                } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/") || rec.mimeType == "application/pdf") {
+                                    withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
                                 } else {
                                     withExistingFile(rec) { onPlayItem(rec) }
                                 }
@@ -620,10 +658,35 @@ fun LibraryScreen(
     // 单条操作底部抽屉（28dp 圆角 + 抓手条）
     actionItem?.let { rec ->
         val isMp4 = rec.fileName.endsWith(".mp4", ignoreCase = true) || rec.mimeType.equals("video/mp4", ignoreCase = true)
+        val isPlayableMedia = rec.kind == "VIDEO" || rec.kind == "AUDIO" || rec.mimeType.startsWith("video/") || rec.mimeType.startsWith("audio/")
+        val isNoteOrText = rec.kind == "NOTE" || rec.mimeType.startsWith("text/")
         XiuBottomSheet(onDismiss = { actionItem = null }, title = stripMediaExtension(rec.fileName)) {
             Text("${formatBytes(rec.totalBytes)}" + if (rec.tag.isNotBlank()) " · #${rec.tag}" else "", color = p.inkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
-            SheetAction(stringResource(R.string.library_action_play)) { actionItem = null; withExistingFile(rec) { onPlayItem(rec) } }
+            if (isNoteOrText) {
+                SheetAction("查看 / 编辑正文") {
+                    actionItem = null
+                    viewingNoteItem = rec
+                }
+            } else if (isPlayableMedia) {
+                SheetAction(stringResource(R.string.library_action_play)) { actionItem = null; withExistingFile(rec) { onPlayItem(rec) } }
+                SheetAction("加入播单") {
+                    SiftkeepHaptics.tick(view)
+                    actionItem = null
+                    addToPlaylistItem = rec
+                }
+                SheetAction("加入当前播放队列") {
+                    SiftkeepHaptics.confirm(view)
+                    actionItem = null
+                    val added = container.player.appendToQueue(rec)
+                    context.toast(if (added) "已加入播放队列" else "已在当前队列中")
+                }
+            } else {
+                SheetAction("预览 / 打开文件") {
+                    actionItem = null
+                    withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
+                }
+            }
             SheetAction(stringResource(if (rec.isFavorite) R.string.library_action_unfav else R.string.library_action_fav)) {
                 SiftkeepHaptics.tick(view)
                 container.downloads.toggleFavorite(rec.id, !rec.isFavorite)
@@ -662,7 +725,16 @@ fun LibraryScreen(
                                 },
                             )
                             nasPushLabel = null
-                            context.toastOnMain(res.fold({ it }, { ErrorFormatter.toUserMessage(it) }))
+                            // 直显真实 HTTP 状态码与原因，不复用下载器兜底文案
+                            context.toastOnMain(
+                                res.fold(
+                                    onSuccess = { it },
+                                    onFailure = { err ->
+                                        val msg = err.message?.takeIf { m -> m.isNotBlank() }
+                                        if (msg != null) ErrorFormatter.stripHtmlError(msg) else ErrorFormatter.toUserMessage(err)
+                                    },
+                                ),
+                            )
                         }
                     }
                 }
@@ -697,6 +769,225 @@ fun LibraryScreen(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             )
             SheetAction(stringResource(R.string.action_cancel), secondary = true) { actionItem = null }
+        }
+    }
+
+    // 独立播单管理与一键连播抽屉
+    if (showPlaylistsSheet) {
+        var newPlName by remember { mutableStateOf("") }
+        var activePlId by remember { mutableStateOf<Long?>(null) }
+        val activePl = playlists.firstOrNull { it.id == activePlId }
+        val activeItems = remember(playlistAllItems, activePlId) {
+            if (activePlId == null) emptyList()
+            else playlistAllItems.filter { it.playlistId == activePlId }.sortedBy { it.position }
+        }
+        val itemById = remember(doneItems) { doneItems.associateBy { it.id } }
+
+        XiuBottomSheet(
+            onDismiss = { showPlaylistsSheet = false },
+            title = activePl?.name ?: "播单（${playlists.size}）",
+        ) {
+            if (activePl == null) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f)) {
+                        XiuTextField(newPlName, { newPlName = it }, "新建播单名称（如 助眠 / 精选）")
+                    }
+                    PillButton("新建", filled = true) {
+                        val n = newPlName.trim()
+                        if (n.isNotEmpty()) {
+                            SiftkeepHaptics.confirm(view)
+                            container.appScope.launch { container.playlists.createPlaylist(n) }
+                            newPlName = ""
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (playlists.isEmpty()) {
+                    Text("还没有播单，新建后可在任意视频/音频菜单点击「加入播单」。", color = p.inkSecondary, fontSize = 12.sp)
+                } else {
+                    playlists.forEach { pl ->
+                        val count = playlistAllItems.count { it.playlistId == pl.id }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { activePlId = pl.id }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(pl.name, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text("$count 条媒体", color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                            }
+                            PillButton("播放全部", filled = count > 0, enabled = count > 0) {
+                                SiftkeepHaptics.confirm(view)
+                                uiScope.launch {
+                                    val playable = container.playlists.resolvePlayableItems(pl.id)
+                                    if (playable.isNotEmpty()) {
+                                        showPlaylistsSheet = false
+                                        container.player.openQueue(playable)
+                                    } else {
+                                        context.toast("播单内暂无可播放条目")
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "删",
+                                color = p.inkSecondary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.clickable {
+                                    container.appScope.launch { container.playlists.deletePlaylist(pl.id) }
+                                }.padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillButton("← 返回播单列表") { activePlId = null }
+                    Spacer(Modifier.weight(1f))
+                    PillButton("播放全部", filled = true, enabled = activeItems.isNotEmpty()) {
+                        SiftkeepHaptics.confirm(view)
+                        uiScope.launch {
+                            val playable = container.playlists.resolvePlayableItems(activePl.id)
+                            if (playable.isNotEmpty()) {
+                                showPlaylistsSheet = false
+                                container.player.openQueue(playable)
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                if (activeItems.isEmpty()) {
+                    Text("播单为空，可在库内条目菜单选择「加入播单」。", color = p.inkSecondary, fontSize = 12.sp)
+                } else {
+                    activeItems.forEachIndexed { idx, entry ->
+                        val media = itemById[entry.downloadId]
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${idx + 1}. ${stripMediaExtension(media?.fileName ?: "已移出条目")}",
+                                color = p.ink,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (idx > 0) {
+                                Text(
+                                    "↑",
+                                    color = p.inkSecondary,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.clickable {
+                                        container.appScope.launch { container.playlists.moveItem(activePl.id, idx, idx - 1) }
+                                    }.padding(horizontal = 6.dp),
+                                )
+                            }
+                            if (idx < activeItems.lastIndex) {
+                                Text(
+                                    "↓",
+                                    color = p.inkSecondary,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.clickable {
+                                        container.appScope.launch { container.playlists.moveItem(activePl.id, idx, idx + 1) }
+                                    }.padding(horizontal = 6.dp),
+                                )
+                            }
+                            Text(
+                                "×",
+                                color = p.inkSecondary,
+                                fontSize = 14.sp,
+                                modifier = Modifier.clickable {
+                                    container.appScope.launch { container.playlists.removeItem(entry.id, activePl.id) }
+                                }.padding(horizontal = 6.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 选择或新建播单加入条目
+    addToPlaylistItem?.let { rec ->
+        var quickName by remember { mutableStateOf("") }
+        XiuBottomSheet(onDismiss = { addToPlaylistItem = null }, title = "加入播单") {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) {
+                    XiuTextField(quickName, { quickName = it }, "新建播单并直接加入")
+                }
+                PillButton("新建加入", filled = true) {
+                    val n = quickName.trim().ifEmpty { "默认播单" }
+                    SiftkeepHaptics.confirm(view)
+                    uiScope.launch {
+                        val plId = container.playlists.createPlaylist(n)
+                        container.playlists.addItemToPlaylist(plId, rec.id)
+                        addToPlaylistItem = null
+                        context.toast("已加入播单「$n」")
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            playlists.forEach { pl ->
+                SheetAction(pl.name) {
+                    SiftkeepHaptics.confirm(view)
+                    uiScope.launch {
+                        val ok = container.playlists.addItemToPlaylist(pl.id, rec.id)
+                        addToPlaylistItem = null
+                        context.toast(if (ok) "已加入「${pl.name}」" else "已在「${pl.name}」中")
+                    }
+                }
+            }
+        }
+    }
+
+    // 短笔记新建/编辑弹窗（自动入本地 FTS 全文索引）
+    if (showNoteEditor) {
+        XiuDialog(onDismiss = { showNoteEditor = false }, title = if (editingNoteId > 0L) "编辑短笔记" else "新建短笔记") {
+            XiuTextField(noteTitleDraft, { noteTitleDraft = it }, "标题（可选，留空取首行）")
+            Spacer(Modifier.height(8.dp))
+            XiuTextField(noteBodyDraft, { noteBodyDraft = it }, "输入灵感、摘录或备忘，支持全文检索…")
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PillButton("取消", textOnly = true) { showNoteEditor = false }
+                PillButton("保存笔记", filled = true) {
+                    if (noteBodyDraft.isBlank() && noteTitleDraft.isBlank()) return@PillButton
+                    SiftkeepHaptics.confirm(view)
+                    uiScope.launch {
+                        container.downloads.saveQuickNote(noteTitleDraft, noteBodyDraft, existingId = editingNoteId)
+                        showNoteEditor = false
+                        context.toast("已存入库并建立全文索引")
+                    }
+                }
+            }
+        }
+    }
+
+    // 短笔记 / 文本文档只读查看与编辑抽屉
+    viewingNoteItem?.let { rec ->
+        val body = knowledgeMap[rec.id]?.transcript.orEmpty()
+        XiuBottomSheet(onDismiss = { viewingNoteItem = null }, title = stripMediaExtension(rec.fileName)) {
+            Text(
+                body.ifBlank { "（正文为空）" },
+                color = p.ink,
+                fontSize = 14.sp,
+                lineHeight = 22.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (rec.kind == "NOTE") {
+                    PillButton("编辑", modifier = Modifier.weight(1f)) {
+                        editingNoteId = rec.id
+                        noteTitleDraft = rec.fileName
+                        noteBodyDraft = body
+                        viewingNoteItem = null
+                        showNoteEditor = true
+                    }
+                }
+                PillButton("关闭", filled = true, modifier = Modifier.weight(1f)) { viewingNoteItem = null }
+            }
         }
     }
 
@@ -955,19 +1246,19 @@ private fun AssetGridCard(
         thumb = container.thumbnails.load(rec.id, uri, isAudio)
     }
 
+    // 滤光无框封面单元：封面本身作为独立视觉卡片，标题安静落于图下空白，去掉硬边框货架感
     Column(
         Modifier
             .fillMaxWidth()
             .alpha(if (missing) 0.45f else 1f)
-            .then(if (selected) Modifier.border(2.dp, p.ink, RoundedCornerShape(XiuRadius.Card)) else Modifier)
-            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 3.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 10f)
-                .clip(RoundedCornerShape(topStart = XiuRadius.Card, topEnd = XiuRadius.Card))
+                .then(if (selected) Modifier.border(2.dp, p.ink, RoundedCornerShape(XiuRadius.Cover)) else Modifier)
+                .clip(RoundedCornerShape(XiuRadius.Cover))
                 .background(p.surfaceMuted),
             contentAlignment = Alignment.Center,
         ) {

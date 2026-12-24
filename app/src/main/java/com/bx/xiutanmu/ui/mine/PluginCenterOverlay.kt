@@ -275,6 +275,7 @@ fun PluginCenterOverlay(
                                                         return@launch
                                                     }
                                                     var ok = 0
+                                                    var firstFailureReason: String? = null
                                                     latest.forEach { rec ->
                                                         val r = container.nasPusher.pushLocalFile(
                                                             protocol = NasProtocol.WEBDAV,
@@ -286,9 +287,19 @@ fun PluginCenterOverlay(
                                                             wifiOnly = wifiOnly,
                                                             webDavUsername = user,
                                                         )
-                                                        if (r.isSuccess) ok++
+                                                        if (r.isSuccess) {
+                                                            ok++
+                                                        } else if (firstFailureReason == null) {
+                                                            val rawErr = r.exceptionOrNull()?.message.orEmpty()
+                                                            firstFailureReason = sanitizeArchiveError(rawErr)
+                                                        }
                                                     }
-                                                    context.toast("增量归档完成：$ok/${latest.size} 条（已跳过保险箱）")
+                                                    val msg = if (firstFailureReason != null) {
+                                                        "增量归档完成：$ok/${latest.size} 条（原因：$firstFailureReason）"
+                                                    } else {
+                                                        "增量归档完成：$ok/${latest.size} 条（已跳过保险箱）"
+                                                    }
+                                                    context.toast(msg)
                                                 }
                                             }
                                             else -> Text("已开启 · 在对应页面自动生效（${spec.license}）", color = p.inkMuted, fontSize = 11.sp)
@@ -401,5 +412,22 @@ fun PluginCenterOverlay(
                 }
             }
         }
+    }
+}
+
+/** 脱敏 WebDAV 增量归档失败原因（绝不泄露密码或完整凭证） */
+private fun sanitizeArchiveError(raw: String): String {
+    val clean = raw
+        .replace(Regex("""(?i)(basic|bearer)\s+\S+"""), "***")
+        .replace(Regex("""[\r\n]+"""), " ")
+        .trim()
+    return when {
+        clean.contains("401") || clean.contains("403") -> "HTTP 401/403 鉴权失败，请核对 WebDAV 用户名密码"
+        clean.contains("404") || clean.contains("409") -> "HTTP 404/409 目标目录不存在"
+        clean.contains("405") -> "HTTP 405 目标端点不支持 PUT 写入"
+        clean.contains("timeout", ignoreCase = true) || clean.contains("超时") -> "连接超时，请检查 NAS 网络"
+        clean.contains("Wi-Fi", ignoreCase = true) -> "当前非 Wi-Fi（已开启仅 Wi-Fi 推送）"
+        clean.isBlank() -> "网络或服务端异常"
+        else -> clean.take(64)
     }
 }

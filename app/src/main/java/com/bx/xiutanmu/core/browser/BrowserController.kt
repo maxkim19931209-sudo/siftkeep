@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -32,6 +33,14 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
 
+/** 浏览器标签项 */
+data class BrowserTab(
+    val id: Long,
+    val title: String = "新标签页",
+    val url: String = "",
+    val incognito: Boolean = false,
+)
+
 /** 浏览器界面状态 */
 data class BrowserState(
     val active: Boolean = false,
@@ -39,6 +48,11 @@ data class BrowserState(
     val title: String = "",
     val progress: Int = 100,
     val canGoBack: Boolean = false,
+    val incognito: Boolean = false,
+    val tabCount: Int = 1,
+    val findActive: Boolean = false,
+    val findMatches: Int = 0,
+    val findIndex: Int = 0,
 )
 
 /** 网页内长按命中的图片 */
@@ -68,6 +82,14 @@ class BrowserController(
 ) {
     private val _state = MutableStateFlow(BrowserState())
     val state: StateFlow<BrowserState> = _state.asStateFlow()
+
+    private val _tabs = MutableStateFlow(listOf(BrowserTab(id = 1L)))
+    val tabs: StateFlow<List<BrowserTab>> = _tabs.asStateFlow()
+
+    private val _activeTabId = MutableStateFlow(1L)
+    val activeTabId: StateFlow<Long> = _activeTabId.asStateFlow()
+
+    private var nextTabId = 2L
 
     private val _events = MutableSharedFlow<BrowserEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<BrowserEvent> = _events.asSharedFlow()
@@ -117,11 +139,128 @@ class BrowserController(
             _events.tryEmit(BrowserEvent.DownloadOffered(name))
         }
         setOnLongClickListener { handleLongPress() }
+        setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+            _state.update { it.copy(findIndex = activeMatchOrdinal, findMatches = numberOfMatches) }
+        }
+    }
+
+    /** 新建普通或无痕标签页 */
+    fun newTab(incognito: Boolean = false) {
+        val id = nextTabId++
+        val tab = BrowserTab(id = id, title = if (incognito) "无痕标签" else "新标签页", incognito = incognito)
+        _tabs.update { it + tab }
+        switchTab(id)
+    }
+
+    /** 切换标签页（极简复用单 WebView，切页时保存旧标签 URL 并加载目标标签） */
+    fun switchTab(id: Long) {
+        val target = _tabs.value.firstOrNull { it.id == id } ?: return
+        _activeTabId.value = id
+        applyIncognitoMode(target.incognito)
+        if (target.url.isBlank()) {
+            webView.stopLoading()
+            webView.loadUrl("about:blank")
+            currentPageUrl = null
+            currentPageHost = null
+            sniffer.clear()
+            _state.value = BrowserState(active = false, incognito = target.incognito, tabCount = _tabs.value.size)
+        } else {
+            updatePageMeta(target.url)
+            _state.value = BrowserState(
+                active = true,
+                url = target.url,
+                title = target.title,
+                progress = 10,
+                incognito = target.incognito,
+                tabCount = _tabs.value.size,
+            )
+            webView.loadUrl(target.url)
+        }
+    }
+
+    /** 关闭指定标签页；若关闭的是最后一个则重置为空白普通标签 */
+    fun closeTab(id: Long) {
+        val closing = _tabs.value.firstOrNull { it.id == id }
+        if (closing?.incognito == true) {
+            webView.clearHistory()
+            webView.clearCache(true)
+        }
+        val remaining = _tabs.value.filterNot { it.id == id }
+        if (remaining.isEmpty()) {
+            val fresh = BrowserTab(id = nextTabId++)
+            _tabs.value = listOf(fresh)
+            switchTab(fresh.id)
+        } else {
+            _tabs.value = remaining
+            if (_activeTabId.value == id) {
+                switchTab(remaining.last().id)
+            } else {
+                _state.update { it.copy(tabCount = remaining.size) }
+            }
+        }
+    }
+
+    /** 按单站一键清 Cookie（不影响其他站点） */
+    fun clearCookiesForHost(host: String): Boolean = runCatching {
+        val cm = CookieManager.getInstance()
+        val urls = listOf("https://$host/", "http://$host/", "https://www.$host/")
+        var cleared = false
+        for (u in urls) {
+            val raw = cm.getCookie(u) ?: continue
+            raw.split(';').forEach { part ->
+                val name = part.substringBefore('=').trim()
+                if (name.isNotEmpty()) {
+                    cm.setCookie(u, "$name=; Max-Age=0; Path=/")
+                    cleared = true
+                }
+            }
+        }
+        cm.flush()
+        cleared
+    }.getOrDefault(false)
+
+    /** 页面内查找 */
+    fun setFindActive(active: Boolean) {
+        if (!active) webView.clearMatches()
+        _state.update { it.copy(findActive = active, findMatches = 0, findIndex = 0) }
+    }
+
+    fun findInPage(query: String) {
+        if (query.isBlank()) {
+            webView.clearMatches()
+            _state.update { it.copy(findMatches = 0, findIndex = 0) }
+        } else {
+            webView.findAllAsync(query)
+        }
+    }
+
+    fun findNext(forward: Boolean) = webView.findNext(forward)
+
+    private fun applyIncognitoMode(incognito: Boolean) {
+        webView.settings.apply {
+            cacheMode = if (incognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+            domStorageEnabled = !incognito
+        }
+        CookieManager.getInstance().setAcceptCookie(!incognito)
+    }
+
+    private fun syncActiveTab(url: String? = null, title: String? = null) {
+        val activeId = _activeTabId.value
+        _tabs.update { list ->
+            list.map { t ->
+                if (t.id != activeId) t
+                else t.copy(
+                    url = url ?: t.url,
+                    title = title?.takeIf { it.isNotBlank() } ?: t.title,
+                )
+            }
+        }
     }
 
     fun load(url: String) {
         updatePageMeta(url)
-        _state.update { it.copy(active = true, url = url, progress = 0) }
+        syncActiveTab(url = url)
+        _state.update { it.copy(active = true, url = url, progress = 0, tabCount = _tabs.value.size) }
         webView.loadUrl(url)
     }
 
@@ -269,6 +408,7 @@ class BrowserController(
         override fun onPageFinished(view: WebView, url: String) {
             if (url == "about:blank") return
             updatePageMeta(url)
+            syncActiveTab(url = url, title = view.title)
             injectCosmeticCss(view)
             _state.update { it.copy(url = url, canGoBack = view.canGoBack(), title = view.title ?: it.title) }
             rescan(force = false)

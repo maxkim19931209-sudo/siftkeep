@@ -1,0 +1,213 @@
+package com.bx.xiutanmu.core.audio
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.net.Uri
+import android.view.SurfaceHolder
+import com.bx.xiutanmu.core.database.DownloadDao
+import com.bx.xiutanmu.core.database.DownloadEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** 播放器状态 */
+data class PlayerState(
+    val activeItem: DownloadEntity? = null,
+    val isPlaying: Boolean = false,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val speed: Float = 1.0f,
+    val looping: Boolean = false,
+    val sleepRemainingMin: Int = 0,
+    val error: String? = null,
+)
+
+/**
+ * 基于系统原生 [MediaPlayer] 的轻量播放器控制器（零 Media3/ffmpeg 依赖）。
+ *
+ * 支持：倍速、记住播放进度、单条循环、熄屏纯音频继续播放（挂 [AudioPlaybackService]）、睡眠定时关闭。
+ */
+class NativePlayerController(
+    private val context: Context,
+    private val dao: DownloadDao,
+    private val scope: CoroutineScope,
+) {
+    private val _state = MutableStateFlow(PlayerState())
+    val state: StateFlow<PlayerState> = _state.asStateFlow()
+
+    private var player: MediaPlayer? = null
+    private var tickJob: Job? = null
+    private var sleepJob: Job? = null
+
+    fun open(item: DownloadEntity, defaultSpeed: Float = 1.0f) {
+        releasePlayer(saveProgress = true)
+        val uriStr = item.contentUri ?: run {
+            _state.value = PlayerState(activeItem = item, error = "找不到本地文件")
+            return
+        }
+        _state.value = PlayerState(
+            activeItem = item,
+            positionMs = item.lastPositionMs,
+            durationMs = item.durationMs,
+            speed = defaultSpeed,
+        )
+        try {
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                        .build(),
+                )
+                setDataSource(context, Uri.parse(uriStr))
+                setOnPreparedListener { ready ->
+                    val dur = ready.duration.toLong().coerceAtLeast(0L)
+                    if (dur > 0L) scope.launch(Dispatchers.IO) { dao.updateDurationIfMissing(item.id, dur) }
+                    if (item.lastPositionMs in 1_000L until (dur - 2_000L).coerceAtLeast(1_000L)) {
+                        runCatching { ready.seekTo(item.lastPositionMs.toInt()) }
+                    }
+                    runCatching { ready.playbackParams = ready.playbackParams.setSpeed(defaultSpeed) }
+                    ready.start()
+                    AudioPlaybackService.start(context, item.fileName)
+                    _state.update { it.copy(isPlaying = true, durationMs = dur, error = null) }
+                    startTicker()
+                }
+                setOnCompletionListener {
+                    if (!_state.value.looping) {
+                        _state.update { it.copy(isPlaying = false, positionMs = it.durationMs) }
+                        AudioPlaybackService.stop(context)
+                        saveProgressNow(0L)
+                    }
+                }
+                setOnErrorListener { _, what, extra ->
+                    _state.update { it.copy(isPlaying = false, error = "系统原生播放器不支持此编码（$what/$extra），可点右上角用外部播放器打开") }
+                    AudioPlaybackService.stop(context)
+                    true
+                }
+                prepareAsync()
+            }
+            player = mp
+        } catch (e: Throwable) {
+            _state.update { it.copy(error = "无法播放：${e.message ?: e.javaClass.simpleName}") }
+        }
+    }
+
+    fun attachSurface(holder: SurfaceHolder?) {
+        runCatching { player?.setDisplay(holder) }
+    }
+
+    fun togglePlayPause() {
+        val mp = player ?: return
+        val item = _state.value.activeItem ?: return
+        if (mp.isPlaying) {
+            mp.pause()
+            _state.update { it.copy(isPlaying = false) }
+            AudioPlaybackService.stop(context)
+            saveProgressNow(mp.currentPosition.toLong())
+        } else {
+            mp.start()
+            _state.update { it.copy(isPlaying = true) }
+            AudioPlaybackService.start(context, item.fileName)
+        }
+    }
+
+    fun seekTo(ms: Long) {
+        val mp = player ?: return
+        val clamped = ms.coerceIn(0L, _state.value.durationMs.coerceAtLeast(0L))
+        runCatching { mp.seekTo(clamped.toInt()) }
+        _state.update { it.copy(positionMs = clamped) }
+    }
+
+    fun setSpeed(speed: Float) {
+        val mp = player
+        if (mp != null) {
+            runCatching { mp.playbackParams = mp.playbackParams.setSpeed(speed) }
+        }
+        _state.update { it.copy(speed = speed) }
+    }
+
+    fun toggleLooping() {
+        val next = !_state.value.looping
+        runCatching { player?.isLooping = next }
+        _state.update { it.copy(looping = next) }
+    }
+
+    /** 设置睡眠定时关闭（0 表示关闭定时） */
+    fun setSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        if (minutes <= 0) {
+            _state.update { it.copy(sleepRemainingMin = 0) }
+            return
+        }
+        _state.update { it.copy(sleepRemainingMin = minutes) }
+        sleepJob = scope.launch {
+            var left = minutes
+            while (left > 0 && isActive) {
+                delay(60_000L)
+                left--
+                _state.update { it.copy(sleepRemainingMin = left) }
+            }
+            if (left == 0) {
+                val mp = player
+                if (mp != null && mp.isPlaying) {
+                    mp.pause()
+                    _state.update { it.copy(isPlaying = false) }
+                    AudioPlaybackService.stop(context)
+                    saveProgressNow(mp.currentPosition.toLong())
+                }
+            }
+        }
+    }
+
+    fun close() {
+        releasePlayer(saveProgress = true)
+        _state.value = PlayerState()
+    }
+
+    private fun startTicker() {
+        tickJob?.cancel()
+        tickJob = scope.launch {
+            var tick = 0
+            while (isActive) {
+                delay(500L)
+                val mp = player ?: break
+                val pos = runCatching { mp.currentPosition.toLong() }.getOrDefault(_state.value.positionMs)
+                _state.update { it.copy(positionMs = pos) }
+                if (++tick % 10 == 0 && runCatching { mp.isPlaying }.getOrDefault(false)) {
+                    saveProgressNow(pos)
+                }
+            }
+        }
+    }
+
+    private fun saveProgressNow(posMs: Long) {
+        val item = _state.value.activeItem ?: return
+        scope.launch(Dispatchers.IO) {
+            dao.updatePlayback(item.id, posMs.coerceAtLeast(0L), System.currentTimeMillis())
+        }
+    }
+
+    private fun releasePlayer(saveProgress: Boolean) {
+        tickJob?.cancel()
+        sleepJob?.cancel()
+        val mp = player
+        if (mp != null) {
+            if (saveProgress) {
+                val pos = runCatching { mp.currentPosition.toLong() }.getOrDefault(_state.value.positionMs)
+                saveProgressNow(pos)
+            }
+            runCatching { mp.stop() }
+            runCatching { mp.release() }
+        }
+        player = null
+        AudioPlaybackService.stop(context)
+    }
+}

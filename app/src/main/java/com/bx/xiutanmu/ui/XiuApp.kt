@@ -1,16 +1,29 @@
 package com.bx.xiutanmu.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,17 +31,27 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.core.browser.BrowserController
+import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.ui.browse.BrowseScreen
+import com.bx.xiutanmu.ui.library.LibraryFilter
 import com.bx.xiutanmu.ui.library.LibraryScreen
-import com.bx.xiutanmu.ui.sniff.SniffScreen
+import com.bx.xiutanmu.ui.mine.MineScreen
+import com.bx.xiutanmu.ui.player.PlayerOverlay
+import com.bx.xiutanmu.ui.sniff.ProcessOverlay
 import com.bx.xiutanmu.ui.theme.Xiu
+import com.bx.xiutanmu.ui.theme.xiuSurface
+import kotlinx.coroutines.delay
 
 /**
- * 极简三栏主框架：内容区 + 底部悬浮胶囊导航。
- * WebView 由 Activity 作用域的 [BrowserController] 持有，切换 Tab 不会丢失网页状态。
+ * 极简三栏主框架（0.4.0 过程/资产解耦）：浏览 | 库 | 我的。
+ * 过程面板（嗅探/任务队列）由右上角图标呼出；下载完成顶部轻提示「已存入库 · 打开」。
  */
 @Composable
 fun XiuApp(container: AppContainer) {
@@ -38,9 +61,32 @@ fun XiuApp(container: AppContainer) {
     DisposableEffect(controller) { onDispose { controller.destroy() } }
 
     var tab by rememberSaveable { mutableStateOf(XiuTab.Browse) }
+    var libraryInitialFilter by remember { mutableStateOf(LibraryFilter.ALL) }
+    var showProcess by rememberSaveable { mutableStateOf(false) }
+    var processInitialTab by rememberSaveable { mutableIntStateOf(0) }
+    var completedToast by remember { mutableStateOf<DownloadEntity?>(null) }
+
     val sniffed by container.sniffer.items.collectAsStateWithLifecycle()
+    val activeDownloads by container.downloads.activeCount.collectAsStateWithLifecycle()
     val browserState by controller.state.collectAsStateWithLifecycle()
     val pending by container.pendingLink.collectAsStateWithLifecycle()
+    val playerState by container.player.state.collectAsStateWithLifecycle()
+    val defaultSpeed by container.settings.defaultPlaybackSpeed.collectAsStateWithLifecycle(initialValue = 1.0f)
+
+    val processBadge = sniffed.size + activeDownloads
+
+    // 监听下载完成：顶部弹出轻提示「已存入库 · 打开」
+    LaunchedEffect(Unit) {
+        container.downloads.completedEvents.collect { rec ->
+            completedToast = rec
+        }
+    }
+    LaunchedEffect(completedToast) {
+        if (completedToast != null) {
+            delay(3_200)
+            completedToast = null
+        }
+    }
 
     // 处理来自分享 / 外部打开的链接
     LaunchedEffect(pending) {
@@ -51,25 +97,112 @@ fun XiuApp(container: AppContainer) {
         }
     }
 
-    BackHandler(enabled = tab != XiuTab.Browse) { tab = XiuTab.Browse }
+    BackHandler(enabled = tab != XiuTab.Browse && !showProcess && playerState.activeItem == null) {
+        tab = XiuTab.Browse
+    }
 
     val reserve = NavBarReserve + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(Modifier.fillMaxSize().background(p.background)) {
         when (tab) {
-            XiuTab.Browse -> BrowseScreen(container, controller, reserve)
-            XiuTab.Sniff -> SniffScreen(container, controller, reserve)
-            XiuTab.Library -> LibraryScreen(container, reserve)
+            XiuTab.Browse -> BrowseScreen(
+                container = container,
+                controller = controller,
+                bottomReserve = reserve,
+                processBadge = processBadge,
+                onOpenProcess = {
+                    processInitialTab = if (activeDownloads > 0 && sniffed.isEmpty()) 1 else 0
+                    showProcess = true
+                },
+            )
+            XiuTab.Library -> LibraryScreen(
+                container = container,
+                bottomReserve = reserve,
+                initialFilter = libraryInitialFilter,
+                processBadge = processBadge,
+                onOpenProcess = {
+                    processInitialTab = 1
+                    showProcess = true
+                },
+                onPlayItem = { container.player.open(it, defaultSpeed) },
+            )
+            XiuTab.Mine -> MineScreen(
+                container = container,
+                bottomReserve = reserve,
+                onJumpLibraryFavorites = {
+                    libraryInitialFilter = LibraryFilter.FAVORITE
+                    tab = XiuTab.Library
+                },
+                onPlayItem = { container.player.open(it, defaultSpeed) },
+            )
         }
+
         FloatingNavBar(
             selected = tab,
             onSelect = { t ->
-                // 在「浏览」中再次点击「浏览」：关闭网页回到首页
                 if (t == XiuTab.Browse && tab == XiuTab.Browse && browserState.active) controller.close()
+                if (t == XiuTab.Library && tab != XiuTab.Library) libraryInitialFilter = LibraryFilter.ALL
                 tab = t
             },
-            sniffBadge = sniffed.isNotEmpty(),
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+
+        // 顶部下载完成轻提示「已存入库 · 打开」
+        AnimatedVisibility(
+            visible = completedToast != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+        ) {
+            completedToast?.let { rec ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 10.dp)
+                        .clickable {
+                            completedToast = null
+                            container.player.open(rec, defaultSpeed)
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "已存入库：${rec.fileName}",
+                        color = p.ink,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text("打开", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // 右上角呼出的「下载/嗅探」过程面板
+        if (showProcess) {
+            ProcessOverlay(
+                container = container,
+                controller = controller,
+                initialTab = processInitialTab,
+                onOpenInLibrary = { rec ->
+                    showProcess = false
+                    container.player.open(rec, defaultSpeed)
+                },
+                onClose = { showProcess = false },
+            )
+        }
+
+        // 轻量内置原生播放器覆盖层
+        if (playerState.activeItem != null) {
+            PlayerOverlay(
+                player = container.player,
+                onClose = { container.player.close() },
+            )
+        }
     }
 }

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -32,25 +31,23 @@ import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
 
-/** 三栏主导航 */
+/** 三栏主导航（0.4.0 过程/资产解耦）：浏览 | 库 | 我的 */
 enum class XiuTab(val label: String, @DrawableRes val icon: Int) {
     Browse("浏览", R.drawable.ic_nav_browse),
-    Sniff("嗅探", R.drawable.ic_nav_sniff),
     Library("库", R.drawable.ic_nav_library),
+    Mine("我的", R.drawable.ic_nav_mine),
 }
 
 /** 悬浮胶囊导航为内容区预留的底部高度（不含系统导航栏） */
 val NavBarReserve = 96.dp
 
 /**
- * 底部悬浮胶囊三栏导航：浏览 | 嗅探 | 库。
- * 选中项为主文字色并在下方显示激活点；嗅探有结果时图标右上角显示小圆点。
+ * 底部悬浮胶囊三栏导航：浏览 | 库 | 我的。
  */
 @Composable
 fun FloatingNavBar(
     selected: XiuTab,
     onSelect: (XiuTab) -> Unit,
-    sniffBadge: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val p = Xiu.palette
@@ -78,18 +75,7 @@ fun FloatingNavBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Box {
-                    XiuIcon(tab.icon, size = 22.dp, tint = color, contentDescription = tab.label)
-                    if (tab == XiuTab.Sniff && sniffBadge) {
-                        Box(
-                            Modifier
-                                .align(Alignment.TopEnd)
-                                .offset(x = 2.dp, y = (-1).dp)
-                                .size(6.dp)
-                                .background(p.ink, CircleShape),
-                        )
-                    }
-                }
+                XiuIcon(tab.icon, size = 22.dp, tint = color, contentDescription = tab.label)
                 Spacer(Modifier.height(3.dp))
                 Text(
                     text = tab.label,

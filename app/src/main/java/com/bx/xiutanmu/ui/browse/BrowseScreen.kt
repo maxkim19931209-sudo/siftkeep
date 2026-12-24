@@ -64,9 +64,11 @@ import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.core.resolver.LinkResolver
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
+import com.bx.xiutanmu.ui.common.SheetAction
 import com.bx.xiutanmu.ui.common.XiuDialog
 import com.bx.xiutanmu.ui.common.XiuTextField
 import com.bx.xiutanmu.ui.common.hostOf
+import com.bx.xiutanmu.ui.library.ProcessBadgeButton
 import com.bx.xiutanmu.ui.common.rememberStorageGate
 import com.bx.xiutanmu.ui.common.toast
 import com.bx.xiutanmu.ui.common.toastOnMain
@@ -87,6 +89,8 @@ fun BrowseScreen(
     container: AppContainer,
     controller: BrowserController,
     bottomReserve: Dp,
+    processBadge: Int = 0,
+    onOpenProcess: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -118,12 +122,17 @@ fun BrowseScreen(
                 state = state,
                 container = container,
                 bottomReserve = bottomReserve,
+                processBadge = processBadge,
+                onOpenProcess = onOpenProcess,
                 onAddBookmark = { editTarget = EditTarget(0, state.title.take(20), state.url) },
             )
         } else {
             HomePane(
                 container = container,
+                controller = controller,
                 bottomReserve = bottomReserve,
+                processBadge = processBadge,
+                onOpenProcess = onOpenProcess,
                 onOpen = controller::load,
                 onMenu = { menuTarget = it },
                 onAdd = { prefill -> editTarget = EditTarget(0, "", prefill.orEmpty()) },
@@ -194,7 +203,10 @@ private data class ClipHint(val link: String?, val stamp: Long?)
 @Composable
 private fun HomePane(
     container: AppContainer,
+    controller: BrowserController,
     bottomReserve: Dp,
+    processBadge: Int,
+    onOpenProcess: () -> Unit,
     onOpen: (String) -> Unit,
     onMenu: (BookmarkEntity) -> Unit,
     onAdd: (prefillUrl: String?) -> Unit,
@@ -202,6 +214,7 @@ private fun HomePane(
     val p = Xiu.palette
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val browserState by controller.state.collectAsStateWithLifecycle()
     val bookmarks by container.bookmarks.bookmarks.collectAsStateWithLifecycle(initialValue = emptyList())
     val autoPreview by container.clipboardSettings.autoPreview.collectAsStateWithLifecycle(initialValue = false)
     var input by rememberSaveable { mutableStateOf("") }
@@ -229,8 +242,9 @@ private fun HomePane(
         Row(verticalAlignment = Alignment.CenterVertically) {
             XiuIcon(R.drawable.ic_aperture, size = 34.dp, contentDescription = null)
             Spacer(Modifier.width(10.dp))
-            Text("嗅探目", color = p.ink, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text(if (browserState.incognito) "嗅探目 · 无痕" else "嗅探目", color = p.ink, fontSize = 23.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.weight(1f))
+            ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
             ShieldButton(container.adBlocker)
         }
         Spacer(Modifier.height(30.dp))
@@ -297,13 +311,19 @@ private fun WebPane(
     state: BrowserState,
     container: AppContainer,
     bottomReserve: Dp,
+    processBadge: Int,
+    onOpenProcess: () -> Unit,
     onAddBookmark: () -> Unit,
 ) {
     val p = Xiu.palette
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val tabs by controller.tabs.collectAsStateWithLifecycle()
+    val activeTabId by controller.activeTabId.collectAsStateWithLifecycle()
     var showAddressDialog by remember { mutableStateOf(false) }
+    var showTabsDialog by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
+    var findQuery by remember { mutableStateOf("") }
     val loading = state.progress in 0..99
     val currentHost = hostOf(state.url).ifEmpty { null }
 
@@ -344,11 +364,50 @@ private fun WebPane(
                 if (loading) controller.stopLoading() else controller.reload()
             }
             CircleIconButton(R.drawable.ic_add, "添加到首页", onClick = onAddBookmark)
+            ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
             ShieldButton(
                 adBlocker = container.adBlocker,
                 currentHost = currentHost,
                 onReload = controller::reload,
             )
+        }
+        if (state.findActive) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BasicTextField(
+                    value = findQuery,
+                    onValueChange = {
+                        findQuery = it
+                        controller.findInPage(it)
+                    },
+                    singleLine = true,
+                    textStyle = TextStyle(color = p.ink, fontSize = 14.sp),
+                    cursorBrush = SolidColor(p.ink),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 2.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    decorationBox = { inner ->
+                        if (findQuery.isEmpty()) Text("页内查找", color = p.inkSecondary, fontSize = 13.sp)
+                        inner()
+                    },
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (state.findMatches > 0) "${state.findIndex + 1}/${state.findMatches}" else "0/0",
+                    color = p.inkSecondary,
+                    fontSize = 12.sp,
+                )
+                PillButton("上") { controller.findNext(false) }
+                PillButton("下") { controller.findNext(true) }
+                CircleIconButton(R.drawable.ic_close, "关闭查找", size = 32.dp, iconSize = 14.dp) {
+                    findQuery = ""
+                    controller.setFindActive(false)
+                }
+            }
         }
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             if (loading) {
@@ -397,6 +456,60 @@ private fun WebPane(
                         showAddressDialog = false
                         controller.load(it)
                     }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("标签 (${state.tabCount})") {
+                    showAddressDialog = false
+                    showTabsDialog = true
+                }
+                PillButton("页内查找") {
+                    showAddressDialog = false
+                    controller.setFindActive(true)
+                }
+                if (currentHost != null) {
+                    PillButton("清本站Cookie") {
+                        val ok = controller.clearCookiesForHost(currentHost)
+                        showAddressDialog = false
+                        context.toast(if (ok) "已清除 $currentHost 的 Cookie" else "本站暂无 Cookie")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTabsDialog) {
+        XiuDialog(onDismiss = { showTabsDialog = false }, title = "标签页 (${tabs.size})") {
+            tabs.forEach { t ->
+                val mark = if (t.id == activeTabId) "● " else ""
+                val inc = if (t.incognito) "[无痕] " else ""
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "$mark$inc${t.title}",
+                        color = p.ink,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).clickable {
+                            showTabsDialog = false
+                            controller.switchTab(t.id)
+                        }.padding(vertical = 10.dp),
+                    )
+                    CircleIconButton(R.drawable.ic_close, "关闭标签", size = 32.dp, iconSize = 14.dp) {
+                        controller.closeTab(t.id)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("新建标签", filled = true) {
+                    showTabsDialog = false
+                    controller.newTab(incognito = false)
+                }
+                PillButton("新建无痕") {
+                    showTabsDialog = false
+                    controller.newTab(incognito = true)
                 }
             }
         }

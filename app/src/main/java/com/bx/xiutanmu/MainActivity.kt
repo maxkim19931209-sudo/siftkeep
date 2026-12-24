@@ -9,7 +9,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.core.resolver.LinkResolver
+import com.bx.xiutanmu.core.settings.ThemeMode
 import com.bx.xiutanmu.ui.XiuApp
 import com.bx.xiutanmu.ui.theme.XiutanmuTheme
 
@@ -22,7 +25,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
-            val dark = isSystemInDarkTheme()
+            val themeMode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.PAPER -> false
+                ThemeMode.DARKROOM -> true
+            }
             // 主题切换时同步系统栏图标深浅（Activity 声明了 uiMode configChanges，不会重建）
             LaunchedEffect(dark) {
                 val style = if (dark) {

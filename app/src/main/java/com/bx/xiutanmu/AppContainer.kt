@@ -3,6 +3,9 @@ package com.bx.xiutanmu
 import android.content.Context
 import com.bx.xiutanmu.core.adblock.AdBlocker
 import com.bx.xiutanmu.core.audio.AudioExtractor
+import com.bx.xiutanmu.core.audio.NativePlayerController
+import com.bx.xiutanmu.core.download.ThumbnailCache
+import com.bx.xiutanmu.core.settings.AppSettings
 import com.bx.xiutanmu.core.bookmarks.BookmarkRepository
 import com.bx.xiutanmu.core.browser.ImageSaver
 import com.bx.xiutanmu.core.browser.NetworkGuard
@@ -54,6 +57,9 @@ class AppContainer(context: Context) {
     val imageSaver: ImageSaver by lazy { ImageSaver(http, mediaStore, webHeaders) }
     val audioExtractor: AudioExtractor by lazy { AudioExtractor(app, mediaStore) }
     val clipboardSettings: ClipboardSettings by lazy { ClipboardSettings(app) }
+    val settings: AppSettings by lazy { AppSettings(app) }
+    val thumbnails: ThumbnailCache by lazy { ThumbnailCache(app, database.downloadDao()) }
+    val player: NativePlayerController by lazy { NativePlayerController(app, database.downloadDao(), appScope) }
 
     /** 来自分享/外部打开的待处理链接，由界面消费后置空 */
     val pendingLink = MutableStateFlow<String?>(null)

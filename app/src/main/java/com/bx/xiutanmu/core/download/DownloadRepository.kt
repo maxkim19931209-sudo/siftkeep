@@ -17,8 +17,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -90,6 +93,10 @@ class DownloadRepository(
     private val _activeCount = MutableStateFlow(0)
     /** 当前活跃（运行中）的任务数，用于驱动前台服务启停 */
     val activeCount: StateFlow<Int> = _activeCount.asStateFlow()
+
+    private val _completedEvents = MutableSharedFlow<DownloadEntity>(extraBufferCapacity = 4)
+    /** 下载完成事件（用于顶部轻提示「已存入库 · 打开」） */
+    val completedEvents: SharedFlow<DownloadEntity> = _completedEvents.asSharedFlow()
 
     private val hlsDownloader = HlsDownloader(http, writer)
     private val jobs = ConcurrentHashMap<Long, Job>()
@@ -171,6 +178,21 @@ class DownloadRepository(
             deleteTempFor(id)
             dao.delete(id)
         }
+    }
+
+    /** 批量移出库（仅移除数据库记录，不删除系统相册/媒体库原文件） */
+    fun removeRecords(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        scope.launch(Dispatchers.IO) { dao.deleteByIds(ids) }
+    }
+
+    fun toggleFavorite(id: Long, favorite: Boolean) {
+        scope.launch(Dispatchers.IO) { dao.setFavorite(id, favorite) }
+    }
+
+    fun setTag(ids: List<Long>, tag: String) {
+        if (ids.isEmpty()) return
+        scope.launch(Dispatchers.IO) { dao.setTag(ids, tag.trim().take(20)) }
     }
 
     private fun startJob(id: Long, req: DownloadRequest) {
@@ -506,7 +528,11 @@ class DownloadRepository(
 
     private suspend fun updateRecord(id: Long, transform: (DownloadEntity) -> DownloadEntity) {
         val e = dao.getById(id) ?: return
-        dao.update(transform(e))
+        val updated = transform(e)
+        dao.update(updated)
+        if (e.status != DownloadStatus.DONE && updated.status == DownloadStatus.DONE) {
+            _completedEvents.tryEmit(updated)
+        }
     }
 
     private fun tempDir(): File =

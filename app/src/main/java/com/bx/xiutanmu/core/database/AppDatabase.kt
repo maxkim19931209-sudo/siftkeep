@@ -29,7 +29,7 @@ data class BookmarkEntity(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
-/** 下载记录（v2 起支持断点续传与 HLS 分片进度持久化） */
+/** 下载与资产记录（v3 起支持收藏、自建标签、时长、播放进度与观看历史） */
 @Entity(tableName = "downloads")
 data class DownloadEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -55,6 +55,16 @@ data class DownloadEntity(
     val totalSegments: Int = 0,
     /** HLS 已完成分片数 */
     val completedSegments: Int = 0,
+    /** 是否收藏 */
+    val isFavorite: Boolean = false,
+    /** 用户自建分类标签 */
+    val tag: String = "",
+    /** 媒体总时长（毫秒） */
+    val durationMs: Long = 0L,
+    /** 上次播放位置（毫秒） */
+    val lastPositionMs: Long = 0L,
+    /** 上次观看时间戳（>0 表示已进入观看历史） */
+    val lastPlayedAt: Long = 0L,
 )
 
 @Dao
@@ -116,6 +126,21 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun delete(id: Long)
 
+    @Query("DELETE FROM downloads WHERE id IN (:ids)")
+    suspend fun deleteByIds(ids: List<Long>)
+
+    @Query("UPDATE downloads SET isFavorite = :favorite WHERE id = :id")
+    suspend fun setFavorite(id: Long, favorite: Boolean)
+
+    @Query("UPDATE downloads SET tag = :tag WHERE id IN (:ids)")
+    suspend fun setTag(ids: List<Long>, tag: String)
+
+    @Query("UPDATE downloads SET durationMs = :durationMs WHERE id = :id AND durationMs <= 0")
+    suspend fun updateDurationIfMissing(id: Long, durationMs: Long)
+
+    @Query("UPDATE downloads SET lastPositionMs = :positionMs, lastPlayedAt = :playedAt WHERE id = :id")
+    suspend fun updatePlayback(id: Long, positionMs: Long, playedAt: Long)
+
     /** 进程被杀后遗留的进行中任务标记为 PAUSED，保留临时文件以支持恢复续传 */
     @Query("UPDATE downloads SET status = 'PAUSED', error = '进程中断，可继续下载' WHERE status IN ('QUEUED','RUNNING')")
     suspend fun markInterruptedAsPaused()
@@ -123,7 +148,7 @@ interface DownloadDao {
 
 @Database(
     entities = [BookmarkEntity::class, DownloadEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -141,9 +166,19 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN isFavorite INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN tag TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN durationMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN lastPositionMs INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN lastPlayedAt INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "xiutanmu.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

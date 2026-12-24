@@ -1,96 +1,150 @@
 package com.bx.xiutanmu.ui.library
 
+import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Build
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Switch
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import com.bx.xiutanmu.core.diagnostics.DiagnosticsLog
-import com.bx.xiutanmu.core.diagnostics.DiagnosticsReport
-import com.bx.xiutanmu.ui.common.XiuDialog
-import com.bx.xiutanmu.ui.common.toast
-import kotlinx.coroutines.withContext
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
-import com.bx.xiutanmu.BuildConfig
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.database.DownloadEntity
-import com.bx.xiutanmu.core.download.DownloadProgress
 import com.bx.xiutanmu.core.download.DownloadStatus
 import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
+import com.bx.xiutanmu.ui.common.SheetAction
+import com.bx.xiutanmu.ui.common.XiuDialog
+import com.bx.xiutanmu.ui.common.XiuTextField
 import com.bx.xiutanmu.ui.common.formatBytes
-import com.bx.xiutanmu.ui.common.rememberNotificationGate
+import com.bx.xiutanmu.ui.common.formatDuration
 import com.bx.xiutanmu.ui.common.rememberStorageGate
+import com.bx.xiutanmu.ui.common.toast
 import com.bx.xiutanmu.ui.common.toastOnMain
+import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import kotlinx.coroutines.withContext
+
+enum class LibraryFilter(val label: String) {
+    ALL("全部"),
+    VIDEO("视频"),
+    AUDIO("音频"),
+    FAVORITE("收藏"),
+}
+
+enum class LibrarySort(val label: String) {
+    TIME("最新"),
+    NAME("名称"),
+    SIZE("大小"),
+}
 
 /**
- * 「库」Tab：下载任务（支持暂停/断点续传/HLS 合并进度）与书签 JSON 导入导出。
+ * 「库」Tab（0.4.0 资产视图）：
+ * 缩略图网格（原生异步抽帧 + 等宽时长角标）+ 顶部搜索 + 胶囊筛选 + 自建分类标签 + 排序 + 长按多选批量操作。
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun LibraryScreen(container: AppContainer, bottomReserve: Dp) {
+fun LibraryScreen(
+    container: AppContainer,
+    bottomReserve: Dp,
+    initialFilter: LibraryFilter = LibraryFilter.ALL,
+    processBadge: Int = 0,
+    onOpenProcess: () -> Unit = {},
+    onPlayItem: (DownloadEntity) -> Unit = {},
+) {
     val p = Xiu.palette
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val records by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
-    val progress by container.downloads.progress.collectAsStateWithLifecycle()
-    val storageGate = rememberStorageGate()
-    val notifyGate = rememberNotificationGate()
-    var extractingId by remember { mutableStateOf<Long?>(null) }
-    var missingRecord by remember { mutableStateOf<DownloadEntity?>(null) }
-    var diagPreview by remember { mutableStateOf<String?>(null) }
-    val clipAutoPreview by container.clipboardSettings.autoPreview.collectAsStateWithLifecycle(initialValue = false)
     val uiScope = rememberCoroutineScope()
+    val storageGate = rememberStorageGate()
 
-    /** 打开/分享/提取前先在 IO 线程校验文件是否仍存在；不存在则弹出移除记录对话框 */
+    val records by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
+    val doneItems = remember(records) { records.filter { it.status == DownloadStatus.DONE } }
+    val allTags = remember(doneItems) { doneItems.map { it.tag }.filter { it.isNotBlank() }.distinct().sorted() }
+
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
+    var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
+    var sort by rememberSaveable { mutableStateOf(LibrarySort.TIME) }
+
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val multiSelect = selectedIds.isNotEmpty()
+
+    var actionItem by remember { mutableStateOf<DownloadEntity?>(null) }
+    var tagDialogIds by remember { mutableStateOf<List<Long>?>(null) }
+    var missingRecord by remember { mutableStateOf<DownloadEntity?>(null) }
+    var extractingId by remember { mutableStateOf<Long?>(null) }
+
+    val filtered = remember(doneItems, query, filter, selectedTag, sort) {
+        val q = query.trim().lowercase()
+        val list = doneItems.filter { rec ->
+            val matchFilter = when (filter) {
+                LibraryFilter.ALL -> true
+                LibraryFilter.VIDEO -> rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")
+                LibraryFilter.AUDIO -> rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+                LibraryFilter.FAVORITE -> rec.isFavorite
+            }
+            val matchTag = selectedTag == null || rec.tag == selectedTag
+            val matchQuery = q.isEmpty() || rec.fileName.lowercase().contains(q) || rec.tag.lowercase().contains(q)
+            matchFilter && matchTag && matchQuery
+        }
+        when (sort) {
+            LibrarySort.TIME -> list.sortedByDescending { it.createdAt }
+            LibrarySort.NAME -> list.sortedBy { it.fileName.lowercase() }
+            LibrarySort.SIZE -> list.sortedByDescending { it.totalBytes }
+        }
+    }
+
     fun withExistingFile(rec: DownloadEntity, action: (Uri) -> Unit) {
         val uriStr = rec.contentUri
         if (uriStr == null) {
@@ -108,165 +162,212 @@ fun LibraryScreen(container: AppContainer, bottomReserve: Dp) {
         }
     }
 
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        container.appScope.launch(Dispatchers.IO) {
-            val msg = runCatching {
-                val json = container.bookmarks.exportJson()
-                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray()) }
-                    ?: error("无法写入文件")
-            }.fold({ "书签已导出" }, { "导出失败：${it.message}" })
-            context.toastOnMain(msg)
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        // 顶栏（多选模式 vs 正常模式）
+        if (multiSelect) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CircleIconButton(R.drawable.ic_close, "退出多选") { selectedIds = emptySet() }
+                Spacer(Modifier.width(8.dp))
+                Text("已选 ${selectedIds.size}", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                PillButton("加标签") { tagDialogIds = selectedIds.toList() }
+                Spacer(Modifier.width(6.dp))
+                PillButton("分享") {
+                    val first = doneItems.firstOrNull { it.id in selectedIds }
+                    if (first != null) withExistingFile(first) { ExternalShare.shareFile(context, it, first.mimeType) }
+                    selectedIds = emptySet()
+                }
+                Spacer(Modifier.width(6.dp))
+                PillButton("移出库", filled = true) {
+                    container.downloads.removeRecords(selectedIds.toList())
+                    selectedIds = emptySet()
+                    context.toast("已移出库（相册原文件保留）")
+                }
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 24.dp, end = 14.dp, top = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("库", color = p.ink, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Text("${doneItems.size}", color = p.inkSecondary, fontSize = 15.sp)
+                Spacer(Modifier.weight(1f))
+                PillButton("排序:${sort.label}") {
+                    val entries = LibrarySort.entries
+                    sort = entries[(entries.indexOf(sort) + 1) % entries.size]
+                }
+                Spacer(Modifier.width(6.dp))
+                ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
+            }
         }
-    }
-    val importRulesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        container.appScope.launch(Dispatchers.IO) {
-            val msg = runCatching {
-                val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                    ?: error("无法读取文件")
-                container.adBlocker.importCustomRules(text)
-            }.fold(
-                { "已导入 ${it.domains.size} 条域名、${it.cssSelectors.size} 条隐藏规则" + if (it.rejectedUnsafeLines > 0) "（已拒绝 ${it.rejectedUnsafeLines} 条不安全行）" else "" },
-                { "规则导入失败：${it.message}" },
+
+        // 顶部搜索框
+        Row(
+            Modifier
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+                .fillMaxWidth()
+                .height(42.dp)
+                .xiuSurface(p, CircleShape, elevation = 3.dp)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            XiuIcon(R.drawable.ic_search, size = 18.dp, tint = p.inkSecondary)
+            Spacer(Modifier.width(8.dp))
+            BasicTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                textStyle = TextStyle(color = p.ink, fontSize = 14.sp),
+                cursorBrush = SolidColor(p.ink),
+                modifier = Modifier.weight(1f),
+                decorationBox = { inner ->
+                    if (query.isEmpty()) Text("搜索文件名或标签", color = p.inkSecondary, fontSize = 14.sp)
+                    inner()
+                },
             )
-            context.toastOnMain(msg)
+            if (query.isNotEmpty()) {
+                CircleIconButton(R.drawable.ic_close, "清空", size = 28.dp, iconSize = 14.dp) { query = "" }
+            }
         }
-    }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        container.appScope.launch(Dispatchers.IO) {
-            val msg = runCatching {
-                val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                    ?: error("无法读取文件")
-                container.bookmarks.importJson(text)
-            }.fold({ "已导入 $it 个书签（重复网址已跳过）" }, { "导入失败：${it.message}" })
-            context.toastOnMain(msg)
+
+        // 胶囊筛选 + 自建分类标签
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LibraryFilter.entries.forEach { f ->
+                val active = filter == f && selectedTag == null
+                FilterChipPill(f.label, active) {
+                    filter = f
+                    selectedTag = null
+                }
+            }
+            allTags.forEach { tag ->
+                FilterChipPill("#$tag", selectedTag == tag) {
+                    selectedTag = if (selectedTag == tag) null else tag
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        if (filtered.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
+                Text(
+                    if (doneItems.isEmpty()) "尚未保存媒体，点右上角「下载/嗅探」开始" else "没有匹配的条目",
+                    color = p.inkSecondary,
+                    fontSize = 13.sp,
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = bottomReserve + 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(filtered, key = { it.id }) { rec ->
+                    val checked = rec.id in selectedIds
+                    AssetGridCard(
+                        rec = rec,
+                        container = container,
+                        selected = checked,
+                        onClick = {
+                            if (multiSelect) {
+                                selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
+                            } else {
+                                withExistingFile(rec) { onPlayItem(rec) }
+                            }
+                        },
+                        onLongClick = {
+                            selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
+                        },
+                        onMore = { actionItem = rec },
+                    )
+                }
+            }
         }
     }
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().statusBarsPadding(),
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 22.dp, bottom = bottomReserve + 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Text("库", color = p.ink, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp))
-        }
-        item { SectionTitle("书签数据") }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("导出 JSON", icon = R.drawable.ic_share) {
-                    val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                    exportLauncher.launch("xiutanmu-bookmarks-$date.json")
-                }
-                PillButton("导入 JSON", icon = R.drawable.ic_download) {
-                    importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream"))
-                }
+    // 单条操作菜单
+    actionItem?.let { rec ->
+        val isMp4 = rec.fileName.endsWith(".mp4", ignoreCase = true) || rec.mimeType.equals("video/mp4", ignoreCase = true)
+        XiuDialog(onDismiss = { actionItem = null }, title = rec.fileName) {
+            Text("${formatBytes(rec.totalBytes)}" + if (rec.tag.isNotBlank()) " · #${rec.tag}" else "", color = p.inkSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            SheetAction("内置播放") { actionItem = null; withExistingFile(rec) { onPlayItem(rec) } }
+            SheetAction(if (rec.isFavorite) "取消收藏" else "收藏") {
+                container.downloads.toggleFavorite(rec.id, !rec.isFavorite)
+                actionItem = null
             }
-        }
-        item { SectionTitle("下载  ${records.size}") }
-        if (records.isEmpty()) {
-            item {
-                Text(
-                    "在「嗅探」中点击下载，文件会保存到系统 Movies / Music / Download 下的 Xiutanmu 目录。",
-                    color = p.inkSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
+            SheetAction("设置分类标签") {
+                actionItem = null
+                tagDialogIds = listOf(rec.id)
             }
-        }
-        items(records, key = { it.id }) { rec ->
-            DownloadCard(
-                rec = rec,
-                progress = progress[rec.id],
-                extracting = extractingId == rec.id,
-                onPause = { container.downloads.pause(rec.id) },
-                onResume = {
-                    storageGate {
-                        notifyGate { container.downloads.resume(rec.id) }
-                    }
-                },
-                onCancel = { container.downloads.cancel(rec.id) },
-                onDelete = { container.downloads.deleteRecord(rec.id) },
-                onOpen = { withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) } },
-                onShare = { withExistingFile(rec) { ExternalShare.shareFile(context, it, rec.mimeType) } },
-                onExtractAudio = {
+            SheetAction("用外部应用打开") {
+                actionItem = null
+                withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
+            }
+            SheetAction("分享文件") {
+                actionItem = null
+                withExistingFile(rec) { ExternalShare.shareFile(context, it, rec.mimeType) }
+            }
+            if (isMp4) {
+                SheetAction(if (extractingId == rec.id) "正在提取音频…" else "提取无损音频 (.m4a)") {
+                    actionItem = null
                     withExistingFile(rec) { uri ->
                         storageGate {
                             extractingId = rec.id
                             container.appScope.launch {
-                                val msg = runCatching {
-                                    container.audioExtractor.extractToM4a(uri, rec.fileName)
-                                }.fold(
-                                    onSuccess = { "已无损提取至 Music/Xiutanmu" },
-                                    onFailure = { "提取失败：${it.message ?: it.javaClass.simpleName}" },
+                                val msg = runCatching { container.audioExtractor.extractToM4a(uri, rec.fileName) }.fold(
+                                    { "已无损提取至 Music/Xiutanmu" },
+                                    { "提取失败：${it.message ?: it.javaClass.simpleName}" },
                                 )
                                 extractingId = null
                                 context.toastOnMain(msg)
                             }
                         }
                     }
-                },
-            )
-        }
-        item { SectionTitle("隐私与诊断") }
-        item {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("自动预览剪贴板链接", color = p.ink, fontSize = 14.sp)
-                    Text("默认关闭；开启后聚焦地址栏时在本地读取，不上传", color = p.inkSecondary, fontSize = 11.sp)
-                }
-                Switch(
-                    checked = clipAutoPreview,
-                    onCheckedChange = { v -> container.appScope.launch { container.clipboardSettings.setAutoPreview(v) } },
-                )
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("复制脱敏诊断信息", icon = R.drawable.ic_copy) {
-                    val entries = DiagnosticsLog.snapshot() + records
-                        .filter { it.status == DownloadStatus.FAILED }
-                        .mapNotNull { DiagnosticsReport.fromDownloadError(it.url, it.error, it.createdAt) }
-                    diagPreview = DiagnosticsReport.build(
-                        appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                        androidRelease = Build.VERSION.RELEASE ?: "?",
-                        sdkInt = Build.VERSION.SDK_INT,
-                        entries = entries,
-                    )
-                }
-                PillButton("导入广告规则", icon = R.drawable.ic_shield) {
-                    importRulesLauncher.launch(arrayOf("text/plain", "application/octet-stream"))
                 }
             }
-        }
-        item {
-            Text(
-                "嗅探目 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}） · 无统计 · 无广告",
-                color = p.inkSecondary,
-                fontSize = 11.sp,
-                modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                textAlign = TextAlign.Center,
-            )
+            SheetAction("移出库（保留相册原文件）") {
+                container.downloads.deleteRecord(rec.id)
+                actionItem = null
+            }
+            SheetAction("取消", secondary = true) { actionItem = null }
         }
     }
 
+    // 自建分类标签弹窗
+    tagDialogIds?.let { ids ->
+        var tagText by remember { mutableStateOf("") }
+        XiuDialog(onDismiss = { tagDialogIds = null }, title = "设置分类标签") {
+            XiuTextField(tagText, { tagText = it }, "输入标签名（留空则清除）")
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PillButton("取消") { tagDialogIds = null }
+                PillButton("保存", filled = true) {
+                    container.downloads.setTag(ids, tagText)
+                    tagDialogIds = null
+                    selectedIds = emptySet()
+                }
+            }
+        }
+    }
+
+    // 文件缺失提示
     missingRecord?.let { rec ->
         XiuDialog(onDismiss = { missingRecord = null }, title = "文件已删除或移动") {
-            Text(
-                "「${rec.fileName}」在本机已找不到，可能已被相册或文件管理器删除、移动。",
-                color = p.inkSecondary,
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-            )
+            Text("「${rec.fileName}」在本机已找不到，可能已被相册或文件管理器删除、移动。", color = p.inkSecondary, fontSize = 13.sp)
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-                PillButton("保留", onClick = { missingRecord = null })
+                PillButton("保留") { missingRecord = null }
                 PillButton("移除记录", filled = true) {
                     container.downloads.deleteRecord(rec.id)
                     missingRecord = null
@@ -274,184 +375,133 @@ fun LibraryScreen(container: AppContainer, bottomReserve: Dp) {
             }
         }
     }
-
-    diagPreview?.let { text ->
-        XiuDialog(onDismiss = { diagPreview = null }, title = "诊断信息预览") {
-            Text("仅包含版本、Android 版本、出错域名与 HTTP 状态码，不含 Cookie、Token 或本地路径。", color = p.inkSecondary, fontSize = 11.sp, lineHeight = 16.sp)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text,
-                color = p.ink,
-                fontSize = 12.sp,
-                lineHeight = 18.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 280.dp)
-                    .verticalScroll(rememberScrollState())
-                    .background(p.background, RoundedCornerShape(12.dp))
-                    .padding(12.dp),
-            )
-            Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
-                PillButton("取消", onClick = { diagPreview = null })
-                PillButton("复制", filled = true) {
-                    clipboard.setText(AnnotatedString(text))
-                    diagPreview = null
-                    context.toast("已复制诊断信息")
-                }
-            }
-        }
-    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text,
-        color = Xiu.palette.inkSecondary,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
-        modifier = Modifier.padding(start = 4.dp, top = 10.dp),
-    )
-}
-
-@Composable
-private fun DownloadCard(
+private fun AssetGridCard(
     rec: DownloadEntity,
-    progress: DownloadProgress?,
-    extracting: Boolean,
-    onPause: () -> Unit,
-    onResume: () -> Unit,
-    onCancel: () -> Unit,
-    onDelete: () -> Unit,
-    onOpen: () -> Unit,
-    onShare: () -> Unit,
-    onExtractAudio: () -> Unit,
+    container: AppContainer,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMore: () -> Unit,
 ) {
     val p = Xiu.palette
-    val running = rec.status == DownloadStatus.RUNNING || rec.status == DownloadStatus.QUEUED
-    val resumable = rec.status == DownloadStatus.PAUSED || rec.status == DownloadStatus.FAILED
+    val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+    var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
 
-    val status = when (rec.status) {
-        DownloadStatus.QUEUED -> "准备中…"
-        DownloadStatus.RUNNING -> progress?.let {
-            if (it.isHls && it.totalSegments > 0) {
-                "分片 ${it.completedSegments}/${it.totalSegments} · ${formatBytes(it.downloaded)} · ${formatBytes(it.bytesPerSecond)}/s"
-            } else {
-                val total = if (it.total > 0) " / ${formatBytes(it.total)}" else ""
-                "${formatBytes(it.downloaded)}$total · ${formatBytes(it.bytesPerSecond)}/s · ${it.threads} 线程"
-            }
-        } ?: "下载中…"
-        DownloadStatus.PAUSED -> {
-            val detail = when {
-                rec.isHls && rec.totalSegments > 0 -> "分片 ${rec.completedSegments}/${rec.totalSegments}"
-                rec.totalBytes > 0 -> "${formatBytes(rec.downloadedBytes)} / ${formatBytes(rec.totalBytes)}"
-                rec.downloadedBytes > 0 -> formatBytes(rec.downloadedBytes)
-                else -> ""
-            }
-            val reason = rec.error ?: "已暂停"
-            listOf(reason, detail).filter { it.isNotEmpty() }.joinToString(" · ")
-        }
-        DownloadStatus.DONE -> {
-            val seg = if (rec.isHls && rec.totalSegments > 0) " · ${rec.totalSegments} 分片已合并" else ""
-            "已保存 · ${formatBytes(rec.totalBytes)}$seg"
-        }
-        DownloadStatus.CANCELED -> "已取消"
-        else -> "失败：${rec.error ?: "未知错误"}"
-    }
-
-    val fraction: Float? = when {
-        running && progress != null -> when {
-            progress.isHls && progress.totalSegments > 0 ->
-                (progress.completedSegments.toFloat() / progress.totalSegments).coerceIn(0f, 1f)
-            progress.total > 0 ->
-                (progress.downloaded.toFloat() / progress.total).coerceIn(0f, 1f)
-            else -> null
-        }
-        rec.status == DownloadStatus.PAUSED -> when {
-            rec.isHls && rec.totalSegments > 0 ->
-                (rec.completedSegments.toFloat() / rec.totalSegments).coerceIn(0f, 1f)
-            rec.totalBytes > 0 ->
-                (rec.downloadedBytes.toFloat() / rec.totalBytes).coerceIn(0f, 1f)
-            else -> null
-        }
-        else -> null
+    LaunchedEffect(rec.id, rec.contentUri) {
+        val uri = rec.contentUri ?: return@LaunchedEffect
+        thumb = container.thumbnails.load(rec.id, uri, isAudio)
     }
 
     Column(
         Modifier
             .fillMaxWidth()
-            .xiuSurface(p, RoundedCornerShape(20.dp), elevation = 4.dp)
-            .padding(16.dp),
+            .then(if (selected) Modifier.border(2.dp, p.ink, RoundedCornerShape(18.dp)) else Modifier)
+            .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 3.dp)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    rec.fileName,
-                    color = p.ink,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(status, color = p.inkSecondary, fontSize = 12.sp, maxLines = 2)
-            }
-            if (running) {
-                CircleIconButton(R.drawable.ic_pause, "暂停下载", size = 36.dp, iconSize = 16.dp, onClick = onPause)
-                Spacer(Modifier.width(4.dp))
-            }
-            CircleIconButton(R.drawable.ic_close, if (running) "取消下载" else "删除记录", size = 36.dp, iconSize = 16.dp) {
-                if (running) onCancel() else onDelete()
-            }
-        }
-        if (running || (rec.status == DownloadStatus.PAUSED && fraction != null)) {
-            Spacer(Modifier.height(10.dp))
-            if (fraction != null) {
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                    color = if (running) p.ink else p.inkSecondary,
-                    trackColor = p.hairline,
-                    gapSize = 0.dp,
-                    drawStopIndicator = {},
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 10f)
+                .background(p.background),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bmp = thumb
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                    color = p.ink,
-                    trackColor = p.hairline,
+                XiuIcon(if (isAudio) R.drawable.ic_audio else R.drawable.ic_video, size = 28.dp, tint = p.inkSecondary)
+            }
+            // 右下角等宽时长角标
+            val durLabel = formatDuration(rec.durationMs / 1000.0)
+            if (durLabel != null) {
+                Text(
+                    durLabel,
+                    color = Color(0xFFEDEDEB),
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(6.dp)
+                        .background(Color(0xB3111110), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                )
+            }
+            if (rec.isFavorite) {
+                Text(
+                    "★",
+                    color = Color(0xFFEDEDEB),
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .background(Color(0x99111110), CircleShape)
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }
         }
-        if (resumable) {
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton(
-                    text = if (rec.status == DownloadStatus.PAUSED) "继续下载" else "重试续传",
-                    filled = true,
-                    icon = R.drawable.ic_play,
-                    onClick = onResume,
-                )
-                PillButton("取消", onClick = onCancel)
+        Row(
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(rec.fileName, color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = listOfNotNull(formatBytes(rec.totalBytes), rec.tag.takeIf { it.isNotBlank() }?.let { "#$it" }).joinToString(" · ")
+                Text(sub, color = p.inkSecondary, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+            Text(
+                "⋯",
+                color = p.inkSecondary,
+                fontSize = 16.sp,
+                modifier = Modifier.clip(CircleShape).clickable(onClick = onMore).padding(horizontal = 8.dp, vertical = 4.dp),
+            )
         }
-        if (rec.status == DownloadStatus.DONE && rec.contentUri != null) {
-            val isMp4 = rec.fileName.endsWith(".mp4", ignoreCase = true) ||
-                rec.mimeType.equals("video/mp4", ignoreCase = true)
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("打开", filled = true, icon = R.drawable.ic_open_external, onClick = onOpen)
-                PillButton("分享", icon = R.drawable.ic_share, onClick = onShare)
-                if (isMp4) {
-                    PillButton(
-                        text = if (extracting) "提取中…" else "提取音频",
-                        enabled = !extracting,
-                        icon = R.drawable.ic_audio,
-                        onClick = onExtractAudio,
-                    )
-                }
+    }
+}
+
+@Composable
+private fun FilterChipPill(label: String, active: Boolean, onClick: () -> Unit) {
+    val p = Xiu.palette
+    Box(
+        Modifier
+            .height(30.dp)
+            .clip(CircleShape)
+            .background(if (active) p.ink else p.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, color = if (active) p.onInk else p.inkSecondary, fontSize = 12.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
+    }
+}
+
+/** 右上角「下载/嗅探」图标（带数字角标） */
+@Composable
+fun ProcessBadgeButton(count: Int, onClick: () -> Unit) {
+    val p = Xiu.palette
+    Box(
+        Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        XiuIcon(R.drawable.ic_nav_sniff, size = 21.dp, contentDescription = "下载与嗅探")
+        if (count > 0) {
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 3.dp, end = 2.dp)
+                    .background(p.ink, CircleShape)
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(if (count > 99) "99+" else "$count", color = p.onInk, fontSize = 9.sp, lineHeight = 10.sp, fontWeight = FontWeight.Medium)
             }
         }
     }

@@ -35,6 +35,7 @@ xpromo-app-selector, shreddit-experience-tree [slot="xpromo"], [class*="XPromo"]
 .m-navbar-download, .m-navbar .launch-app-btn, .m-float-openapp, .home-float-openapp,
 .m-video-main-launchapp, .open-app-btn, .launch-app-btn, .bili-open-app,
 [class*="float-openapp"], [class*="openapp-btn"], [class*="open-app-capsule"],
+.bili-mini-mask, .bili-mini-login-register, .bili-mini-content-wp, .login-tip, .bili-header .login-panel-popover,
 .reds-modal-mask, [class*="xhs-open-app"], [class*="note-open-app"], [class*="open-app-drawer"] {
     display: none !important;
 }

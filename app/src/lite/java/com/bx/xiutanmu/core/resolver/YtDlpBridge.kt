@@ -1,10 +1,21 @@
 package com.bx.xiutanmu.core.resolver
 
 import android.content.Context
+import java.io.File
 
 data class YtDlpDirectMedia(
     val title: String,
     val directUrl: String,
+    val mimeType: String,
+    val isAudio: Boolean,
+    val coverUrl: String?,
+    val subtitleLangs: List<String> = emptyList(),
+    val subtitleTrackUrl: String? = null,
+)
+
+data class YtDlpDownloadedFile(
+    val file: File,
+    val title: String,
     val mimeType: String,
     val isAudio: Boolean,
     val coverUrl: String?,
@@ -24,4 +35,11 @@ object YtDlpBridge {
         url: String,
         audioOnly: Boolean = false,
     ): Result<YtDlpDirectMedia> = Result.failure(UnsupportedOperationException("Lite 版未内置 yt-dlp"))
+
+    fun downloadMediaToFile(
+        context: Context,
+        url: String,
+        workDir: File,
+        audioOnly: Boolean = false,
+    ): Result<YtDlpDownloadedFile> = Result.failure(UnsupportedOperationException("Lite 版未内置 yt-dlp"))
 }

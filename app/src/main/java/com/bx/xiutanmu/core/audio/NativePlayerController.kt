@@ -148,6 +148,11 @@ class NativePlayerController(
                     }
                 }
                 setOnErrorListener { _, what, extra ->
+                    com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError(
+                        "player",
+                        url,
+                        "MediaPlayer preview error $what/$extra",
+                    )
                     _state.update { it.copy(isPlaying = false, error = "预览失败（$what/$extra），建议下载后在「库」里播放") }
                     AudioPlaybackService.stop(context)
                     true
@@ -228,6 +233,11 @@ class NativePlayerController(
                     }
                 }
                 setOnErrorListener { _, what, extra ->
+                    com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError(
+                        "player",
+                        item.url,
+                        "MediaPlayer error $what/$extra",
+                    )
                     _state.update { it.copy(isPlaying = false, error = "系统原生播放器不支持此编码（$what/$extra），可点右上角用外部播放器打开") }
                     AudioPlaybackService.stop(context)
                     true

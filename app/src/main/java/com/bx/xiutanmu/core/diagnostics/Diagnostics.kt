@@ -6,26 +6,47 @@ import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 
-/** 一条脱敏后的错误记录：只有来源、域名与 HTTP 状态码 */
+/** 一条脱敏后的错误记录：来源、域名、HTTP 状态码与简短脱敏原因（绝不含 Cookie/Key/私密路径） */
 data class DiagEntry(
     val source: String,
     val host: String,
     val httpStatus: Int?,
     val time: Long = System.currentTimeMillis(),
+    val detail: String? = null,
 )
 
 /**
- * 内存诊断日志（仅进程内，不落盘、不上传）。只保存最近 [CAPACITY] 条网页主框架 HTTP 错误。
+ * 脱敏错误黑匣子（进程内 30 条环形缓冲，不落盘、不上传）。
+ * 统一记录：网页 HTTP/SSL 错误、播放器解码错误、假文件校验失败、yt-dlp 解析异常与嗅探超时。
  */
 object DiagnosticsLog {
-    private const val CAPACITY = 20
+    private const val CAPACITY = 30
     private val buffer = ArrayDeque<DiagEntry>()
 
     @Synchronized
     fun recordWebError(url: String?, httpStatus: Int?) {
         val host = DiagnosticsReport.sanitizeHost(url) ?: return
+        addEntry(DiagEntry("网页", host, httpStatus, detail = httpStatus?.let { "HTTP $it" }))
+    }
+
+    @Synchronized
+    fun recordRuntimeError(source: String, urlOrHost: String?, detail: String?, httpStatus: Int? = null) {
+        val host = DiagnosticsReport.sanitizeHost(urlOrHost)
+            ?: urlOrHost?.trim()?.takeIf { it.isNotEmpty() && !it.contains('/') && !it.contains('?') }?.take(48)
+            ?: "local"
+        val cleanDetail = detail.orEmpty()
+            .replace(Regex("(?i)(cookie|authorization|token|api[_-]?key|password)=[^&\\s]+"), "$1=***")
+            .replace(Regex("/storage/emulated/\\d+/[^\\s]+"), "<local_path>")
+            .replace(Regex("/data/user/\\d+/[^\\s]+"), "<app_path>")
+            .trim()
+            .take(120)
+            .ifEmpty { null }
+        addEntry(DiagEntry(source, host, httpStatus, detail = cleanDetail))
+    }
+
+    private fun addEntry(entry: DiagEntry) {
         if (buffer.size >= CAPACITY) buffer.removeFirst()
-        buffer.addLast(DiagEntry("网页", host, httpStatus))
+        buffer.addLast(entry)
     }
 
     @Synchronized

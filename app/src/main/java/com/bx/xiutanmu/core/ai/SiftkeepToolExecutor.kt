@@ -160,14 +160,15 @@ class SiftkeepToolExecutor(
 
     private suspend fun extractPageLinks(limit: Int): String {
         val deadline = System.currentTimeMillis() + 8_000L
-        while (System.currentTimeMillis() < deadline - 2_500L) {
+        while (System.currentTimeMillis() < deadline - 3_000L) {
             val st = controller.state.value
             if (st.active && st.progress >= 100 && st.url.startsWith("http")) break
             delay(250L)
         }
-        var works = emptyList<com.bx.xiutanmu.core.resolver.AuthorWorkItem>()
+        var bestWorks = emptyList<com.bx.xiutanmu.core.resolver.AuthorWorkItem>()
+        // 若刚打开页面且可见作品数 < 3，每 500ms 轮询重试（最多等满 8s），避免刚跳页就只抓 1 条导致反复 reload
         while (System.currentTimeMillis() < deadline) {
-            works = withContext(Dispatchers.Main) {
+            val current = withContext(Dispatchers.Main) {
                 withTimeoutOrNull(2_000L) {
                     suspendCancellableCoroutine { cont ->
                         controller.extractVisibleWorks { list ->
@@ -176,12 +177,13 @@ class SiftkeepToolExecutor(
                     }
                 }.orEmpty()
             }
-            if (works.isNotEmpty()) break
-            delay(600L)
+            if (current.size > bestWorks.size) bestWorks = current
+            if (bestWorks.size >= 3) break
+            delay(500L)
         }
         val pageUrl = sanitizeUrlForAi(controller.state.value.url)
         val arr = JSONArray()
-        works.take(limit).forEachIndexed { idx, w ->
+        bestWorks.take(limit).forEachIndexed { idx, w ->
             arr.put(
                 JSONObject()
                     .put("index", idx + 1)
@@ -258,28 +260,35 @@ class SiftkeepToolExecutor(
             val clean = AuthorFeedFetcher.cleanSharedUrl(rawUrl)
                 ?: return@withContext JSONObject().put("ok", false).put("error", "未识别到有效链接").toString()
             val ext = if (audioOnly) "m4a" else "mp4"
-            val direct = if (clean.contains(".mp4", true) || clean.contains(".m4a", true) || clean.contains(".m3u8", true)) {
-                null
-            } else {
-                YtDlpBridge.resolveDirectMedia(context, clean, audioOnly = audioOnly).getOrNull()
+            val isDirectMedia = clean.substringBefore('?').lowercase().let { p ->
+                p.endsWith(".mp4") || p.endsWith(".m4a") || p.endsWith(".mp3") ||
+                    p.endsWith(".m3u8") || p.endsWith(".flv") || p.endsWith(".webm")
             }
-            val finalUrl = direct?.directUrl ?: clean
-            val finalMime = direct?.mimeType ?: if (audioOnly) "audio/mp4" else "video/mp4"
-            val finalTitle = TitleCleaner.toFileName(title ?: direct?.title, ext, "siftkeep.$ext")
+            if (!isDirectMedia) {
+                // 网页视频页（如 B 站 BV / YouTube / 抖音）强制走 yt-dlp + ffmpeg 合并兼容 MP4 + 拉封面 + 入库强校验，严禁存成假 HTML
+                container.downloads.enqueueYtDlpDownload(clean, title, audioOnly)
+                return@withContext JSONObject()
+                    .put("ok", true)
+                    .put("mode", "ytdlp_merge")
+                    .put("enqueued_file", TitleCleaner.toFileName(title, ext, "siftkeep.$ext"))
+                    .put("audio_only", audioOnly)
+                    .toString()
+            }
+            val finalTitle = TitleCleaner.toFileName(title, ext, "siftkeep.$ext")
             container.downloads.enqueue(
                 DownloadRequest(
-                    url = finalUrl,
+                    url = clean,
                     fileName = finalTitle,
-                    mimeType = finalMime,
+                    mimeType = if (audioOnly) "audio/mp4" else "video/mp4",
                     kind = if (audioOnly) MediaKind.AUDIO else MediaKind.VIDEO,
                     referer = clean,
-                    isHls = finalUrl.contains(".m3u8", true),
-                    coverUrl = direct?.coverUrl,
-                    headers = container.webHeaders.forUrl(finalUrl, clean),
+                    isHls = clean.contains(".m3u8", true),
+                    headers = container.webHeaders.forUrl(clean, clean),
                 ),
             )
             JSONObject()
                 .put("ok", true)
+                .put("mode", "direct")
                 .put("enqueued_file", finalTitle)
                 .put("audio_only", audioOnly)
                 .toString()
@@ -652,7 +661,7 @@ class SiftkeepToolExecutor(
                     .put("source", entry.source)
                     .put("host", entry.host)
                     .put("http_code", entry.httpStatus ?: JSONObject.NULL)
-                    .put("reason", entry.httpStatus?.let { "HTTP $it" } ?: "web_error"),
+                    .put("reason", entry.detail ?: entry.httpStatus?.let { "HTTP $it" } ?: "runtime_error"),
             )
         }
         val failedDownloads = container.downloads.records.first()

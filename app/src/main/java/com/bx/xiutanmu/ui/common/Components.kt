@@ -242,18 +242,20 @@ fun PillButton(
     }
 }
 
-/** 圆形图标按钮（语义 contentDescription 适配 TalkBack） */
+/** 圆形图标按钮（语义 contentDescription 适配 TalkBack；支持覆盖 tint 适配深色顶栏） */
 @Composable
 fun CircleIconButton(
     @DrawableRes icon: Int,
     contentDescription: String?,
     size: Dp = 40.dp,
     iconSize: Dp = 20.dp,
+    tint: Color = Color.Unspecified,
     filledBackground: Boolean = false,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val p = Xiu.palette
+    val resolvedTint = if (tint == Color.Unspecified) p.ink else tint
     Box(
         Modifier
             .size(size)
@@ -263,7 +265,7 @@ fun CircleIconButton(
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        XiuIcon(icon, size = iconSize, contentDescription = contentDescription)
+        XiuIcon(icon, size = iconSize, tint = resolvedTint, contentDescription = contentDescription)
     }
 }
 

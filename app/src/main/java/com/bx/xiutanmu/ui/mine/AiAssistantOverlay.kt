@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -43,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -99,6 +101,7 @@ fun AiAssistantOverlay(
     val p = Xiu.palette
     val context = LocalContext.current
     val view = LocalView.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
@@ -425,14 +428,30 @@ fun AiAssistantOverlay(
                         Modifier
                             .fillMaxWidth()
                             .xiuSurface(p, RoundedCornerShape(16.dp), elevation = 2.dp)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 6.dp),
                     ) {
-                        Text(
-                            text = remember(m.content) { parseSimpleMarkdown(m.content) },
-                            color = p.ink,
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                        )
+                        val rendered = remember(m.content) { parseSimpleMarkdown(m.content) }
+                        SelectionContainer {
+                            Text(
+                                text = rendered,
+                                color = p.ink,
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                            )
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            CircleIconButton(
+                                icon = R.drawable.ic_copy,
+                                contentDescription = "复制",
+                                size = 30.dp,
+                                iconSize = 15.dp,
+                                tint = p.inkSecondary,
+                            ) {
+                                SiftkeepHaptics.tick(view)
+                                clipboard.setText(AnnotatedString(rendered.text))
+                                context.toast("已复制")
+                            }
+                        }
                     }
                 }
             }
@@ -469,7 +488,8 @@ fun AiAssistantOverlay(
                     label = stringResource(if (listening) R.string.ai_voice_listening else R.string.ai_input_hint),
                 )
             }
-            if (busy) {
+            // 顶部步骤条已有「停止」按钮时，底部保持禁用态「发送」按钮，避免出现两个重复「停止」
+            if (busy && stepLabel.isEmpty()) {
                 PillButton(stringResource(R.string.ai_stop), outlined = true) {
                     SiftkeepHaptics.tick(view)
                     activeJob?.cancel()
@@ -477,7 +497,7 @@ fun AiAssistantOverlay(
                     stepLabel = ""
                 }
             } else {
-                val canSend = input.isNotBlank()
+                val canSend = !busy && input.isNotBlank()
                 PillButton(
                     text = stringResource(R.string.ai_send),
                     filled = canSend,

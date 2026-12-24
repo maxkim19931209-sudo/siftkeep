@@ -289,7 +289,11 @@ fun LibraryScreen(
                         val broken = withContext(Dispatchers.IO) {
                             doneItems.filter { rec ->
                                 val u = rec.contentUri ?: return@filter true
-                                !ExternalShare.fileExists(context, Uri.parse(u))
+                                val missing = !ExternalShare.fileExists(context, Uri.parse(u))
+                                // 顺带识别此前残留的假 MP4（如 129.6 KB HTML 且时长为 0）标记为失效以便一键清理
+                                val fakeMp4 = (rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")) &&
+                                    rec.durationMs <= 0L && rec.totalBytes in 1L..262_144L
+                                missing || fakeMp4
                             }.map { it.id }.toSet()
                         }
                         missingIds = broken
@@ -431,7 +435,12 @@ fun LibraryScreen(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = bottomReserve + 16.dp),
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = 4.dp,
+                    bottom = maxOf(bottomReserve + 28.dp, 110.dp),
+                ),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

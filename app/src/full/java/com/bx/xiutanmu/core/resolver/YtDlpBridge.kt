@@ -2,6 +2,7 @@ package com.bx.xiutanmu.core.resolver
 
 import android.content.Context
 import android.webkit.CookieManager
+import com.bx.xiutanmu.core.diagnostics.DiagnosticsLog
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -19,6 +20,15 @@ data class YtDlpDirectMedia(
     val coverUrl: String?,
     val subtitleLangs: List<String> = emptyList(),
     val subtitleTrackUrl: String? = null,
+)
+
+/** yt-dlp + ffmpeg 本地合并产出的真实媒体文件 */
+data class YtDlpDownloadedFile(
+    val file: File,
+    val title: String,
+    val mimeType: String,
+    val isAudio: Boolean,
+    val coverUrl: String?,
 )
 
 /**
@@ -78,9 +88,85 @@ object YtDlpBridge {
             ?: rawMsg.take(220)
         val fullDetail = if (keyLine.isNotEmpty()) "${root.javaClass.simpleName}: $keyLine"
         else "${e.javaClass.simpleName} -> ${root.javaClass.name}"
+        DiagnosticsLog.recordRuntimeError("yt-dlp", url, fullDetail)
         android.util.Log.e("SiftkeepYtDlp", "yt-dlp failed: $fullDetail", e)
         throw IllegalStateException(fullDetail, e)
     }
+
+    /**
+     * 使用 yt-dlp + 内置 ffmpeg 下载并合并网页视频（如 B 站 DASH 音画分离、YouTube、抖音等）到本地兼容文件。
+     * 优先选择 H.264/avc1 + m4a 确保 Android 原生硬解可播；同时输出真实标题与封面 URL。
+     */
+    fun downloadMediaToFile(
+        context: Context,
+        url: String,
+        workDir: File,
+        audioOnly: Boolean = false,
+    ): Result<YtDlpDownloadedFile> = runCatching {
+        ensureInit(context)
+        workDir.mkdirs()
+        val referer = runCatching {
+            val u = URI(url)
+            "${u.scheme ?: "https"}://${u.host}/"
+        }.getOrDefault(url)
+        withTempCookiesFile(context, url) { cookieFile ->
+            val req = YoutubeDLRequest(url).apply {
+                addOption("--no-playlist")
+                addOption("--no-warnings")
+                addOption("--write-info-json")
+                addOption("--user-agent", DESKTOP_UA)
+                addOption("--add-header", "Referer:$referer")
+                addOption("-o", File(workDir, "media.%(ext)s").absolutePath)
+                if (audioOnly) {
+                    addOption("-f", "bestaudio[ext=m4a]/bestaudio")
+                } else {
+                    addOption(
+                        "-f",
+                        "bestvideo[vcodec^=avc1]+bestaudio[ext=m4a]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+                    )
+                    addOption("--merge-output-format", "mp4")
+                }
+                if (cookieFile != null) addOption("--cookies", cookieFile.absolutePath)
+            }
+            YoutubeDL.getInstance().execute(req, null)
+
+            // 读取 info.json 提取真实标题与封面
+            val infoFile = workDir.listFiles()?.firstOrNull { it.name.endsWith(".info.json") }
+            val infoObj = infoFile?.let { runCatching { JSONObject(it.readText(Charsets.UTF_8)) }.getOrNull() }
+            val title = infoObj?.optString("title")?.takeIf { it.isNotBlank() } ?: "video"
+            val coverUrl = infoObj?.optString("thumbnail")?.takeIf { it.startsWith("http") }
+                ?: infoObj?.optJSONArray("thumbnails")?.let { arr ->
+                    if (arr.length() > 0) arr.optJSONObject(arr.length() - 1)?.optString("url") else null
+                }?.takeIf { it.startsWith("http") }
+
+            val mediaFile = workDir.listFiles()
+                ?.filter {
+                    it.isFile && !it.name.endsWith(".info.json") && !it.name.endsWith(".part") && it.length() > 0L
+                }
+                ?.maxByOrNull { it.length() }
+                ?: throw IllegalStateException("yt-dlp 未生成有效媒体文件")
+
+            val ext = mediaFile.extension.lowercase()
+            val mime = when {
+                audioOnly || ext == "m4a" -> "audio/mp4"
+                ext == "mp3" -> "audio/mpeg"
+                ext == "webm" -> if (audioOnly) "audio/webm" else "video/webm"
+                else -> "video/mp4"
+            }
+            YtDlpDownloadedFile(
+                file = mediaFile,
+                title = title,
+                mimeType = mime,
+                isAudio = audioOnly || mime.startsWith("audio/"),
+                coverUrl = coverUrl,
+            )
+        }
+    }.onFailure { e ->
+        DiagnosticsLog.recordRuntimeError("yt-dlp", url, e.message ?: e.javaClass.simpleName)
+    }
+
+    private const val DESKTOP_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     /** 解析单条 YouTube / B站 等公开视频直链（可选纯音频）；自动注入当前站点 WebView Cookie（用完即删） */
     fun resolveDirectMedia(

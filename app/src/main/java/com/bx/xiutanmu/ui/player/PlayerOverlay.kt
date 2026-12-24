@@ -177,11 +177,11 @@ fun PlayerOverlay(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircleIconButton(R.drawable.ic_back, "关闭播放器", onClick = onClose)
+                CircleIconButton(R.drawable.ic_back, "关闭播放器", tint = Color(0xFFF4F3EF), onClick = onClose)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     item.fileName,
-                    color = Color(0xFFEDEDEB),
+                    color = Color(0xFFF4F3EF),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
@@ -202,7 +202,7 @@ fun PlayerOverlay(
                     }
                     Spacer(Modifier.width(4.dp))
                 }
-                CircleIconButton(R.drawable.ic_open_external, "外部播放器打开") {
+                CircleIconButton(R.drawable.ic_open_external, "外部播放器打开", tint = Color(0xFFF4F3EF)) {
                     item.contentUri?.let { ExternalShare.openFile(context, Uri.parse(it), item.mimeType) }
                 }
             }

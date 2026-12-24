@@ -605,10 +605,39 @@ fun AiAssistantOverlay(
                             }
                         }
 
-                        "tool" -> CollapsibleToolCard(
-                            toolName = m.toolName.orEmpty(),
-                            rawResult = m.content,
-                        )
+                        "tool" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CollapsibleToolCard(
+                                toolName = m.toolName.orEmpty(),
+                                rawResult = m.content,
+                            )
+                            if (m.toolName == "preview_latest_video") {
+                                val previewObj = remember(m.content) { runCatching { JSONObject(m.content) }.getOrNull() }
+                                if (previewObj != null && previewObj.optBoolean("ok", false)) {
+                                    val pTitle = previewObj.optString("title")
+                                    val pDur = previewObj.optString("duration")
+                                    val pUrl = previewObj.optString("url")
+                                    if (pUrl.isNotBlank()) {
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .xiuSurface(p, RoundedCornerShape(14.dp), elevation = 1.dp)
+                                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text("《$pTitle》", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(pDur, color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            PillButton("确认保存到库", filled = true, enabled = !busy) {
+                                                SiftkeepHaptics.confirm(view)
+                                                send("确定保存：《$pTitle》，链接：$pUrl")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         "error" -> Row(
                             Modifier
@@ -1142,6 +1171,8 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
         }
         "control_download" -> if (failed) (if (isEn) "failed" else "操作失败") else (if (isEn) "updated" else "已更新任务")
         "open_site_search" -> if (failed) (if (isEn) "search failed" else "打开搜索页失败") else (if (isEn) "search page opened" else "已打开搜索结果页")
+        "preview_latest_video" -> if (failed) (if (isEn) "preview unavailable" else "未找到公开视频") else (if (isEn) "latest video found" else "已找到最新一条，待确认")
+        "enqueue_media_url" -> if (failed) (if (isEn) "queue failed" else "入队失败") else (if (isEn) "queued to Library" else "已确认加入保存队列")
         "open_url" -> if (failed) (if (isEn) "open failed" else "打开失败") else (if (isEn) "opened" else "已打开")
         "reload_current_page" -> if (failed) (if (isEn) "reload failed" else "刷新失败") else (if (isEn) "reloaded" else "已刷新")
         "update_library_meta" -> if (failed) (if (isEn) "update failed" else "更新失败") else (if (isEn) "metadata updated" else "已更新索引")

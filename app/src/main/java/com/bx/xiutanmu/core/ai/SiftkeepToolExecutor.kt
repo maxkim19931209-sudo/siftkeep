@@ -56,6 +56,13 @@ class SiftkeepToolExecutor(
                 site = args.optString("site").trim(),
                 keyword = args.optString("keyword").trim(),
             )
+            "preview_latest_video" -> previewLatestVideo(
+                pageUrl = args.optString("page_url").ifBlank { args.optString("pageUrl") }.trim(),
+            )
+            "enqueue_media_url" -> enqueueMediaUrl(
+                url = args.optString("url").trim(),
+                title = args.optString("title").trim().ifBlank { null },
+            )
             "open_url" -> openUrl(
                 url = args.optString("url").trim(),
                 desktopUa = if (args.has("desktop_ua")) args.optBoolean("desktop_ua") else null,
@@ -159,6 +166,56 @@ class SiftkeepToolExecutor(
             .put("note", "已打开公开搜索页，请用户点进目标页面后再识别或保存")
             .toString()
     }
+
+    /** 仅预检公开主页/空间最新一条公开视频元数据（15s 超时，绝不自动下载，不绕过 DRM/VIP/登录） */
+    private suspend fun previewLatestVideo(pageUrl: String): String = withContext(Dispatchers.IO) {
+        val candidate = pageUrl.ifBlank { controller.state.value.url }.trim()
+        val clean = AuthorFeedFetcher.cleanSharedUrl(candidate)
+            ?: return@withContext JSONObject()
+                .put("ok", false)
+                .put("status", "invalid_url")
+                .put("error", "当前没有可识别的公开主页链接，请先在内置浏览器打开对方主页。")
+                .toString()
+        val normalized = AuthorFeedFetcher.normalizeAuthorUrl(clean)
+        val res = withTimeoutOrNull(15_000L) {
+            YtDlpBridge.previewLatestPublicVideo(context, normalized)
+        }
+        if (res == null) {
+            return@withContext JSONObject()
+                .put("ok", false)
+                .put("status", "timeout")
+                .put("error", "读取主页最新一条超时（15s），建议直接在内置浏览器点进该视频后保存。")
+                .toString()
+        }
+        res.fold(
+            onSuccess = { item ->
+                val d = item.durationSec ?: 0L
+                val durText = when {
+                    d >= 3600L -> "%d:%02d:%02d".format(d / 3600L, (d % 3600L) / 60L, d % 60L)
+                    d > 0L -> "%02d:%02d".format(d / 60L, d % 60L)
+                    else -> "时长未知"
+                }
+                JSONObject()
+                    .put("ok", true)
+                    .put("status", "ok")
+                    .put("title", item.title)
+                    .put("duration", durText)
+                    .put("url", sanitizeUrlForAi(item.url))
+                    .toString()
+            },
+            onFailure = { err ->
+                JSONObject()
+                    .put("ok", false)
+                    .put("status", "restricted_or_empty")
+                    .put("error", err.message ?: "该页面暂无公开可访问视频或需要登录")
+                    .toString()
+            },
+        )
+    }
+
+    /** 仅在用户明确确认后，将单条公开视频加入现有本地保存队列 */
+    private suspend fun enqueueMediaUrl(url: String, title: String?): String =
+        downloadUrl(rawUrl = url, title = title, audioOnly = false)
 
     private suspend fun openUrl(url: String, desktopUa: Boolean?, switchToBrowser: Boolean): String {
         val clean = AuthorFeedFetcher.cleanSharedUrl(url)
@@ -1103,6 +1160,25 @@ class SiftkeepToolExecutor(
                         .put("site", prop("string", "站点标识：bilibili / douyin / youtube / xiaohongshu / bing / baidu / google"))
                         .put("keyword", prop("string", "必填：搜索关键词或作者/UP主名")),
                     listOf("site", "keyword"),
+                ),
+            )
+            put(
+                toolDef(
+                    "preview_latest_video",
+                    "仅读取公开主页或空间页（如 B 站空间 space.bilibili.com/{mid}）最新 1 条公开视频的标题、时长与链接，绝不自动下载，用于向用户确认后再保存",
+                    JSONObject()
+                        .put("page_url", prop("string", "可选：公开主页/空间 URL；留空时自动读取内置浏览器当前页")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "enqueue_media_url",
+                    "仅在用户明确点击确认或口头回复「确定保存」后调用，将该单条公开视频加入本地保存队列",
+                    JSONObject()
+                        .put("url", prop("string", "单条公开视频链接"))
+                        .put("title", prop("string", "视频标题")),
+                    listOf("url", "title"),
                 ),
             )
             put(

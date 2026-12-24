@@ -23,6 +23,11 @@ data class YtDlpDownloadedFile(
 
 /** Lite 版占位：不引入 youtubedl-android */
 object YtDlpBridge {
+    fun previewLatestPublicVideo(
+        context: Context,
+        pageUrl: String,
+    ): Result<AuthorWorkItem> = Result.failure(UnsupportedOperationException("Lite 版未内置 yt-dlp"))
+
     fun fetchPlaylistMetadata(
         context: Context,
         url: String,

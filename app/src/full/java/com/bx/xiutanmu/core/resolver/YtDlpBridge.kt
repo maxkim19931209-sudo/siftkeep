@@ -48,6 +48,57 @@ object YtDlpBridge {
         initialized = true
     }
 
+    /**
+     * 仅预检公开主页/空间的第 1 条公开视频元数据（`--flat-playlist --playlist-items 1 -J`，绝不自动下载）。
+     */
+    fun previewLatestPublicVideo(
+        context: Context,
+        pageUrl: String,
+    ): Result<AuthorWorkItem> = runCatching {
+        ensureInit(context)
+        withTempCookiesFile(context, pageUrl) { cookieFile ->
+            val req = YoutubeDLRequest(pageUrl).apply {
+                addOption("--flat-playlist")
+                addOption("--playlist-items", "1")
+                addOption("-J")
+                addOption("--no-warnings")
+                addOption("--socket-timeout", "12")
+                if (cookieFile != null) addOption("--cookies", cookieFile.absolutePath)
+            }
+            val resp = YoutubeDL.getInstance().execute(req, null)
+            val out = resp.out.orEmpty().trim()
+            val parsed = parseFlatJson(out)
+            val first = parsed.firstOrNull()
+            if (first != null) return@withTempCookiesFile first
+            val errLine = resp.err.orEmpty()
+                .lineSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .lastOrNull { it.contains("ERROR", true) || it.contains("HTTP", true) || it.contains("login", true) || it.contains("VIP", true) }
+                ?: resp.err.orEmpty().trim().take(180)
+            throw IllegalStateException(mapPreviewError(errLine))
+        }
+    }.recoverCatching { e ->
+        val root = generateSequence(e) { it.cause }.last()
+        val msg = mapPreviewError(root.message ?: e.message.orEmpty())
+        DiagnosticsLog.recordRuntimeError("yt-dlp-preview", pageUrl, msg)
+        throw IllegalStateException(msg, e)
+    }
+
+    private fun mapPreviewError(raw: String): String {
+        val low = raw.lowercase()
+        return when {
+            low.contains("vip") || low.contains("members-only") || low.contains("premium") ->
+                "该内容为受限/VIP 专属内容，不予处理"
+            low.contains("login") || low.contains("sign in") || low.contains("cookie") || low.contains("403") ->
+                "该主页需要登录或受站点风控限制，请在内置浏览器打开目标视频页后手动保存"
+            low.contains("unsupported url") ->
+                "当前页面不是支持的公开主页或视频列表，请先点进作者主页或具体视频页"
+            raw.isBlank() -> "当前页面未找到公开视频条目"
+            else -> "未能读取公开列表：${raw.take(100)}"
+        }
+    }
+
     fun fetchPlaylistMetadata(
         context: Context,
         url: String,

@@ -718,19 +718,19 @@ fun AiAssistantOverlay(
     }
 }
 
-/** 本地压缩选中的图片（最长边 <= 1024px，JPEG 78%）并编码为 OpenAI Vision data URL */
+/** 本地压缩选中的图片（最长边 <= 1536px，JPEG 85%，保证截图数字与账号 ID 清晰）并编码为 OpenAI Vision data URL */
 private fun compressImageToDataUrl(context: Context, uri: Uri): Pair<Bitmap, String>? = runCatching {
     val raw = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) } ?: return null
     val maxDim = maxOf(raw.width, raw.height)
-    val scaled = if (maxDim > 1024) {
-        val ratio = 1024f / maxDim
+    val scaled = if (maxDim > 1536) {
+        val ratio = 1536f / maxDim
         Bitmap.createScaledBitmap(raw, (raw.width * ratio).toInt().coerceAtLeast(1), (raw.height * ratio).toInt().coerceAtLeast(1), true)
     } else {
         raw
     }
     if (scaled !== raw) raw.recycle()
     val out = ByteArrayOutputStream()
-    scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+    scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
     val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
     scaled to "data:image/jpeg;base64,$b64"
 }.getOrNull()
@@ -866,9 +866,17 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
         "inspect_current_page" -> if (failed) (if (isEn) "inspect failed" else "检测失败") else (if (isEn) "page inspected" else "已检测页面")
         "extract_page_links" -> {
             if (failed) return if (isEn) "extract failed" else "提取失败"
-            val count = obj!!.optInt("count", 0)
-            if (count > 0) (if (isEn) "$count works found" else "找到 $count 条作品")
-            else (if (isEn) "none found" else "未找到作品")
+            val creators = obj!!.optInt("creator_count", 0)
+            val videos = obj.optInt("video_count", obj.optInt("count", 0))
+            when {
+                creators > 0 && videos > 0 ->
+                    if (isEn) "$creators creators · $videos videos" else "找到 $creators 位作者 · $videos 条视频"
+                creators > 0 ->
+                    if (isEn) "$creators creators found" else "找到 $creators 位作者"
+                videos > 0 ->
+                    if (isEn) "$videos videos found" else "找到 $videos 条视频"
+                else -> if (isEn) "none found" else "未找到作品"
+            }
         }
         "parse_url" -> {
             if (failed) return if (isEn) "parse failed" else "解析失败"

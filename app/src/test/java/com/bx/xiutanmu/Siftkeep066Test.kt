@@ -51,4 +51,27 @@ class Siftkeep066Test {
         assertEquals("0.6.6", SiftkeepToolExecutor.formatAppVersion("0.6.6", true))
         assertEquals("0.6.6", SiftkeepToolExecutor.formatAppVersion("0.6.6-full", true))
     }
+
+    @Test
+    fun `extract_page_links 结构化解析同时返回 creators 与 videos`() {
+        val raw = """
+            {
+              "creators":[{"name":"弹簧会长","profile_url":"https://space.bilibili.com/1188554306"}],
+              "videos":[{"title":"第一期视频","url":"https://www.bilibili.com/video/BV1xx411c7mD"}]
+            }
+        """.trimIndent()
+        val parsed = com.bx.xiutanmu.core.browser.BrowserController.parsePageLinksJson(raw)
+        assertEquals(1, parsed.creators.size)
+        assertEquals("弹簧会长", parsed.creators[0].name)
+        assertEquals("https://space.bilibili.com/1188554306", parsed.creators[0].profileUrl)
+        assertEquals(1, parsed.videos.size)
+        assertEquals("第一期视频", parsed.videos[0].title)
+        assertEquals("https://www.bilibili.com/video/BV1xx411c7mD", parsed.videos[0].url)
+
+        val summary = com.bx.xiutanmu.ui.mine.summarizeToolJson(
+            "extract_page_links",
+            """{"ok":true,"creator_count":1,"video_count":12}""",
+        )
+        assertTrue(summary.contains("1") && summary.contains("12"))
+    }
 }

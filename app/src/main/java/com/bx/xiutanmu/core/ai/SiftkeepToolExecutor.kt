@@ -165,26 +165,42 @@ class SiftkeepToolExecutor(
             if (st.active && st.progress >= 100 && st.url.startsWith("http")) break
             delay(250L)
         }
-        var bestWorks = emptyList<com.bx.xiutanmu.core.resolver.AuthorWorkItem>()
-        // 若刚打开页面且可见作品数 < 3，每 500ms 轮询重试（最多等满 8s），避免刚跳页就只抓 1 条导致反复 reload
+        var best = com.bx.xiutanmu.core.browser.PageLinksResult()
+        var stableRounds = 0
+        // 轮询等待 DOM 就绪并稳定：仅在 videos.size >= 1 或 creators.size >= 1 且结果稳定（或达到 >=3 视频）后返回
         while (System.currentTimeMillis() < deadline) {
-            val current = withContext(Dispatchers.Main) {
+            val cur = withContext(Dispatchers.Main) {
                 withTimeoutOrNull(2_000L) {
                     suspendCancellableCoroutine { cont ->
-                        controller.extractVisibleWorks { list ->
-                            if (cont.isActive) cont.resume(list)
+                        controller.extractPageLinksStructured { res ->
+                            if (cont.isActive) cont.resume(res)
                         }
                     }
-                }.orEmpty()
+                } ?: com.bx.xiutanmu.core.browser.PageLinksResult()
             }
-            if (current.size > bestWorks.size) bestWorks = current
-            if (bestWorks.size >= 3) break
+            val improved = cur.videos.size > best.videos.size || cur.creators.size > best.creators.size
+            if (improved) {
+                best = cur
+                stableRounds = 0
+            } else if (best.videos.isNotEmpty() || best.creators.isNotEmpty()) {
+                stableRounds++
+            }
+            if (best.videos.size >= 3 && stableRounds >= 1) break
+            if ((best.videos.isNotEmpty() || best.creators.isNotEmpty()) && stableRounds >= 2) break
             delay(500L)
         }
         val pageUrl = sanitizeUrlForAi(controller.state.value.url)
-        val arr = JSONArray()
-        bestWorks.take(limit).forEachIndexed { idx, w ->
-            arr.put(
+        val creatorsArr = JSONArray()
+        best.creators.take(10).forEach { c ->
+            creatorsArr.put(
+                JSONObject()
+                    .put("name", c.name)
+                    .put("profile_url", sanitizeUrlForAi(c.profileUrl)),
+            )
+        }
+        val videosArr = JSONArray()
+        best.videos.take(limit).forEachIndexed { idx, w ->
+            videosArr.put(
                 JSONObject()
                     .put("index", idx + 1)
                     .put("title", w.title)
@@ -194,8 +210,11 @@ class SiftkeepToolExecutor(
         return JSONObject()
             .put("ok", true)
             .put("page_url", pageUrl)
-            .put("count", arr.length())
-            .put("items", arr)
+            .put("creator_count", creatorsArr.length())
+            .put("video_count", videosArr.length())
+            .put("count", videosArr.length())
+            .put("creators", creatorsArr)
+            .put("videos", videosArr)
             .toString()
     }
 
@@ -267,10 +286,16 @@ class SiftkeepToolExecutor(
             if (!isDirectMedia) {
                 // 网页视频页（如 B 站 BV / YouTube / 抖音）强制走 yt-dlp + ffmpeg 合并兼容 MP4 + 拉封面 + 入库强校验，严禁存成假 HTML
                 container.downloads.enqueueYtDlpDownload(clean, title, audioOnly)
+                delay(150L)
+                val latest = container.downloads.records.first().firstOrNull { it.url == clean }
+                val fileName = latest?.fileName ?: TitleCleaner.toFileName(title, ext, "siftkeep.$ext")
                 return@withContext JSONObject()
                     .put("ok", true)
                     .put("mode", "ytdlp_merge")
-                    .put("enqueued_file", TitleCleaner.toFileName(title, ext, "siftkeep.$ext"))
+                    .put("task_id", latest?.id ?: -1L)
+                    .put("title", title ?: fileName)
+                    .put("enqueued_file", fileName)
+                    .put("status", latest?.status ?: DownloadStatus.QUEUED)
                     .put("audio_only", audioOnly)
                     .toString()
             }
@@ -286,10 +311,15 @@ class SiftkeepToolExecutor(
                     headers = container.webHeaders.forUrl(clean, clean),
                 ),
             )
+            delay(150L)
+            val latest = container.downloads.records.first().firstOrNull { it.url == clean }
             JSONObject()
                 .put("ok", true)
                 .put("mode", "direct")
-                .put("enqueued_file", finalTitle)
+                .put("task_id", latest?.id ?: -1L)
+                .put("title", title ?: finalTitle)
+                .put("enqueued_file", latest?.fileName ?: finalTitle)
+                .put("status", latest?.status ?: DownloadStatus.QUEUED)
                 .put("audio_only", audioOnly)
                 .toString()
         }

@@ -68,6 +68,18 @@ sealed interface BrowserEvent {
     data class DownloadOffered(val fileName: String) : BrowserEvent
 }
 
+/** 页面提取到的作者/UP主账号信息 */
+data class PageCreatorItem(
+    val name: String,
+    val profileUrl: String,
+)
+
+/** extract_page_links 结构化结果：拆分为账号主页与真实作品列表 */
+data class PageLinksResult(
+    val creators: List<PageCreatorItem> = emptyList(),
+    val videos: List<com.bx.xiutanmu.core.resolver.AuthorWorkItem> = emptyList(),
+)
+
 /**
  * 单实例 WebView 控制器（Activity 作用域）。
  *
@@ -464,7 +476,7 @@ class BrowserController(
         Log.d("XiuNav", msg)
     }
 
-    /** 在当前 WebView 执行通道 B DOM 抓取，返回可见作品列表 */
+        /** 在当前 WebView 执行通道 B DOM 抓取，返回可见作品列表 */
     fun extractVisibleWorks(onResult: (List<com.bx.xiutanmu.core.resolver.AuthorWorkItem>) -> Unit) {
         webView.evaluateJavascript(com.bx.xiutanmu.core.resolver.AuthorFeedFetcher.CHANNEL_B_DOM_JS) { raw ->
             val list = runCatching {
@@ -483,6 +495,21 @@ class BrowserController(
                 }
             }.getOrDefault(emptyList())
             onResult(list)
+        }
+    }
+
+    /**
+     * 结构化页面提取（供 AI extract_page_links 工具使用）：
+     * - creators：UP 主/作者卡片（name + profile_url，如 https://space.bilibili.com/<mid>）
+     * - videos：真实作品列表（仅从主结果容器提取，跳过广告卡、顶部导航/教程链接与重复项）
+     */
+    fun extractPageLinksStructured(onResult: (PageLinksResult) -> Unit) {
+        webView.evaluateJavascript(EXTRACT_PAGE_LINKS_JS) { raw ->
+            val res = runCatching {
+                val json = JSONTokener(raw).nextValue() as? String ?: return@runCatching PageLinksResult()
+                parsePageLinksJson(json)
+            }.getOrDefault(PageLinksResult())
+            onResult(res)
         }
     }
 
@@ -785,6 +812,147 @@ class BrowserController(
             if(!cover){var imgs2=document.querySelectorAll('img');for(var j=0;j<imgs2.length;j++){var im2=imgs2[j];if(im2.naturalWidth>=200&&im2.naturalHeight>=200&&(im2.currentSrc||im2.src)){cover=im2.currentSrc||im2.src;break;}}}
             return JSON.stringify({urls:o,og:og,h1:h1,doc:doc,desc:desc,cover:cover});
             }catch(e){return '{"urls":[]}';}})();
+        """
+
+        internal fun parsePageLinksJson(json: String): PageLinksResult {
+            val root = JSONObject(json)
+            val creatorsArr = root.optJSONArray("creators") ?: JSONArray()
+            val videosArr = root.optJSONArray("videos") ?: JSONArray()
+            val creators = (0 until creatorsArr.length()).mapNotNull { i ->
+                val o = creatorsArr.optJSONObject(i) ?: return@mapNotNull null
+                val u = o.optString("profile_url").trim()
+                val n = o.optString("name").trim()
+                if (u.isEmpty()) null else PageCreatorItem(name = n.ifEmpty { u }, profileUrl = u)
+            }
+            val videos = (0 until videosArr.length()).mapNotNull { i ->
+                val o = videosArr.optJSONObject(i) ?: return@mapNotNull null
+                val u = o.optString("url").trim()
+                if (u.isEmpty()) return@mapNotNull null
+                com.bx.xiutanmu.core.resolver.AuthorWorkItem(
+                    id = "${i + 1}",
+                    title = o.optString("title").ifBlank { u },
+                    url = u,
+                    coverUrl = o.optString("cover").takeIf { it.startsWith("http") },
+                )
+            }
+            return PageLinksResult(creators = creators, videos = videos)
+        }
+
+        /**
+         * 结构化提取脚本（严格区分 creators 与 videos）：
+         * - search.bilibili.com：优先识别 UP 主卡片 space.bilibili.com/<mid>；视频仅从 .bili-video-card / .video-list 主容器提取，
+         *   跳过广告卡、顶部导航/教程链接（如「高级弹幕」）与重复项。
+         */
+        private const val EXTRACT_PAGE_LINKS_JS = """
+            (function(){try{
+            var host=(location.hostname||'').toLowerCase();
+            var creators=[], seenC={}, videos=[], seenV={};
+            function normUrl(u){if(!u)return '';if(u.indexOf('//')===0)return 'https:'+u;return u;}
+            function inChrome(el){
+              return !!(el&&el.closest&&el.closest('header,nav,footer,#biliMainHeader,.bili-header,.mini-header,.search-header'));
+            }
+            function isAdCard(el){
+              if(!el)return false;
+              if(el.querySelector&&el.querySelector('.bili-video-card__info--ad,.ad-report,[class*="ad-tag"],[data-ad]'))return true;
+              var cls=(el.className||'')+'';
+              if(/\bad[-_]|advert|sponsor/i.test(cls))return true;
+              var t=(el.innerText||'').trim();
+              if(/(^|\s)(广告|商业推广|推广)(\s|$)/.test(t))return true;
+              return false;
+            }
+            function isNoiseTitle(t){
+              if(!t)return true;
+              return /^(高级弹幕|弹幕礼仪|创作中心|投稿|大会员|下载客户端|登录|注册|首页|番剧|直播|游戏中心|会员购|漫画|赛事)$/.test(t.trim());
+            }
+            function addCreator(name,url){
+              url=normUrl(url);
+              if(!url||seenC[url])return;
+              name=(name||'').replace(/\s+/g,' ').replace(/查看TA的所有稿件|关注|粉丝.*$/g,'').trim();
+              if(!name||name.length>48)name=url.replace(/^https?:\/\/[^\/]+\//,'');
+              seenC[url]=1;
+              creators.push({name:name,profile_url:url});
+            }
+            function addVideo(title,url,cover){
+              url=normUrl(url);
+              if(!url||seenV[url])return;
+              title=(title||'').replace(/\s+/g,' ').trim();
+              if(!title||title.length<2||isNoiseTitle(title))return;
+              seenV[url]=1;
+              videos.push({title:title.slice(0,90),url:url,cover:normUrl(cover||'')});
+            }
+
+            if(host.indexOf('search.bilibili.com')>=0){
+              // 1. UP 主卡片（含「查看TA的所有稿件」与 space.bilibili.com/<mid>）
+              document.querySelectorAll('a[href*="space.bilibili.com/"]').forEach(function(a){
+                if(inChrome(a))return;
+                var m=(a.href||'').match(/space\.bilibili\.com\/(\d+)/i);
+                if(!m)return;
+                var profile='https://space.bilibili.com/'+m[1];
+                var card=a.closest('.bili-user-card,.user-card,.up-info,.media-card,.search-user-item')||a.parentElement;
+                var nameEl=card&&card.querySelector('.bili-user-card__name,.user-name,.up-name,h2,h3,a[title]');
+                var name=(nameEl&&(nameEl.getAttribute('title')||nameEl.innerText))||a.getAttribute('title')||a.innerText||'';
+                if(/查看TA的所有稿件|主页|关注/.test(name.trim())&&card){
+                  var alt=card.querySelector('img[alt]');
+                  if(alt&&alt.alt)name=alt.alt;
+                }
+                addCreator(name,profile);
+              });
+              // 2. 仅从主视频结果容器提取，跳过广告与导航噪音
+              var cards=document.querySelectorAll('.bili-video-card,.video-list .video-item,.search-all-list .bili-video-card');
+              for(var i=0;i<cards.length&&videos.length<30;i++){
+                var c=cards[i];
+                if(inChrome(c)||isAdCard(c))continue;
+                var a=c.querySelector('a[href*="/video/BV"],a[href*="/video/av"]');
+                if(!a)continue;
+                var href=a.href||'';
+                if(/cm\.bilibili\.com|ad\.bilibili/i.test(href))continue;
+                var bv=href.match(/\/video\/(BV[0-9A-Za-z]+|av\d+)/i);
+                if(!bv)continue;
+                var cleanUrl='https://www.bilibili.com/video/'+bv[1];
+                var tEl=c.querySelector('.bili-video-card__info--tit,h3[title],h3,.title,a[title]');
+                var title=(tEl&&(tEl.getAttribute('title')||tEl.innerText))||a.getAttribute('title')||a.innerText||'';
+                var img=c.querySelector('img');
+                var cover=img?(img.currentSrc||img.src||''):'';
+                addVideo(title,cleanUrl,cover);
+              }
+            } else if(host.indexOf('bilibili.com')>=0){
+              var spaceCards=document.querySelectorAll('.bili-video-card,.small-item,.cube-list li,.video-list-item,a[href*="/video/BV"]');
+              for(var j=0;j<spaceCards.length&&videos.length<30;j++){
+                var node=spaceCards[j];
+                if(inChrome(node)||isAdCard(node))continue;
+                var link=node.tagName==='A'?node:node.querySelector('a[href*="/video/BV"],a[href*="/video/av"]');
+                if(!link)continue;
+                var bv2=(link.href||'').match(/\/video\/(BV[0-9A-Za-z]+|av\d+)/i);
+                if(!bv2)continue;
+                var u2='https://www.bilibili.com/video/'+bv2[1];
+                var box=link.closest('.bili-video-card,.small-item,li,.video-list-item')||node;
+                var t2El=box.querySelector('.bili-video-card__info--tit,.title,a[title]');
+                var t2=(t2El&&(t2El.getAttribute('title')||t2El.innerText))||link.getAttribute('title')||link.innerText||'';
+                var img2=box.querySelector('img');
+                addVideo(t2,u2,img2?(img2.currentSrc||img2.src||''):'');
+              }
+            } else {
+              // 抖音 / YouTube / 通用站点
+              document.querySelectorAll('a[href*="/user/"],a[href*="/@"],a[href*="/channel/"]').forEach(function(a){
+                if(inChrome(a))return;
+                var h=a.href||'';
+                if(/douyin\.com\/user\/|youtube\.com\/(@|channel\/)/i.test(h)){
+                  addCreator(a.getAttribute('title')||a.innerText||'',h.split('?')[0]);
+                }
+              });
+              document.querySelectorAll('a[href*="/video/"],a[href*="/note/"],a[href*="watch?v="],a[href*="/shorts/"]').forEach(function(a){
+                if(videos.length>=30||inChrome(a))return;
+                var h=(a.href||'').split('#')[0];
+                if(!h||h.indexOf('http')!==0)return;
+                var clean=h.indexOf('watch?v=')>=0?h:h.split('?')[0];
+                var t=(a.getAttribute('title')||a.innerText||'').replace(/置顶|\b\d+(?:\.\d+)?[万wW]?\b/g,'').trim();
+                var img=a.querySelector('img')||(a.parentElement&&a.parentElement.querySelector('img'));
+                if(!t&&img&&img.alt)t=img.alt;
+                addVideo(t,clean,img?(img.currentSrc||img.src||''):'');
+              });
+            }
+            return JSON.stringify({creators:creators.slice(0,10),videos:videos.slice(0,30)});
+            }catch(e){return '{"creators":[],"videos":[]}';}})();
         """
     }
 }

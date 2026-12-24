@@ -80,5 +80,13 @@ class Siftkeep080Test {
         val chunks = NativeVoiceHelper.splitIntoNaturalSentences(clean)
         assertTrue(chunks.size >= 2)
         assertEquals("https://api.example.com/v1/audio/speech", NativeVoiceHelper.normalizeSpeechUrl("https://api.example.com/v1/"))
+
+        assertTrue(NativeVoiceHelper.isFishAudioUrl("https://api.fish.audio"))
+        assertEquals("https://api.fish.audio/v1/tts", NativeVoiceHelper.normalizeFishAudioUrl("https://api.fish.audio/"))
+        val fishWithVoice = NativeVoiceHelper.buildFishAudioPayload("测试语音", "ref_123")
+        assertEquals("mp3", fishWithVoice.getString("format"))
+        assertEquals("ref_123", fishWithVoice.getString("reference_id"))
+        val fishNoVoice = NativeVoiceHelper.buildFishAudioPayload("测试语音", "   ")
+        assertTrue(!fishNoVoice.has("reference_id"))
     }
 }

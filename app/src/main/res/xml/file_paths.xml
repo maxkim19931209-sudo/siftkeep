@@ -4,6 +4,7 @@
     只暴露本应用归档目录 Xiutanmu，不暴露整个外部存储。
 -->
 <paths>
+    <cache-path name="share" path="share/" />
     <external-path name="movies" path="Movies/Xiutanmu/" />
     <external-path name="music" path="Music/Xiutanmu/" />
     <external-path name="pictures" path="Pictures/Xiutanmu/" />

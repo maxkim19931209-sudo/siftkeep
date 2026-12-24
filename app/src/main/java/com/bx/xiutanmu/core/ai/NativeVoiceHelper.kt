@@ -119,8 +119,10 @@ class NativeVoiceHelper(private val context: Context) {
     }
 
     /**
-     * 播报最终回复：优先按设置尝试自定义 OpenAI 兼容 `/v1/audio/speech` 拟真语音，
-     * 未配置或请求失败时平滑回落至清洗后的系统自然短句 TTS。
+     * 播报最终回复：
+     * - 当 Base URL 包含 `api.fish.audio` 时走 Fish Audio 原生 `/v1/tts` 协议；
+     * - 否则保持 OpenAI 兼容 `/v1/audio/speech` 格式；
+     * - 非 2xx / 断网 / 超时 / Key 错误时静默回落至清洗后的系统本地 TTS，并触发 [onFallbackToLocal]。
      */
     suspend fun speakReply(
         raw: String,
@@ -130,11 +132,13 @@ class NativeVoiceHelper(private val context: Context) {
         model: String = "tts-1",
         voice: String = "alloy",
         apiKey: String? = null,
+        onFallbackToLocal: (() -> Unit)? = null,
     ) {
         val clean = ttsSanitizer(raw) ?: return
         if (useCustomApi && http != null && baseUrl.isNotBlank() && !apiKey.isNullOrBlank()) {
             val played = trySpeakViaCustomApi(http, baseUrl, model, voice, apiKey, clean)
             if (played) return
+            withContext(Dispatchers.Main) { onFallbackToLocal?.invoke() }
         }
         withContext(Dispatchers.Main) {
             speakShortReply(clean)
@@ -150,19 +154,36 @@ class NativeVoiceHelper(private val context: Context) {
         cleanText: String,
     ): Boolean = withContext(Dispatchers.IO) {
         runCatching {
-            val endpoint = normalizeSpeechUrl(baseUrl)
-            val payload = JSONObject()
-                .put("model", model.ifBlank { "tts-1" })
-                .put("voice", voice.ifBlank { "alloy" })
-                .put("input", cleanText.take(600))
-                .put("response_format", "mp3")
-            val req = Request.Builder()
-                .url(endpoint)
-                .header("Authorization", "Bearer $apiKey")
-                .header("Content-Type", "application/json")
-                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            val isFish = isFishAudioUrl(baseUrl)
+            val req = if (isFish) {
+                val endpoint = normalizeFishAudioUrl(baseUrl)
+                val payload = buildFishAudioPayload(cleanText.take(600), voice)
+                Request.Builder()
+                    .url(endpoint)
+                    .header("Authorization", "Bearer $apiKey")
+                    .header("Content-Type", "application/json")
+                    .header("model", model.trim().ifEmpty { "s3-pro" })
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+            } else {
+                val endpoint = normalizeSpeechUrl(baseUrl)
+                val payload = JSONObject()
+                    .put("model", model.ifBlank { "tts-1" })
+                    .put("voice", voice.ifBlank { "alloy" })
+                    .put("input", cleanText.take(600))
+                    .put("response_format", "mp3")
+                Request.Builder()
+                    .url(endpoint)
+                    .header("Authorization", "Bearer $apiKey")
+                    .header("Content-Type", "application/json")
+                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+            }
+            // Fish Audio / 云端 TTS 读超时放宽至 25s；严禁打印任何请求头或 Key
+            val ttsClient = http.newBuilder()
+                .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
                 .build()
-            val bytes = http.newCall(req).execute().use { resp ->
+            val bytes = ttsClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 resp.body?.bytes() ?: error("empty body")
             }
@@ -264,6 +285,31 @@ class NativeVoiceHelper(private val context: Context) {
         const val SYSTEM_SPEECH_RATE = 0.96f
         const val SYSTEM_PITCH = 1.02f
         const val INTER_SENTENCE_PAUSE_MS = 180L
+
+        internal fun isFishAudioUrl(baseUrl: String): Boolean =
+            baseUrl.trim().lowercase(Locale.ROOT).contains("api.fish.audio")
+
+        internal fun normalizeFishAudioUrl(baseUrl: String): String {
+            val clean = baseUrl.trim().trimEnd('/')
+            return when {
+                clean.endsWith("/v1/tts") -> clean
+                clean.endsWith("/v1") -> "$clean/tts"
+                else -> "$clean/v1/tts"
+            }
+        }
+
+        /** 构造 Fish Audio `/v1/tts` 请求体：`reference_id` 仅在非空时写入 */
+        internal fun buildFishAudioPayload(cleanText: String, voiceRefId: String): JSONObject {
+            val obj = JSONObject()
+                .put("text", cleanText)
+                .put("format", "mp3")
+                .put("prosody", JSONObject().put("speed", 0.95))
+            val trimmedVoice = voiceRefId.trim()
+            if (trimmedVoice.isNotEmpty()) {
+                obj.put("reference_id", trimmedVoice)
+            }
+            return obj
+        }
 
         internal fun normalizeSpeechUrl(baseUrl: String): String {
             val clean = baseUrl.trim().trimEnd('/')

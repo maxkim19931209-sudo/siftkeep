@@ -200,6 +200,7 @@ fun MineScreen(
     var showChangelog by remember { mutableStateOf(false) }
     var showUserGuide by remember { mutableStateOf(false) }
     var showStorageAudit by remember { mutableStateOf(false) }
+    var showShareAppSheet by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
     var showIconSheet by remember { mutableStateOf(false) }
     var showBookmarkSheet by remember { mutableStateOf(false) }
@@ -211,7 +212,7 @@ fun MineScreen(
 
     // 任意二级页/抽屉打开时自动隐藏悬浮底栏，避免遮挡设置底部与 AI 输入框
     val anySecondary = showSettings || showAiAssistant || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
-        showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet || showIconSheet
+        showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet || showIconSheet || showShareAppSheet
     LaunchedEffect(anySecondary) { onSecondaryPageChanged(anySecondary) }
     DisposableEffect(Unit) { onDispose { onSecondaryPageChanged(false) } }
 
@@ -512,11 +513,7 @@ fun MineScreen(
                 MineGroupCard(stringResource(R.string.mine_group_support)) {
                     MineIconRow(R.drawable.ic_book, "使用指南", "") { showUserGuide = true }
                     MineIconRow(R.drawable.ic_share, stringResource(R.string.mine_share_app), "") {
-                        val share = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, context.getString(R.string.mine_share_app_text, BuildConfig.VERSION_NAME))
-                        }
-                        runCatching { context.startActivity(Intent.createChooser(share, context.getString(R.string.mine_share_app))) }
+                        showShareAppSheet = true
                     }
                     MineIconRow(R.drawable.ic_article, stringResource(R.string.mine_changelog), "v${BuildConfig.VERSION_NAME}") { showChangelog = true }
                     MineIconRow(R.drawable.ic_refresh, stringResource(R.string.mine_check_update), "") {
@@ -1174,7 +1171,10 @@ fun MineScreen(
                                     }
                                 }
                                 if (ttsMode == "custom_api") {
-                                    XiuTextField(ttsUrlInput, { ttsUrlInput = it }, "TTS Base URL（OpenAI 兼容 /v1/audio/speech）")
+                                    var ttsTesting by remember { mutableStateOf(false) }
+                                    val testVoiceHelper = remember(context) { com.bx.xiutanmu.core.ai.NativeVoiceHelper(context) }
+                                    DisposableEffect(testVoiceHelper) { onDispose { testVoiceHelper.release() } }
+                                    XiuTextField(ttsUrlInput, { ttsUrlInput = it }, "TTS Base URL（OpenAI 兼容或 https://api.fish.audio）")
                                     XiuSecretField(
                                         value = ttsKeyInput,
                                         onValueChange = { ttsKeyInput = it },
@@ -1182,27 +1182,48 @@ fun MineScreen(
                                     )
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Box(Modifier.weight(1f)) {
-                                            XiuTextField(ttsModelInput, { ttsModelInput = it }, "Model（如 tts-1）")
+                                            XiuTextField(ttsModelInput, { ttsModelInput = it }, "Model（如 tts-1 / s3-pro-free）")
                                         }
                                         Box(Modifier.weight(1f)) {
-                                            XiuTextField(ttsVoiceInput, { ttsVoiceInput = it }, "Voice（如 alloy）")
+                                            XiuTextField(ttsVoiceInput, { ttsVoiceInput = it }, "Voice / reference_id")
                                         }
                                     }
-                                    PillButton("保存语音配置", filled = true) {
-                                        container.appScope.launch {
-                                            container.settings.setTtsBaseUrl(ttsUrlInput)
-                                            container.settings.setTtsModel(ttsModelInput)
-                                            container.settings.setTtsVoice(ttsVoiceInput)
-                                            if (ttsKeyInput.isNotBlank()) {
-                                                container.aiKeyStore.saveTtsApiKey(ttsKeyInput)
-                                                ttsKeyInput = ""
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        PillButton("保存语音配置", filled = true) {
+                                            container.appScope.launch {
+                                                container.settings.setTtsBaseUrl(ttsUrlInput)
+                                                container.settings.setTtsModel(ttsModelInput)
+                                                container.settings.setTtsVoice(ttsVoiceInput)
+                                                if (ttsKeyInput.isNotBlank()) {
+                                                    container.aiKeyStore.saveTtsApiKey(ttsKeyInput)
+                                                    ttsKeyInput = ""
+                                                }
+                                            }
+                                            context.toast("已保存 TTS 语音配置")
+                                        }
+                                        PillButton(if (ttsTesting) "试听中…" else "测试发音", enabled = !ttsTesting) {
+                                            ttsTesting = true
+                                            val keyToUse = ttsKeyInput.trim().ifBlank { container.aiKeyStore.loadTtsApiKey() }
+                                            container.appScope.launch {
+                                                testVoiceHelper.speakReply(
+                                                    raw = "你好，这是澄镜的语音播报测试。",
+                                                    http = container.http,
+                                                    useCustomApi = true,
+                                                    baseUrl = ttsUrlInput,
+                                                    model = ttsModelInput,
+                                                    voice = ttsVoiceInput,
+                                                    apiKey = keyToUse,
+                                                    onFallbackToLocal = {
+                                                        context.toast("云端语音暂不可用，已切回本地语音")
+                                                    },
+                                                )
+                                                ttsTesting = false
                                             }
                                         }
-                                        context.toast("已保存 TTS 语音配置")
                                     }
                                 }
                                 Text(
-                                    "系统语音偏机械，如需更自然情感停顿可自填兼容 TTS 接口；未配置或异常时自动回落至系统本地语音。",
+                                    "支持 OpenAI 兼容接口或 Fish Audio（Base URL 填 https://api.fish.audio，Model 可填 s3-pro-free，Voice 填音色 reference_id）；未配置或异常时自动回落本地语音。",
                                     color = p.inkMuted,
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp,
@@ -1599,6 +1620,67 @@ fun MineScreen(
             }
             Spacer(Modifier.height(10.dp))
             Text(stringResource(R.string.mine_icon_desc), color = p.inkSecondary, fontSize = 12.sp)
+        }
+    }
+
+    if (showShareAppSheet) {
+        var sharingApk by remember { mutableStateOf(false) }
+        XiuBottomSheet(onDismiss = { showShareAppSheet = false }, title = stringResource(R.string.mine_share_app)) {
+            SheetAction(if (sharingApk) "正在准备安装包…" else "分享安装包（APK）") {
+                if (sharingApk) return@SheetAction
+                sharingApk = true
+                container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val result = runCatching {
+                        val shareDir = java.io.File(context.cacheDir, "share").apply { mkdirs() }
+                        shareDir.listFiles()?.forEach { runCatching { it.delete() } }
+                        val ver = SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)
+                        val dst = java.io.File(shareDir, "Siftkeep-v$ver.apk")
+                        java.io.File(context.applicationInfo.sourceDir).inputStream().use { inp ->
+                            dst.outputStream().use { out -> inp.copyTo(out) }
+                        }
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.files",
+                            dst,
+                        )
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "application/vnd.android.package-archive"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                    }
+                    sharingApk = false
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        showShareAppSheet = false
+                        result.fold(
+                            onSuccess = { intent ->
+                                runCatching { context.startActivity(Intent.createChooser(intent, "分享安装包")) }
+                                    .onFailure { context.toast("未找到可接收安装包的分享应用") }
+                            },
+                            onFailure = { err -> context.toast("准备安装包失败：${err.message ?: err.javaClass.simpleName}") },
+                        )
+                    }
+                }
+            }
+            Text(
+                "通过微信发送时文件名可能多出 .1 后缀，对方去掉 .1 即可安装。",
+                color = p.inkMuted,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            SheetAction("分享文字与开源地址") {
+                showShareAppSheet = false
+                val ver = SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)
+                val shareText = "推荐你试试「澄镜 · Siftkeep」v$ver：纯净无广告的开源本地媒体库与 AI 工作台（GPL-3.0）。"
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, shareText)
+                }
+                runCatching { context.startActivity(Intent.createChooser(intent, "分享文字")) }
+            }
+            SheetAction(stringResource(R.string.action_cancel), secondary = true) { showShareAppSheet = false }
         }
     }
 

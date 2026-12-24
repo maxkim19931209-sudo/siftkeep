@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
+import android.view.Surface
 import android.view.SurfaceHolder
 import com.bx.xiutanmu.core.database.DownloadDao
 import com.bx.xiutanmu.core.database.DownloadEntity
@@ -65,6 +66,10 @@ class NativePlayerController(
 
     private var player: MediaPlayer? = null
     private var companionAudioPlayer: MediaPlayer? = null
+    @Volatile
+    private var currentSurface: Surface? = null
+    @Volatile
+    private var currentHolder: SurfaceHolder? = null
     private var tickJob: Job? = null
     private var sleepJob: Job? = null
     private var firstFrameGuardJob: Job? = null
@@ -247,6 +252,7 @@ class NativePlayerController(
                         .build(),
                 )
                 setDataSource(context, Uri.parse(url), headers)
+                bindCurrentOutputSurface(this)
                 setOnVideoSizeChangedListener { _, w, h ->
                     if (w > 0 && h > 0) _state.update { it.copy(videoWidth = w, videoHeight = h, previewBlackoutHint = null) }
                 }
@@ -389,6 +395,7 @@ class NativePlayerController(
                         .build(),
                 )
                 setDataSource(context, Uri.parse(uriStr))
+                bindCurrentOutputSurface(this)
                 setOnVideoSizeChangedListener { _, w, h ->
                     if (w > 0 && h > 0) _state.update { it.copy(videoWidth = w, videoHeight = h) }
                 }
@@ -456,7 +463,25 @@ class NativePlayerController(
         }
     }
 
+    private fun bindCurrentOutputSurface(mp: MediaPlayer) {
+        val s = currentSurface
+        val h = currentHolder
+        when {
+            s != null && s.isValid -> runCatching { mp.setSurface(s) }
+            h != null -> runCatching { mp.setDisplay(h) }
+        }
+    }
+
+    /** 绑定 TextureView 的 Surface，切集时自动重绑到新 MediaPlayer，彻底根治第 2/3 条无画面卡死 */
+    fun attachOutputSurface(surface: Surface?) {
+        currentSurface = surface
+        currentHolder = null
+        runCatching { player?.setSurface(surface) }
+    }
+
     fun attachSurface(holder: SurfaceHolder?) {
+        currentHolder = holder
+        currentSurface = null
         runCatching { player?.setDisplay(holder) }
     }
 

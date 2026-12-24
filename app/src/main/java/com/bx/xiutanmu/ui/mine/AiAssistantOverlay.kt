@@ -299,6 +299,9 @@ fun AiAssistantOverlay(
                                     model = ttsModel,
                                     voice = ttsVoice,
                                     apiKey = container.aiKeyStore.loadTtsApiKey(),
+                                    onFallbackToLocal = {
+                                        context.toast("云端语音暂不可用，已切回本地语音")
+                                    },
                                 )
                             }
                         }
@@ -464,13 +467,14 @@ fun AiAssistantOverlay(
             }
         }
 
-        // 消息列表 + 悬浮「↓ 回到底部」胶囊
+        // 消息列表 + 悬浮「↓ 回到底部」胶囊（顶部留足 16dp 间距，确保首条消息不与快捷胶囊重叠）
+        Spacer(Modifier.height(6.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (messages.isEmpty()) {
                     item {
@@ -576,19 +580,28 @@ fun AiAssistantOverlay(
                                     Row(
                                         Modifier.fillMaxWidth().padding(top = 4.dp),
                                         horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text(
-                                            "复制",
-                                            color = p.inkMuted,
-                                            fontSize = 11.sp,
-                                            modifier = Modifier
+                                        Row(
+                                            Modifier
+                                                .clip(RoundedCornerShape(8.dp))
                                                 .clickable {
                                                     SiftkeepHaptics.tick(view)
                                                     clipboard.setText(AnnotatedString(rendered.text))
                                                     context.toast("已复制")
                                                 }
-                                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                                        )
+                                                .padding(horizontal = 6.dp, vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        ) {
+                                            com.bx.xiutanmu.ui.components.XiuIcon(
+                                                res = R.drawable.ic_copy,
+                                                size = 12.dp,
+                                                tint = p.inkMuted,
+                                                contentDescription = "复制",
+                                            )
+                                            Text("复制", color = p.inkMuted, fontSize = 11.sp)
+                                        }
                                     }
                                 }
                             }
@@ -971,9 +984,12 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
     }
 }
 
-/** 轻量富文本解析：渲染 `**粗体**` 并剥离行内反引号 `` ` ``，避免原样暴露 Markdown 符号 */
+/** 轻量富文本解析：渲染 `**粗体**`、将 `- ` 列表转为干净圆点、去除行内反引号与长破折号 */
 internal fun parseSimpleMarkdown(raw: String): AnnotatedString {
-    val cleaned = raw.replace("`", "")
+    val cleaned = raw
+        .replace("`", "")
+        .replace("——", "，")
+        .replace(Regex("""(?m)^\s*-\s+"""), "• ")
     return buildAnnotatedString {
         var idx = 0
         while (idx < cleaned.length) {

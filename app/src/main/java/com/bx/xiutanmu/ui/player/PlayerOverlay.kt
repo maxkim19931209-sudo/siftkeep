@@ -3,10 +3,11 @@ package com.bx.xiutanmu.ui.player
 import android.app.Activity
 import android.app.PictureInPictureParams
 import android.graphics.Bitmap
+import android.graphics.SurfaceTexture
 import android.net.Uri
 import android.util.Rational
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import android.view.Surface
+import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
@@ -29,6 +30,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -315,29 +318,63 @@ fun PlayerOverlay(
                     }
                 }
             } else {
-                val aspect = if (state.videoWidth > 0 && state.videoHeight > 0) {
-                    state.videoWidth.toFloat() / state.videoHeight.toFloat()
-                } else {
-                    16f / 9f
-                }
-                val boxAspect = if (maxHeight.value > 0f) maxWidth.value / maxHeight.value else aspect
-                val (targetW, targetH) = if (aspect > boxAspect) {
-                    maxWidth to (maxWidth / aspect)
-                } else {
-                    (maxHeight * aspect) to maxHeight
-                }
-                AndroidView(
-                    factory = { ctx ->
-                        SurfaceView(ctx).apply {
-                            holder.addCallback(object : SurfaceHolder.Callback {
-                                override fun surfaceCreated(h: SurfaceHolder) = player.attachSurface(h)
-                                override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, ht: Int) = Unit
-                                override fun surfaceDestroyed(h: SurfaceHolder) = player.attachSurface(null)
-                            })
+                // 多条目队列启用抖音式 VerticalPager 上下滑动连播（上滑下一条 / 下滑上一条），单条直接等比 FIT 渲染
+                val containerMaxW = maxWidth
+                val containerMaxH = maxHeight
+                val useVerticalPager = state.queue.size > 1 && !inPip
+                if (useVerticalPager) {
+                    val pagerState = rememberPagerState(
+                        initialPage = state.queueIndex.coerceIn(0, state.queue.lastIndex),
+                        pageCount = { state.queue.size },
+                    )
+                    LaunchedEffect(state.queueIndex, state.queue.size) {
+                        val target = state.queueIndex.coerceIn(0, state.queue.lastIndex)
+                        if (pagerState.currentPage != target) {
+                            pagerState.scrollToPage(target)
                         }
-                    },
-                    modifier = Modifier.width(targetW).height(targetH),
-                )
+                    }
+                    LaunchedEffect(pagerState.settledPage) {
+                        if (pagerState.settledPage != state.queueIndex && pagerState.settledPage in state.queue.indices) {
+                            SiftkeepHaptics.tick(view)
+                            player.playAtQueueIndex(pagerState.settledPage)
+                        }
+                    }
+                    VerticalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize(),
+                    ) { page ->
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            if (page == state.queueIndex) {
+                                VideoTextureFitSurface(
+                                    itemId = item.id,
+                                    videoWidth = state.videoWidth,
+                                    videoHeight = state.videoHeight,
+                                    maxW = containerMaxW,
+                                    maxH = containerMaxH,
+                                    player = player,
+                                )
+                            } else {
+                                Text(
+                                    state.queue.getOrNull(page)?.fileName.orEmpty(),
+                                    color = Color(0x88F4F3EF),
+                                    fontSize = 13.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 24.dp),
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    VideoTextureFitSurface(
+                        itemId = item.id,
+                        videoWidth = state.videoWidth,
+                        videoHeight = state.videoHeight,
+                        maxW = containerMaxW,
+                        maxH = containerMaxH,
+                        player = player,
+                    )
+                }
             }
 
             if (!inPip) {
@@ -763,6 +800,63 @@ fun PlayerOverlay(
                 PillButton("关闭", filled = true) { showQueueSheet = false }
             }
         }
+    }
+}
+
+/**
+ * 严格等比 FIT 的 TextureView 视频画布：
+ * - 按真实 videoWidth / videoHeight 居中留黑边等比缩放，严禁拉伸变形；
+ * - 切集时通过 key(itemId) 与 SurfaceTextureListener 自动解绑旧帧并重绑新 MediaPlayer，彻底根治画面停在上一条。
+ */
+@Composable
+private fun VideoTextureFitSurface(
+    itemId: Long,
+    videoWidth: Int,
+    videoHeight: Int,
+    maxW: androidx.compose.ui.unit.Dp,
+    maxH: androidx.compose.ui.unit.Dp,
+    player: NativePlayerController,
+) {
+    val aspect = if (videoWidth > 0 && videoHeight > 0) {
+        videoWidth.toFloat() / videoHeight.toFloat()
+    } else {
+        16f / 9f
+    }
+    val boxAspect = if (maxH.value > 0f) maxW.value / maxH.value else aspect
+    val (targetW, targetH) = if (aspect > boxAspect) {
+        maxW to (maxW / aspect)
+    } else {
+        (maxH * aspect) to maxH
+    }
+    androidx.compose.runtime.key(itemId) {
+        AndroidView(
+            factory = { ctx ->
+                TextureView(ctx).apply {
+                    isOpaque = false
+                    var boundSurface: Surface? = null
+                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                            boundSurface?.release()
+                            val s = Surface(st)
+                            boundSurface = s
+                            player.attachOutputSurface(s)
+                        }
+
+                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) = Unit
+
+                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                            player.attachOutputSurface(null)
+                            boundSurface?.release()
+                            boundSurface = null
+                            return true
+                        }
+
+                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                    }
+                }
+            },
+            modifier = Modifier.width(targetW).height(targetH),
+        )
     }
 }
 

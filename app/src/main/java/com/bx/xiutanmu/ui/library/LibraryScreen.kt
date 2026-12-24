@@ -614,24 +614,6 @@ fun LibraryScreen(
             }
         }
 
-        // 「继续观看」精选卡（库内总数 > 2 且在全部、无搜索词、无标签筛选且有进度时呈现，避免重复显示）
-        val continueItem = remember(doneItems, filter, query, selectedTag) {
-            if (doneItems.size > 2 && filter == LibraryFilter.ALL && query.isBlank() && selectedTag == null) {
-                doneItems.filter { it.lastPlayedAt > 0L && it.lastPositionMs > 1_000L }
-                    .maxByOrNull { it.lastPlayedAt }
-            } else {
-                null
-            }
-        }
-        if (continueItem != null) {
-            ContinueWatchingCard(
-                rec = continueItem,
-                container = container,
-                onClick = { withExistingFile(continueItem) { onPlayItem(continueItem) } },
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp),
-            )
-        }
-
         Spacer(Modifier.height(10.dp))
 
         if (filtered.isEmpty()) {
@@ -689,6 +671,7 @@ fun LibraryScreen(
                             rec = rec,
                             container = container,
                             selected = checked,
+                            noteExcerpt = if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/")) knowledgeMap[rec.id]?.transcript else null,
                             transcriptMatch = tMatch,
                             onJumpSec = { sec ->
                                 withExistingFile(rec) { onPlayItem(rec.copy(lastPositionMs = sec * 1000L)) }
@@ -1552,13 +1535,14 @@ private fun AssetGridCard(
     }
 }
 
-/** 列表视图单行卡片 */
+/** 列表视图单行卡片（笔记/文本文档严禁渲染播放三角，展示淡色便签缩略图 + 正文摘要） */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AssetListRow(
     rec: DownloadEntity,
     container: AppContainer,
     selected: Boolean,
+    noteExcerpt: String? = null,
     transcriptMatch: com.bx.xiutanmu.core.ai.TranscriptMatch? = null,
     onJumpSec: (Int) -> Unit = {},
     onClick: () -> Unit,
@@ -1567,8 +1551,10 @@ private fun AssetListRow(
 ) {
     val p = Xiu.palette
     val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+    val isNoteOrDoc = rec.kind == "NOTE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("text/") || rec.mimeType == "application/pdf"
     var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(rec.id, rec.contentUri) {
+        if (isNoteOrDoc) return@LaunchedEffect
         val uri = rec.contentUri ?: return@LaunchedEffect
         thumb = container.thumbnails.load(rec.id, uri, isAudio)
     }
@@ -1576,7 +1562,7 @@ private fun AssetListRow(
         Modifier
             .fillMaxWidth()
             .then(if (selected) Modifier.border(2.dp, p.ink, RoundedCornerShape(XiuRadius.Card)) else Modifier)
-            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 3.dp)
+            .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 1.5.dp)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1585,11 +1571,26 @@ private fun AssetListRow(
             Modifier
                 .size(width = 76.dp, height = 52.dp)
                 .clip(RoundedCornerShape(XiuRadius.Cover))
-                .background(p.surfaceMuted),
+                .background(if (isNoteOrDoc) p.surface else p.surfaceMuted),
             contentAlignment = Alignment.Center,
         ) {
             val bmp = thumb
-            if (bmp != null) {
+            if (isNoteOrDoc) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(4.dp),
+                ) {
+                    XiuIcon(R.drawable.ic_article, size = 18.dp, tint = p.inkSecondary, contentDescription = null)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        if (rec.kind == "NOTE") "笔记" else "文档",
+                        color = p.inkMuted,
+                        fontSize = 9.5.sp,
+                        maxLines = 1,
+                    )
+                }
+            } else if (bmp != null) {
                 Image(bmp.asImageBitmap(), contentDescription = stripMediaExtension(rec.fileName), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else if (isAudio) {
                 Image(painterResource(R.drawable.cover_audio_disc), contentDescription = stripMediaExtension(rec.fileName), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
@@ -1600,13 +1601,24 @@ private fun AssetListRow(
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(stripMediaExtension(rec.fileName), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (isNoteOrDoc && !noteExcerpt.isNullOrBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    noteExcerpt.trim(),
+                    color = p.inkSecondary,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Spacer(Modifier.height(3.dp))
             val sub = listOfNotNull(
-                formatDuration(rec.durationMs / 1000.0),
+                if (isNoteOrDoc) null else formatDuration(rec.durationMs / 1000.0),
                 formatBytes(rec.totalBytes),
                 rec.tag.takeIf { it.isNotBlank() }?.let { "#$it" },
             ).joinToString(" · ")
-            Text(sub, color = p.inkSecondary, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (transcriptMatch != null) {
                 val stamp = "%02d:%02d".format(transcriptMatch.timeSec / 60, transcriptMatch.timeSec % 60)
                 Spacer(Modifier.height(4.dp))

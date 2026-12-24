@@ -237,13 +237,16 @@ private fun HomePane(
     val browserState by controller.state.collectAsStateWithLifecycle()
     val bookmarks by container.bookmarks.bookmarks.collectAsStateWithLifecycle(initialValue = emptyList())
     val autoPreview by container.clipboardSettings.autoPreview.collectAsStateWithLifecycle(initialValue = false)
+    val searchEngine by container.settings.searchEngine.collectAsStateWithLifecycle(
+        initialValue = com.bx.xiutanmu.core.settings.SearchEngine.BING,
+    )
     var input by rememberSaveable { mutableStateOf("") }
     var clipHint by remember { mutableStateOf<ClipHint?>(null) }
     var dismissedClip by rememberSaveable { mutableStateOf<String?>(null) }
     var dismissedStamp by rememberSaveable { mutableStateOf<Long?>(null) }
 
     fun submit() {
-        val target = LinkResolver.resolveInput(input) ?: clipHint?.link
+        val target = LinkResolver.resolveInput(input, searchEngine.template) ?: clipHint?.link
         if (target != null) {
             input = ""
             clipHint = null
@@ -355,7 +358,7 @@ private fun HomePane(
                     PillButton(stringResource(R.string.browse_paste_link), filled = true) {
                         SiftkeepHaptics.tick(view)
                         val clip = clipboard.getText()?.text
-                        val target = LinkResolver.resolveInput(clip.orEmpty())
+                        val target = LinkResolver.resolveInput(clip.orEmpty(), searchEngine.template)
                         if (target != null) onOpen(target) else context.toast("剪贴板中没有可识别的链接")
                     }
                     PillButton(stringResource(R.string.browse_try_sample), textOnly = true) {
@@ -385,6 +388,9 @@ private fun WebPane(
     val clipboard = LocalClipboardManager.current
     val tabs by controller.tabs.collectAsStateWithLifecycle()
     val activeTabId by controller.activeTabId.collectAsStateWithLifecycle()
+    val webSearchEngine by container.settings.searchEngine.collectAsStateWithLifecycle(
+        initialValue = com.bx.xiutanmu.core.settings.SearchEngine.BING,
+    )
     var showAddressDialog by remember { mutableStateOf(false) }
     var showTabsDialog by remember { mutableStateOf(false) }
     var dismissDouyinShareBar by remember(state.url) { mutableStateOf(false) }
@@ -565,7 +571,7 @@ private fun WebPane(
                 }
                 PillButton(stringResource(R.string.browse_paste_go)) {
                     val clip = clipboard.getText()?.text
-                    val target = LinkResolver.resolveInput(clip.orEmpty())
+                    val target = LinkResolver.resolveInput(clip.orEmpty(), webSearchEngine.template)
                     if (target == null) {
                         context.toast("剪贴板为空")
                     } else {
@@ -575,7 +581,7 @@ private fun WebPane(
                 }
                 Spacer(Modifier.weight(1f))
                 PillButton(stringResource(R.string.browse_go), filled = true) {
-                    LinkResolver.resolveInput(text)?.let {
+                    LinkResolver.resolveInput(text, webSearchEngine.template)?.let {
                         showAddressDialog = false
                         controller.load(it)
                     }

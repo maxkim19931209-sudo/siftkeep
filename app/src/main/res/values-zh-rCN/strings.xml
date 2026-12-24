@@ -142,9 +142,9 @@
     <string name="setting_silent_shield_title">拦截提示静音</string>
     <string name="setting_silent_shield_desc">外跳/弹窗仅闪烁盾牌角标</string>
     <string name="setting_rules_builtin_hint">内置离线规则默认生效，以下为高级管理：</string>
-    <string name="setting_domain_manager">黑白域名管理</string>
-    <string name="setting_import_rules">导入补充规则</string>
-    <string name="setting_check_rules">检查规则更新</string>
+    <string name="setting_domain_manager">黑白名单</string>
+    <string name="setting_import_rules">导入规则</string>
+    <string name="setting_check_rules">更新规则</string>
     <string name="setting_updating_rules">更新中…</string>
 
     <string name="setting_wifi_only_title">仅 Wi-Fi 下载</string>

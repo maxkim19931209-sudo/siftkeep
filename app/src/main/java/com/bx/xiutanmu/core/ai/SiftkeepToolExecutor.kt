@@ -1048,9 +1048,9 @@ class SiftkeepToolExecutor(
             put(
                 toolDef(
                     "open_url",
-                    "在内置浏览器中打开公开网页或搜索结果页（仅限用户主动要求时调用）",
+                    "在内置浏览器中打开公开网页或站点公开搜索结果页（如 B 站 https://search.bilibili.com/all?keyword=关键词）",
                     JSONObject()
-                        .put("url", prop("string", "公开网页 http(s) URL"))
+                        .put("url", prop("string", "公开网页或公开搜索页 http(s) URL"))
                         .put("desktop_ua", prop("boolean", "可选：是否以桌面版 UA 打开"))
                         .put("switch_to_browser", prop("boolean", "是否切到浏览页展示，默认 true")),
                     listOf("url"),

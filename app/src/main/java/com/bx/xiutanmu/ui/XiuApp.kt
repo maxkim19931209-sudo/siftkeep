@@ -98,6 +98,19 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val playerFullScreen = playerState.activeItem != null && !playerState.minimized
     val showBottomDock = !inSecondaryPage && !showProcess && !playerFullScreen
     val showMiniBar = showBottomDock && miniItem != null && (tab == XiuTab.Library || activeMiniItem != null)
+    var beaconExpanded by remember { mutableStateOf(false) }
+    var beaconTouchTick by remember { mutableIntStateOf(0) }
+    // 展开后 5 秒无操作自动平滑缩回呼吸微光光标
+    LaunchedEffect(beaconExpanded, beaconTouchTick, showMiniBar) {
+        if (!showMiniBar) {
+            beaconExpanded = false
+            return@LaunchedEffect
+        }
+        if (beaconExpanded) {
+            kotlinx.coroutines.delay(5_000L)
+            beaconExpanded = false
+        }
+    }
     val defaultSpeed by container.settings.defaultPlaybackSpeed.collectAsStateWithLifecycle(initialValue = 1.0f)
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
     val aiAutoOrganize by container.settings.aiAutoOrganize.collectAsStateWithLifecycle(initialValue = false)
@@ -186,8 +199,8 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     }
 
     val reserve = NavBarReserve + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // 迷你续播条（60dp）+ 8dp 间距，动态叠加到底部留白，避免遮挡列表最后一条
-    val dockReserve = reserve + if (showMiniBar) 72.dp else 0.dp
+    // 收起态仅为右侧小巧呼吸光标，列表底部保持常规底栏留白，把空间还给库内容
+    val dockReserve = reserve
 
     Box(Modifier.fillMaxSize().background(p.background)) {
         MistBackdrop()
@@ -237,7 +250,19 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             )
         }
 
-        // 统一底部停靠容器：上方为迷你续播条，中间留白，下方为悬浮胶囊导航栏（绝不写死悬浮偏移）
+        // 展开态点击卡片外任意空白区域，立即平滑缩回呼吸律动微光光标
+        if (showMiniBar && beaconExpanded) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    ) { beaconExpanded = false },
+            )
+        }
+
+        // 统一底部停靠容器：上方为呼吸律动微光光标（点击展开卡片），下方为悬浮胶囊导航栏
         if (showBottomDock) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
@@ -249,14 +274,17 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     val isLiveMini = activeMiniItem?.id == miniItem.id
                     val curPosMs = if (isLiveMini) playerState.positionMs else miniItem.lastPositionMs
                     val curDurMs = if (isLiveMini && playerState.durationMs > 0L) playerState.durationMs else miniItem.durationMs
-                    com.bx.xiutanmu.ui.library.FloatingMiniPlayerBar(
+                    com.bx.xiutanmu.ui.library.BreathingResumeBeacon(
                         rec = miniItem,
                         container = container,
                         positionMs = curPosMs,
                         durationMs = curDurMs,
                         isPlaying = isLiveMini && playerState.isPlaying,
                         showNext = isLiveMini && playerState.queue.size > 1,
-                        onClick = {
+                        expanded = beaconExpanded,
+                        onExpandChange = { beaconExpanded = it },
+                        onInteract = { beaconTouchTick++ },
+                        onOpenFullPlayer = {
                             SiftkeepHaptics.tick(view)
                             if (isLiveMini) container.player.expand()
                             else container.player.open(miniItem, defaultSpeed)
@@ -275,12 +303,12 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                             if (isLiveMini) container.player.close()
                             dismissedMiniId = miniItem.id
                         },
-                        modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
                 FloatingNavBar(
                     selected = tab,
                     onSelect = { t ->
+                        beaconExpanded = false
                         if (t == XiuTab.Browse && tab == XiuTab.Browse && browserState.active) controller.close()
                         if (t == XiuTab.Library && tab != XiuTab.Library) libraryInitialFilter = LibraryFilter.ALL
                         tab = t

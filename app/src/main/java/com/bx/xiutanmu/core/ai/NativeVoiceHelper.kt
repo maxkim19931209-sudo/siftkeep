@@ -12,6 +12,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
@@ -50,9 +52,44 @@ class NativeVoiceHelper(private val context: Context) {
     private var ttsReady = false
     private var apiAudioPlayer: MediaPlayer? = null
     private var apiTempFile: File? = null
-    private val playbackToken = AtomicLong(0L)
+    private val playGeneration = AtomicLong(0L)
     private val activeCalls = CopyOnWriteArrayList<Call>()
     private val activeTempFiles = CopyOnWriteArrayList<File>()
+    private val released = AtomicBoolean(false)
+
+    @Volatile
+    private var activeTtsJob: Job? = null
+
+    @Volatile
+    private var voiceEnabledProvider: () -> Boolean = { true }
+
+    @Volatile
+    private var pageVisibleProvider: () -> Boolean = { true }
+
+    /** 绑定外部声音开关与对话页可见态守卫，供开播前双校验防延迟回调“诈尸”出声 */
+    fun attachPlaybackGuard(
+        isVoiceEnabled: () -> Boolean,
+        isPageVisible: () -> Boolean,
+    ) {
+        voiceEnabledProvider = isVoiceEnabled
+        pageVisibleProvider = isPageVisible
+    }
+
+    /** 登记外部协程 Job，便于 stopAndCancelAll() 立即取消 */
+    fun trackPlaybackJob(job: Job?) {
+        activeTtsJob = job
+    }
+
+    fun currentGeneration(): Long = playGeneration.get()
+
+    private fun canPlayForGeneration(expectedGen: Long): Boolean {
+        return !released.get() && canStartPlayback(
+            currentGeneration = playGeneration.get(),
+            expectedGeneration = expectedGen,
+            voiceEnabled = runCatching { voiceEnabledProvider() }.getOrDefault(false),
+            pageVisible = runCatching { pageVisibleProvider() }.getOrDefault(false),
+        )
+    }
 
     @Volatile
     private var sessionActive = false
@@ -165,22 +202,35 @@ class NativeVoiceHelper(private val context: Context) {
         onFallbackToLocal: ((String) -> Unit)? = null,
     ): TtsPlaybackResult {
         val clean = ttsSanitizer(raw) ?: return TtsPlaybackResult(false, "本地语音", 0L, "文本为空")
+        // 开播前先做门禁校验：若声音开关已关或对话页已不可见，直接放弃，绝不发请求或出声
+        val initialGen = playGeneration.get()
+        if (!canPlayForGeneration(initialGen)) {
+            return TtsPlaybackResult(false, "本地语音", 0L, null)
+        }
         val trimmedKey = AiKeyStore.normalizeApiKey(apiKey)
         val provider = if (isFishAudioUrl(baseUrl)) "Fish Audio" else "云端语音"
         if (useCustomApi) {
             if (http == null || baseUrl.isBlank()) {
                 val err = "未填写接口地址"
-                withContext(Dispatchers.Main) { onFallbackToLocal?.invoke(err) }
-                withContext(Dispatchers.Main) { speakShortReply(clean) }
+                if (canPlayForGeneration(initialGen)) {
+                    withContext(Dispatchers.Main) { onFallbackToLocal?.invoke(err) }
+                    withContext(Dispatchers.Main) { speakShortReply(clean) }
+                }
                 return TtsPlaybackResult(false, provider, 0L, err)
             }
             if (trimmedKey.isEmpty()) {
                 val err = "未填写 API Key"
-                withContext(Dispatchers.Main) { onFallbackToLocal?.invoke(err) }
-                withContext(Dispatchers.Main) { speakShortReply(clean) }
+                if (canPlayForGeneration(initialGen)) {
+                    withContext(Dispatchers.Main) { onFallbackToLocal?.invoke(err) }
+                    withContext(Dispatchers.Main) { speakShortReply(clean) }
+                }
                 return TtsPlaybackResult(false, provider, 0L, err)
             }
-            val result = trySpeakViaCustomApi(http, baseUrl, model, voice, trimmedKey, clean)
+            val (myGen, result) = trySpeakViaCustomApi(http, baseUrl, model, voice, trimmedKey, clean)
+            // 若已被 stopAndCancelAll() 打断或用户已关声音/退页面，严禁回落系统 TTS 或弹提示
+            if (!canPlayForGeneration(myGen)) {
+                return TtsPlaybackResult(false, provider, result.elapsedMs, null)
+            }
             usageTracker?.record(
                 model = model.trim().ifEmpty { if (isFishAudioUrl(baseUrl)) "s3-pro" else "tts-1" },
                 callType = AiUsageTracker.TYPE_TTS,
@@ -192,12 +242,16 @@ class NativeVoiceHelper(private val context: Context) {
             )
             if (result.usedCloud) return result
             val err = result.errorSummary ?: "请求失败"
-            withContext(Dispatchers.Main) { onFallbackToLocal?.invoke(err) }
-            withContext(Dispatchers.Main) { speakShortReply(clean) }
+            if (canPlayForGeneration(myGen)) {
+                withContext(Dispatchers.Main) { onFallbackToLocal?.invoke(err) }
+                withContext(Dispatchers.Main) { speakShortReply(clean) }
+            }
             return result
         }
-        withContext(Dispatchers.Main) {
-            speakShortReply(clean)
+        if (canPlayForGeneration(initialGen)) {
+            withContext(Dispatchers.Main) {
+                speakShortReply(clean)
+            }
         }
         return TtsPlaybackResult(false, "本地语音", 0L, null)
     }
@@ -209,16 +263,20 @@ class NativeVoiceHelper(private val context: Context) {
         voice: String,
         apiKey: String,
         cleanText: String,
-    ): TtsPlaybackResult = withContext(Dispatchers.IO) {
+    ): Pair<Long, TtsPlaybackResult> = withContext(Dispatchers.IO) {
         val startedAt = System.currentTimeMillis()
         val isFish = isFishAudioUrl(baseUrl)
         val provider = if (isFish) "Fish Audio" else "云端语音"
         val chunks = splitForFastFirstAudio(cleanText)
         if (chunks.isEmpty()) {
-            return@withContext TtsPlaybackResult(false, provider, 0L, "文本为空")
+            return@withContext playGeneration.get() to TtsPlaybackResult(false, provider, 0L, "文本为空")
         }
-        withContext(Dispatchers.Main) { stopSpeaking() }
-        val myToken = playbackToken.incrementAndGet()
+        withContext(Dispatchers.Main) { stopMediaAndCallsOnly() }
+        val myGen = playGeneration.incrementAndGet()
+        if (!canPlayForGeneration(myGen)) {
+            _ttsState.value = TtsState.IDLE
+            return@withContext myGen to TtsPlaybackResult(false, provider, 0L, null)
+        }
         _ttsState.value = TtsState.SYNTHESIZING
 
         val cleanKey = AiKeyStore.normalizeApiKey(apiKey)
@@ -227,7 +285,7 @@ class NativeVoiceHelper(private val context: Context) {
             .build()
 
         fun synthesizeChunk(text: String): Result<ByteArray> = runCatching {
-            if (playbackToken.get() != myToken) throw IllegalStateException("CANCELED")
+            if (!canPlayForGeneration(myGen)) throw IllegalStateException("CANCELED")
             val req = if (isFish) {
                 val endpoint = normalizeFishAudioUrl(baseUrl)
                 val payload = buildFishAudioPayload(text, voice.trim())
@@ -256,6 +314,7 @@ class NativeVoiceHelper(private val context: Context) {
             activeCalls.add(call)
             try {
                 call.execute().use { resp ->
+                    if (!canPlayForGeneration(myGen)) throw IllegalStateException("CANCELED")
                     if (!resp.isSuccessful) {
                         val rawSnippet = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
                         val cleanSnippet = sanitizeTtsError(rawSnippet, apiKey)
@@ -273,17 +332,20 @@ class NativeVoiceHelper(private val context: Context) {
 
         try {
             var firstAudioLatencyMs = 0L
-            coroutineScope {
+            val res = coroutineScope {
                 // 首句（25–45 字）优先请求抢播，播放同时并发预取下一句
                 var currentDeferred: Deferred<Result<ByteArray>> = async(Dispatchers.IO) { synthesizeChunk(chunks[0]) }
                 for (i in chunks.indices) {
-                    if (playbackToken.get() != myToken) break
+                    if (!canPlayForGeneration(myGen)) {
+                        currentDeferred.cancel()
+                        break
+                    }
                     val audioRes = currentDeferred.await()
-                    if (playbackToken.get() != myToken) break
+                    if (!canPlayForGeneration(myGen)) break
                     if (audioRes.isFailure) {
                         val err = audioRes.exceptionOrNull()
                         if (i == 0) {
-                            if (playbackToken.get() == myToken) _ttsState.value = TtsState.IDLE
+                            if (playGeneration.get() == myGen) _ttsState.value = TtsState.IDLE
                             val summary = if (err is IllegalStateException && !err.message.isNullOrBlank() && err.message != "CANCELED") {
                                 err.message!!
                             } else {
@@ -291,25 +353,28 @@ class NativeVoiceHelper(private val context: Context) {
                             }
                             return@coroutineScope TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, summary)
                         }
-                        // 后续分句失败时温和结束，不覆盖已成功播报的首句
                         break
                     }
-                    // 立即并发预取下一句，消除句间等待
-                    val nextDeferred: Deferred<Result<ByteArray>>? = if (i + 1 < chunks.size && playbackToken.get() == myToken) {
+                    val nextDeferred: Deferred<Result<ByteArray>>? = if (i + 1 < chunks.size && canPlayForGeneration(myGen)) {
                         async(Dispatchers.IO) { synthesizeChunk(chunks[i + 1]) }
                     } else {
                         null
                     }
-                    val tmp = File(context.cacheDir, "tts_${myToken}_$i.mp3")
+                    val tmp = File(context.cacheDir, "tts_${myGen}_$i.mp3")
                     tmp.writeBytes(audioRes.getOrThrow())
                     activeTempFiles.add(tmp)
                     if (i == 0) {
                         firstAudioLatencyMs = System.currentTimeMillis() - startedAt
                     }
-                    val playedOk = playAudioFileBlocking(tmp, myToken)
+                    // 播放前双校验：不满足直接丢弃音频，严禁开播
+                    val playedOk = if (canPlayForGeneration(myGen)) {
+                        playAudioFileBlocking(tmp, myGen)
+                    } else {
+                        false
+                    }
                     runCatching { tmp.delete() }
                     activeTempFiles.remove(tmp)
-                    if (!playedOk || playbackToken.get() != myToken) {
+                    if (!playedOk || !canPlayForGeneration(myGen)) {
                         nextDeferred?.cancel()
                         break
                     }
@@ -317,23 +382,24 @@ class NativeVoiceHelper(private val context: Context) {
                         currentDeferred = nextDeferred
                     }
                 }
-                if (playbackToken.get() == myToken) {
+                if (playGeneration.get() == myGen) {
                     _ttsState.value = TtsState.IDLE
                 }
                 TtsPlaybackResult(true, provider, firstAudioLatencyMs.takeIf { it > 0L } ?: (System.currentTimeMillis() - startedAt), null)
             }
+            myGen to res
         } catch (t: Throwable) {
-            if (playbackToken.get() == myToken) _ttsState.value = TtsState.IDLE
+            if (playGeneration.get() == myGen) _ttsState.value = TtsState.IDLE
             val summary = mapTtsThrowable(t, apiKey)
-            TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, summary)
+            myGen to TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, summary)
         }
     }
 
-    /** 播放单个临时音频文件直至播放结束或被打断 */
-    private suspend fun playAudioFileBlocking(file: File, expectedToken: Long): Boolean {
-        if (playbackToken.get() != expectedToken) return false
+    /** 播放单个临时音频文件直至播放结束或被打断（开播前强制双校验） */
+    private suspend fun playAudioFileBlocking(file: File, expectedGen: Long): Boolean {
+        if (!canPlayForGeneration(expectedGen)) return false
         return withContext(Dispatchers.Main) {
-            if (playbackToken.get() != expectedToken) return@withContext false
+            if (!canPlayForGeneration(expectedGen)) return@withContext false
             suspendCancellableCoroutine<Boolean> { cont ->
                 try {
                     stopApiAudioOnly()
@@ -358,7 +424,7 @@ class NativeVoiceHelper(private val context: Context) {
                             true
                         }
                         prepare()
-                        if (playbackToken.get() != expectedToken) {
+                        if (!canPlayForGeneration(expectedGen)) {
                             release()
                             if (cont.isActive) cont.resume(false)
                             return@apply
@@ -388,44 +454,61 @@ class NativeVoiceHelper(private val context: Context) {
         val clean = ttsSanitizer(raw) ?: return
         val chunks = splitIntoNaturalSentences(clean)
         if (chunks.isEmpty()) return
-        stopSpeaking()
-        val myToken = playbackToken.incrementAndGet()
+        stopMediaAndCallsOnly()
+        val myGen = playGeneration.incrementAndGet()
+        if (!canPlayForGeneration(myGen)) {
+            _ttsState.value = TtsState.IDLE
+            return
+        }
         _ttsState.value = TtsState.SYNTHESIZING
         if (tts == null) {
             tts = TextToSpeech(context.applicationContext) { status ->
                 ttsReady = status == TextToSpeech.SUCCESS
-                if (ttsReady && playbackToken.get() == myToken) {
-                    enqueueSystemChunks(chunks, myToken)
-                } else if (playbackToken.get() == myToken) {
+                if (ttsReady && canPlayForGeneration(myGen)) {
+                    enqueueSystemChunks(chunks, myGen)
+                } else if (playGeneration.get() == myGen) {
                     _ttsState.value = TtsState.IDLE
                 }
             }
         } else if (ttsReady) {
-            enqueueSystemChunks(chunks, myToken)
+            if (canPlayForGeneration(myGen)) {
+                enqueueSystemChunks(chunks, myGen)
+            } else {
+                _ttsState.value = TtsState.IDLE
+            }
         } else {
             _ttsState.value = TtsState.IDLE
         }
     }
 
-    private fun enqueueSystemChunks(chunks: List<String>, myToken: Long) {
+    private fun enqueueSystemChunks(chunks: List<String>, myGen: Long) {
+        if (!canPlayForGeneration(myGen)) {
+            _ttsState.value = TtsState.IDLE
+            return
+        }
         val engine = tts ?: return
-        val lastUtteranceId = "siftkeep_ai_${myToken}_${chunks.lastIndex}"
+        val lastUtteranceId = "siftkeep_ai_${myGen}_${chunks.lastIndex}"
         runCatching {
             engine.setOnUtteranceProgressListener(
                 object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {
-                        if (playbackToken.get() == myToken) _ttsState.value = TtsState.SPEAKING
+                        if (canPlayForGeneration(myGen)) {
+                            _ttsState.value = TtsState.SPEAKING
+                        } else {
+                            runCatching { engine.stop() }
+                            _ttsState.value = TtsState.IDLE
+                        }
                     }
 
                     override fun onDone(utteranceId: String?) {
-                        if (utteranceId == lastUtteranceId && playbackToken.get() == myToken) {
+                        if (utteranceId == lastUtteranceId && playGeneration.get() == myGen) {
                             _ttsState.value = TtsState.IDLE
                         }
                     }
 
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        if (playbackToken.get() == myToken) _ttsState.value = TtsState.IDLE
+                        if (playGeneration.get() == myGen) _ttsState.value = TtsState.IDLE
                     }
                 },
             )
@@ -434,9 +517,9 @@ class NativeVoiceHelper(private val context: Context) {
             engine.setPitch(SYSTEM_PITCH)
             chunks.forEachIndexed { idx, sentence ->
                 val mode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                engine.speak(sentence, mode, null, "siftkeep_ai_${myToken}_$idx")
+                engine.speak(sentence, mode, null, "siftkeep_ai_${myGen}_$idx")
                 if (idx < chunks.lastIndex) {
-                    engine.playSilentUtterance(INTER_SENTENCE_PAUSE_MS, TextToSpeech.QUEUE_ADD, "siftkeep_pause_${myToken}_$idx")
+                    engine.playSilentUtterance(INTER_SENTENCE_PAUSE_MS, TextToSpeech.QUEUE_ADD, "siftkeep_pause_${myGen}_$idx")
                 }
             }
         }
@@ -450,7 +533,7 @@ class NativeVoiceHelper(private val context: Context) {
         apiAudioPlayer = null
     }
 
-    private fun stopApiAudio() {
+    private fun stopMediaAndCallsOnly() {
         stopApiAudioOnly()
         activeCalls.forEach { runCatching { it.cancel() } }
         activeCalls.clear()
@@ -458,18 +541,30 @@ class NativeVoiceHelper(private val context: Context) {
         apiTempFile = null
         activeTempFiles.forEach { runCatching { it.delete() } }
         activeTempFiles.clear()
+        runCatching { tts?.stop() }
     }
 
-    fun stopSpeaking() {
-        playbackToken.incrementAndGet()
-        stopApiAudio()
-        runCatching { tts?.stop() }
+    /**
+     * 统一彻底打断入口：
+     * 1) 立刻递增 playGeneration（使一切在途回调/预取/延迟音频立即失效）；
+     * 2) 取消外层朗读协程 Job 与所有在途 HTTP 请求；
+     * 3) 停止并释放 MediaPlayer 与系统 TextToSpeech；
+     * 4) 清理临时文件并将 UI 状态复位为 IDLE。
+     */
+    fun stopAndCancelAll() {
+        playGeneration.incrementAndGet()
+        activeTtsJob?.cancel()
+        activeTtsJob = null
+        stopMediaAndCallsOnly()
         _ttsState.value = TtsState.IDLE
     }
 
+    fun stopSpeaking() = stopAndCancelAll()
+
     fun release() {
+        released.set(true)
         stopListening()
-        stopApiAudio()
+        stopAndCancelAll()
         runCatching {
             tts?.stop()
             tts?.shutdown()
@@ -482,6 +577,17 @@ class NativeVoiceHelper(private val context: Context) {
         const val SYSTEM_SPEECH_RATE = 0.96f
         const val SYSTEM_PITCH = 1.02f
         const val INTER_SENTENCE_PAUSE_MS = 180L
+
+        /**
+         * 播放前双校验（纯 Kotlin 可单测）：
+         * 必须同时满足声音开关开启、AI 对话页可见、且会话版本号一致，任一不满足严禁开播。
+         */
+        internal fun canStartPlayback(
+            currentGeneration: Long,
+            expectedGeneration: Long,
+            voiceEnabled: Boolean,
+            pageVisible: Boolean,
+        ): Boolean = voiceEnabled && pageVisible && currentGeneration == expectedGeneration
 
         internal fun isFishAudioUrl(baseUrl: String): Boolean =
             baseUrl.trim().lowercase(Locale.ROOT).contains("api.fish.audio")

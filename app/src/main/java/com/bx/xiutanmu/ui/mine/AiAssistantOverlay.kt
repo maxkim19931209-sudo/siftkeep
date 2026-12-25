@@ -162,7 +162,43 @@ fun AiAssistantOverlay(
     var voiceLevel by remember { mutableFloatStateOf(0.2f) }
     val voiceHelper = remember(context) { NativeVoiceHelper(context) }
     val ttsState by voiceHelper.ttsState.collectAsStateWithLifecycle()
+    val pageVisibleRef = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
+    val ttsEnabledRef = remember { java.util.concurrent.atomic.AtomicBoolean(ttsEnabled) }
+    LaunchedEffect(ttsEnabled) {
+        ttsEnabledRef.set(ttsEnabled)
+        if (!ttsEnabled) voiceHelper.stopAndCancelAll()
+    }
+    LaunchedEffect(voiceHelper) {
+        voiceHelper.attachPlaybackGuard(
+            isVoiceEnabled = { ttsEnabledRef.get() },
+            isPageVisible = { pageVisibleRef.get() },
+        )
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, voiceHelper) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP ||
+                event == androidx.lifecycle.Lifecycle.Event.ON_DESTROY
+            ) {
+                pageVisibleRef.set(false)
+                voiceHelper.stopAndCancelAll()
+            } else if (event == androidx.lifecycle.Lifecycle.Event.ON_START) {
+                pageVisibleRef.set(true)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            pageVisibleRef.set(false)
+            // 不在此取消 activeJob：open_site_search / open_url 切去浏览页会触发 onDispose，
+            // 让 appScope 内的协程继续跑完第二轮 AI 回复并持久化到 aiChatStore；
+            // 但朗读与在途 TTS 预取必须立刻彻底打断，严禁离页后继续出声。
+            voiceHelper.stopAndCancelAll()
+            voiceHelper.release()
+        }
+    }
 
+    val storeVersion by container.aiChatStore.version.collectAsStateWithLifecycle()
     val showScrollToBottom by remember {
         derivedStateOf {
             val total = listState.layoutInfo.totalItemsCount
@@ -170,16 +206,6 @@ fun AiAssistantOverlay(
             total > 3 && lastVisible < total - 2
         }
     }
-
-    DisposableEffect(voiceHelper) {
-        onDispose {
-            // 不在此取消 activeJob：open_site_search / open_url 切去浏览页会触发 onDispose，
-            // 让 appScope 内的协程继续跑完第二轮 AI 回复并持久化到 aiChatStore，仅用户点「停止」时取消。
-            voiceHelper.release()
-        }
-    }
-
-    val storeVersion by container.aiChatStore.version.collectAsStateWithLifecycle()
     LaunchedEffect(storeVersion) {
         val saved = withContext(Dispatchers.IO) { container.aiChatStore.load() }
         if (!busy && saved != messages.toList()) {
@@ -297,7 +323,7 @@ fun AiAssistantOverlay(
         persistMessages()
         busy = true
         stepLabel = ""
-        voiceHelper.stopSpeaking()
+        voiceHelper.stopAndCancelAll()
 
         val workingHistory = messages.toMutableList()
         // 使用 appScope 执行，避免 open_url / open_site_search 切到浏览页导致 UI scope 取消而丢失第二轮最终回复
@@ -355,8 +381,8 @@ fun AiAssistantOverlay(
                             messages += replyMsg
                             showContinueBtn = runRes.reachedStepLimit
                         }
-                        if (ttsEnabled) {
-                            container.appScope.launch {
+                        if (ttsEnabledRef.get() && pageVisibleRef.get()) {
+                            val job = container.appScope.launch {
                                 voiceHelper.speakReply(
                                     raw = runRes.reply,
                                     http = container.http,
@@ -367,10 +393,13 @@ fun AiAssistantOverlay(
                                     apiKey = container.aiKeyStore.loadTtsApiKey(),
                                     usageTracker = container.aiUsage,
                                     onFallbackToLocal = { reason ->
-                                        context.toast("云端语音失败（$reason），已切回本地")
+                                        if (ttsEnabledRef.get() && pageVisibleRef.get()) {
+                                            context.toast("云端语音失败（$reason），已切回本地")
+                                        }
                                     },
                                 )
                             }
+                            voiceHelper.trackPlaybackJob(job)
                         }
                     },
                     onFailure = { err ->
@@ -515,7 +544,7 @@ fun AiAssistantOverlay(
                 val ttsLabel = if (ttsState == NativeVoiceHelper.TtsState.SYNTHESIZING) "合成中… · 停" else "朗读中 · 停"
                 PillButton(ttsLabel, filled = true) {
                     SiftkeepHaptics.tick(view)
-                    voiceHelper.stopSpeaking()
+                    voiceHelper.stopAndCancelAll()
                 }
                 Spacer(Modifier.width(4.dp))
             }
@@ -526,13 +555,10 @@ fun AiAssistantOverlay(
                     filledBackground = ttsEnabled,
                 ) {
                     SiftkeepHaptics.tick(view)
-                    if (ttsState != NativeVoiceHelper.TtsState.IDLE) {
-                        voiceHelper.stopSpeaking()
-                    } else {
-                        val next = !ttsEnabled
-                        if (!next) voiceHelper.stopSpeaking()
-                        container.appScope.launch { container.settings.setAiTtsEnabled(next) }
-                    }
+                    val next = !ttsEnabled
+                    ttsEnabledRef.set(next)
+                    if (!next) voiceHelper.stopAndCancelAll()
+                    container.appScope.launch { container.settings.setAiTtsEnabled(next) }
                 }
             }
             if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {

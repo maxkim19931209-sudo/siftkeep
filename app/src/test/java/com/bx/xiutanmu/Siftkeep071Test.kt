@@ -177,4 +177,40 @@ class Siftkeep071Test {
             ),
         )
     }
+
+    @Test
+    fun blocksZombieTtsPlaybackWhenMutedHiddenOrGenerationStale() {
+        assertTrue(
+            com.bx.xiutanmu.core.ai.NativeVoiceHelper.canStartPlayback(
+                currentGeneration = 3L,
+                expectedGeneration = 3L,
+                voiceEnabled = true,
+                pageVisible = true,
+            ),
+        )
+        assertFalse(
+            com.bx.xiutanmu.core.ai.NativeVoiceHelper.canStartPlayback(
+                currentGeneration = 4L,
+                expectedGeneration = 3L,
+                voiceEnabled = true,
+                pageVisible = true,
+            ),
+        )
+        assertFalse(
+            com.bx.xiutanmu.core.ai.NativeVoiceHelper.canStartPlayback(
+                currentGeneration = 3L,
+                expectedGeneration = 3L,
+                voiceEnabled = false,
+                pageVisible = true,
+            ),
+        )
+        assertFalse(
+            com.bx.xiutanmu.core.ai.NativeVoiceHelper.canStartPlayback(
+                currentGeneration = 3L,
+                expectedGeneration = 3L,
+                voiceEnabled = true,
+                pageVisible = false,
+            ),
+        )
+    }
 }

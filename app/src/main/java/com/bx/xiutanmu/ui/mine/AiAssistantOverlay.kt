@@ -413,6 +413,17 @@ fun AiAssistantOverlay(
         if (granted) startVoice() else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
     }
 
+    LaunchedEffect(listening, busy) {
+        container.spiritListening.value = listening
+        container.spiritThinking.value = busy
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            container.spiritListening.value = false
+            container.spiritThinking.value = false
+        }
+    }
+
     BackHandler { onClose() }
 
     Box(Modifier.fillMaxSize()) {
@@ -428,6 +439,15 @@ fun AiAssistantOverlay(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CircleIconButton(R.drawable.ic_back, stringResource(R.string.action_close), onClick = onClose)
+            Spacer(Modifier.width(8.dp))
+            com.bx.xiutanmu.ui.common.MirrorSpiritOrb(
+                mood = com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.resolve(
+                    listening = listening,
+                    thinking = busy,
+                ),
+                size = 34.dp,
+                audioLevel = if (listening) 0.72f else 0f,
+            )
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.mine_ai_command), color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)

@@ -42,6 +42,12 @@ enum class NasProtocol(val label: String) {
     WEBDAV("WebDAV"),
 }
 
+/** 澄镜小灵外观风格：水镜灵态（默认） / 极简光带（4 根竖条） */
+enum class CompanionAppearance(val label: String) {
+    WATER_MIRROR("水镜灵态"),
+    MINIMAL_BARS("极简光带"),
+}
+
 /**
  * 全局极简设置（DataStore 本地持久化，零遥测）。
  */
@@ -112,6 +118,10 @@ class AppSettings(private val context: Context) {
     // 0.6.6 体验与仪表偏好
     val hapticsEnabled: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_HAPTICS_ENABLED] ?: true }
     val appIconSkin: Flow<String> = context.appSettingsStore.data.map { it[KEY_APP_ICON_SKIN] ?: "titanium" }
+    val companionAppearance: Flow<CompanionAppearance> = context.appSettingsStore.data.map { prefs ->
+        runCatching { CompanionAppearance.valueOf(prefs[KEY_COMPANION_APPEARANCE] ?: CompanionAppearance.WATER_MIRROR.name) }
+            .getOrDefault(CompanionAppearance.WATER_MIRROR)
+    }
     val libraryViewMode: Flow<String> = context.appSettingsStore.data.map { it[KEY_LIBRARY_VIEW_MODE] ?: "grid" }
     val firstLaunchAt: Flow<Long> = context.appSettingsStore.data.map { it[KEY_FIRST_LAUNCH_AT] ?: 0L }
     val totalMutedCount: Flow<Long> = context.appSettingsStore.data.map { it[KEY_TOTAL_MUTED_COUNT] ?: 0L }
@@ -160,6 +170,7 @@ class AppSettings(private val context: Context) {
     suspend fun setNasWifiOnly(enabled: Boolean) = edit { it[KEY_NAS_WIFI_ONLY] = enabled }
     suspend fun setHapticsEnabled(enabled: Boolean) = edit { it[KEY_HAPTICS_ENABLED] = enabled }
     suspend fun setAppIconSkin(skin: String) = edit { it[KEY_APP_ICON_SKIN] = skin }
+    suspend fun setCompanionAppearance(mode: CompanionAppearance) = edit { it[KEY_COMPANION_APPEARANCE] = mode.name }
     suspend fun setLibraryViewMode(mode: String) = edit { it[KEY_LIBRARY_VIEW_MODE] = mode }
     suspend fun ensureFirstLaunchRecorded(nowMs: Long = System.currentTimeMillis()) = edit {
         val current = it[KEY_FIRST_LAUNCH_AT] ?: 0L
@@ -237,6 +248,7 @@ class AppSettings(private val context: Context) {
         val KEY_NAS_WIFI_ONLY = booleanPreferencesKey("nas_wifi_only")
         val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val KEY_APP_ICON_SKIN = stringPreferencesKey("app_icon_skin")
+        val KEY_COMPANION_APPEARANCE = stringPreferencesKey("companion_appearance")
         val KEY_LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")
         val KEY_FIRST_LAUNCH_AT = longPreferencesKey("first_launch_at")
         val KEY_TOTAL_MUTED_COUNT = longPreferencesKey("total_muted_count")

@@ -58,10 +58,15 @@ import androidx.compose.ui.unit.sp
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.database.DownloadEntity
+import com.bx.xiutanmu.core.settings.CompanionAppearance
+import com.bx.xiutanmu.ui.common.MirrorSpiritMood
+import com.bx.xiutanmu.ui.common.MirrorSpiritOrb
+import com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver
 import com.bx.xiutanmu.ui.common.formatDuration
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
  * 与底部悬浮导航栏右侧并排一体的圆形呼吸律动微光浮标（直径 56dp，与底栏等高）：
@@ -77,6 +82,13 @@ internal fun DockedGlowOrb(
     modifier: Modifier = Modifier,
 ) {
     val p = Xiu.palette
+    val appearance by container.settings.companionAppearance.collectAsStateWithLifecycle(initialValue = CompanionAppearance.WATER_MIRROR)
+    val inVault by container.inVaultSession.collectAsStateWithLifecycle()
+    val listening by container.spiritListening.collectAsStateWithLifecycle()
+    val thinking by container.spiritThinking.collectAsStateWithLifecycle()
+    val happyPulse by container.spiritHappyPulse.collectAsStateWithLifecycle()
+    val audioLevel by container.spiritAudioLevel.collectAsStateWithLifecycle()
+
     val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
     var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(rec.id, rec.contentUri) {
@@ -84,6 +96,47 @@ internal fun DockedGlowOrb(
         thumb = container.thumbnails.load(rec.id, uri, isAudio)
     }
     val glowBase = remember(thumb, p.isDark) { sampleMutedGlow(thumb, p.isDark) }
+
+    // 默认外观：原创「澄镜小灵」（水镜光点风，纯 Canvas + Spring 物理弹性）
+    if (appearance == CompanionAppearance.WATER_MIRROR) {
+        val mood = MirrorSpiritStateResolver.resolve(
+            inVault = inVault,
+            listening = listening,
+            thinking = thinking,
+            happyPulse = happyPulse,
+            playing = isPlaying,
+        )
+        // 待机静置 3 秒后轻降透明度不挡视线，播放/交互时恢复清晰
+        var idleDimmed by remember { mutableStateOf(false) }
+        LaunchedEffect(mood) {
+            if (mood == MirrorSpiritMood.IDLE) {
+                kotlinx.coroutines.delay(3_000L)
+                idleDimmed = true
+            } else {
+                idleDimmed = false
+            }
+        }
+        val spiritAlpha by animateFloatAsState(
+            targetValue = if (idleDimmed) 0.78f else 1f,
+            animationSpec = tween(420),
+            label = "spirit_idle_alpha",
+        )
+        MirrorSpiritOrb(
+            mood = mood,
+            size = 54.dp,
+            glowTint = glowBase,
+            audioLevel = audioLevel,
+            enableDragSquish = true,
+            onClick = {
+                idleDimmed = false
+                onClick()
+            },
+            modifier = modifier.alpha(spiritAlpha),
+        )
+        return
+    }
+
+    // 可选外观：极简光带（4 根竖条）
     val inf = rememberInfiniteTransition(label = "dock_orb_breath")
     val glowAlpha by inf.animateFloat(
         initialValue = 0.18f,

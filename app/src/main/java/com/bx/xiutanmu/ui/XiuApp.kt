@@ -146,11 +146,16 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
 
     val processBadge = sniffed.size + activeDownloads
 
-    // 监听下载完成：顶部弹出轻提示「已存入库 · 打开」+ 轻触感 + 可选入库自动洗标题/打标签（仅改索引）
+    // 监听下载完成：顶部弹出轻提示「已存入库 · 打开」+ 轻触感 + 触发澄镜小灵任务完成柔弧微闪 + 可选入库自动洗标题/打标签（仅改索引）
     LaunchedEffect(aiEnabled, aiAutoOrganize) {
         container.downloads.completedEvents.collect { rec ->
             SiftkeepHaptics.success(view)
             completedToast = rec
+            container.appScope.launch {
+                container.spiritHappyPulse.value = true
+                delay(2_200L)
+                container.spiritHappyPulse.value = false
+            }
             if (aiEnabled && aiAutoOrganize && rec.id > 0L) {
                 val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
                 val (cleanTitle, suggestedTag) = com.bx.xiutanmu.core.ai.SubtitleSummaryHelper

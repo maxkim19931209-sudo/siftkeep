@@ -446,4 +446,45 @@ class Siftkeep100Test {
         assertTrue(sheetXml.contains("s=\"1\""))
         assertTrue(stylesXml.contains("<b/>"))
     }
+
+    @Test
+    fun mirrorSpiritStatePriorityAndAppearanceDefaults() {
+        // 加密保险箱硬红线：无论其他状态为何，保险箱内永远完全静默暗态
+        assertEquals(
+            com.bx.xiutanmu.ui.common.MirrorSpiritMood.VAULT_SILENT,
+            com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.resolve(
+                inVault = true,
+                listening = true,
+                thinking = true,
+                happyPulse = true,
+                playing = true,
+            ),
+        )
+        assertEquals(
+            com.bx.xiutanmu.ui.common.MirrorSpiritMood.LISTENING,
+            com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.resolve(listening = true, playing = true),
+        )
+        assertEquals(
+            com.bx.xiutanmu.ui.common.MirrorSpiritMood.THINKING,
+            com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.resolve(thinking = true, playing = true),
+        )
+        assertEquals(
+            com.bx.xiutanmu.ui.common.MirrorSpiritMood.HAPPY,
+            com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.resolve(happyPulse = true, playing = true),
+        )
+        assertEquals(
+            com.bx.xiutanmu.ui.common.MirrorSpiritMood.OFFLINE_QUIET,
+            com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.resolve(offlineOrQuiet = true),
+        )
+        assertEquals(
+            com.bx.xiutanmu.ui.common.MirrorSpiritMood.PLAYING,
+            com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.resolve(playing = true),
+        )
+        assertEquals(
+            com.bx.xiutanmu.ui.common.MirrorSpiritMood.IDLE,
+            com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.resolve(),
+        )
+        assertEquals("水镜灵态", com.bx.xiutanmu.core.settings.CompanionAppearance.WATER_MIRROR.label)
+        assertEquals("极简光带", com.bx.xiutanmu.core.settings.CompanionAppearance.MINIMAL_BARS.label)
+    }
 }

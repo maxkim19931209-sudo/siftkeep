@@ -174,6 +174,9 @@ fun MineScreen(
     val vlmModel by container.settings.vlmModel.collectAsStateWithLifecycle(initialValue = "glm-4v-flash")
     val hapticsEnabled by container.settings.hapticsEnabled.collectAsStateWithLifecycle(initialValue = true)
     val appIconSkin by container.settings.appIconSkin.collectAsStateWithLifecycle(initialValue = "titanium")
+    val companionAppearance by container.settings.companionAppearance.collectAsStateWithLifecycle(
+        initialValue = com.bx.xiutanmu.core.settings.CompanionAppearance.WATER_MIRROR,
+    )
     val firstLaunchAt by container.settings.firstLaunchAt.collectAsStateWithLifecycle(initialValue = 0L)
     val totalMutedCount by container.settings.totalMutedCount.collectAsStateWithLifecycle(initialValue = 0L)
     val lastWebDavSyncSummary by container.settings.lastWebDavSyncSummary.collectAsStateWithLifecycle(initialValue = "")
@@ -256,7 +259,13 @@ fun MineScreen(
     val anySecondary = showDailyEcho || showSettings || showAiAssistant || showAiMemory || showVault || showPluginCenter || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
         showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet || showIconSheet || showShareAppSheet
     LaunchedEffect(anySecondary) { onSecondaryPageChanged(anySecondary) }
-    DisposableEffect(Unit) { onDispose { onSecondaryPageChanged(false) } }
+    LaunchedEffect(showVault) { container.inVaultSession.value = showVault }
+    DisposableEffect(Unit) {
+        onDispose {
+            container.inVaultSession.value = false
+            onSecondaryPageChanged(false)
+        }
+    }
 
     // 跨页联动：自动打开 AI 指令页或设置页
     val pendingAiPrompt by container.pendingAiPrompt.collectAsStateWithLifecycle()
@@ -734,6 +743,51 @@ fun MineScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(stringResource(resId), color = if (active) p.onInk else p.inkSecondary, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        // 澄镜小灵外观切换：水镜灵态（默认） / 极简光带（4 根竖条），附实时迷你预览
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            com.bx.xiutanmu.ui.common.MirrorSpiritOrb(
+                                mood = if (companionAppearance == com.bx.xiutanmu.core.settings.CompanionAppearance.WATER_MIRROR) {
+                                    com.bx.xiutanmu.ui.common.MirrorSpiritMood.IDLE
+                                } else {
+                                    com.bx.xiutanmu.ui.common.MirrorSpiritMood.OFFLINE_QUIET
+                                },
+                                size = 34.dp,
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text("澄镜小灵外观", color = p.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                Text("默认水镜光点灵态，可切回 4 根极简光带", color = p.inkSecondary, fontSize = 10.5.sp)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().clip(CircleShape).background(p.surfaceMuted).padding(3.dp)) {
+                            com.bx.xiutanmu.core.settings.CompanionAppearance.entries.forEach { mode ->
+                                val active = mode == companionAppearance
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .height(32.dp)
+                                        .clip(CircleShape)
+                                        .background(if (active) p.ink else p.surfaceMuted)
+                                        .clickable {
+                                            SiftkeepHaptics.tick(view)
+                                            container.appScope.launch { container.settings.setCompanionAppearance(mode) }
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        mode.label,
+                                        color = if (active) p.onInk else p.inkSecondary,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
                                 }
                             }
                         }

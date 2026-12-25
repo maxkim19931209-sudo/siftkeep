@@ -275,6 +275,7 @@ fun LocalQuickPanelSheet(
                             if (body.isEmpty()) return@PillButton
                             noteDraft = ""
                             showQuickNote = false
+                            onDismiss()
                             scope.launch(Dispatchers.IO) {
                                 val title = body.lineSequence().firstOrNull { it.isNotBlank() }?.take(22) ?: "随手速记"
                                 val saved = container.downloads.saveQuickNote(title = title, body = body, tag = "笔记")

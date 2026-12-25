@@ -146,6 +146,11 @@ class SiftkeepToolExecutor(
                 favorite = if (args.has("favorite")) args.optBoolean("favorite") else null,
                 limit = args.optInt("limit", 15).coerceIn(1, 30),
             )
+            "compare_library_items" -> compareLibraryItems(
+                itemIdsJson = args.optJSONArray("item_ids"),
+                query = args.optString("query").ifBlank { args.optString("keyword") }.trim().ifBlank { null },
+                focus = args.optString("focus").trim().ifBlank { null },
+            )
             "list_recent_library" -> listRecentLibrary(args.optInt("limit", 15).coerceIn(1, 30))
             "get_item_detail" -> getItemDetail(args.optLong("item_id", args.optLong("itemId", -1L)))
             "read_library_transcript" -> readLibraryTranscript(args.optLong("item_id", args.optLong("itemId", -1L)))
@@ -1394,6 +1399,91 @@ class SiftkeepToolExecutor(
                     put("hint", "未直接命中，已附上最近库内候选，请结合相近标题自动调用 read_library_document 或 read_library_transcript。")
                 }
             }
+            .toString()
+    }
+
+    /**
+     * 跨条目联合对比分析（双重过滤 `/vault/` 加密保险箱，仅读取库内公开条目正文/逐字稿/笔记片段，
+     * 并返回可供聊天气泡渲染的 `sources` 可点击来源引用数组）。
+     */
+    private suspend fun compareLibraryItems(
+        itemIdsJson: JSONArray?,
+        query: String?,
+        focus: String?,
+    ): String = withContext(Dispatchers.IO) {
+        val allDone = container.downloads.records.first()
+            .filter { it.status == DownloadStatus.DONE }
+            .filter { rec ->
+                val u = rec.contentUri.orEmpty()
+                !u.contains("/vault/", ignoreCase = true) && !rec.fileName.contains("/vault/", ignoreCase = true)
+            }
+        val knowledgeMap = container.database.mediaKnowledgeDao().observeAll().first().associateBy { it.downloadId }
+
+        val requestedIds = mutableListOf<Long>()
+        if (itemIdsJson != null) {
+            for (i in 0 until itemIdsJson.length()) {
+                val id = itemIdsJson.optLong(i, -1L)
+                if (id > 0L) requestedIds += id
+            }
+        }
+        val selected = when {
+            requestedIds.isNotEmpty() -> allDone.filter { it.id in requestedIds }.take(5)
+            !query.isNullOrBlank() -> {
+                val q = query.lowercase()
+                val direct = allDone.filter { rec ->
+                    rec.fileName.lowercase().contains(q) ||
+                        rec.tag.lowercase().contains(q) ||
+                        knowledgeMap[rec.id]?.transcript?.lowercase()?.contains(q) == true
+                }
+                if (direct.size >= 2) direct.take(5) else allDone.sortedByDescending { it.createdAt }.take(4)
+            }
+            else -> allDone.sortedByDescending { it.createdAt }.take(4)
+        }
+        if (selected.isEmpty()) {
+            return@withContext JSONObject()
+                .put("ok", false)
+                .put("error", "库中暂无可供对比的条目（加密保险箱内容不参与对比）。")
+                .toString()
+        }
+        val itemsArr = JSONArray()
+        val sourcesArr = JSONArray()
+        selected.forEach { rec ->
+            val knowledge = knowledgeMap[rec.id]
+            val snippet = when {
+                !knowledge?.transcript.isNullOrBlank() -> knowledge!!.transcript.take(600)
+                !knowledge?.summaryJson.isNullOrBlank() -> knowledge!!.summaryJson.take(500)
+                rec.kind.equals("NOTE", true) || rec.mimeType.startsWith("text/") -> {
+                    val uriStr = rec.contentUri.orEmpty()
+                    if (uriStr.isNotBlank() && !uriStr.contains("/vault/", true)) {
+                        runCatching {
+                            context.contentResolver.openInputStream(Uri.parse(uriStr))?.bufferedReader()?.use { it.readText().take(600) }
+                        }.getOrNull().orEmpty()
+                    } else ""
+                }
+                else -> "类型：${rec.kind}，标签：${rec.tag.ifBlank { "无" }}，时长：${formatDurationSec(rec.durationMs / 1000L)}"
+            }
+            val cleanTitle = rec.fileName.substringBeforeLast('.')
+            itemsArr.put(
+                JSONObject()
+                    .put("item_id", rec.id)
+                    .put("title", cleanTitle)
+                    .put("kind", rec.kind)
+                    .put("tag", rec.tag)
+                    .put("excerpt", snippet.ifBlank { "（暂无正文或逐字稿）" }),
+            )
+            sourcesArr.put(
+                JSONObject()
+                    .put("item_id", rec.id)
+                    .put("title", cleanTitle.take(28))
+                    .put("locator", rec.tag.ifBlank { rec.kind }),
+            )
+        }
+        JSONObject()
+            .put("ok", true)
+            .put("count", selected.size)
+            .put("focus", focus.orEmpty())
+            .put("items", itemsArr)
+            .put("sources", sourcesArr)
             .toString()
     }
 
@@ -2668,6 +2758,17 @@ class SiftkeepToolExecutor(
                         .put("tag", prop("string", "可选分类标签"))
                         .put("favorite", prop("boolean", "可选是否仅查收藏"))
                         .put("limit", prop("integer", "返回上限，默认 15")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "compare_library_items",
+                    "跨条目联合对比分析库内 2–5 条相关资料（自动双重排除加密保险箱），并返回带可点击来源胶囊的对比素材",
+                    JSONObject()
+                        .put("item_ids", JSONObject().put("type", "array").put("items", JSONObject().put("type", "integer")).put("description", "可选：指定要对比的库条目 ID 列表"))
+                        .put("query", prop("string", "可选：按关键词匹配多条相关资料"))
+                        .put("focus", prop("string", "可选：对比关注点，如观点差异/行动清单/时间线")),
                     emptyList(),
                 ),
             )

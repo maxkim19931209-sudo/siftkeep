@@ -501,7 +501,7 @@ fun DailyEchoOverlay(
                         )
                         Column {
                             Text("次日早上推送昨日回响", color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text("默认关闭，仅在有记录的次日 08:30 本地轻提醒", color = palette.inkSecondary, fontSize = 12.sp)
+                            Text("有记录时次日 08:30 本地轻提醒", color = palette.inkSecondary, fontSize = 12.sp, maxLines = 1)
                         }
                     }
                     Switch(

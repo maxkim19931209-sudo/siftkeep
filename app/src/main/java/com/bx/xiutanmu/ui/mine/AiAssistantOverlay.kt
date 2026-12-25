@@ -121,6 +121,7 @@ fun AiAssistantOverlay(
     onSwitchToBrowse: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenMemories: () -> Unit = {},
+    onJumpToLibraryItem: (Long) -> Unit = {},
     onClose: () -> Unit,
 ) {
     val p = Xiu.palette
@@ -371,7 +372,11 @@ fun AiAssistantOverlay(
                 )
                 res.fold(
                     onSuccess = { runRes ->
-                        val replyMsg = AiChatMessage(role = "assistant", content = runRes.reply)
+                        val replyMsg = AiChatMessage(
+                            role = "assistant",
+                            content = runRes.reply,
+                            sources = runRes.sources,
+                        )
                         val snap: List<AiChatMessage> = synchronized(workingHistory) {
                             workingHistory += replyMsg
                             workingHistory.toList()
@@ -575,32 +580,48 @@ fun AiAssistantOverlay(
             }
         }
 
-        // 仅空会话时展示 3 个动态短胶囊，开聊后自动淡出，把空间完全让给连续时间线
-        val chips = listOf(
-            "查库内资料" to "看看我库里有哪些视频、音频、文档和笔记",
-            "识别当前页" to "看看内置浏览器当前打开的公开网页有哪些常规可保存媒体或作品",
-            "总结最新笔记" to "读取并帮我总结库里最新的一条笔记或文档",
-        )
-        AnimatedVisibility(
-            visible = messages.isEmpty(),
-            enter = fadeIn(),
-            exit = fadeOut(),
+        // 零 API 成本主动情境感知置顶建议胶囊（根据长网页/视频/录音/PDF 动态置顶，点击立即触发）
+        val browserStateNow by controller.state.collectAsStateWithLifecycle()
+        val libraryRecordsNow by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
+        val playerStateNow by container.player.state.collectAsStateWithLifecycle()
+        val inVaultNow by container.inVaultSession.collectAsStateWithLifecycle()
+        val recentLibraryItem = remember(libraryRecordsNow, playerStateNow.activeItem) {
+            playerStateNow.activeItem ?: libraryRecordsNow
+                .filter { it.status == com.bx.xiutanmu.core.download.DownloadStatus.DONE }
+                .maxByOrNull { it.createdAt }
+        }
+        val (_, contextSuggestions) = remember(
+            browserStateNow.active,
+            browserStateNow.url,
+            browserStateNow.title,
+            recentLibraryItem?.id,
+            inVaultNow,
         ) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(chips) { (label, prompt) ->
-                    Box(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(p.surface)
-                            .clickable { send(prompt) }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(label, color = p.ink, fontSize = 12.sp, maxLines = 1, softWrap = false)
-                    }
+            com.bx.xiutanmu.core.ai.ContextSuggestionResolver.resolve(
+                browserActive = browserStateNow.active,
+                browserUrl = browserStateNow.url,
+                browserTitle = browserStateNow.title,
+                recentItem = recentLibraryItem,
+                inVault = inVaultNow,
+            )
+        }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(contextSuggestions, key = { it.label }) { item ->
+                Box(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(p.surface)
+                        .clickable(enabled = !busy) {
+                            SiftkeepHaptics.tick(view)
+                            send(item.prompt)
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(item.label, color = p.ink, fontSize = 12.sp, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -689,6 +710,25 @@ fun AiAssistantOverlay(
                             CollapsibleToolCard(
                                 toolName = m.toolName.orEmpty(),
                                 rawResult = m.content,
+                                enabled = !busy,
+                                onRetryStep = {
+                                    SiftkeepHaptics.tick(view)
+                                    val label = friendlyToolLabel(m.toolName.orEmpty(), isEn = false)
+                                    send("请重试刚才失败的「$label」这一步")
+                                },
+                                onSwitchFallback = {
+                                    SiftkeepHaptics.tick(view)
+                                    val fallbackPrompt = when (m.toolName) {
+                                        "open_author_profile", "preview_latest_video", "preview_video" ->
+                                            "请切换备用方式：直接提取当前页作品列表（extract_page_links）或换关键词重搜"
+                                        "download_url", "enqueue_media_url" ->
+                                            "请切换备用方式：检查当前页可保存媒体并给出浏览器保存指引"
+                                        "search_library", "compare_library_items" ->
+                                            "请切换备用方式：列出库里最近条目（list_recent_library）再筛选对比"
+                                        else -> "请切换另一种备用方式帮我完成刚才的操作"
+                                    }
+                                    send(fallbackPrompt)
+                                },
                             )
                             if (m.toolName == "preview_latest_video" || m.toolName == "preview_video") {
                                 val previewObj = remember(m.content) { runCatching { JSONObject(m.content) }.getOrNull() }
@@ -877,6 +917,20 @@ fun AiAssistantOverlay(
                                             fontSize = 14.sp,
                                             lineHeight = 22.sp,
                                         )
+                                    }
+                                    if (m.sources.isNotEmpty()) {
+                                        LazyRow(
+                                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            items(m.sources, key = { "${m.id}_${it.itemId}" }) { src ->
+                                                val locSuffix = if (src.locator.isNotBlank()) " · ${src.locator}" else ""
+                                                SmallContextActionChip(label = "来源：${src.title}$locSuffix") {
+                                                    SiftkeepHaptics.tick(view)
+                                                    onJumpToLibraryItem(src.itemId)
+                                                }
+                                            }
+                                        }
                                     }
                                     val hasTimestamp = remember(m.content) {
                                         Regex("""\b\d{1,2}:\d{2}(?::\d{2})?\b""").containsMatchIn(m.content)
@@ -1274,28 +1328,71 @@ private fun VoiceWaveformBar(level: Float) {
     }
 }
 
-/** 极轻灰字注脚样式的工具调用记录，默认折叠为单行，点击展开/收起脱敏 JSON */
+/** 将底层英文工具名映射为自然中文/英文人话标签，彻底去工程师味（纯 Kotlin 可单测） */
+internal fun friendlyToolLabel(toolName: String, isEn: Boolean = java.util.Locale.getDefault().language == "en"): String = when (toolName) {
+    "open_site_search" -> if (isEn) "Searching public page" else "搜索公开网页"
+    "open_author_profile" -> if (isEn) "Opening creator profile" else "进入作者主页"
+    "click_element_by_text" -> if (isEn) "Clicking page item" else "点击页面元素"
+    "preview_latest_video" -> if (isEn) "Checking latest video" else "查看最新视频"
+    "preview_video" -> if (isEn) "Loading video details" else "读取视频信息"
+    "enqueue_media_url", "download_url" -> if (isEn) "Saving to Library" else "加入保存队列"
+    "open_url" -> if (isEn) "Opening web page" else "打开公开网页"
+    "reload_current_page" -> if (isEn) "Reloading page" else "刷新当前网页"
+    "extract_page_links" -> if (isEn) "Scanning page items" else "识别本页作品"
+    "extract_page_article" -> if (isEn) "Reading web article" else "读取网页正文"
+    "inspect_current_page" -> if (isEn) "Inspecting current page" else "查看当前页状态"
+    "search_library" -> if (isEn) "Searching Library" else "检索本地库"
+    "compare_library_items" -> if (isEn) "Comparing Library items" else "跨条目对比资料"
+    "list_recent_library" -> if (isEn) "Listing recent items" else "查看最近资料"
+    "read_library_document" -> if (isEn) "Reading document" else "读取文档正文"
+    "read_library_transcript" -> if (isEn) "Reading transcript" else "读取语音逐字稿"
+    "read_library_note" -> if (isEn) "Reading note" else "读取库内笔记"
+    "create_library_note", "append_library_note" -> if (isEn) "Writing note" else "整理并保存笔记"
+    "export_table_file" -> if (isEn) "Exporting spreadsheet" else "生成并导出表格"
+    "check_library_health", "run_self_check" -> if (isEn) "Running health check" else "执行本地体检"
+    "search_ai_memory", "save_ai_memory" -> if (isEn) "Updating local memory" else "读写本地记忆"
+    "play_library_item", "control_playback", "set_sleep_timer" -> if (isEn) "Controlling playback" else "控制媒体播放"
+    else -> if (isEn) "Running action" else "执行本地操作"
+}
+
+/** 极轻灰字注脚样式的工具调用记录：默认展示人话进度，原始 JSON 折叠可展开；失败时提供「重试这一步」「切换备用方式」 */
 @Composable
-private fun CollapsibleToolCard(toolName: String, rawResult: String) {
+private fun CollapsibleToolCard(
+    toolName: String,
+    rawResult: String,
+    enabled: Boolean = true,
+    onRetryStep: (() -> Unit)? = null,
+    onSwitchFallback: (() -> Unit)? = null,
+) {
     val p = Xiu.palette
     var expanded by remember { mutableStateOf(false) }
     val running = rawResult == AiAssistantClient.TOOL_RUNNING_MARKER || rawResult == "执行中..."
+    val isEn = java.util.Locale.getDefault().language == "en"
+    val friendlyLabel = remember(toolName, isEn) { friendlyToolLabel(toolName, isEn) }
     val summary = if (running) {
         stringResource(R.string.ai_tool_running)
     } else {
         summarizeToolJson(toolName, rawResult)
     }
+    val failed = remember(rawResult, running) {
+        if (running) false
+        else runCatching { !JSONObject(rawResult).optBoolean("ok", false) }.getOrDefault(false)
+    }
     Column(
         Modifier
             .fillMaxWidth()
-            .clickable(enabled = !running) { expanded = !expanded }
             .padding(horizontal = 4.dp, vertical = 2.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(enabled = !running) { expanded = !expanded },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
-                text = "· ${stringResource(R.string.ai_tool_called, toolName, summary)}",
+                text = "· $friendlyLabel · $summary",
                 color = p.inkMuted,
-                fontSize = 11.sp,
+                fontSize = 11.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -1307,6 +1404,19 @@ private fun CollapsibleToolCard(toolName: String, rawResult: String) {
                     fontSize = 10.sp,
                     modifier = Modifier.padding(start = 6.dp),
                 )
+            }
+        }
+        if (failed && onRetryStep != null && onSwitchFallback != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SmallContextActionChip(label = "重试这一步") {
+                    if (enabled) onRetryStep()
+                }
+                SmallContextActionChip(label = "切换备用方式") {
+                    if (enabled) onSwitchFallback()
+                }
             }
         }
         if (expanded) {

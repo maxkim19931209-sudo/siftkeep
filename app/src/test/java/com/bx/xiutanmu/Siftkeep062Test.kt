@@ -42,7 +42,7 @@ class Siftkeep062Test {
             "open_url", "reload_current_page", "extract_page_links", "inspect_current_page",
             "parse_url", "download_url",
             "get_download_queue", "control_download",
-            "search_library", "list_recent_library", "get_item_detail", "read_library_transcript", "read_library_document",
+            "search_library", "compare_library_items", "list_recent_library", "get_item_detail", "read_library_transcript", "read_library_document",
             "read_library_note", "update_library_meta", "create_library_note", "append_library_note",
             "manage_playlist", "remove_library_item", "refresh_library_cover",
             "play_library_item", "play_queue", "control_playback", "set_sleep_timer",

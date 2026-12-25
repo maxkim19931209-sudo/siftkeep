@@ -9,19 +9,28 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** 对话条目：用于 UI 展示用户指令、工具执行卡片、AI 结论及本地持久化 */
+/** AI 回复绑定的可点击库内来源引用（严格排除加密保险箱，支持一键回跳「库」对应条目） */
+data class AiChatSource(
+    val itemId: Long,
+    val title: String,
+    val locator: String = "",
+)
+
+/** 对话条目：用于 UI 展示用户指令、工具执行卡片、AI 结论、可点击来源胶囊及本地持久化 */
 data class AiChatMessage(
     val id: Long = System.nanoTime(),
     val role: String, // "user" | "tool" | "assistant" | "error"
     val content: String,
     val toolName: String? = null,
     val timestamp: Long = System.currentTimeMillis(),
+    val sources: List<AiChatSource> = emptyList(),
 )
 
-/** 单轮 AI 执行结果（含是否触及步数上限标志，供 UI 展示「继续执行」按钮） */
+/** 单轮 AI 执行结果（含是否触及步数上限标志及去重后的库内来源引用） */
 data class AiRunResult(
     val reply: String,
     val reachedStepLimit: Boolean = false,
+    val sources: List<AiChatSource> = emptyList(),
 )
 
 /**
@@ -173,7 +182,7 @@ class AiAssistantClient(
                     "【防幻觉约束】未实际调用工具并收到 ok:true 返回前，绝不声称已打开页面、已加入队列或已完成操作；绝不编造标题、编号、BV 号或正文内容。" +
                     "常用工作流：" +
                     "1) 内置浏览器公开网页：open_site_search / open_url / extract_page_links / extract_page_article / preview_video / preview_latest_video / enqueue_media_url；" +
-                    "2) 库内检索与跨模态：search_library（标题+正文全文）、list_recent_library、get_item_detail、read_library_document（支持 PDF/TXT/MD/DOCX/XLSX/CSV 表结构与数值统计）、read_library_transcript、extract_and_summarize_media、inspect_video_frames、export_table_file（贴数据一键生成 .xlsx/.csv 并入库）、create_library_note、append_library_note、update_library_meta；" +
+                    "2) 库内检索与跨模态：search_library（标题+正文全文）、compare_library_items（跨条目联合对比分析并返回可点击来源）、list_recent_library、get_item_detail、read_library_document（支持 PDF/TXT/MD/DOCX/XLSX/CSV 表结构与数值统计）、read_library_transcript、extract_and_summarize_media、inspect_video_frames、export_table_file（贴数据一键生成 .xlsx/.csv 并入库）、create_library_note、append_library_note、update_library_meta；" +
                     "3) 播放、记忆与系统：play_library_item、manage_playlist、control_playback、set_sleep_timer、search_ai_memory、save_ai_memory、get_download_queue、control_download_task、check_library_health、trigger_webdav_archive。"
             }
             val browserHint = runCatching { executor.currentBrowserContextHint() }.getOrNull()
@@ -211,6 +220,7 @@ class AiAssistantClient(
 
             var lastToolFallback: String? = null
             var hadAnyToolCall = false
+            val collectedSources = LinkedHashMap<Long, AiChatSource>()
             repeat(MAX_TOOL_STEPS) { stepIdx ->
                 onStepProgress(stepIdx + 1, MAX_TOOL_STEPS, if (isEn) "Thinking…" else "思考中…")
                 val reqBody = JSONObject()
@@ -231,7 +241,11 @@ class AiAssistantClient(
                     }
                     // 若前面已有工具执行结果而第二轮网络波动，直接返回友好兜底回复，绝不停在工具条无下文
                     if (lastToolFallback != null) {
-                        return@runCatching AiRunResult(lastToolFallback!!, reachedStepLimit = false)
+                        return@runCatching AiRunResult(
+                            reply = lastToolFallback!!,
+                            reachedStepLimit = false,
+                            sources = collectedSources.values.toList(),
+                        )
                     }
                     throw e
                 }
@@ -259,7 +273,11 @@ class AiAssistantClient(
                         }
                     }
                     if (accEstimated) accOutputTokens += AiMemoryRepository.estimateTokens(finalReply)
-                    return@runCatching AiRunResult(finalReply, reachedStepLimit = false)
+                    return@runCatching AiRunResult(
+                        reply = finalReply,
+                        reachedStepLimit = false,
+                        sources = collectedSources.values.toList(),
+                    )
                 }
 
                 messages.put(msg)
@@ -276,6 +294,9 @@ class AiAssistantClient(
                     val resultJson = runCatching { executor.execute(fnName, fnArgs) }
                         .getOrElse { e -> JSONObject().put("ok", false).put("error", e.message ?: e.javaClass.simpleName).toString() }
                     onToolEvent(fnName, resultJson)
+                    extractSourcesFromToolResult(resultJson).forEach { src ->
+                        collectedSources.putIfAbsent(src.itemId, src)
+                    }
                     // 为任意工具调用记录兜底可见回复，确保绝不停在「· 已调用 xxx」无下文
                     buildToolFallbackReply(fnName, fnArgs, resultJson, isEn)?.let { lastToolFallback = it }
                     messages.put(
@@ -291,6 +312,7 @@ class AiAssistantClient(
                 reply = lastToolFallback ?: if (isEn) "Reached the 6-step limit for this turn. Tap Continue to finish."
                 else "本轮已执行 $MAX_TOOL_STEPS 步，点击下方「继续执行」即可接着完成。",
                 reachedStepLimit = lastToolFallback == null,
+                sources = collectedSources.values.toList(),
             )
         }
         usageTracker?.record(
@@ -541,6 +563,32 @@ class AiAssistantClient(
                 }
             }
         }
+
+        /** 从工具返回 JSON 中提取去重且非保险箱的库内来源引用（支持 sources 数组或单条 item_id/title） */
+        internal fun extractSourcesFromToolResult(resultJson: String): List<AiChatSource> = runCatching {
+            val obj = JSONObject(resultJson)
+            if (!obj.optBoolean("ok", false)) return emptyList()
+            val out = mutableListOf<AiChatSource>()
+            val arr = obj.optJSONArray("sources")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val s = arr.optJSONObject(i) ?: continue
+                    val id = s.optLong("item_id", -1L)
+                    val title = s.optString("title").trim()
+                    val locator = s.optString("locator").trim()
+                    if (id > 0L && title.isNotEmpty() && !title.contains("/vault/", true)) {
+                        out += AiChatSource(id, title.take(32), locator.take(24))
+                    }
+                }
+            } else {
+                val id = obj.optLong("item_id", -1L)
+                val title = obj.optString("title").ifBlank { obj.optString("file_name") }.trim()
+                if (id > 0L && title.isNotEmpty() && !title.contains("/vault/", true)) {
+                    out += AiChatSource(id, title.take(32), obj.optString("locator").trim().take(24))
+                }
+            }
+            out
+        }.getOrDefault(emptyList())
 
         fun normalizeCompletionsUrl(baseUrl: String): String {
             val trimmed = baseUrl.trim().trimEnd('/')

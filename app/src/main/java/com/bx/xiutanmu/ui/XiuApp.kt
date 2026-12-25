@@ -427,6 +427,14 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     showCompanionChat = false
                     tab = XiuTab.Mine
                 },
+                onJumpToLibraryItem = { itemId ->
+                    showCompanionChat = false
+                    val target = allRecords.firstOrNull { it.id == itemId && !it.contentUri.orEmpty().contains("/vault/", true) }
+                    tab = XiuTab.Library
+                    if (target != null && (target.kind == "VIDEO" || target.kind == "AUDIO" || target.mimeType.startsWith("video/") || target.mimeType.startsWith("audio/"))) {
+                        container.player.open(target, defaultSpeed)
+                    }
+                },
                 onClose = { showCompanionChat = false },
             )
         }

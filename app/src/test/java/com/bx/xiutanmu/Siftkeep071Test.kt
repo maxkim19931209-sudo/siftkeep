@@ -213,4 +213,67 @@ class Siftkeep071Test {
             ),
         )
     }
+
+    @Test
+    fun resolvesContextSuggestionsAndExcludesVaultItems() {
+        val (webKind, webSuggestions) = com.bx.xiutanmu.core.ai.ContextSuggestionResolver.resolve(
+            browserActive = true,
+            browserUrl = "https://www.douyin.com/search/test",
+            browserTitle = "抖音搜索",
+            recentItem = null,
+            inVault = false,
+        )
+        assertEquals(com.bx.xiutanmu.core.ai.ContextSuggestionResolver.SceneKind.WEB_PAGE, webKind)
+        assertEquals(3, webSuggestions.size)
+
+        val vaultFake = com.bx.xiutanmu.core.database.DownloadEntity(
+            id = 99L,
+            url = "local://vault",
+            fileName = "secret_note.md",
+            mimeType = "text/markdown",
+            kind = "NOTE",
+            status = "DONE",
+            contentUri = "file:///data/user/0/com.bx.xiutanmu/files/vault/99.enc",
+        )
+        val (vaultKind, _) = com.bx.xiutanmu.core.ai.ContextSuggestionResolver.resolve(
+            browserActive = false,
+            browserUrl = "",
+            browserTitle = "",
+            recentItem = vaultFake,
+            inVault = false,
+        )
+        assertEquals(com.bx.xiutanmu.core.ai.ContextSuggestionResolver.SceneKind.DEFAULT, vaultKind)
+    }
+
+    @Test
+    fun persistsChatSourcesAndFiltersVaultReferences() {
+        val msg = com.bx.xiutanmu.core.ai.AiChatMessage(
+            id = 101L,
+            role = "assistant",
+            content = "已为你对比 2 条资料。",
+            sources = listOf(
+                com.bx.xiutanmu.core.ai.AiChatSource(12L, "时间管理笔记", "笔记"),
+                com.bx.xiutanmu.core.ai.AiChatSource(15L, "复盘会议录音", "音频"),
+            ),
+        )
+        val encoded = com.bx.xiutanmu.core.ai.AiChatStore.encodeJson(listOf(msg))
+        val decoded = com.bx.xiutanmu.core.ai.AiChatStore.decodeJson(encoded)
+        assertEquals(1, decoded.size)
+        assertEquals(2, decoded.first().sources.size)
+        assertEquals(12L, decoded.first().sources[0].itemId)
+        assertEquals("时间管理笔记", decoded.first().sources[0].title)
+
+        val extracted = com.bx.xiutanmu.core.ai.AiAssistantClient.extractSourcesFromToolResult(
+            """{"ok":true,"sources":[{"item_id":7,"title":"正常资料","locator":"笔记"},{"item_id":8,"title":"/vault/secret","locator":"私密"}]}""",
+        )
+        assertEquals(1, extracted.size)
+        assertEquals(7L, extracted.first().itemId)
+    }
+
+    @Test
+    fun formatsFriendlyToolLabelsWithoutRawUnderscores() {
+        val label = com.bx.xiutanmu.ui.mine.friendlyToolLabel("compare_library_items", isEn = false)
+        assertEquals("跨条目对比资料", label)
+        assertFalse(label.contains("_"))
+    }
 }

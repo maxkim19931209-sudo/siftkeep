@@ -45,14 +45,25 @@ class AiChatStore(private val context: Context) {
         fun encodeJson(messages: List<AiChatMessage>): String {
             val arr = JSONArray()
             messages.forEach { m ->
-                arr.put(
-                    JSONObject()
-                        .put("id", m.id)
-                        .put("role", m.role)
-                        .put("content", m.content)
-                        .put("toolName", m.toolName ?: JSONObject.NULL)
-                        .put("timestamp", m.timestamp),
-                )
+                val obj = JSONObject()
+                    .put("id", m.id)
+                    .put("role", m.role)
+                    .put("content", m.content)
+                    .put("toolName", m.toolName ?: JSONObject.NULL)
+                    .put("timestamp", m.timestamp)
+                if (m.sources.isNotEmpty()) {
+                    val srcArr = JSONArray()
+                    m.sources.forEach { s ->
+                        srcArr.put(
+                            JSONObject()
+                                .put("item_id", s.itemId)
+                                .put("title", s.title)
+                                .put("locator", s.locator),
+                        )
+                    }
+                    obj.put("sources", srcArr)
+                }
+                arr.put(obj)
             }
             return arr.toString()
         }
@@ -68,12 +79,25 @@ class AiChatStore(private val context: Context) {
                 if (role.isBlank()) continue
                 val content = o.optString("content")
                 val toolName = if (o.isNull("toolName")) null else o.optString("toolName").ifBlank { null }
+                val sources = mutableListOf<AiChatSource>()
+                val srcArr = o.optJSONArray("sources")
+                if (srcArr != null) {
+                    for (j in 0 until srcArr.length()) {
+                        val s = srcArr.optJSONObject(j) ?: continue
+                        val sid = s.optLong("item_id", -1L)
+                        val stitle = s.optString("title").trim()
+                        if (sid > 0L && stitle.isNotEmpty()) {
+                            sources += AiChatSource(sid, stitle, s.optString("locator").trim())
+                        }
+                    }
+                }
                 list += AiChatMessage(
                     id = o.optLong("id", System.nanoTime() + i),
                     role = role,
                     content = content,
                     toolName = toolName,
                     timestamp = o.optLong("timestamp", System.currentTimeMillis()),
+                    sources = sources,
                 )
             }
             return list

@@ -226,6 +226,7 @@ fun MineScreen(
     // 跨页联动：自动打开 AI 指令页或设置页
     val pendingAiPrompt by container.pendingAiPrompt.collectAsStateWithLifecycle()
     val pendingOpenSettings by container.pendingOpenSettings.collectAsStateWithLifecycle()
+    val pendingOpenPlugins by container.pendingOpenPlugins.collectAsStateWithLifecycle()
     LaunchedEffect(pendingAiPrompt) {
         if (!pendingAiPrompt.isNullOrBlank()) showAiAssistant = true
     }
@@ -233,6 +234,12 @@ fun MineScreen(
         if (pendingOpenSettings) {
             showSettings = true
             container.pendingOpenSettings.value = false
+        }
+    }
+    LaunchedEffect(pendingOpenPlugins) {
+        if (pendingOpenPlugins) {
+            showPluginCenter = true
+            container.pendingOpenPlugins.value = false
         }
     }
 

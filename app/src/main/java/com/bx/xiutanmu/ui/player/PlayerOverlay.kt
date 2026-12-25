@@ -123,7 +123,15 @@ fun PlayerOverlay(
     LaunchedEffect(item.id) {
         hasTranscript = if (item.id > 0L) {
             withContext(Dispatchers.IO) {
-                container.database.mediaKnowledgeDao().getByDownloadId(item.id)?.transcript?.isNotBlank() == true
+                val dao = container.database.mediaKnowledgeDao()
+                val cached = dao.getByDownloadId(item.id)
+                val durSec = (item.durationMs / 1000L).coerceAtLeast(0L)
+                val valid = com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.hasValidTranscript(cached?.transcript, durSec)
+                // 自动清理旧版遗留的短废稿脏缓存（如仅含「嗯」），避免顶部误标「已转写」
+                if (cached != null && cached.transcript.isNotBlank() && !valid) {
+                    dao.upsert(cached.copy(transcript = "", summaryJson = "", updatedAt = System.currentTimeMillis()))
+                }
+                valid
             }
         } else {
             false
@@ -137,6 +145,7 @@ fun PlayerOverlay(
     var cachedTranscript by remember(item.id) { mutableStateOf<String?>(null) }
     var knowledgeResult by remember(item.id) { mutableStateOf<com.bx.xiutanmu.core.ai.MediaKnowledgeSummary?>(null) }
     var summaryError by remember(item.id) { mutableStateOf<String?>(null) }
+    var summaryReasonCode by remember(item.id) { mutableStateOf("") }
     var summaryNeedsSettings by remember(item.id) { mutableStateOf(false) }
     var summaryNeedsPlugins by remember(item.id) { mutableStateOf(false) }
     var visionMode by remember { mutableStateOf("current") }
@@ -155,6 +164,7 @@ fun PlayerOverlay(
         summaryLoading = true
         summaryProgress = "正在预处理并提取逐字稿…"
         summaryError = null
+        summaryReasonCode = ""
         summaryNeedsSettings = false
         summaryNeedsPlugins = false
         scope.launch {
@@ -168,24 +178,33 @@ fun PlayerOverlay(
             summaryLoading = false
             summaryProgress = ""
             res.fold(
-                onSuccess = { (tr, _) -> cachedTranscript = tr },
+                onSuccess = { (tr, _) ->
+                    cachedTranscript = tr
+                    summaryReasonCode = ""
+                },
                 onFailure = { err ->
                     val cfg = err as? com.bx.xiutanmu.core.ai.KnowledgeConfigException
                     summaryNeedsSettings = cfg != null && (cfg.needsAsr || cfg.needsLlm || cfg.needsVlm)
                     summaryNeedsPlugins = cfg?.needsPluginCenter == true
+                    summaryReasonCode = cfg?.reasonCode.orEmpty()
                     summaryError = err.message?.takeIf { it.isNotBlank() } ?: ErrorFormatter.toUserMessage(err)
                 },
             )
         }
     }
 
-    fun loadSubtitleSummary(forceRefresh: Boolean = false, style: com.bx.xiutanmu.core.ai.DistillStyle = distillStyle) {
+    fun loadSubtitleSummary(
+        forceRefresh: Boolean = false,
+        style: com.bx.xiutanmu.core.ai.DistillStyle = distillStyle,
+        forceReExtract: Boolean = false,
+    ) {
         showSummarySheet = true
-        if (!forceRefresh && knowledgeResult != null) return
+        if (!forceRefresh && !forceReExtract && knowledgeResult != null) return
         if (summaryLoading) return
         summaryLoading = true
         summaryProgress = "正在准备音视频文稿…"
         summaryError = null
+        summaryReasonCode = ""
         summaryNeedsSettings = false
         summaryNeedsPlugins = false
         scope.launch {
@@ -198,20 +217,21 @@ fun PlayerOverlay(
                 onProgress = { msg ->
                     scope.launch { summaryProgress = msg }
                 },
-                // 切换提炼风格绝不重复调 ASR，严格复用同一份缓存逐字稿
-                forceReExtractTranscript = false,
+                forceReExtractTranscript = forceReExtract,
             )
             summaryLoading = false
             summaryProgress = ""
             res.fold(
                 onSuccess = {
                     knowledgeResult = it
+                    summaryReasonCode = ""
                     if (it.transcript.isNotBlank()) cachedTranscript = it.transcript
                 },
                 onFailure = { err ->
                     val cfg = err as? com.bx.xiutanmu.core.ai.KnowledgeConfigException
                     summaryNeedsSettings = cfg != null && (cfg.needsAsr || cfg.needsLlm || cfg.needsVlm)
                     summaryNeedsPlugins = cfg?.needsPluginCenter == true
+                    summaryReasonCode = cfg?.reasonCode.orEmpty()
                     summaryError = err.message?.takeIf { it.isNotBlank() } ?: ErrorFormatter.toUserMessage(err)
                 },
             )
@@ -766,6 +786,15 @@ fun PlayerOverlay(
                 }
                 summaryError != null -> {
                     Text(summaryError!!, color = sheetP.ink, fontSize = 13.sp, lineHeight = 20.sp)
+                    if (summaryReasonCode.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "诊断码：$summaryReasonCode",
+                            color = sheetP.inkMuted,
+                            fontSize = 10.5.sp,
+                            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
                     Spacer(Modifier.height(14.dp))
                     Row(
                         Modifier.fillMaxWidth(),
@@ -774,7 +803,7 @@ fun PlayerOverlay(
                         if (summaryNeedsPlugins) {
                             PillButton("去插件中心下载", filled = true) {
                                 showSummarySheet = false
-                                container.pendingOpenSettings.value = true
+                                container.pendingOpenPlugins.value = true
                             }
                         } else if (summaryNeedsSettings) {
                             PillButton("去配置设置", filled = true) {
@@ -784,7 +813,7 @@ fun PlayerOverlay(
                         }
                         PillButton("重试", filled = !summaryNeedsSettings && !summaryNeedsPlugins) {
                             if (summaryTab == 0) loadTranscriptOnly(forceRefresh = true)
-                            else loadSubtitleSummary(forceRefresh = true)
+                            else loadSubtitleSummary(forceRefresh = true, forceReExtract = true)
                         }
                         if (sourceUrl != null) {
                             PillButton("用浏览器打开") {

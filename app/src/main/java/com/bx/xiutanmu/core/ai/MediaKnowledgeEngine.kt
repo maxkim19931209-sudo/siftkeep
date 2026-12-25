@@ -48,13 +48,14 @@ data class TranscriptMatch(
     val timeSec: Int,
 )
 
-/** 明确告知需要去 AI 设置配置 ASR / LLM 或插件中心下载离线插件的引导异常 */
+/** 明确告知需要去 AI 设置配置 ASR / LLM 或插件中心下载离线插件的引导异常（携带脱敏诊断原因码） */
 class KnowledgeConfigException(
     message: String,
     val needsAsr: Boolean = false,
     val needsLlm: Boolean = false,
     val needsVlm: Boolean = false,
     val needsPluginCenter: Boolean = false,
+    val reasonCode: String = "",
 ) : IOException(message)
 
 /**
@@ -65,8 +66,20 @@ class KnowledgeConfigException(
  */
 object MediaKnowledgeEngine {
 
+    const val REASON_OFFLINE_NO_PLUGIN = "OFFLINE_NO_PLUGIN"
+    const val REASON_LOCAL_ASR_ERROR = "LOCAL_ASR_ERROR"
+    const val REASON_NETWORK_ERROR = "NETWORK_ERROR"
+    const val REASON_EMPTY_SPEECH = "EMPTY_SPEECH"
+
+    /** 判断逐字稿是否为有效缓存（有效字符 >= 5 字，严禁把旧版仅含“嗯”的脏缓存当作已转写） */
+    fun hasValidTranscript(transcript: String?, durationSec: Long): Boolean {
+        if (transcript.isNullOrBlank()) return false
+        return !isLowQualityTranscript(transcript, durationSec)
+    }
+
     /**
      * 仅获取或转写纯净逐字稿并缓存（不调用 LLM 提炼），供「逐字稿」标签独立展示。
+     * 仅当有效字符 >= 5 字时才允许写入缓存；遇到旧版脏缓存自动清空重跑。
      */
     suspend fun getOrExtractTranscriptOnly(
         context: Context,
@@ -77,17 +90,22 @@ object MediaKnowledgeEngine {
     ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
         runCatching {
             val dao = container.database.mediaKnowledgeDao()
+            val durSec = (item.durationMs / 1000L).coerceAtLeast(0L)
             val cached = if (item.id > 0L) dao.getByDownloadId(item.id) else null
-            if (!forceRefresh && cached != null && cached.transcript.isNotBlank()) {
+            if (!forceRefresh && cached != null && hasValidTranscript(cached.transcript, durSec)) {
                 return@runCatching cached.transcript to cached.sourceType
             }
+            // 自动清理旧版本遗留的“仅含 嗯 / <5 字”脏缓存，防止顶部误标「已转写」
+            if (item.id > 0L && cached != null && cached.transcript.isNotBlank() && !hasValidTranscript(cached.transcript, durSec)) {
+                dao.upsert(cached.copy(transcript = "", summaryJson = "", updatedAt = System.currentTimeMillis()))
+            }
             extractTranscriptThreeStage(context, container, item, onProgress).also { (tr, src) ->
-                if (item.id > 0L) {
+                if (item.id > 0L && hasValidTranscript(tr, durSec)) {
                     dao.upsert(
                         MediaKnowledgeEntity(
                             downloadId = item.id,
                             transcript = tr,
-                            summaryJson = cached?.summaryJson.orEmpty(),
+                            summaryJson = if (forceRefresh) "" else cached?.summaryJson.orEmpty(),
                             sourceType = src,
                             updatedAt = System.currentTimeMillis(),
                         ),
@@ -108,7 +126,7 @@ object MediaKnowledgeEngine {
     }
 
     /**
-     * 获取或生成结构化提炼结果（严格先复用缓存逐字稿，切换提炼风格绝不重复调 ASR）。
+     * 获取或生成结构化提炼结果（严格先复用有效缓存逐字稿，切换提炼风格绝不重复调 ASR；点重试时强制跳缓存重跑）。
      */
     suspend fun getOrDistill(
         context: Context,
@@ -121,24 +139,23 @@ object MediaKnowledgeEngine {
     ): Result<MediaKnowledgeSummary> = withContext(Dispatchers.IO) {
         runCatching {
             val dao = container.database.mediaKnowledgeDao()
+            val durSec = (item.durationMs / 1000L).coerceAtLeast(0L)
             val cached = if (item.id > 0L) dao.getByDownloadId(item.id) else null
-            if (!forceRefresh && cached != null && cached.summaryJson.isNotBlank()) {
+            val hasGoodCachedTranscript = cached != null && hasValidTranscript(cached.transcript, durSec)
+            if (item.id > 0L && cached != null && cached.transcript.isNotBlank() && !hasGoodCachedTranscript) {
+                dao.upsert(cached.copy(transcript = "", summaryJson = "", updatedAt = System.currentTimeMillis()))
+            }
+            if (!forceRefresh && !forceReExtractTranscript && hasGoodCachedTranscript && cached!!.summaryJson.isNotBlank()) {
                 parseSummaryJson(cached.summaryJson, cached.transcript, cached.sourceType)?.let {
                     return@runCatching it
                 }
             }
 
-            // 阶段 1：获取文稿（切换提炼模式时强制复用同一份缓存逐字稿，绝不重复调 ASR）
-            val (transcript, sourceType) = if (!forceReExtractTranscript && cached != null && cached.transcript.isNotBlank()) {
-                cached.transcript to cached.sourceType
+            // 阶段 1：获取文稿（先判环境与缓存有效性，切换风格时复用有效缓存，点重试时强制跳过缓存）
+            val (transcript, sourceType) = if (!forceReExtractTranscript && hasGoodCachedTranscript) {
+                cached!!.transcript to cached.sourceType
             } else {
-                getOrExtractTranscriptOnly(context, container, item, forceRefresh = forceReExtractTranscript, onProgress = onProgress).getOrThrow()
-            }
-
-            // 质量守卫：短废稿严禁进入提炼流程瞎总结
-            val durSec = (item.durationMs / 1000L).coerceAtLeast(0L)
-            if (isLowQualityTranscript(transcript, durSec)) {
-                throw IOException("未识别到有效人声，请检查录音音量或重试")
+                getOrExtractTranscriptOnly(context, container, item, forceRefresh = true, onProgress = onProgress).getOrThrow()
             }
 
             // 离线提炼边界：断网时诚实提示，禁止瞎编总结
@@ -146,6 +163,7 @@ object MediaKnowledgeEngine {
                 throw KnowledgeConfigException(
                     "离线原文已就绪，联网或连接桌面算力节点后可继续提炼要点。",
                     needsLlm = false,
+                    reasonCode = REASON_OFFLINE_NO_PLUGIN,
                 )
             }
 
@@ -254,27 +272,32 @@ object MediaKnowledgeEngine {
             }
         }
 
-        // 第 2 优先：断网路由与云端 ASR
+        // 第 2 优先：先判网络环境与离线语音插件状态，再执行转写，严禁断网/缺插件误报无人声
         val online = isNetworkAvailable(context)
         if (!online) {
             val hasOfflineAsr = "sherpa-onnx-asr-zh" in container.plugins.installedIds.value
             if (!hasOfflineAsr) {
+                com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError("asr", "offline", REASON_OFFLINE_NO_PLUGIN)
                 throw KnowledgeConfigException(
                     "当前离线，尚未下载离线语音插件。可前往插件中心下载「Sherpa-ONNX 离线中文语音转写」后重试。",
                     needsPluginCenter = true,
+                    reasonCode = REASON_OFFLINE_NO_PLUGIN,
                 )
             }
+            com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError("asr", "local", "$REASON_LOCAL_ASR_ERROR: runtime_pending")
             throw KnowledgeConfigException(
-                "已检测到离线语音模型包，当前版本端侧推理引擎接入中，恢复网络后可立即完成云端转写。",
+                "离线语音模型包已就绪，但本地 sherpa-onnx 原生推理运行时加载未完成；恢复网络后可自动走云端转写。",
                 needsPluginCenter = false,
+                reasonCode = REASON_LOCAL_ASR_ERROR,
             )
         }
 
         val asrKey = container.aiKeyStore.loadAsrApiKey()
         if (asrKey.isNullOrBlank()) {
             throw KnowledgeConfigException(
-                "该视频无外挂字幕，需在「设置 → 6. AI 助手」中配置语音转写接口（ASR）才能听写总结。",
+                "该音视频无外挂字幕，需在「设置 → 6. AI 助手」中配置语音转写接口（ASR）才能听写总结。",
                 needsAsr = true,
+                reasonCode = "ASR_NOT_CONFIGURED",
             )
         }
         val uriStr = item.contentUri
@@ -294,15 +317,18 @@ object MediaKnowledgeEngine {
             val durationSec = (item.durationMs / 1000L).coerceAtLeast(0L)
             // 按 75 秒（60–90s 区间）切片串行转写，避免开头静音或较长录音被 ASR 截断为短废稿
             val needSegment = durationSec > 60L || tempAudio.length() > 1_500_000L
+            var segCount = 1
+            var httpSuccessCount = 0
+            var firstNetError: Throwable? = null
 
             val transcript = if (needSegment) {
                 onProgress("正在按 75 秒切片预处理音频…")
                 val chunks = YtDlpBridge.segmentAudioToLightMp3(context, tempAudio, segDir, SEGMENT_SECONDS).getOrElse { err ->
                     throw IOException("音频分段预处理失败：${err.message.orEmpty()}", err)
                 }
+                segCount = chunks.size
                 val merged = StringBuilder()
                 chunks.forEachIndexed { idx, chunkFile ->
-                    // 跳过极小静音空切片（< 4KB）
                     if (chunkFile.length() < 4096L) return@forEachIndexed
                     onProgress("转写分段 ${idx + 1}/${chunks.size}…")
                     var chunkText: String? = null
@@ -315,16 +341,17 @@ object MediaKnowledgeEngine {
                                 } else {
                                     callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, chunkFile)
                                 }
-                            }.onSuccess { chunkText = it }
-                                .onFailure { lastErr = it }
+                            }.onSuccess {
+                                httpSuccessCount++
+                                chunkText = it
+                            }.onFailure { lastErr = it }
                             if (chunkText == null && attempt == 0) kotlinx.coroutines.delay(1_200L)
                         }
                     }
-                    val okText = chunkText?.trim().orEmpty()
-                    if (okText.isEmpty() && lastErr != null && chunks.size == 1) {
-                        val rawMsg = lastErr?.message?.take(120) ?: "转写返回为空"
-                        throw IOException("第 ${idx + 1}/${chunks.size} 段转写失败：$rawMsg")
+                    if (chunkText == null && lastErr != null && firstNetError == null) {
+                        firstNetError = lastErr
                     }
+                    val okText = chunkText?.trim().orEmpty()
                     if (okText.isNotEmpty()) {
                         val shifted = shiftTranscriptTimestamps(okText, idx * SEGMENT_SECONDS)
                         if (merged.isNotEmpty()) merged.append('\n')
@@ -335,15 +362,32 @@ object MediaKnowledgeEngine {
             } else {
                 val lightMp3 = YtDlpBridge.transcodeToLightMp3(context, tempAudio, tempMp3).getOrNull()
                 onProgress("正在语音转写…")
-                if (isMiMo) {
-                    val mp3File = lightMp3 ?: throw IOException("导出轻量 MP3 失败，请重试")
-                    callMiMoChatAsr(container, asrBaseUrl, asrModel, asrKey, mp3File, format = "mp3")
-                } else {
-                    callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, lightMp3 ?: tempAudio)
+                try {
+                    val out = if (isMiMo) {
+                        val mp3File = lightMp3 ?: throw IOException("导出轻量 MP3 失败，请重试")
+                        callMiMoChatAsr(container, asrBaseUrl, asrModel, asrKey, mp3File, format = "mp3")
+                    } else {
+                        callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, lightMp3 ?: tempAudio)
+                    }
+                    httpSuccessCount = 1
+                    out
+                } catch (e: Throwable) {
+                    firstNetError = e
+                    ""
                 }
             }
+
+            // 严格区分网络/接口失败与有效人声为空
+            if (httpSuccessCount == 0 && firstNetError != null) {
+                val cleanErr = firstNetError?.message?.take(120) ?: "转写请求失败"
+                val code = "$REASON_NETWORK_ERROR · SEGMENT_COUNT=$segCount"
+                com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError("asr", asrBaseUrl, "$code: $cleanErr")
+                throw KnowledgeConfigException("语音转写请求失败：$cleanErr", reasonCode = code)
+            }
             if (transcript.isBlank() || isLowQualityTranscript(transcript, durationSec)) {
-                throw IOException("未识别到有效人声，请检查录音音量或重试")
+                val code = "$REASON_EMPTY_SPEECH · SEGMENT_COUNT=$segCount"
+                com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError("asr", "speech", code)
+                throw KnowledgeConfigException("未识别到有效人声，请检查录音音量或重试", reasonCode = code)
             }
             return transcript to "asr"
         } finally {

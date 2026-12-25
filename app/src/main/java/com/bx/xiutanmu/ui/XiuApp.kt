@@ -82,6 +82,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val pending by container.pendingLink.collectAsStateWithLifecycle()
     val pendingAiPrompt by container.pendingAiPrompt.collectAsStateWithLifecycle()
     val pendingOpenSettings by container.pendingOpenSettings.collectAsStateWithLifecycle()
+    val pendingOpenPlugins by container.pendingOpenPlugins.collectAsStateWithLifecycle()
     val playerState by container.player.state.collectAsStateWithLifecycle()
     val allRecords by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
     var dismissedMiniId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -187,8 +188,8 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             tab = XiuTab.Mine
         }
     }
-    LaunchedEffect(pendingOpenSettings) {
-        if (pendingOpenSettings) {
+    LaunchedEffect(pendingOpenSettings, pendingOpenPlugins) {
+        if (pendingOpenSettings || pendingOpenPlugins) {
             container.player.close()
             showProcess = false
             tab = XiuTab.Mine

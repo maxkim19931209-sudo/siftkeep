@@ -147,4 +147,7 @@ class AppContainer(context: Context) {
 
     /** 跨页联动：一键跳转到「设置」（如配置 ASR 语音转写或 LLM Key） */
     val pendingOpenSettings = MutableStateFlow(false)
+
+    /** 跨页联动：一键跳转到「插件中心」（如断网下载离线语音/OCR 插件） */
+    val pendingOpenPlugins = MutableStateFlow(false)
 }

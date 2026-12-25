@@ -264,10 +264,14 @@ class Siftkeep100Test {
 
     @Test
     fun transcriptQualityGuardAndDocxStructuredParserWork() {
-        // 1:44 (104s) 录音只转出 "[00:00] 嗯" 必须被质量守卫拦截
+        // 1:44 (104s) 录音只转出 "[00:00] 嗯" 必须被质量守卫拦截且不得判为有效已转写缓存
         assertTrue(MediaKnowledgeEngine.isLowQualityTranscript("[00:00] 嗯", 104L))
+        assertFalse(MediaKnowledgeEngine.hasValidTranscript("[00:00] 嗯", 104L))
         assertTrue(MediaKnowledgeEngine.isLowQualityTranscript("   [00:00] 啊，嗯。 ", 60L))
         assertFalse(MediaKnowledgeEngine.isLowQualityTranscript("[00:05] 今天我们来复盘整个项目的核心架构设计。", 104L))
+        assertTrue(MediaKnowledgeEngine.hasValidTranscript("[00:05] 今天我们来复盘整个项目的核心架构设计。", 104L))
+        assertEquals("OFFLINE_NO_PLUGIN", MediaKnowledgeEngine.REASON_OFFLINE_NO_PLUGIN)
+        assertEquals("EMPTY_SPEECH", MediaKnowledgeEngine.REASON_EMPTY_SPEECH)
 
         val docxXml = """
             <w:document><w:body>

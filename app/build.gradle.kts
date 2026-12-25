@@ -49,8 +49,10 @@ android {
         targetSdk = 35
         versionCode = versionProps.getProperty("VERSION_CODE").toInt()
         versionName = versionProps.getProperty("VERSION_NAME")
-        val feedbackEmail = versionProps.getProperty("FEEDBACK_EMAIL", "feedback@xiutanmu.example")
+        val feedbackEmail = versionProps.getProperty("FEEDBACK_EMAIL", "siftkeep@gmail.com").trim()
+        val repoUrl = versionProps.getProperty("REPO_URL", "").trim()
         buildConfigField("String", "FEEDBACK_EMAIL", "\"$feedbackEmail\"")
+        buildConfigField("String", "REPO_URL", "\"$repoUrl\"")
         // 仅保留英文与简体中文资源，削减 AndroidX 带入的多语言字符串体积
         resourceConfigurations += listOf("en", "zh", "zh-rCN")
     }

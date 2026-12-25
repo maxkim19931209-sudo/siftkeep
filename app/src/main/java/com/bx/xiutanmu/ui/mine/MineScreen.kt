@@ -1707,7 +1707,11 @@ fun MineScreen(
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                stringResource(R.string.feedback_github_hint),
+                if (BuildConfig.REPO_URL.startsWith("http")) {
+                    stringResource(R.string.feedback_github_hint)
+                } else {
+                    "官方反馈邮箱：$FEEDBACK_EMAIL（已自动脱敏隐私与访问域名）"
+                },
                 color = p.inkSecondary,
                 fontSize = 11.sp,
                 modifier = Modifier.fillMaxWidth(),
@@ -1826,10 +1830,11 @@ fun MineScreen(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
             Spacer(Modifier.height(6.dp))
-            SheetAction("分享文字与开源地址") {
+            SheetAction(if (BuildConfig.REPO_URL.startsWith("http")) "分享文字与开源地址" else "分享推荐文案") {
                 showShareAppSheet = false
                 val ver = SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)
-                val shareText = "推荐你试试「澄镜 · Siftkeep」v$ver：纯净无广告的开源本地媒体库与 AI 工作台（GPL-3.0）。"
+                val repoLine = BuildConfig.REPO_URL.takeIf { it.startsWith("http") }?.let { "\n源码与下载：$it" }.orEmpty()
+                val shareText = "推荐你试试「澄镜 · Siftkeep」v$ver：纯净无广告的开源本地媒体库与 AI 工作台（GPL-3.0）。$repoLine"
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, shareText)

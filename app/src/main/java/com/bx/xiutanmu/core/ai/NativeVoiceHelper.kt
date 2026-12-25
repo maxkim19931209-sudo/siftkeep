@@ -318,6 +318,12 @@ class NativeVoiceHelper(private val context: Context) {
                     if (!resp.isSuccessful) {
                         val rawSnippet = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
                         val cleanSnippet = sanitizeTtsError(rawSnippet, apiKey)
+                        _ttsState.value = TtsState.IDLE
+                        com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError(
+                            "tts",
+                            if (isFish) "fish" else "openai",
+                            "HTTP ${resp.code}: $cleanSnippet",
+                        )
                         val msg = if (cleanSnippet.isNotBlank()) "HTTP ${resp.code}：$cleanSnippet" else "HTTP ${resp.code}"
                         throw IllegalStateException(msg)
                     }

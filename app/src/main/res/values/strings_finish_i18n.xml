@@ -264,4 +264,8 @@
     <string name="fin_mine_share_text_chooser">Share Text</string>
     <string name="fin_mine_compliance_open">Compliance &amp; Responsibility ▾</string>
     <string name="fin_mine_compliance_closed">Compliance &amp; Responsibility ▸</string>
+    <string name="fin_lib_empty_import_btn">Import Files</string>
+    <string name="fin_lib_empty_go_browse">Go to Browse</string>
+    <string name="fin_ai_memory_saved">Remembered: %1$s</string>
+    <string name="fin_ai_memory_undone">Removed remembered preference</string>
 </resources>

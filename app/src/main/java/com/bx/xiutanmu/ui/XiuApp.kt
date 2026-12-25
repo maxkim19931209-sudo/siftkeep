@@ -270,6 +270,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     processInitialTab = 1
                     showProcess = true
                 },
+                onGoBrowse = { tab = XiuTab.Browse },
                 onPlayItem = { container.player.open(it, defaultSpeed) },
             )
             XiuTab.Mine -> MineScreen(

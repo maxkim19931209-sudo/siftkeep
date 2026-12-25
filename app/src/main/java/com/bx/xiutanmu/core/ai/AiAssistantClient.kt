@@ -134,6 +134,7 @@ class AiAssistantClient(
         history: List<AiChatMessage> = emptyList(),
         imageDataUrl: String? = null,
         memoryBlock: String? = null,
+        fastModel: String = "",
         onStepProgress: (step: Int, maxSteps: Int, label: String) -> Unit = { _, _, _ -> },
         onToolEvent: (toolName: String, rawResultJson: String) -> Unit,
     ): Result<AiRunResult> = withContext(Dispatchers.IO) {
@@ -141,7 +142,12 @@ class AiAssistantClient(
         var accInputTokens = 0
         var accOutputTokens = 0
         var accEstimated = false
-        val actualModel = model.ifBlank { "gpt-4o-mini" }
+        val primaryModel = model.ifBlank { "gpt-4o-mini" }
+        val actualModel = AiModelRouter.pickModel(
+            prompt = userPrompt,
+            fastModel = fastModel.ifBlank { primaryModel },
+            smartModel = primaryModel,
+        )
         val result = runCatching {
             val apiKey = keyStore.loadApiKey() ?: throw IllegalStateException("尚未配置 API Key，请先在设置中填写")
             val endpoint = normalizeCompletionsUrl(baseUrl)
@@ -291,8 +297,17 @@ class AiAssistantClient(
                     hadAnyToolCall = true
                     onStepProgress(stepIdx + 1, MAX_TOOL_STEPS, fnName)
                     onToolEvent(fnName, TOOL_RUNNING_MARKER)
-                    val resultJson = runCatching { executor.execute(fnName, fnArgs) }
+                    var resultJson = runCatching { executor.execute(fnName, fnArgs) }
                         .getOrElse { e -> JSONObject().put("ok", false).put("error", e.message ?: e.javaClass.simpleName).toString() }
+                    // 可自愈工具失败时最多静默重试 1 次；遇验证码、权限或不可逆写操作立即停止
+                    val firstObj = runCatching { JSONObject(resultJson) }.getOrNull()
+                    if (firstObj != null && !firstObj.optBoolean("ok", true)) {
+                        val errTxt = firstObj.optString("error")
+                        if (AiModelRouter.shouldAutoRetry(fnName, errTxt, attempt = 0)) {
+                            resultJson = runCatching { executor.execute(fnName, fnArgs) }
+                                .getOrElse { e -> JSONObject().put("ok", false).put("error", e.message ?: e.javaClass.simpleName).toString() }
+                        }
+                    }
                     onToolEvent(fnName, resultJson)
                     extractSourcesFromToolResult(resultJson).forEach { src ->
                         collectedSources.putIfAbsent(src.itemId, src)

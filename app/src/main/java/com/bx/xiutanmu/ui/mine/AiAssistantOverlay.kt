@@ -146,6 +146,7 @@ fun AiAssistantOverlay(
     var stepLabel by remember { mutableStateOf("") }
     var activeJob by remember { mutableStateOf<Job?>(null) }
     var showContinueBtn by remember { mutableStateOf(false) }
+    var autoMemorySaved by remember { mutableStateOf<com.bx.xiutanmu.core.ai.AutoMemorySaved?>(null) }
     var showClearDialog by remember { mutableStateOf(false) }
     var showSkillsSheet by remember { mutableStateOf(false) }
     var editingSkill by remember { mutableStateOf<com.bx.xiutanmu.core.database.AiSkillEntity?>(null) }
@@ -330,6 +331,13 @@ fun AiAssistantOverlay(
         // 使用 appScope 执行，避免 open_url / open_site_search 切到浏览页导致 UI scope 取消而丢失第二轮最终回复
         activeJob = container.appScope.launch {
             try {
+                // 非保险箱态自动识别长期偏好并写入本地记忆（带严格脱敏与一键撤销）
+                if (!container.inVaultSession.value && attachedImageDataUrl == null) {
+                    val savedMem = com.bx.xiutanmu.core.ai.AutoMemoryExtractor.maybeExtractAndSave(trimmed, container.aiMemories)
+                    if (savedMem != null) {
+                        withContext(Dispatchers.Main) { autoMemorySaved = savedMem }
+                    }
+                }
                 // 按需注入精简启用记忆（硬上限 ≤800 tokens，严禁含 Key/密码/保险箱）
                 val memBlock = withContext(Dispatchers.IO) { container.aiMemories.getEnabledPromptBlock() }
                 val res = container.aiClient.runInstruction(
@@ -668,6 +676,45 @@ fun AiAssistantOverlay(
                         Text(item.label, color = p.ink, fontSize = 12.sp, maxLines = 1, softWrap = false)
                     }
                 }
+            }
+        }
+
+        // 自动记忆提取成功轻提示条（支持一键撤销，严禁记录敏感词与保险箱内容）
+        autoMemorySaved?.let { savedMem ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(XiuRadius.Control))
+                    .background(p.surfaceMuted)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.fin_ai_memory_saved, savedMem.summary),
+                    color = p.ink,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.fin_lib_undo),
+                    color = p.ink,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            SiftkeepHaptics.tick(view)
+                            val idToRemove = savedMem.id
+                            autoMemorySaved = null
+                            container.appScope.launch { container.aiMemories.delete(idToRemove) }
+                            context.toast(context.getString(R.string.fin_ai_memory_undone))
+                        }
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
             }
         }
 

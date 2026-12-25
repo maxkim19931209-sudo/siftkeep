@@ -132,6 +132,7 @@ fun LibraryScreen(
     initialFilter: LibraryFilter = LibraryFilter.ALL,
     processBadge: Int = 0,
     onOpenProcess: () -> Unit = {},
+    onGoBrowse: () -> Unit = {},
     onPlayItem: (DownloadEntity) -> Unit = {},
 ) {
     val p = Xiu.palette
@@ -612,30 +613,38 @@ fun LibraryScreen(
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp).padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(
-                        painter = painterResource(
-                            if (p.isDark) R.drawable.empty_obsidian_prism else R.drawable.empty_chalk_prism,
-                        ),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(116.dp).clip(RoundedCornerShape(26.dp)),
-                    )
-                    Spacer(Modifier.height(14.dp))
                     Text(
                         if (doneItems.isEmpty()) stringResource(R.string.library_empty_tagline) else stringResource(R.string.library_no_match),
                         color = p.ink,
-                        fontSize = 15.sp,
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center,
                     )
                     if (doneItems.isEmpty()) {
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             stringResource(R.string.library_empty_hint),
                             color = p.inkSecondary,
-                            fontSize = 12.sp,
+                            fontSize = 13.sp,
                             lineHeight = 18.sp,
                             textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        PillButton(stringResource(R.string.fin_lib_empty_import_btn), filled = true) {
+                            SiftkeepHaptics.tick(view)
+                            showAddMenuSheet = true
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            stringResource(R.string.fin_lib_empty_go_browse),
+                            color = p.inkSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .clickable {
+                                    SiftkeepHaptics.tick(view)
+                                    onGoBrowse()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
                 }

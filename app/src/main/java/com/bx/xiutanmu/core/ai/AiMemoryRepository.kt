@@ -86,6 +86,7 @@ class AiMemoryRepository(private val dao: AiMemoryDao) {
             Regex("""(?i)\b(sk-[A-Za-z0-9_\-]{8,}|bearer\s+[A-Za-z0-9._\-]{8,})\b"""),
             Regex("""(?i)(api[_\-\s]?key|webdav[_\-\s]?pass|nas[_\-\s]?pass|rpc[_\-\s]?secret|keystore|密码\s*[:：=]\s*\S+)"""),
             Regex("""(?i)(加密保险箱|保险箱\s*pin|vault[_\-\s]?pin|filesDir/vault)"""),
+            Regex("""(?i)(身份证|护照|银行卡|病历|诊断|处方|血压|血糖|salary|password|passport|id\s*number)"""),
         )
 
         /** 校验是否包含严禁进入 AI 记忆层的敏感信息（Key / 密码 / 保险箱） */

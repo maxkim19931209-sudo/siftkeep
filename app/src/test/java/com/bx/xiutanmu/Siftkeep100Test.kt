@@ -823,4 +823,42 @@ class Siftkeep100Test {
         assertFalse(vaultSafeChips.any { it.actionId == ContextSuggestionResolver.ACTION_FAILED_TASKS })
         assertFalse(vaultSafeChips.any { it.prompt.contains("私密录音") })
     }
+
+    @Test
+    fun autoMemorySecretFilterAndAiModelRouterWorkAsExpected() {
+        // 1. 扩展脱敏正则拦截健康/金融/证件号与密钥
+        assertTrue(com.bx.xiutanmu.core.ai.AiMemoryRepository.containsForbiddenSecret("我的身份证号是 110101"))
+        assertTrue(com.bx.xiutanmu.core.ai.AiMemoryRepository.containsForbiddenSecret("银行卡密码不要忘"))
+        assertTrue(com.bx.xiutanmu.core.ai.AiMemoryRepository.containsForbiddenSecret("my passport number is E123456"))
+        assertFalse(com.bx.xiutanmu.core.ai.AiMemoryRepository.containsForbiddenSecret("以后都用简洁条目总结视频要点"))
+
+        // 2. 双模型路由：简单问答走 Fast，跨条目对比/导出表格/长指令走 Smart
+        assertEquals(
+            "gpt-4o-mini",
+            com.bx.xiutanmu.core.ai.AiModelRouter.pickModel("你好", fastModel = "gpt-4o-mini", smartModel = "gpt-4o"),
+        )
+        assertEquals(
+            "gpt-4o",
+            com.bx.xiutanmu.core.ai.AiModelRouter.pickModel("帮我跨条目联合对比这两份资料并导出表格", fastModel = "gpt-4o-mini", smartModel = "gpt-4o"),
+        )
+        assertEquals(
+            "deepseek-chat",
+            com.bx.xiutanmu.core.ai.AiModelRouter.pickModel("简短总结", fastModel = "", smartModel = "deepseek-chat"),
+        )
+
+        // 3. 工具自愈重试判定：常规读取超时可重试，验证码/高危移出禁止自动重试
+        assertTrue(com.bx.xiutanmu.core.ai.AiModelRouter.shouldAutoRetry("extract_page_links", "timeout", attempt = 0))
+        assertFalse(com.bx.xiutanmu.core.ai.AiModelRouter.shouldAutoRetry("open_author_profile", "触发验证码拦截", attempt = 0))
+        assertFalse(com.bx.xiutanmu.core.ai.AiModelRouter.shouldAutoRetry("remove_library_item", "timeout", attempt = 0))
+        assertFalse(com.bx.xiutanmu.core.ai.AiModelRouter.shouldAutoRetry("extract_page_links", "timeout", attempt = 2))
+
+        // 4. 紧凑上下文严格过滤 /vault/ 路径
+        val packed = com.bx.xiutanmu.core.ai.AiModelRouter.packCompactContext(
+            pageHint = "https://example.com",
+            topItemsSummary = listOf("公开文档.pdf", "/vault/secret.mp4"),
+            memoryBlock = "偏好：简洁",
+        )
+        assertTrue(packed.contains("公开文档.pdf"))
+        assertFalse(packed.contains("/vault/"))
+    }
 }

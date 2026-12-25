@@ -264,4 +264,8 @@
     <string name="fin_mine_share_text_chooser">分享文字</string>
     <string name="fin_mine_compliance_open">合规声明与责任边界 ▾</string>
     <string name="fin_mine_compliance_closed">合规声明与责任边界 ▸</string>
+    <string name="fin_lib_empty_import_btn">导入文件</string>
+    <string name="fin_lib_empty_go_browse">去浏览</string>
+    <string name="fin_ai_memory_saved">已记住：%1$s</string>
+    <string name="fin_ai_memory_undone">已撤销刚记住的偏好</string>
 </resources>

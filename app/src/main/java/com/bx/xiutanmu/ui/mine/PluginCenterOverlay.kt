@@ -291,10 +291,10 @@ fun PluginCenterOverlay(
 
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 val lightLocalAi = remember(filtered, activeCat) {
-                    if (activeCat == PluginCategory.LOCAL_AI) filtered.filter { it.group.equals("LIGHT", true) } else emptyList()
+                    if (activeCat == PluginCategory.LOCAL_AI) filtered.filter { !it.builtin && it.group.equals("LIGHT", true) } else emptyList()
                 }
                 val advancedLocalAi = remember(filtered, activeCat) {
-                    if (activeCat == PluginCategory.LOCAL_AI) filtered.filter { !it.group.equals("LIGHT", true) } else emptyList()
+                    if (activeCat == PluginCategory.LOCAL_AI) filtered.filter { !it.builtin && !it.group.equals("LIGHT", true) } else emptyList()
                 }
                 val orderedItems = remember(filtered, activeCat, lightLocalAi, advancedLocalAi) {
                     if (activeCat == PluginCategory.LOCAL_AI) lightLocalAi + advancedLocalAi else filtered

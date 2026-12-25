@@ -45,17 +45,17 @@
     <string name="fin_lib_pushing_nas">正在推送至 %1$s：%2$s…</string>
     <string name="fin_lib_uploading_nas">正在上传至 %1$s：%2$s (%3$d%%)</string>
     <string name="fin_lib_action_delete_note">删除笔记 / 移出库</string>
-    <string name="fin_lib_step_card_init">点击下方按钮离线抽取关键帧并对齐转写文本，生成高清长图或 Markdown 图文教程。</string>
+    <string name="fin_lib_step_card_init">点击下方按钮离线抽取关键帧并对齐转写文本，生成高清长图或 Markdown 图文教程</string>
     <string name="fin_lib_step_card_title">视频转带图步骤卡</string>
     <string name="fin_lib_generating">生成中…</string>
     <string name="fin_lib_export_md">导出 Markdown</string>
     <string name="fin_lib_step_card_suffix">步骤卡</string>
-    <string name="fin_lib_step_md_done">已生成 %1$d 步 Markdown 教程，已复制到剪贴板并存入「库 → 笔记」。</string>
+    <string name="fin_lib_step_md_done">已生成 %1$d 步 Markdown 教程，已复制到剪贴板并存入「库 → 笔记」</string>
     <string name="fin_lib_step_md_toast">已导出 Markdown 并存入笔记</string>
     <string name="fin_lib_gen_failed">生成失败：%1$s</string>
     <string name="fin_lib_compositing">合成中…</string>
     <string name="fin_lib_export_long_img">导出高清长图</string>
-    <string name="fin_lib_step_img_done">已离线合成 %1$d 步高清长图并保存至系统相册。</string>
+    <string name="fin_lib_step_img_done">已离线合成 %1$d 步高清长图并保存至系统相册</string>
     <string name="fin_lib_step_img_toast">带图步骤卡长图已存入相册</string>
     <string name="fin_lib_img_failed">长图合成失败：%1$s</string>
     <string name="fin_lib_frame_failed">抽帧失败：%1$s</string>
@@ -63,7 +63,7 @@
     <string name="fin_lib_synthesis_desc">选择输出体裁，将携带素材正文与时间戳进入「澄镜对话」生成带引用来源的产物：</string>
     <string name="fin_lib_synthesis_toast">已携 %1$d 条素材进入「澄镜对话」</string>
     <string name="fin_lib_vault_move_title">移入本地加密保险箱</string>
-    <string name="fin_lib_vault_move_desc">将「%1$s」以 AES-256-GCM 流式加密存入独立私有目录？\n移入后该副本对系统相册与 AI 均不可见；相册原文件请按需自行处理。</string>
+    <string name="fin_lib_vault_move_desc">将「%1$s」以 AES-256-GCM 流式加密存入独立私有目录？\n移入后该副本对系统相册与 AI 均不可见；相册原文件请按需自行处理</string>
     <string name="fin_lib_keep_lib_record">保留库记录</string>
     <string name="fin_lib_vault_kept_toast">已加密存入保险箱（原件与库记录已保留）</string>
     <string name="fin_lib_move_failed">移入失败：%1$s</string>
@@ -74,18 +74,18 @@
     <string name="fin_lib_menu_import_local">导入本地文件（音视频 / 图片 / 文档）</string>
     <string name="fin_lib_menu_new_playlist">新建播单</string>
     <string name="fin_lib_del_note_title">删除笔记</string>
-    <string name="fin_lib_del_note_desc">确认删除笔记「%1$s」吗？删除后无法恢复。</string>
+    <string name="fin_lib_del_note_desc">确认删除笔记「%1$s」吗？删除后无法恢复</string>
     <string name="fin_lib_confirm_delete">确认删除</string>
     <string name="fin_lib_note_deleted">已删除笔记</string>
     <string name="fin_lib_playlists_title">播单（%1$d）</string>
     <string name="fin_lib_new_pl_hint">新建播单名称（如 助眠 / 精选）</string>
     <string name="fin_lib_create">新建</string>
-    <string name="fin_lib_no_playlists">还没有播单，新建后可在任意视频/音频菜单点击「加入播单」。</string>
+    <string name="fin_lib_no_playlists">还没有播单，新建后可在任意视频/音频菜单点击「加入播单」</string>
     <string name="fin_lib_play_all">播放全部</string>
     <string name="fin_lib_no_playable">播单内暂无可播放条目</string>
     <string name="fin_lib_del_short">删</string>
     <string name="fin_lib_back_playlists">← 返回播单列表</string>
-    <string name="fin_lib_playlist_empty">播单为空，可在库内条目菜单选择「加入播单」。</string>
+    <string name="fin_lib_playlist_empty">播单为空，可在库内条目菜单选择「加入播单」</string>
     <string name="fin_lib_removed_item">已移出条目</string>
     <string name="fin_lib_batch_add_pl">批量加入播单（%1$d 条）</string>
     <string name="fin_lib_quick_pl_hint">新建播单并直接加入</string>
@@ -101,7 +101,7 @@
     <string name="fin_lib_save_note">保存笔记</string>
     <string name="fin_lib_note_saved">已存入库并建立全文索引</string>
     <string name="fin_lib_empty_body">（正文为空）</string>
-    <string name="fin_lib_pdf_ai_prompt">请调用 read_library_document(item_id=%1$d) 读取这份 PDF「%2$s」并总结核心要点与关键页码。</string>
+    <string name="fin_lib_pdf_ai_prompt">请调用 read_library_document(item_id=%1$d) 读取这份 PDF「%2$s」并总结核心要点与关键页码</string>
     <string name="fin_lib_badge_note">笔记</string>
     <string name="fin_lib_badge_doc">文档</string>
     <string name="fin_lib_note_tap_hint">点击查看或编辑笔记内容…</string>
@@ -192,7 +192,7 @@
     <string name="fin_set_vlm_key_saved">VLM Key 已加密保存（留空保持不变）</string>
     <string name="fin_set_vlm_key_hint">VLM API Key（Keystore 加密）</string>
     <string name="fin_set_vlm_model_hint">视觉模型名（如 glm-4v-flash）</string>
-    <string name="fin_set_vlm_preset_note">免费视觉预设：智谱 glm-4v-flash（以平台最新免费额度政策为准）。</string>
+    <string name="fin_set_vlm_preset_note">免费视觉预设：智谱 glm-4v-flash（以平台最新免费额度政策为准）</string>
     <string name="fin_set_vlm_fill_preset">一键填入免费视觉预设</string>
     <string name="fin_set_vlm_preset_toast">已填入智谱 glm-4v-flash 预设</string>
     <string name="fin_set_vlm_save">保存视觉配置</string>
@@ -210,12 +210,12 @@
     <string name="fin_set_tts_saved">已保存 TTS 语音配置</string>
     <string name="fin_set_tts_testing">试听中…</string>
     <string name="fin_set_tts_test_btn">测试发音</string>
-    <string name="fin_set_tts_sample_text">你好，这是澄镜 · Siftkeep 的语音播报测试。</string>
+    <string name="fin_set_tts_sample_text">你好，这是澄镜 · Siftkeep 的语音播报测试</string>
     <string name="fin_set_tts_fallback_toast">云端语音失败（%1$s），已切回本地</string>
     <string name="fin_set_tts_test_ok">测试成功（%1$s · %2$dms）</string>
     <string name="fin_set_tts_test_fail">失败：%1$s，已回落本地</string>
     <string name="fin_set_tts_unknown_err">未知错误</string>
-    <string name="fin_set_tts_note">支持 OpenAI 兼容接口或 Fish Audio（Base URL 填 https://api.fish.audio，Model 可填 s3-pro-free，Voice 填音色 reference_id）；未配置或异常时自动回落本地语音。</string>
+    <string name="fin_set_tts_note">支持 OpenAI 兼容接口或 Fish Audio（Base URL 填 https://api.fish.audio，Model 可填 s3-pro-free，Voice 填音色 reference_id）；未配置或异常时自动回落本地语音</string>
     <string name="fin_set_usage_title">本地 AI 用量看板（零上报）</string>
     <string name="fin_set_usage_reset">一键清零</string>
     <string name="fin_set_usage_today">今日</string>
@@ -223,7 +223,7 @@
     <string name="fin_set_usage_calls">%1$d 次</string>
     <string name="fin_set_usage_model_stat">%1$d 次 · %2$s tok</string>
     <string name="fin_set_usage_clear_title">清零本地 AI 用量统计</string>
-    <string name="fin_set_usage_clear_desc">确认清空本机记录的所有 AI 调用次数与 Token 统计？不会影响已保存的对话与记忆。</string>
+    <string name="fin_set_usage_clear_desc">确认清空本机记录的所有 AI 调用次数与 Token 统计？不会影响已保存的对话与记忆</string>
     <string name="fin_set_usage_clear_confirm">确认清零</string>
     <string name="fin_set_usage_cleared">已清零本地 AI 用量统计</string>
     <string name="fin_set_domain_title">黑白域名管理</string>
@@ -246,7 +246,7 @@
     <string name="fin_mine_backup_export_btn">导出本地备份 (.zip)</string>
     <string name="fin_mine_backup_restore_btn">选择备份文件校验并恢复</string>
     <string name="fin_mine_restore_title">确认合并恢复本地备份</string>
-    <string name="fin_mine_restore_desc">结构校验通过（不含明文 Key）：\n· 库元数据与笔记：%1$d 条\n· 播单：%2$d 个\n· AI 记忆：%3$d 条\n· 书签：%4$d 个\n· 昨日回响足迹：%5$d 条\n\n将以安全合并模式恢复，不会覆盖当前已有未冲突记录。</string>
+    <string name="fin_mine_restore_desc">结构校验通过（不含明文 Key）：\n· 库元数据与笔记：%1$d 条\n· 播单：%2$d 个\n· AI 记忆：%3$d 条\n· 书签：%4$d 个\n· 昨日回响足迹：%5$d 条\n\n将以安全合并模式恢复，不会覆盖当前已有未冲突记录</string>
     <string name="fin_mine_restore_confirm">确认恢复</string>
     <string name="fin_mine_restore_ok">本地备份已合并恢复完成</string>
     <string name="fin_mine_restore_fail">恢复失败：%1$s</string>
@@ -256,7 +256,7 @@
     <string name="fin_mine_share_apk_chooser">分享安装包</string>
     <string name="fin_mine_share_apk_no_app">未找到可接收安装包的分享应用</string>
     <string name="fin_mine_share_apk_fail">准备安装包失败：%1$s</string>
-    <string name="fin_mine_share_apk_hint">通过微信发送时文件名可能多出 .1 后缀，对方去掉 .1 即可安装。</string>
+    <string name="fin_mine_share_apk_hint">通过微信发送时文件名可能多出 .1 后缀，对方去掉 .1 即可安装</string>
     <string name="fin_mine_share_text_repo">分享文字与开源地址</string>
     <string name="fin_mine_share_text_only">分享推荐文案</string>
     <string name="fin_mine_share_source_line">\n源码与下载：%1$s</string>

@@ -103,7 +103,7 @@
     <string name="mvp_vlm_key_saved">VLM Key 已加密保存（留空保持不变）</string>
     <string name="mvp_vlm_key_hint">VLM API Key（Keystore 加密）</string>
     <string name="mvp_vlm_model_hint">视觉模型名（如 glm-4v-flash）</string>
-    <string name="mvp_vlm_free_hint">免费视觉预设：智谱 glm-4v-flash（以平台最新免费额度政策为准）。</string>
+    <string name="mvp_vlm_free_hint">免费视觉预设：智谱 glm-4v-flash（以平台最新免费额度政策为准）</string>
     <string name="mvp_vlm_fill_preset">一键填入免费视觉预设</string>
     <string name="mvp_vlm_preset_toast">已填入智谱 glm-4v-flash 预设</string>
     <string name="mvp_vlm_save">保存视觉配置</string>
@@ -122,12 +122,12 @@
     <string name="mvp_tts_saved_toast">已保存 TTS 语音配置</string>
     <string name="mvp_tts_testing">试听中…</string>
     <string name="mvp_tts_test">测试发音</string>
-    <string name="mvp_tts_sample_text">你好，这是澄镜 · Siftkeep 的语音播报测试。</string>
+    <string name="mvp_tts_sample_text">你好，这是澄镜 · Siftkeep 的语音播报测试</string>
     <string name="mvp_tts_fallback_toast">云端语音失败（%1$s），已切回本地</string>
     <string name="mvp_tts_test_ok">测试成功（%1$s · %2$dms）</string>
     <string name="mvp_tts_test_fail">失败：%1$s，已回落本地</string>
     <string name="mvp_tts_unknown_err">未知错误</string>
-    <string name="mvp_tts_footer">支持 OpenAI 兼容接口或 Fish Audio（Base URL 填 https://api.fish.audio，Model 可填 s3-pro-free，Voice 填音色 reference_id）；未配置或异常时自动回落本地语音。</string>
+    <string name="mvp_tts_footer">支持 OpenAI 兼容接口或 Fish Audio（Base URL 填 https://api.fish.audio，Model 可填 s3-pro-free，Voice 填音色 reference_id）；未配置或异常时自动回落本地语音</string>
     <string name="mvp_usage_title">本地 AI 用量看板（零上报）</string>
     <string name="mvp_usage_reset">一键清零</string>
     <string name="mvp_usage_today">今日</string>
@@ -135,7 +135,7 @@
     <string name="mvp_usage_calls">%1$d 次</string>
     <string name="mvp_usage_model_row">%1$d 次 · %2$s tok</string>
     <string name="mvp_usage_clear_title">清零本地 AI 用量统计</string>
-    <string name="mvp_usage_clear_desc">确认清空本机记录的所有 AI 调用次数与 Token 统计？不会影响已保存的对话与记忆。</string>
+    <string name="mvp_usage_clear_desc">确认清空本机记录的所有 AI 调用次数与 Token 统计？不会影响已保存的对话与记忆</string>
     <string name="mvp_usage_clear_confirm">确认清零</string>
     <string name="mvp_usage_cleared_toast">已清零本地 AI 用量统计</string>
 
@@ -161,7 +161,7 @@
     <string name="mvp_backup_export_btn">导出本地备份 (.zip)</string>
     <string name="mvp_backup_restore_btn">选择备份文件校验并恢复</string>
     <string name="mvp_backup_confirm_title">确认合并恢复本地备份</string>
-    <string name="mvp_backup_confirm_body">结构校验通过（不含明文 Key）：\n· 库元数据与笔记：%1$d 条\n· 播单：%2$d 个\n· AI 记忆：%3$d 条\n· 书签：%4$d 个\n· 昨日回响足迹：%5$d 条\n\n将以安全合并模式恢复，不会覆盖当前已有未冲突记录。</string>
+    <string name="mvp_backup_confirm_body">结构校验通过（不含明文 Key）：\n· 库元数据与笔记：%1$d 条\n· 播单：%2$d 个\n· AI 记忆：%3$d 条\n· 书签：%4$d 个\n· 昨日回响足迹：%5$d 条\n\n将以安全合并模式恢复，不会覆盖当前已有未冲突记录</string>
     <string name="mvp_backup_confirm_btn">确认恢复</string>
     <string name="mvp_backup_restored_toast">本地备份已合并恢复完成</string>
     <string name="mvp_backup_restore_fail">恢复失败：%1$s</string>
@@ -173,7 +173,7 @@
     <string name="mvp_share_apk_chooser">分享安装包</string>
     <string name="mvp_share_apk_no_app">未找到可接收安装包的分享应用</string>
     <string name="mvp_share_apk_fail">准备安装包失败：%1$s</string>
-    <string name="mvp_share_apk_wechat_hint">通过微信发送时文件名可能多出 .1 后缀，对方去掉 .1 即可安装。</string>
+    <string name="mvp_share_apk_wechat_hint">通过微信发送时文件名可能多出 .1 后缀，对方去掉 .1 即可安装</string>
     <string name="mvp_share_text_repo">分享文字与开源地址</string>
     <string name="mvp_share_text_plain">分享推荐文案</string>
     <string name="mvp_share_repo_line">\n源码与下载：%1$s</string>
@@ -202,7 +202,7 @@
     <string name="mvp_vault_action_export">解密导回相册 / 公共目录</string>
     <string name="mvp_vault_action_delete">永久粉碎删除（不可恢复）</string>
     <string name="mvp_vault_export_title">确认移出保险箱</string>
-    <string name="mvp_vault_export_desc">将「%1$s」解密导回系统相册/下载目录？导出后该文件将对系统相册可见。</string>
+    <string name="mvp_vault_export_desc">将「%1$s」解密导回系统相册/下载目录？导出后该文件将对系统相册可见</string>
     <string name="mvp_vault_export_keep">导出并保留密文</string>
     <string name="mvp_vault_export_remove">移出并删密文</string>
     <string name="mvp_vault_exported_toast">已解密导出到公共目录</string>
@@ -210,7 +210,7 @@
     <string name="mvp_vault_moved_out_toast">已移出至公共目录并清除密文</string>
     <string name="mvp_vault_move_out_fail_toast">移出失败：%1$s</string>
     <string name="mvp_vault_delete_title">永久粉碎删除</string>
-    <string name="mvp_vault_delete_desc">确认永久删除保险箱内的「%1$s」？此操作会覆写并删除加密文件，无法恢复。</string>
+    <string name="mvp_vault_delete_desc">确认永久删除保险箱内的「%1$s」？此操作会覆写并删除加密文件，无法恢复</string>
     <string name="mvp_vault_delete_confirm">确认永久删除</string>
     <string name="mvp_vault_deleted_toast">已永久删除加密文件</string>
     <string name="mvp_vault_settings_title">保险箱安全设置</string>
@@ -239,7 +239,7 @@
     <string name="mvp_vault_decrypting">正在安全解密…</string>
     <string name="mvp_vault_audio_playing">正在保险箱内安全播放</string>
     <string name="mvp_vault_audio_paused">已暂停</string>
-    <string name="mvp_vault_unsupported_doc">已解密至隔离沙箱，该文档类型暂不支持内嵌预览，可在菜单选择「解密导回」查看。</string>
+    <string name="mvp_vault_unsupported_doc">已解密至隔离沙箱，该文档类型暂不支持内嵌预览，可在菜单选择「解密导回」查看</string>
     <string name="mvp_vault_pause_desc">暂停</string>
     <string name="mvp_vault_play_desc">播放</string>
     <string name="mvp_vault_bio_old_api">当前系统版本请使用 6 位 PIN 解锁</string>
@@ -251,7 +251,7 @@
 
     <!-- PluginCenterOverlay -->
     <string name="mvp_plugin_title">插件中心</string>
-    <string name="mvp_plugin_subtitle">零中心服务器 · 官方/镜像直连 · SHA-256 校验</string>
+    <string name="mvp_plugin_subtitle">零中央服务器 · 直连官方源与 SHA-256 校验</string>
     <string name="mvp_plugin_hw_title">本机硬件自检</string>
     <string name="mvp_plugin_hw_ram">%1$d GB 档（实测 %2$.1f GB）</string>
     <string name="mvp_plugin_tier_16">16–24 GB 顶配档：可流畅运行全部轻量插件与 8B–14B 进阶大模型</string>
@@ -273,6 +273,7 @@
     <string name="mvp_plugin_orphan_deleted_toast">已清理 %1$s，释放约 %2$d MB</string>
     <string name="mvp_plugin_group_light">轻量推荐（日常必装）</string>
     <string name="mvp_plugin_group_advanced">进阶大模型（按本机内存与剩余空间选装）</string>
+    <string name="mvp_plugin_group_roadmap">即将支持与旗舰预留 (%1$d)</string>
     <string name="mvp_plugin_badge_builtin">内置</string>
     <string name="mvp_plugin_badge_heavy">偏重（可能发热或较慢）</string>
     <string name="mvp_plugin_badge_rec">推荐</string>
@@ -297,7 +298,7 @@
     <string name="mvp_plugin_uninstall">卸载释放空间</string>
     <string name="mvp_plugin_uninstalled_toast">已卸载 %1$s 并清理磁盘</string>
     <string name="mvp_plugin_coming_soon">即将支持</string>
-    <string name="mvp_plugin_download">按需下载</string>
+    <string name="mvp_plugin_download">下载</string>
     <string name="mvp_plugin_download_ok">%1$s 下载并校验通过</string>
     <string name="mvp_plugin_download_fail">下载失败：%1$s</string>
     <string name="mvp_plugin_view_gemini">查看全模态扩展位</string>
@@ -389,7 +390,7 @@
     <string name="mvp_echo_active_days">活跃 %1$d 天</string>
     <string name="mvp_echo_quiet_yesterday">昨天很安静</string>
     <string name="mvp_echo_quiet_range">%1$s暂无足迹</string>
-    <string name="mvp_echo_quiet_desc">听音、观影、阅读文档或 AI 提炼都会在本地轻轻记下一笔，加密保险箱内容始终完全隔离。</string>
+    <string name="mvp_echo_quiet_desc">听音、观影、阅读文档或 AI 提炼都会在本地轻轻记下一笔，加密保险箱内容始终完全隔离</string>
     <string name="mvp_echo_duration_label">沉浸听 / 看 / 读时长</string>
     <string name="mvp_echo_metric_va">视频 / 音频</string>
     <string name="mvp_echo_metric_dn">文档 / 笔记</string>
@@ -402,14 +403,14 @@
     <string name="mvp_echo_ai_cached">已按日缓存</string>
     <string name="mvp_echo_ai_limit">每日至多 1 次</string>
     <string name="mvp_echo_ai_loading">正在为你整理两三句短评…</string>
-    <string name="mvp_echo_ai_quiet_hint">当前周期暂无活动记录，待有听读足迹后可生成短评。</string>
-    <string name="mvp_echo_ai_default_hint">默认不自动消耗额度，需要时点击下方按钮生成 2–3 句短评并永久缓存到本地。</string>
+    <string name="mvp_echo_ai_quiet_hint">当前周期暂无活动记录，待有听读足迹后可生成短评</string>
+    <string name="mvp_echo_ai_default_hint">默认不自动消耗额度，需要时点击下方按钮生成 2–3 句短评并永久缓存到本地</string>
     <string name="mvp_echo_ai_generate_btn">生成%1$s短评</string>
     <string name="mvp_echo_auto_ai_title">次日早上自动生成 AI 短评</string>
     <string name="mvp_echo_auto_ai_desc">默认关闭，开启后有昨日记录时每日至多调用 1 次</string>
     <string name="mvp_echo_notify_title">次日早上推送昨日回响</string>
     <string name="mvp_echo_notify_desc">有记录时次日 08:30 本地轻提醒</string>
-    <string name="mvp_echo_privacy_footer">隐私承诺：加密保险箱内的音视频、文档与笔记绝不写入足迹表，不参与统计、短评或分享长图。</string>
+    <string name="mvp_echo_privacy_footer">隐私承诺：加密保险箱内的音视频、文档与笔记绝不写入足迹表，不参与统计、短评或分享长图</string>
 
     <!-- StorageAuditOverlay -->
     <string name="mvp_audit_title">空间体检</string>
@@ -441,7 +442,7 @@
     <string name="mvp_audit_reason_dup_size">疑似同体积重复</string>
     <string name="mvp_audit_reason_sensitive">文件名含敏感关键词，建议核查</string>
     <string name="mvp_audit_remove_dialog_title">移出库索引确认</string>
-    <string name="mvp_audit_remove_dialog_desc">确认将「%1$s」移出库索引吗？\n\n安全承诺：此操作仅移除软件内的记录，不会删除手机相册或磁盘原文件。</string>
+    <string name="mvp_audit_remove_dialog_desc">确认将「%1$s」移出库索引吗？\n\n安全承诺：此操作仅移除软件内的记录，不会删除手机相册或磁盘原文件</string>
     <string name="mvp_audit_remove_confirm">确认移出库</string>
     <string name="mvp_audit_removed_toast">已移出库索引（原文件保留）</string>
     <string name="mvp_audit_count_items">%1$d 项</string>

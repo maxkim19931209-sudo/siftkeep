@@ -173,7 +173,7 @@ fun FloatingMirrorSpiritHost(
 
     val appearance by container.settings.companionAppearance.collectAsStateWithLifecycle(initialValue = CompanionAppearance.WATER_MIRROR)
     val savedDockRight by container.settings.spiritDockRight.collectAsStateWithLifecycle(initialValue = true)
-    val savedYFraction by container.settings.spiritYFraction.collectAsStateWithLifecycle(initialValue = 0.72f)
+    val savedYFraction by container.settings.spiritYFraction.collectAsStateWithLifecycle(initialValue = 0.86f)
     val inVault by container.inVaultSession.collectAsStateWithLifecycle()
     val listening by container.spiritListening.collectAsStateWithLifecycle()
     val thinking by container.spiritThinking.collectAsStateWithLifecycle()
@@ -332,7 +332,7 @@ fun FloatingMirrorSpiritHost(
         Box(
             modifier = Modifier
                 .offset {
-                    val tuckPx = if (idleDimmed && !isDragging) with(density) { 6.dp.roundToPx() } else 0
+                    val tuckPx = if (idleDimmed && !isDragging) with(density) { 14.dp.roundToPx() } else 0
                     val finalX = offsetX.value.roundToInt() + if (dockedRight) tuckPx else -tuckPx
                     IntOffset(finalX, offsetY.value.roundToInt())
                 }

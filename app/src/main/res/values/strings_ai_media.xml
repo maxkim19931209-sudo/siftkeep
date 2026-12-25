@@ -55,11 +55,11 @@
     <string name="aim_chat_empty_hint">I\'m here. Tell me what you\'d like to look up or organize.</string>
     <string name="aim_retry_step">Retry step</string>
     <string name="aim_switch_fallback">Try alternative</string>
-    <string name="aim_retry_step_prompt">Please retry the failed step \"%1$s\".</string>
-    <string name="aim_fallback_prompt_video">Please use a fallback approach: extract visible items on the current page (extract_page_links) or search with different keywords.</string>
-    <string name="aim_fallback_prompt_download">Please use a fallback approach: inspect savable media on the current page and provide browser saving guidance.</string>
-    <string name="aim_fallback_prompt_library">Please use a fallback approach: list recent Library items (list_recent_library) and then filter or compare.</string>
-    <string name="aim_fallback_prompt_generic">Please try an alternative approach to complete the previous action.</string>
+    <string name="aim_retry_step_prompt">Please retry the failed step \"%1$s\"</string>
+    <string name="aim_fallback_prompt_video">Please use a fallback approach: extract visible items on the current page (extract_page_links) or search with different keywords</string>
+    <string name="aim_fallback_prompt_download">Please use a fallback approach: inspect savable media on the current page and provide browser saving guidance</string>
+    <string name="aim_fallback_prompt_library">Please use a fallback approach: list recent Library items (list_recent_library) and then filter or compare</string>
+    <string name="aim_fallback_prompt_generic">Please try an alternative approach to complete the previous action</string>
     <string name="aim_preview_detected_confirm">Detected on current page · Tap to confirm save</string>
     <string name="aim_preview_dur_detected">%1$s · Detected on current page</string>
     <string name="aim_title_quoted">\"%1$s\"</string>
@@ -146,7 +146,7 @@
     <string name="aim_cat_correction">Correction</string>
     <string name="aim_memory_token_budget">~%1$d/%2$d</string>
     <string name="aim_memory_empty_title">No local AI memories yet</string>
-    <string name="aim_memory_empty_desc">Save your response preferences, summary rules, or common corrections.\nApplies automatically across DeepSeek, MiMo, Gemini, or local models. Never store API Keys or Vault data.</string>
+    <string name="aim_memory_empty_desc">Save your response preferences, summary rules, or common corrections\nApplies automatically across any cloud or local model · Never store API Keys or Vault data</string>
     <string name="aim_memory_create_first">+ Add first memory</string>
     <string name="aim_memory_create_title">New AI Memory</string>
     <string name="aim_memory_edit_title">Edit AI Memory</string>
@@ -154,7 +154,7 @@
     <string name="aim_memory_field_content">Specific rule or preference (never enter API Keys, passwords, or Vault data)</string>
     <string name="aim_memory_deleted">Memory deleted</string>
     <string name="aim_memory_saved">Local AI memory saved</string>
-    <string name="aim_memory_backup_privacy">All exports and backups strictly exclude API Keys, WebDAV passwords, and Vault data.</string>
+    <string name="aim_memory_backup_privacy">All exports and backups strictly exclude API Keys, WebDAV passwords, and Vault data</string>
     <string name="aim_copy_markdown">Copy Markdown</string>
     <string name="aim_copied_markdown_backup">Markdown memory backup copied</string>
     <string name="aim_copy_json">Copy JSON</string>
@@ -172,7 +172,7 @@
     <string name="aim_memory_import_done">Imported %1$d memories (duplicates &amp; sensitive items skipped)</string>
     <string name="aim_memory_import_json_error">Invalid JSON format: %1$s</string>
     <string name="aim_memory_clear_title">Clear All AI Memories</string>
-    <string name="aim_memory_clear_desc">Clear all %1$d AI memories stored on this device? This action cannot be undone.</string>
+    <string name="aim_memory_clear_desc">Clear all %1$d AI memories stored on this device? This action cannot be undone</string>
     <string name="aim_confirm_clear">Clear All</string>
     <string name="aim_memory_cleared">All AI memories cleared</string>
 
@@ -219,12 +219,12 @@
     <string name="aim_player_followup_header">I am watching the video \"%1$s\". Here is the distilled context:\n</string>
     <string name="aim_player_followup_conclusion">Takeaway: %1$s\n</string>
     <string name="aim_player_followup_transcript">Transcript excerpt:\n%1$s\n</string>
-    <string name="aim_player_followup_footer">Please help break down the key details and be ready for my follow-up questions.</string>
+    <string name="aim_player_followup_footer">Please help break down the key details and be ready for my follow-up questions</string>
     <string name="aim_vision_sheet_title">Video Frame Q&amp;A</string>
     <string name="aim_vision_mode_current">Current Frame</string>
     <string name="aim_vision_mode_full">Full Video</string>
-    <string name="aim_vision_desc_current">Captures 1 HD frame at the current timestamp (great for slides, OCR, and fine details).</string>
-    <string name="aim_vision_desc_full">Samples frames evenly across the video (great for steps, on-screen text, and details; deduplicated across frames).</string>
+    <string name="aim_vision_desc_current">Captures 1 HD frame at the current timestamp (great for slides, OCR, and fine details)</string>
+    <string name="aim_vision_desc_full">Samples frames evenly across the video (great for steps, on-screen text, and details; deduplicated across frames)</string>
     <string name="aim_vision_question_label">Ask a question (e.g., summarize steps, extract on-screen text)</string>
     <string name="aim_analyzing">Analyzing…</string>
     <string name="aim_start_analyze">Analyze</string>

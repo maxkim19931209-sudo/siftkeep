@@ -103,7 +103,7 @@
     <string name="mvp_vlm_key_saved">VLM Key saved securely (leave blank to keep)</string>
     <string name="mvp_vlm_key_hint">VLM API Key (Keystore encrypted)</string>
     <string name="mvp_vlm_model_hint">Vision model name (e.g. glm-4v-flash)</string>
-    <string name="mvp_vlm_free_hint">Free vision preset: Zhipu glm-4v-flash (subject to provider\'s current quota policy).</string>
+    <string name="mvp_vlm_free_hint">Free vision preset: Zhipu glm-4v-flash (subject to provider\'s current quota policy)</string>
     <string name="mvp_vlm_fill_preset">Fill Free Vision Preset</string>
     <string name="mvp_vlm_preset_toast">Filled Zhipu glm-4v-flash preset</string>
     <string name="mvp_vlm_save">Save Vision Settings</string>
@@ -122,7 +122,7 @@
     <string name="mvp_tts_saved_toast">TTS settings saved</string>
     <string name="mvp_tts_testing">Playing…</string>
     <string name="mvp_tts_test">Test Voice</string>
-    <string name="mvp_tts_sample_text">Hello, this is a voice playback test from Siftkeep.</string>
+    <string name="mvp_tts_sample_text">Hello, this is a voice playback test from Siftkeep</string>
     <string name="mvp_tts_fallback_toast">Cloud TTS failed (%1$s), fell back to local voice</string>
     <string name="mvp_tts_test_ok">Success (%1$s · %2$dms)</string>
     <string name="mvp_tts_test_fail">Failed: %1$s, fell back to local</string>
@@ -135,7 +135,7 @@
     <string name="mvp_usage_calls">%1$d calls</string>
     <string name="mvp_usage_model_row">%1$d calls · %2$s tok</string>
     <string name="mvp_usage_clear_title">Clear Local AI Usage</string>
-    <string name="mvp_usage_clear_desc">Clear all locally recorded AI call counts and token stats? Saved chats and memories are not affected.</string>
+    <string name="mvp_usage_clear_desc">Clear all locally recorded AI call counts and token stats? Saved chats and memories are not affected</string>
     <string name="mvp_usage_clear_confirm">Clear</string>
     <string name="mvp_usage_cleared_toast">Local AI usage cleared</string>
 
@@ -173,7 +173,7 @@
     <string name="mvp_share_apk_chooser">Share Installer</string>
     <string name="mvp_share_apk_no_app">No app found to receive the APK</string>
     <string name="mvp_share_apk_fail">Failed to prepare APK: %1$s</string>
-    <string name="mvp_share_apk_wechat_hint">Files sent via WeChat may get a .1 suffix; remove .1 before installing.</string>
+    <string name="mvp_share_apk_wechat_hint">Files sent via WeChat may get a .1 suffix; remove .1 before installing</string>
     <string name="mvp_share_text_repo">Share Text &amp; Source Repo</string>
     <string name="mvp_share_text_plain">Share Recommendation</string>
     <string name="mvp_share_repo_line">\nSource &amp; Download: %1$s</string>
@@ -202,7 +202,7 @@
     <string name="mvp_vault_action_export">Decrypt &amp; Export to Gallery / Public Storage</string>
     <string name="mvp_vault_action_delete">Shred Permanently (Irreversible)</string>
     <string name="mvp_vault_export_title">Confirm Export from Vault</string>
-    <string name="mvp_vault_export_desc">Decrypt and export \"%1$s\" to system gallery/Downloads? Once exported, it becomes visible to system gallery.</string>
+    <string name="mvp_vault_export_desc">Decrypt and export \"%1$s\" to system gallery/Downloads? Once exported, it becomes visible to system gallery</string>
     <string name="mvp_vault_export_keep">Export &amp; Keep</string>
     <string name="mvp_vault_export_remove">Export &amp; Shred</string>
     <string name="mvp_vault_exported_toast">Decrypted &amp; exported to public storage</string>
@@ -210,7 +210,7 @@
     <string name="mvp_vault_moved_out_toast">Exported to public storage &amp; shredded ciphertext</string>
     <string name="mvp_vault_move_out_fail_toast">Move out failed: %1$s</string>
     <string name="mvp_vault_delete_title">Permanent Shred</string>
-    <string name="mvp_vault_delete_desc">Permanently delete \"%1$s\" from Vault? This overwrites and deletes the encrypted file and cannot be undone.</string>
+    <string name="mvp_vault_delete_desc">Permanently delete \"%1$s\" from Vault? This overwrites and deletes the encrypted file and cannot be undone</string>
     <string name="mvp_vault_delete_confirm">Delete Permanently</string>
     <string name="mvp_vault_deleted_toast">Encrypted file permanently deleted</string>
     <string name="mvp_vault_settings_title">Vault Security Settings</string>
@@ -251,7 +251,7 @@
 
     <!-- PluginCenterOverlay -->
     <string name="mvp_plugin_title">Plugin Center</string>
-    <string name="mvp_plugin_subtitle">Zero central server · Official/mirror direct · SHA-256 verified</string>
+    <string name="mvp_plugin_subtitle">Zero central server · Direct &amp; SHA-256 verified</string>
     <string name="mvp_plugin_hw_title">Hardware Self-Check</string>
     <string name="mvp_plugin_hw_ram">%1$d GB tier (actual %2$.1f GB)</string>
     <string name="mvp_plugin_tier_16">16–24 GB Ultra tier: supports all light plugins and 8B–14B local models</string>
@@ -273,6 +273,7 @@
     <string name="mvp_plugin_orphan_deleted_toast">Cleaned %1$s, freed ~%2$d MB</string>
     <string name="mvp_plugin_group_light">Lightweight Picks (Recommended)</string>
     <string name="mvp_plugin_group_advanced">Advanced Models (Optional by RAM &amp; storage)</string>
+    <string name="mvp_plugin_group_roadmap">Upcoming &amp; Flagship (%1$d)</string>
     <string name="mvp_plugin_badge_builtin">Built-in</string>
     <string name="mvp_plugin_badge_heavy">Heavy (may run warm/slow)</string>
     <string name="mvp_plugin_badge_rec">Recommended</string>
@@ -306,7 +307,7 @@
     <string name="mvp_plugin_overload_desc">\"%1$s\" recommends %2$d GB+ RAM (this device is in the %3$d GB tier, actual %4$.1f GB) and may run warm or slow. Size ~%5$d MB. Continue downloading?</string>
     <string name="mvp_plugin_confirm_continue">Continue</string>
     <string name="mvp_plugin_clean_confirm_title">Clean Residual Cache</string>
-    <string name="mvp_plugin_clean_confirm_desc">Remove legacy unregistered models and incomplete .part temp files (~%1$d MB) in the plugin folder? Installed plugins and library files are not affected.</string>
+    <string name="mvp_plugin_clean_confirm_desc">Remove legacy unregistered models and incomplete .part temp files (~%1$d MB) in the plugin folder? Installed plugins and library files are not affected</string>
     <string name="mvp_plugin_confirm_clean">Clean</string>
     <string name="mvp_plugin_cleaned_toast">Residual cache cleaned, freed ~%1$d MB</string>
     <string name="mvp_gemini_sheet_title">Gemini Native Multimodal Slot</string>
@@ -402,14 +403,14 @@
     <string name="mvp_echo_ai_cached">Cached daily</string>
     <string name="mvp_echo_ai_limit">Max once/day</string>
     <string name="mvp_echo_ai_loading">Drafting a brief reflection…</string>
-    <string name="mvp_echo_ai_quiet_hint">No activity in this range yet; reflections can be generated once you have local activity.</string>
+    <string name="mvp_echo_ai_quiet_hint">No activity in this range yet; reflections can be generated once you have local activity</string>
     <string name="mvp_echo_ai_default_hint">No quota is consumed automatically. Tap below to generate a 2–3 sentence reflection and cache it locally.</string>
     <string name="mvp_echo_ai_generate_btn">Generate %1$s Reflection</string>
     <string name="mvp_echo_auto_ai_title">Auto-generate morning AI reflection</string>
     <string name="mvp_echo_auto_ai_desc">Off by default; runs at most once/day when yesterday has activity</string>
     <string name="mvp_echo_notify_title">Morning Yesterday\'s Echo reminder</string>
     <string name="mvp_echo_notify_desc">Gentle local reminder at 08:30 next morning when active</string>
-    <string name="mvp_echo_privacy_footer">Privacy promise: videos, audio, documents, and notes inside Encrypted Vault are never logged, summarized, or included in share cards.</string>
+    <string name="mvp_echo_privacy_footer">Privacy promise: videos, audio, documents, and notes inside Encrypted Vault are never logged, summarized, or included in share cards</string>
 
     <!-- StorageAuditOverlay -->
     <string name="mvp_audit_title">Storage Audit</string>

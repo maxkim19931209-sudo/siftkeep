@@ -126,7 +126,7 @@ class AppSettings(private val context: Context) {
             .getOrDefault(CompanionAppearance.WATER_MIRROR)
     }
     val spiritDockRight: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_SPIRIT_DOCK_RIGHT] ?: true }
-    val spiritYFraction: Flow<Float> = context.appSettingsStore.data.map { (it[KEY_SPIRIT_Y_FRACTION] ?: 0.72f).coerceIn(0.18f, 0.84f) }
+    val spiritYFraction: Flow<Float> = context.appSettingsStore.data.map { (it[KEY_SPIRIT_Y_FRACTION] ?: 0.86f).coerceIn(0.18f, 0.90f) }
     val libraryViewMode: Flow<String> = context.appSettingsStore.data.map { it[KEY_LIBRARY_VIEW_MODE] ?: "grid" }
     val firstLaunchAt: Flow<Long> = context.appSettingsStore.data.map { it[KEY_FIRST_LAUNCH_AT] ?: 0L }
     val totalMutedCount: Flow<Long> = context.appSettingsStore.data.map { it[KEY_TOTAL_MUTED_COUNT] ?: 0L }

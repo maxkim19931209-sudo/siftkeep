@@ -136,22 +136,12 @@ fun ProcessOverlay(
         } else {
             if (!hasAnyTask) {
                 Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        com.bx.xiutanmu.ui.components.XiuIcon(
-                            R.drawable.ic_download,
-                            size = 28.dp,
-                            tint = p.inkMuted,
-                            contentDescription = null,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(stringResource(R.string.coreui_tasks_empty_title), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            stringResource(R.string.coreui_tasks_empty_desc),
-                            color = p.inkSecondary,
-                            fontSize = 12.5.sp,
-                        )
-                    }
+                    Text(
+                        stringResource(R.string.coreui_tasks_empty_title),
+                        color = p.inkSecondary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Normal,
+                    )
                 }
             } else {
                 LazyColumn(

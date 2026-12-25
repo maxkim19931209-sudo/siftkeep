@@ -45,17 +45,17 @@
     <string name="fin_lib_pushing_nas">Pushing to %1$s: %2$s…</string>
     <string name="fin_lib_uploading_nas">Uploading to %1$s: %2$s (%3$d%%)</string>
     <string name="fin_lib_action_delete_note">Delete Note / Remove from Library</string>
-    <string name="fin_lib_step_card_init">Tap below to extract keyframes offline and align with transcript to generate a long image or Markdown guide.</string>
+    <string name="fin_lib_step_card_init">Tap below to extract keyframes offline and align with transcript to generate a long image or Markdown guide</string>
     <string name="fin_lib_step_card_title">Video to Visual Step Card</string>
     <string name="fin_lib_generating">Generating…</string>
     <string name="fin_lib_export_md">Export Markdown</string>
     <string name="fin_lib_step_card_suffix">Step Card</string>
-    <string name="fin_lib_step_md_done">Generated %1$d-step Markdown guide, copied to clipboard and saved to Library → Notes.</string>
+    <string name="fin_lib_step_md_done">Generated %1$d-step Markdown guide, copied to clipboard and saved to Library → Notes</string>
     <string name="fin_lib_step_md_toast">Exported Markdown and saved as note</string>
     <string name="fin_lib_gen_failed">Generation failed: %1$s</string>
     <string name="fin_lib_compositing">Rendering…</string>
     <string name="fin_lib_export_long_img">Export HD Long Image</string>
-    <string name="fin_lib_step_img_done">Rendered %1$d-step HD long image offline and saved to gallery.</string>
+    <string name="fin_lib_step_img_done">Rendered %1$d-step HD long image offline and saved to gallery</string>
     <string name="fin_lib_step_img_toast">Step card image saved to gallery</string>
     <string name="fin_lib_img_failed">Image rendering failed: %1$s</string>
     <string name="fin_lib_frame_failed">Keyframe extraction failed: %1$s</string>
@@ -74,7 +74,7 @@
     <string name="fin_lib_menu_import_local">Import Local Files (Media / Images / Docs)</string>
     <string name="fin_lib_menu_new_playlist">New Playlist</string>
     <string name="fin_lib_del_note_title">Delete Note</string>
-    <string name="fin_lib_del_note_desc">Delete note \"%1$s\"? This cannot be undone.</string>
+    <string name="fin_lib_del_note_desc">Delete note \"%1$s\"? This cannot be undone</string>
     <string name="fin_lib_confirm_delete">Delete</string>
     <string name="fin_lib_note_deleted">Note deleted</string>
     <string name="fin_lib_playlists_title">Playlists (%1$d)</string>
@@ -101,7 +101,7 @@
     <string name="fin_lib_save_note">Save Note</string>
     <string name="fin_lib_note_saved">Saved to Library and indexed</string>
     <string name="fin_lib_empty_body">(Empty note)</string>
-    <string name="fin_lib_pdf_ai_prompt">Please call read_library_document(item_id=%1$d) to read PDF \"%2$s\" and summarize key points with page numbers.</string>
+    <string name="fin_lib_pdf_ai_prompt">Please call read_library_document(item_id=%1$d) to read PDF \"%2$s\" and summarize key points with page numbers</string>
     <string name="fin_lib_badge_note">Note</string>
     <string name="fin_lib_badge_doc">Doc</string>
     <string name="fin_lib_note_tap_hint">Tap to view or edit note…</string>
@@ -192,7 +192,7 @@
     <string name="fin_set_vlm_key_saved">VLM Key saved securely (leave blank to keep)</string>
     <string name="fin_set_vlm_key_hint">VLM API Key (Keystore encrypted)</string>
     <string name="fin_set_vlm_model_hint">Vision Model (e.g. glm-4v-flash)</string>
-    <string name="fin_set_vlm_preset_note">Free vision preset: Zhipu glm-4v-flash (subject to provider free-tier policy).</string>
+    <string name="fin_set_vlm_preset_note">Free vision preset: Zhipu glm-4v-flash (subject to provider free-tier policy)</string>
     <string name="fin_set_vlm_fill_preset">Fill Free Vision Preset</string>
     <string name="fin_set_vlm_preset_toast">Filled glm-4v-flash preset</string>
     <string name="fin_set_vlm_save">Save Vision</string>
@@ -210,7 +210,7 @@
     <string name="fin_set_tts_saved">TTS voice settings saved</string>
     <string name="fin_set_tts_testing">Testing…</string>
     <string name="fin_set_tts_test_btn">Test Voice</string>
-    <string name="fin_set_tts_sample_text">Hello, this is a Siftkeep voice playback test.</string>
+    <string name="fin_set_tts_sample_text">Hello, this is a Siftkeep voice playback test</string>
     <string name="fin_set_tts_fallback_toast">Cloud voice failed (%1$s), switched to system TTS</string>
     <string name="fin_set_tts_test_ok">Success (%1$s · %2$dms)</string>
     <string name="fin_set_tts_test_fail">Failed: %1$s, fell back to system TTS</string>
@@ -223,7 +223,7 @@
     <string name="fin_set_usage_calls">%1$d calls</string>
     <string name="fin_set_usage_model_stat">%1$d calls · %2$s tok</string>
     <string name="fin_set_usage_clear_title">Reset Local AI Usage Stats</string>
-    <string name="fin_set_usage_clear_desc">Clear all locally recorded AI call counts and token stats? Saved chats and memories will not be affected.</string>
+    <string name="fin_set_usage_clear_desc">Clear all locally recorded AI call counts and token stats? Saved chats and memories will not be affected</string>
     <string name="fin_set_usage_clear_confirm">Reset Stats</string>
     <string name="fin_set_usage_cleared">Local AI usage stats cleared</string>
     <string name="fin_set_domain_title">Allow / Block Domain Manager</string>
@@ -256,7 +256,7 @@
     <string name="fin_mine_share_apk_chooser">Share APK</string>
     <string name="fin_mine_share_apk_no_app">No app found to share APK</string>
     <string name="fin_mine_share_apk_fail">Failed to prepare APK: %1$s</string>
-    <string name="fin_mine_share_apk_hint">Some chat apps may append .1 to the filename; remove .1 before installing.</string>
+    <string name="fin_mine_share_apk_hint">Some chat apps may append .1 to the filename; remove .1 before installing</string>
     <string name="fin_mine_share_text_repo">Share Text &amp; Open-Source Link</string>
     <string name="fin_mine_share_text_only">Share Recommendation</string>
     <string name="fin_mine_share_source_line">\nSource &amp; Releases: %1$s</string>

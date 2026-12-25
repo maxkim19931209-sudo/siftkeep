@@ -157,6 +157,7 @@ fun PluginCenterOverlay(
 
     var activeCat by remember { mutableStateOf(PluginCategory.HANDS) }
     var useMirror by remember { mutableStateOf(true) }
+    var expandRoadmap by remember { mutableStateOf(false) }
     var confirmOverloadPlugin by remember { mutableStateOf<PluginSpec?>(null) }
     var showCleanOrphanConfirm by remember { mutableStateOf(false) }
     var showGeminiSheet by remember { mutableStateOf(false) }
@@ -280,6 +281,7 @@ fun PluginCenterOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(stringResource(R.string.mvp_plugin_source_label), color = p.inkSecondary, fontSize = 12.sp)
+                    Spacer(Modifier.width(6.dp))
                     PillButton(stringResource(R.string.mvp_plugin_source_mirror), filled = useMirror) { useMirror = true }
                     Spacer(Modifier.width(6.dp))
                     PillButton(stringResource(R.string.mvp_plugin_source_official), filled = !useMirror) { useMirror = false }
@@ -291,17 +293,24 @@ fun PluginCenterOverlay(
 
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 val lightLocalAi = remember(filtered, activeCat) {
-                    if (activeCat == PluginCategory.LOCAL_AI) filtered.filter { !it.builtin && it.group.equals("LIGHT", true) } else emptyList()
+                    if (activeCat == PluginCategory.LOCAL_AI) filtered.filter { !it.builtin && it.ready && it.group.equals("LIGHT", true) } else emptyList()
                 }
                 val advancedLocalAi = remember(filtered, activeCat) {
-                    if (activeCat == PluginCategory.LOCAL_AI) filtered.filter { !it.builtin && !it.group.equals("LIGHT", true) } else emptyList()
+                    if (activeCat == PluginCategory.LOCAL_AI) filtered.filter { !it.builtin && it.ready && !it.group.equals("LIGHT", true) } else emptyList()
                 }
-                val orderedItems = remember(filtered, activeCat, lightLocalAi, advancedLocalAi) {
-                    if (activeCat == PluginCategory.LOCAL_AI) lightLocalAi + advancedLocalAi else filtered
+                val roadmapLocalAi = remember(filtered, activeCat) {
+                    if (activeCat == PluginCategory.LOCAL_AI) filtered.filter { !it.builtin && !it.ready } else emptyList()
+                }
+                val orderedItems = remember(filtered, activeCat, lightLocalAi, advancedLocalAi, roadmapLocalAi, expandRoadmap) {
+                    if (activeCat == PluginCategory.LOCAL_AI) {
+                        lightLocalAi + advancedLocalAi + if (expandRoadmap) roadmapLocalAi else emptyList()
+                    } else {
+                        filtered
+                    }
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 28.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     // 只要 plugins/ 下存在未登记/旧版已下载目录，必须逐条透明展示并允许一键删除释放空间
@@ -383,9 +392,18 @@ fun PluginCenterOverlay(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(displayName, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            displayName,
+                                            color = p.ink,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false),
+                                        )
                                         val badgeRes = when {
                                             spec.builtin -> R.string.mvp_plugin_badge_builtin
+                                            notReady -> R.string.mvp_plugin_coming_soon
                                             overloaded -> R.string.mvp_plugin_badge_heavy
                                             else -> R.string.mvp_plugin_badge_rec
                                         }
@@ -393,6 +411,8 @@ fun PluginCenterOverlay(
                                             stringResource(badgeRes),
                                             color = p.inkSecondary,
                                             fontSize = 10.sp,
+                                            maxLines = 1,
+                                            softWrap = false,
                                             style = TextStyle(fontFeatureSettings = "tnum"),
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(6.dp))
@@ -605,6 +625,36 @@ fun PluginCenterOverlay(
                                         }
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    if (activeCat == PluginCategory.LOCAL_AI && roadmapLocalAi.isNotEmpty()) {
+                        item(key = "roadmap_fold_toggle") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(p.surfaceMuted)
+                                    .clickable {
+                                        SiftkeepHaptics.tick(view)
+                                        expandRoadmap = !expandRoadmap
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    stringResource(R.string.mvp_plugin_group_roadmap, roadmapLocalAi.size),
+                                    color = p.inkSecondary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    stringResource(if (expandRoadmap) R.string.fin_collapse else R.string.fin_expand),
+                                    color = p.inkMuted,
+                                    fontSize = 12.sp,
+                                )
                             }
                         }
                     }

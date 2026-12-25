@@ -251,28 +251,16 @@ fun SniffScreen(
 
         if (currentEmpty) {
             Box(Modifier.fillMaxSize().padding(horizontal = 32.dp).padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Image(
-                        painter = painterResource(
-                            if (p.isDark) R.drawable.empty_obsidian_prism else R.drawable.empty_chalk_prism,
-                        ),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(104.dp).clip(RoundedCornerShape(24.dp)),
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        when (bucket) {
-                            SniffBucket.VIDEO -> stringResource(R.string.media_detect_empty)
-                            SniffBucket.AUDIO -> stringResource(R.string.coreui_media_empty_audio)
-                            SniffBucket.OTHER_OR_SHORT -> stringResource(R.string.coreui_media_empty_other)
-                        },
-                        color = p.inkSecondary,
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                Text(
+                    when (bucket) {
+                        SniffBucket.VIDEO -> stringResource(R.string.media_detect_empty)
+                        SniffBucket.AUDIO -> stringResource(R.string.coreui_media_empty_audio)
+                        SniffBucket.OTHER_OR_SHORT -> stringResource(R.string.coreui_media_empty_other)
+                    },
+                    color = p.inkSecondary,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                )
             }
         } else {
             LazyColumn(

@@ -84,7 +84,7 @@
     <string name="coreui_browse_extract_works">提取当前页作品</string>
     <string name="coreui_browse_clear_site_cookie">清除当前站点 Cookie</string>
     <string name="coreui_browse_clear_cookie_title">清除站点 Cookie</string>
-    <string name="coreui_browse_clear_cookie_desc">确认清除 %1$s 的本地 Cookie？清除后该站点的网页登录态将失效。</string>
+    <string name="coreui_browse_clear_cookie_desc">确认清除 %1$s 的本地 Cookie？清除后该站点的网页登录态将失效</string>
     <string name="coreui_browse_confirm_clear">确认清除</string>
     <string name="coreui_browse_cookie_cleared">已清除 %1$s 的 Cookie</string>
     <string name="coreui_browse_no_cookie">本站暂无 Cookie</string>
@@ -156,25 +156,25 @@
     <string name="coreui_nas_pushing">正在推送至 %1$s：%2$s…</string>
     <string name="coreui_nas_uploading">正在上传至 %1$s：%2$s (%3$d%%)</string>
     <string name="coreui_note_delete_action">删除笔记 / 移出库</string>
-    <string name="coreui_stepcard_intro">点击下方按钮离线抽取关键帧并对齐转写文本，生成高清长图或 Markdown 图文教程。</string>
+    <string name="coreui_stepcard_intro">点击下方按钮离线抽取关键帧并对齐转写文本，生成高清长图或 Markdown 图文教程</string>
     <string name="coreui_stepcard_title">视频转带图步骤卡</string>
     <string name="coreui_stepcard_generating">生成中…</string>
     <string name="coreui_stepcard_export_md">导出 Markdown</string>
     <string name="coreui_stepcard_note_title">%1$s · 步骤卡</string>
-    <string name="coreui_stepcard_md_done_status">已生成 %1$d 步 Markdown 教程，已复制到剪贴板并存入「库 → 笔记」。</string>
+    <string name="coreui_stepcard_md_done_status">已生成 %1$d 步 Markdown 教程，已复制到剪贴板并存入「库 → 笔记」</string>
     <string name="coreui_stepcard_md_done_toast">已导出 Markdown 并存入笔记</string>
     <string name="coreui_stepcard_gen_failed">生成失败：%1$s</string>
     <string name="coreui_stepcard_rendering">合成中…</string>
     <string name="coreui_stepcard_export_img">导出高清长图</string>
     <string name="coreui_stepcard_img_filename">%1$s_步骤卡.png</string>
-    <string name="coreui_stepcard_img_done_status">已离线合成 %1$d 步高清长图并保存至系统相册。</string>
+    <string name="coreui_stepcard_img_done_status">已离线合成 %1$d 步高清长图并保存至系统相册</string>
     <string name="coreui_stepcard_img_done_toast">带图步骤卡长图已存入相册</string>
     <string name="coreui_stepcard_render_failed">长图合成失败：%1$s</string>
     <string name="coreui_stepcard_extract_failed">抽帧失败：%1$s</string>
     <string name="coreui_synthesis_title">跨库二次创作（%1$d 条素材）</string>
     <string name="coreui_synthesis_desc">选择输出体裁，将携带素材正文与时间戳进入「AI 指令」生成带引用来源的产物：</string>
     <string name="coreui_synthesis_launched">已携 %1$d 条素材进入「AI 指令」</string>
-    <string name="coreui_vault_move_desc">将「%1$s」以 AES-256-GCM 流式加密存入独立私有目录？\n移入后该副本对系统相册与 AI 均不可见；相册原文件请按需自行处理。</string>
+    <string name="coreui_vault_move_desc">将「%1$s」以 AES-256-GCM 流式加密存入独立私有目录？\n移入后该副本对系统相册与 AI 均不可见；相册原文件请按需自行处理</string>
     <string name="coreui_vault_keep_record">保留库记录</string>
     <string name="coreui_vault_moved_kept">已加密存入保险箱（原件与库记录已保留）</string>
     <string name="coreui_vault_move_failed">移入失败：%1$s</string>
@@ -185,15 +185,15 @@
     <string name="coreui_library_import_local_action">导入本地文件（音视频 / 图片 / 文档）</string>
     <string name="coreui_playlist_create_action">新建播单</string>
     <string name="coreui_note_delete_title">删除笔记</string>
-    <string name="coreui_note_delete_desc">确认删除笔记「%1$s」吗？删除后无法恢复。</string>
+    <string name="coreui_note_delete_desc">确认删除笔记「%1$s」吗？删除后无法恢复</string>
     <string name="coreui_note_deleted_toast">已删除笔记</string>
     <string name="coreui_playlist_sheet_title">播单（%1$d）</string>
     <string name="coreui_playlist_name_hint">新建播单名称（如 助眠 / 精选）</string>
-    <string name="coreui_playlist_empty_hint">还没有播单，新建后可在任意视频/音频菜单点击「加入播单」。</string>
+    <string name="coreui_playlist_empty_hint">还没有播单，新建后可在任意视频/音频菜单点击「加入播单」</string>
     <string name="coreui_playlist_play_all">播放全部</string>
     <string name="coreui_playlist_no_playable">播单内暂无可播放条目</string>
     <string name="coreui_playlist_back_list">← 返回播单列表</string>
-    <string name="coreui_playlist_items_empty">播单为空，可在库内条目菜单选择「加入播单」。</string>
+    <string name="coreui_playlist_items_empty">播单为空，可在库内条目菜单选择「加入播单」</string>
     <string name="coreui_playlist_removed_item">已移出条目</string>
     <string name="coreui_playlist_batch_add_title">批量加入播单（%1$d 条）</string>
     <string name="coreui_playlist_quick_create_hint">新建播单并直接加入</string>
@@ -209,7 +209,7 @@
     <string name="coreui_note_save_btn">保存笔记</string>
     <string name="coreui_note_saved_toast">已存入库并建立全文索引</string>
     <string name="coreui_note_empty_body">（正文为空）</string>
-    <string name="coreui_pdf_ai_summarize_prompt">请调用 read_library_document(item_id=%1$d) 读取这份 PDF「%2$s」并总结核心要点与关键页码。</string>
+    <string name="coreui_pdf_ai_summarize_prompt">请调用 read_library_document(item_id=%1$d) 读取这份 PDF「%2$s」并总结核心要点与关键页码</string>
     <string name="coreui_badge_note">笔记</string>
     <string name="coreui_badge_doc">文档</string>
     <string name="coreui_note_tap_to_view">点击查看或编辑笔记内容…</string>
@@ -223,8 +223,8 @@
     <string name="coreui_media_rescanned_toast">已重新扫描页面</string>
     <string name="coreui_media_current_page">当前网页</string>
     <string name="coreui_media_no_page">尚未打开网页</string>
-    <string name="coreui_media_empty_audio">当前页面暂未识别到音频直链\n（音频不受 60 秒时长限制）。</string>
-    <string name="coreui_media_empty_other">暂无短片段、分片或其他文件。</string>
+    <string name="coreui_media_empty_audio">暂无音频</string>
+    <string name="coreui_media_empty_other">暂无短片段</string>
     <string name="coreui_media_encrypted_dups">同源加密重复流 (%1$d)</string>
     <string name="coreui_media_choose_quality">选择清晰度</string>
     <string name="coreui_media_ytdlp_title">yt-dlp 解析</string>
@@ -232,7 +232,7 @@
     <string name="coreui_media_ytdlp_video">下载视频（最优 MP4）</string>
     <string name="coreui_media_ytdlp_audio">仅下载纯音频（最优 M4A）</string>
     <string name="coreui_media_external_warn_title">用外部播放器打开</string>
-    <string name="coreui_media_external_warn_desc">此站点校验请求头，外部播放器可能无法直接播放，建议用内置预览或下载后播放。</string>
+    <string name="coreui_media_external_warn_desc">此站点校验请求头，外部播放器可能无法直接播放，建议用内置预览或下载后播放</string>
     <string name="coreui_media_external_try_anyway">仍尝试外部打开</string>
     <string name="coreui_media_play_in_app">内置播放</string>
     <string name="coreui_media_tab_video">视频</string>
@@ -257,7 +257,7 @@
     <string name="coreui_process_tab_media">已识别媒体 (%1$d)</string>
     <string name="coreui_process_tab_tasks">任务 (%1$d)</string>
     <string name="coreui_tasks_empty_title">暂无下载任务</string>
-    <string name="coreui_tasks_empty_desc">进行中、失败待重试与近期已完成记录都会保留在这里，划掉系统通知不会删掉任务。</string>
+    <string name="coreui_tasks_empty_desc">进行中、失败待重试与近期已完成记录都会保留在这里，划掉系统通知不会删掉任务</string>
     <string name="coreui_tasks_section_active">进行中 (%1$d)</string>
     <string name="coreui_tasks_section_failed">失败 / 已取消 (%1$d)</string>
     <string name="coreui_tasks_section_done">最近已完成 (%1$d)</string>

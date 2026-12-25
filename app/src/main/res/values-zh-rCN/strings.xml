@@ -22,8 +22,8 @@
     <!-- 浏览 -->
     <string name="browse_incognito_title">澄镜 · Siftkeep · 无痕</string>
     <string name="browse_address_placeholder">输入网址或粘贴链接</string>
-    <string name="browse_empty_tagline">留住值得再看的东西。</string>
-    <string name="browse_empty_hint">点「添加」把常用网站放到首页，或粘贴链接开始浏览与媒体识别。</string>
+    <string name="browse_empty_tagline">留住值得再看的东西</string>
+    <string name="browse_empty_hint">点「添加」把常用网站放到首页，或粘贴链接开始浏览与媒体识别</string>
     <string name="browse_paste_link">粘贴链接</string>
     <string name="browse_try_sample">体验示例</string>
     <string name="browse_address_sheet_title">地址</string>
@@ -45,7 +45,7 @@
     <string name="sniff_download">保存</string>
     <string name="sniff_preview">预览</string>
     <string name="sniff_parse_ytdlp">解析</string>
-    <string name="media_detect_empty">媒体检测已开启，打开含播放内容的页面后会自动识别。</string>
+    <string name="media_detect_empty">暂无视频</string>
 
     <!-- 库 -->
     <string name="library_title">库</string>
@@ -69,10 +69,10 @@
     <string name="library_check_files">自检</string>
     <string name="library_checking">扫描中…</string>
     <string name="library_search_hint">搜索文件名或标签</string>
-    <string name="library_empty_tagline">留住值得再看的东西。</string>
-    <string name="library_empty_hint">保存的视频与音频全部归你本地所有；从库中移出仅删记录，绝不删相册原文件。</string>
+    <string name="library_empty_tagline">留住值得再看的东西</string>
+    <string name="library_empty_hint">本地保存，移出不删原文件</string>
     <string name="library_no_match">没有匹配的条目</string>
-    <string name="library_remove_keeps_file">移出库仅删记录，绝不删相册或自选目录中的原文件。</string>
+    <string name="library_remove_keeps_file">移出库仅删记录，绝不删相册或自选目录中的原文件</string>
     <string name="library_locked_title">库已锁定</string>
     <string name="library_locked_subtitle">验证生物识别或设备锁屏后访问</string>
     <string name="library_unlock_btn">验证解锁</string>
@@ -101,7 +101,7 @@
     <string name="library_action_remove">移出库（保留相册原文件）</string>
     <string name="library_tag_hint">输入标签名（留空则清除）</string>
     <string name="library_missing_title">文件已删除或移动</string>
-    <string name="library_missing_desc">「%1$s」在本机已找不到，可能已被相册或文件管理器删除、移动。</string>
+    <string name="library_missing_desc">「%1$s」在本机已找不到，可能已被相册或文件管理器删除、移动</string>
     <string name="library_keep_record">保留</string>
     <string name="library_delete_record">移除记录</string>
 
@@ -180,7 +180,7 @@
     <string name="setting_nas_wifi_desc">非 Wi-Fi 时自动进入离线重试队列</string>
     <string name="setting_nas_save">保存 NAS 配置</string>
     <string name="setting_nas_retry">重试离线队列 (%1$d)</string>
-    <string name="setting_nas_footer">私网支持 HTTP，公网强制 HTTPS。</string>
+    <string name="setting_nas_footer">私网支持 HTTP，公网强制 HTTPS</string>
     <string name="library_action_push_nas">推送到 NAS</string>
 
     <string name="setting_ai_enable_title">启用 AI 助手</string>
@@ -196,9 +196,9 @@
     <string name="setting_ai_testing">测试中…</string>
 
     <!-- 所有权与关于 -->
-    <string name="ownership_line_1">移出库仅删索引记录，相册与目录原文件始终保留。</string>
-    <string name="ownership_line_2">全部数据本地归你所有，支持导出 JSON 索引与自选目录。</string>
-    <string name="ownership_line_3">隐私盾牌仅在本地统计已静音的追踪与唤端次数，全程零上传。</string>
+    <string name="ownership_line_1">移出库仅删索引记录，相册与目录原文件始终保留</string>
+    <string name="ownership_line_2">全部数据本地归你所有，支持导出 JSON 索引与自选目录</string>
+    <string name="ownership_line_3">隐私盾牌仅在本地统计已静音的追踪与唤端次数，全程零上传</string>
 
     <string name="about_license">开源协议</string>
     <string name="about_engine">内置引擎</string>
@@ -253,8 +253,8 @@
     <string name="ai_chip_fetch_prompt">看看我库里有哪些资料</string>
     <string name="ai_capabilities_title">可用本机能力</string>
     <string name="ai_capabilities_body">· 协助操作内置浏览器，打开公开网页或保存常规媒体\n· 检索与分析你存入「库」内的视频、音频、图片、文档与笔记\n· 绝不扫描手机其他目录与私密数据，不碰 DRM/付费墙内容</string>
-    <string name="ai_disabled_error">AI 助手当前处于关闭状态，请先在「设置 → AI 助手」中开启并配置 API Key。</string>
-    <string name="ai_no_key_error">尚未配置 API Key，请先在「设置 → AI 助手」中填写并测试连接。</string>
+    <string name="ai_disabled_error">AI 助手当前处于关闭状态，请先在「设置 → AI 助手」中开启并配置 API Key</string>
+    <string name="ai_no_key_error">尚未配置 API Key，请先在「设置 → AI 助手」中填写并测试连接</string>
     <string name="ai_tool_called">已调用 %1$s · %2$s</string>
     <string name="ai_tool_running">执行中…</string>
     <string name="ai_notice_title">提示</string>
@@ -300,7 +300,7 @@
     <string name="mine_icon_titanium">深色钛黑</string>
     <string name="mine_icon_glass">浅色玻璃</string>
     <string name="mine_icon_saved_hint">桌面图标刷新约需数秒</string>
-    <string name="mine_icon_desc">支持深色钛黑与浅色玻璃两套桌面图标实时切换。</string>
+    <string name="mine_icon_desc">支持深色钛黑与浅色玻璃两套桌面图标实时切换</string>
     <string name="mine_ai_status_on">已开启</string>
     <string name="mine_ai_status_off">未配置</string>
     <string name="mine_haptics">震动反馈</string>
@@ -310,7 +310,7 @@
     <string name="mine_feedback_email">反馈邮箱</string>
     <string name="mine_issues_wish">问题 / 许愿</string>
     <string name="mine_share_app">分享给朋友</string>
-    <string name="mine_share_app_text">推荐给你「澄镜 · Siftkeep」v%1$s —— 纯净无广告的开源浏览器与本地离线媒体库。</string>
+    <string name="mine_share_app_text">推荐给你「澄镜 · Siftkeep」v%1$s —— 纯净无广告的开源浏览器与本地离线媒体库</string>
     <string name="mine_changelog">更新日志</string>
     <string name="mine_check_update">检查更新</string>
     <string name="mine_latest_version_toast">当前已是最新版本（%1$s）</string>
@@ -326,7 +326,7 @@
     <string name="ai_back_to_bottom">回到底部</string>
     <string name="ai_pick_image">添加图片</string>
     <string name="ai_clear_confirm_title">清空本地对话记录？</string>
-    <string name="ai_clear_confirm_desc">本地保留全部记录，每次请求仅带最近 20 条以节省流量/额度。</string>
+    <string name="ai_clear_confirm_desc">本地保留全部记录，每次请求仅带最近 20 条以节省流量/额度</string>
     <string name="ai_input_hint">说说想让我做什么…</string>
     <string name="setting_ai_suggestions_title">顶部建议胶囊</string>
     <string name="setting_ai_suggestions_desc">在澄镜对话顶部展示最多 3 条纯本地个性化快捷建议</string>

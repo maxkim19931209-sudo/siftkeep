@@ -521,7 +521,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     Text(stringResource(R.string.coreui_compliance_title), color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
                     Text(
-                        com.bx.xiutanmu.ui.mine.ComplianceNotices.SHORT_SUMMARY,
+                        com.bx.xiutanmu.ui.mine.ComplianceNotices.localizedShortSummary(),
                         color = p.inkSecondary,
                         fontSize = 12.5.sp,
                         lineHeight = 19.sp,

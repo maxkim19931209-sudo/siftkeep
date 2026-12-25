@@ -84,7 +84,7 @@
     <string name="coreui_browse_extract_works">Extract Visible Posts</string>
     <string name="coreui_browse_clear_site_cookie">Clear Site Cookies</string>
     <string name="coreui_browse_clear_cookie_title">Clear Site Cookies</string>
-    <string name="coreui_browse_clear_cookie_desc">Clear local cookies for %1$s? You will be signed out of this site.</string>
+    <string name="coreui_browse_clear_cookie_desc">Clear local cookies for %1$s? You will be signed out of this site</string>
     <string name="coreui_browse_confirm_clear">Clear</string>
     <string name="coreui_browse_cookie_cleared">Cleared cookies for %1$s</string>
     <string name="coreui_browse_no_cookie">No cookies for this site</string>
@@ -156,18 +156,18 @@
     <string name="coreui_nas_pushing">Pushing to %1$s: %2$s…</string>
     <string name="coreui_nas_uploading">Uploading to %1$s: %2$s (%3$d%%)</string>
     <string name="coreui_note_delete_action">Delete Note / Remove</string>
-    <string name="coreui_stepcard_intro">Extract keyframes offline and align with transcript to export an HD long image or Markdown guide.</string>
+    <string name="coreui_stepcard_intro">Extract keyframes offline and align with transcript to export an HD long image or Markdown guide</string>
     <string name="coreui_stepcard_title">Video to Step Card</string>
     <string name="coreui_stepcard_generating">Generating…</string>
     <string name="coreui_stepcard_export_md">Export Markdown</string>
     <string name="coreui_stepcard_note_title">%1$s · Step Card</string>
-    <string name="coreui_stepcard_md_done_status">Generated %1$d-step Markdown guide, copied to clipboard and saved to Library → Notes.</string>
+    <string name="coreui_stepcard_md_done_status">Generated %1$d-step Markdown guide, copied to clipboard and saved to Library → Notes</string>
     <string name="coreui_stepcard_md_done_toast">Exported Markdown &amp; saved to Notes</string>
     <string name="coreui_stepcard_gen_failed">Generation failed: %1$s</string>
     <string name="coreui_stepcard_rendering">Rendering…</string>
     <string name="coreui_stepcard_export_img">Export HD Image</string>
     <string name="coreui_stepcard_img_filename">%1$s_stepcard.png</string>
-    <string name="coreui_stepcard_img_done_status">Rendered %1$d-step HD long image and saved to Gallery.</string>
+    <string name="coreui_stepcard_img_done_status">Rendered %1$d-step HD long image and saved to Gallery</string>
     <string name="coreui_stepcard_img_done_toast">Step card image saved to Gallery</string>
     <string name="coreui_stepcard_render_failed">Image rendering failed: %1$s</string>
     <string name="coreui_stepcard_extract_failed">Keyframe extraction failed: %1$s</string>
@@ -185,7 +185,7 @@
     <string name="coreui_library_import_local_action">Import Local Files (Media / Images / Docs)</string>
     <string name="coreui_playlist_create_action">New Playlist</string>
     <string name="coreui_note_delete_title">Delete Note</string>
-    <string name="coreui_note_delete_desc">Delete note \"%1$s\"? This cannot be undone.</string>
+    <string name="coreui_note_delete_desc">Delete note \"%1$s\"? This cannot be undone</string>
     <string name="coreui_note_deleted_toast">Note deleted</string>
     <string name="coreui_playlist_sheet_title">Playlists (%1$d)</string>
     <string name="coreui_playlist_name_hint">New playlist name (e.g. Sleep / Favorites)</string>
@@ -209,7 +209,7 @@
     <string name="coreui_note_save_btn">Save Note</string>
     <string name="coreui_note_saved_toast">Saved to Library &amp; indexed</string>
     <string name="coreui_note_empty_body">(Empty note)</string>
-    <string name="coreui_pdf_ai_summarize_prompt">Call read_library_document(item_id=%1$d) to read PDF \"%2$s\" and summarize key points with page numbers.</string>
+    <string name="coreui_pdf_ai_summarize_prompt">Call read_library_document(item_id=%1$d) to read PDF \"%2$s\" and summarize key points with page numbers</string>
     <string name="coreui_badge_note">Note</string>
     <string name="coreui_badge_doc">Doc</string>
     <string name="coreui_note_tap_to_view">Tap to view or edit note…</string>
@@ -223,8 +223,8 @@
     <string name="coreui_media_rescanned_toast">Page rescanned</string>
     <string name="coreui_media_current_page">Current page</string>
     <string name="coreui_media_no_page">No page open</string>
-    <string name="coreui_media_empty_audio">No audio links detected on this page\n(audio is not limited by the 60s filter).</string>
-    <string name="coreui_media_empty_other">No short clips, segments, or other files.</string>
+    <string name="coreui_media_empty_audio">No audio</string>
+    <string name="coreui_media_empty_other">No clips</string>
     <string name="coreui_media_encrypted_dups">Duplicate encrypted streams (%1$d)</string>
     <string name="coreui_media_choose_quality">Select Quality</string>
     <string name="coreui_media_ytdlp_title">yt-dlp Resolve</string>
@@ -256,7 +256,7 @@
     <string name="coreui_media_btn_preview">Preview</string>
     <string name="coreui_process_tab_media">Detected (%1$d)</string>
     <string name="coreui_process_tab_tasks">Tasks (%1$d)</string>
-    <string name="coreui_tasks_empty_title">No Download Tasks</string>
+    <string name="coreui_tasks_empty_title">No tasks</string>
     <string name="coreui_tasks_empty_desc">Active, failed, and recent tasks stay here. Dismissing system notifications will not delete tasks.</string>
     <string name="coreui_tasks_section_active">In Progress (%1$d)</string>
     <string name="coreui_tasks_section_failed">Failed / Canceled (%1$d)</string>

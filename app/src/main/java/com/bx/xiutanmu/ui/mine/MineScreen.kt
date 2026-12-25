@@ -176,7 +176,6 @@ fun MineScreen(
     val vlmBaseUrl by container.settings.vlmBaseUrl.collectAsStateWithLifecycle(initialValue = "https://open.bigmodel.cn/api/paas/v4")
     val vlmModel by container.settings.vlmModel.collectAsStateWithLifecycle(initialValue = "glm-4v-flash")
     val hapticsEnabled by container.settings.hapticsEnabled.collectAsStateWithLifecycle(initialValue = true)
-    val appIconSkin by container.settings.appIconSkin.collectAsStateWithLifecycle(initialValue = "titanium")
     val companionAppearance by container.settings.companionAppearance.collectAsStateWithLifecycle(
         initialValue = com.bx.xiutanmu.core.settings.CompanionAppearance.WATER_MIRROR,
     )
@@ -249,9 +248,7 @@ fun MineScreen(
     var showChangelog by remember { mutableStateOf(false) }
     var showUserGuide by remember { mutableStateOf(false) }
     var showStorageAudit by remember { mutableStateOf(false) }
-    var showShareAppSheet by remember { mutableStateOf(false) }
     var showThemeSheet by remember { mutableStateOf(false) }
-    var showIconSheet by remember { mutableStateOf(false) }
     var showBookmarkSheet by remember { mutableStateOf(false) }
     var showBackupSheet by remember { mutableStateOf(false) }
     var pendingRestoreBytes by remember { mutableStateOf<ByteArray?>(null) }
@@ -264,7 +261,7 @@ fun MineScreen(
 
     // 任意二级页/抽屉打开时自动隐藏悬浮底栏，避免遮挡设置底部与 AI 输入框
     val anySecondary = showDailyEcho || showSettings || showAiAssistant || showAiMemory || showVault || showPluginCenter || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
-        showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet || showIconSheet || showShareAppSheet
+        showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet
     LaunchedEffect(anySecondary) { onSecondaryPageChanged(anySecondary) }
     LaunchedEffect(showVault) { container.inVaultSession.value = showVault }
     DisposableEffect(Unit) {
@@ -446,12 +443,9 @@ fun MineScreen(
             ThemeMode.PAPER -> stringResource(R.string.theme_chalk)
             ThemeMode.DARKROOM -> stringResource(R.string.theme_obsidian)
         }
-        val skinLabel = stringResource(
-            if (appIconSkin == "glass") R.string.mine_icon_glass else R.string.mine_icon_titanium,
-        )
         LazyColumn(
             modifier = Modifier.fillMaxSize().statusBarsPadding(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = maxOf(bottomReserve + 18.dp, 104.dp)),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = maxOf(bottomReserve + 48.dp, 148.dp)),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             // 顶部直接展示大标题「守护第 X 天」+ 单行副标题「已静音 N 次弹窗与跳转」（去掉占行的「我的」）
@@ -613,8 +607,8 @@ fun MineScreen(
                 )
                 MineGroupCard(stringResource(R.string.fin_mine_group_workspace)) {
                     MineIconRow(R.drawable.ic_sparkles, stringResource(R.string.mine_ai_command), aiStatusLabel) { showAiAssistant = true }
-                    MineIconRow(R.drawable.ic_book, stringResource(R.string.fin_mine_ai_memory), stringResource(R.string.fin_mine_items_count, aiMemoryList.size)) { showAiMemory = true }
-                    MineIconRow(R.drawable.ic_shield, stringResource(R.string.fin_mine_vault_title), stringResource(R.string.fin_mine_vault_sub)) { showVault = true }
+                    MineIconRow(R.drawable.ic_memory, stringResource(R.string.fin_mine_ai_memory), stringResource(R.string.fin_mine_items_count, aiMemoryList.size)) { showAiMemory = true }
+                    MineIconRow(R.drawable.ic_lock, stringResource(R.string.fin_mine_vault_title), stringResource(R.string.fin_mine_vault_sub)) { showVault = true }
                     MineIconRow(R.drawable.ic_grid, stringResource(R.string.fin_mine_plugins_title), stringResource(R.string.fin_mine_plugins_sub)) { showPluginCenter = true }
                 }
             }
@@ -627,8 +621,8 @@ fun MineScreen(
                     if (BuildConfig.IS_FULL) {
                         MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
                     }
-                    MineIconRow(R.drawable.ic_download, stringResource(R.string.fin_mine_backup_title), stringResource(R.string.fin_mine_backup_sub)) { showBackupSheet = true }
-                    MineIconRow(R.drawable.ic_download, stringResource(R.string.fin_mine_bookmarks_title), "") { showBookmarkSheet = true }
+                    MineIconRow(R.drawable.ic_backup, stringResource(R.string.fin_mine_backup_title), stringResource(R.string.fin_mine_backup_sub)) { showBackupSheet = true }
+                    MineIconRow(R.drawable.ic_bookmark, stringResource(R.string.fin_mine_bookmarks_title), "") { showBookmarkSheet = true }
                 }
             }
 
@@ -636,7 +630,6 @@ fun MineScreen(
             item {
                 MineGroupCard(stringResource(R.string.mine_group_preferences)) {
                     MineIconRow(R.drawable.ic_palette, stringResource(R.string.mine_theme_setting), themeLabel) { showThemeSheet = true }
-                    MineIconRow(R.drawable.ic_grid, stringResource(R.string.mine_app_icon), skinLabel) { showIconSheet = true }
                     Row(
                         Modifier.fillMaxWidth().height(52.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -679,7 +672,16 @@ fun MineScreen(
                 MineGroupCard(stringResource(R.string.mine_group_support)) {
                     MineIconRow(R.drawable.ic_book, stringResource(R.string.fin_mine_guide_title), "") { showUserGuide = true }
                     MineIconRow(R.drawable.ic_share, stringResource(R.string.mine_share_app), "") {
-                        showShareAppSheet = true
+                        val ver = SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)
+                        val repoUrl = BuildConfig.REPO_URL.takeIf { it.startsWith("http") }
+                            ?: "https://github.com/maxkim19931209-sudo/siftkeep"
+                        val repoLine = context.getString(R.string.fin_mine_share_source_line, repoUrl)
+                        val shareText = context.getString(R.string.fin_mine_share_body, ver, repoLine)
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, shareText)
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.fin_mine_share_text_chooser))) }
                     }
                     MineIconRow(R.drawable.ic_article, stringResource(R.string.mine_changelog), "v${BuildConfig.VERSION_NAME}") { showChangelog = true }
                     MineIconRow(R.drawable.ic_refresh, stringResource(R.string.mine_check_update), "") {
@@ -2046,97 +2048,6 @@ fun MineScreen(
         }
     }
 
-    if (showIconSheet) {
-        XiuBottomSheet(onDismiss = { showIconSheet = false }, title = stringResource(R.string.mine_app_icon)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton(
-                    stringResource(R.string.mine_icon_titanium),
-                    filled = appIconSkin != AppIconManager.SKIN_GLASS,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    container.appScope.launch { container.settings.setAppIconSkin(AppIconManager.SKIN_TITANIUM) }
-                    AppIconManager.applySkin(context, AppIconManager.SKIN_TITANIUM)
-                    context.toast(context.getString(R.string.mine_icon_saved_hint))
-                    showIconSheet = false
-                }
-                PillButton(
-                    stringResource(R.string.mine_icon_glass),
-                    filled = appIconSkin == AppIconManager.SKIN_GLASS,
-                    modifier = Modifier.weight(1f),
-                ) {
-                    container.appScope.launch { container.settings.setAppIconSkin(AppIconManager.SKIN_GLASS) }
-                    AppIconManager.applySkin(context, AppIconManager.SKIN_GLASS)
-                    context.toast(context.getString(R.string.mine_icon_saved_hint))
-                    showIconSheet = false
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(stringResource(R.string.mine_icon_desc), color = p.inkSecondary, fontSize = 12.sp)
-        }
-    }
-
-    if (showShareAppSheet) {
-        var sharingApk by remember { mutableStateOf(false) }
-        XiuBottomSheet(onDismiss = { showShareAppSheet = false }, title = stringResource(R.string.mine_share_app)) {
-            SheetAction(stringResource(if (sharingApk) R.string.fin_mine_share_apk_busy else R.string.fin_mine_share_apk_btn)) {
-                if (sharingApk) return@SheetAction
-                sharingApk = true
-                container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    val result = runCatching {
-                        val shareDir = java.io.File(context.cacheDir, "share").apply { mkdirs() }
-                        shareDir.listFiles()?.forEach { runCatching { it.delete() } }
-                        val ver = SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)
-                        val dst = java.io.File(shareDir, "Siftkeep-v$ver.apk")
-                        java.io.File(context.applicationInfo.sourceDir).inputStream().use { inp ->
-                            dst.outputStream().use { out -> inp.copyTo(out) }
-                        }
-                        val uri = androidx.core.content.FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.files",
-                            dst,
-                        )
-                        Intent(Intent.ACTION_SEND).apply {
-                            type = "application/vnd.android.package-archive"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                    }
-                    sharingApk = false
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        showShareAppSheet = false
-                        result.fold(
-                            onSuccess = { intent ->
-                                runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.fin_mine_share_apk_chooser))) }
-                                    .onFailure { context.toast(context.getString(R.string.fin_mine_share_apk_no_app)) }
-                            },
-                            onFailure = { err -> context.toast(context.getString(R.string.fin_mine_share_apk_fail, err.message ?: err.javaClass.simpleName)) },
-                        )
-                    }
-                }
-            }
-            Text(
-                stringResource(R.string.fin_mine_share_apk_hint),
-                color = p.inkMuted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-            Spacer(Modifier.height(6.dp))
-            SheetAction(stringResource(if (BuildConfig.REPO_URL.startsWith("http")) R.string.fin_mine_share_text_repo else R.string.fin_mine_share_text_only)) {
-                showShareAppSheet = false
-                val ver = SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)
-                val repoLine = BuildConfig.REPO_URL.takeIf { it.startsWith("http") }?.let { context.getString(R.string.fin_mine_share_source_line, it) }.orEmpty()
-                val shareText = context.getString(R.string.fin_mine_share_body, ver, repoLine)
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, shareText)
-                }
-                runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.fin_mine_share_text_chooser))) }
-            }
-            SheetAction(stringResource(R.string.action_cancel), secondary = true) { showShareAppSheet = false }
-        }
-    }
-
     if (showAbout) {
         var complianceExpanded by remember { mutableStateOf(false) }
         XiuBottomSheet(onDismiss = { showAbout = false }, title = null) {
@@ -2226,7 +2137,7 @@ fun MineScreen(
                     HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
                     Spacer(Modifier.height(10.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ComplianceNotices.SHORT_SUMMARY.lines().forEach { line ->
+                        ComplianceNotices.localizedShortSummary().lines().forEach { line ->
                             Text(
                                 line,
                                 color = p.inkSecondary,

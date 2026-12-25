@@ -39,7 +39,7 @@
 
     <!-- AI 对话覆盖层 -->
     <string name="aim_image_read_failed">图片读取失败</string>
-    <string name="aim_need_ai_key_reply">这句需要接上 AI 才能回答，随时可点右上角去「设置」填个 API Key。</string>
+    <string name="aim_need_ai_key_reply">这句需要接上 AI 才能回答，随时可点右上角去「设置」填个 API Key</string>
     <string name="aim_image_tag">[图片]</string>
     <string name="aim_image_tag_with_text">[图片] %1$s</string>
     <string name="aim_cloud_tts_fallback">云端语音失败（%1$s），已切回本地</string>
@@ -52,7 +52,7 @@
     <string name="aim_status_ready">就绪</string>
     <string name="aim_tts_synthesizing_stop">合成中… · 停</string>
     <string name="aim_tts_speaking_stop">朗读中 · 停</string>
-    <string name="aim_chat_empty_hint">我在，随时说说你想查什么或整理什么。</string>
+    <string name="aim_chat_empty_hint">我在，随时说说你想查什么或整理什么</string>
     <string name="aim_retry_step">重试这一步</string>
     <string name="aim_switch_fallback">切换备用方式</string>
     <string name="aim_retry_step_prompt">请重试刚才失败的「%1$s」这一步</string>
@@ -67,7 +67,7 @@
     <string name="aim_confirm_save_library">确认保存到库</string>
     <string name="aim_confirm_save_user_msg">确定保存：《%1$s》</string>
     <string name="aim_enqueueing_progress">正在加入保存队列…</string>
-    <string name="aim_enqueue_success_reply">已将《%1$s》加入本地保存队列，可在右上角任务列表查看实时进度。</string>
+    <string name="aim_enqueue_success_reply">已将《%1$s》加入本地保存队列，可在右上角任务列表查看实时进度</string>
     <string name="aim_enqueue_failed_default">加入保存队列失败</string>
     <string name="aim_enqueue_failed_reply">保存入队未成功：%1$s</string>
     <string name="aim_table_rows_format">%1$d 行 · %2$s</string>
@@ -130,7 +130,7 @@
     <string name="aim_sleep_set_minutes">已设好睡眠定时：%1$d 分钟后停止</string>
     <string name="aim_sleep_after_current_short">播完停</string>
     <string name="aim_sleep_after_current_toast">已设为播完当前一条后停止</string>
-    <string name="aim_local_panel_need_ai">这句需要接上 AI 才能回答，随时可去填个 Key。</string>
+    <string name="aim_local_panel_need_ai">这句需要接上 AI 才能回答，随时可去填个 Key</string>
     <string name="aim_go_connect_ai">去接 AI</string>
     <string name="aim_local_panel_input_hint">或者直接说一句想做的事…</string>
 
@@ -146,7 +146,7 @@
     <string name="aim_cat_correction">纠错</string>
     <string name="aim_memory_token_budget">约 %1$d/%2$d</string>
     <string name="aim_memory_empty_title">还没有本地 AI 记忆</string>
-    <string name="aim_memory_empty_desc">记下你的回答偏好、总结规则或常用纠错。\n更换 DeepSeek / MiMo / Gemini 或本地模型时自动生效，严禁存 Key 与保险箱信息。</string>
+    <string name="aim_memory_empty_desc">记下你的回答偏好、总结规则或常用纠错\n更换任意云端或本地模型时自动生效，严禁存 Key 与保险箱信息</string>
     <string name="aim_memory_create_first">+ 新建一条记忆</string>
     <string name="aim_memory_create_title">新建 AI 记忆</string>
     <string name="aim_memory_edit_title">编辑 AI 记忆</string>
@@ -154,7 +154,7 @@
     <string name="aim_memory_field_content">具体规则或偏好（严禁填写 API Key、密码或保险箱信息）</string>
     <string name="aim_memory_deleted">已删除记忆</string>
     <string name="aim_memory_saved">已保存本地 AI 记忆</string>
-    <string name="aim_memory_backup_privacy">所有导出与备份均严格排除 API Key、WebDAV 密码与保险箱数据。</string>
+    <string name="aim_memory_backup_privacy">所有导出与备份均严格排除 API Key、WebDAV 密码与保险箱数据</string>
     <string name="aim_copy_markdown">复制 Markdown</string>
     <string name="aim_copied_markdown_backup">已复制 Markdown 记忆备份</string>
     <string name="aim_copy_json">复制 JSON</string>
@@ -172,7 +172,7 @@
     <string name="aim_memory_import_done">已导入 %1$d 条记忆（自动跳过重复与敏感项）</string>
     <string name="aim_memory_import_json_error">JSON 格式错误：%1$s</string>
     <string name="aim_memory_clear_title">清空全部 AI 记忆</string>
-    <string name="aim_memory_clear_desc">确认清空本机保存的 %1$d 条 AI 记忆？此操作不可撤销。</string>
+    <string name="aim_memory_clear_desc">确认清空本机保存的 %1$d 条 AI 记忆？此操作不可撤销</string>
     <string name="aim_confirm_clear">确认清空</string>
     <string name="aim_memory_cleared">已清空全部 AI 记忆</string>
 
@@ -219,12 +219,12 @@
     <string name="aim_player_followup_header">我正在看视频「%1$s」，以下是已提炼的文稿上下文：\n</string>
     <string name="aim_player_followup_conclusion">结论：%1$s\n</string>
     <string name="aim_player_followup_transcript">逐字稿节选：\n%1$s\n</string>
-    <string name="aim_player_followup_footer">请帮我进一步拆解其中的关键细节，并准备回答我的追问。</string>
+    <string name="aim_player_followup_footer">请帮我进一步拆解其中的关键细节，并准备回答我的追问</string>
     <string name="aim_vision_sheet_title">看视频画面问答</string>
     <string name="aim_vision_mode_current">看当前画面</string>
     <string name="aim_vision_mode_full">分析整段视频</string>
-    <string name="aim_vision_desc_current">截取当前画面 1 张高清帧提问（适合 PPT、文字识别与局部细节）。</string>
-    <string name="aim_vision_desc_full">按时间均匀抽帧分析（适合梳理步骤、识别画面文字与细节；跨帧去重，以原视频为准）。</string>
+    <string name="aim_vision_desc_current">截取当前画面 1 张高清帧提问（适合 PPT、文字识别与局部细节）</string>
+    <string name="aim_vision_desc_full">按时间均匀抽帧分析（适合梳理步骤、识别画面文字与细节；跨帧去重，以原视频为准）</string>
     <string name="aim_vision_question_label">输入想问的问题（如：总结核心步骤、提取画面文字或细节）</string>
     <string name="aim_analyzing">分析中…</string>
     <string name="aim_start_analyze">开始分析</string>
@@ -232,7 +232,7 @@
     <string name="aim_copied_analysis_result">已复制分析结果</string>
     <string name="aim_go_ai_followup_vision">去 AI 指令追问</string>
     <string name="aim_vision_default_question">整段画面分析</string>
-    <string name="aim_vision_followup_prompt">我刚才对视频「%1$s」做了画面分析，问题：%2$s\n结果如下：\n%3$s\n请结合以上内容继续帮我细化建议。</string>
+    <string name="aim_vision_followup_prompt">我刚才对视频「%1$s」做了画面分析，问题：%2$s\n结果如下：\n%3$s\n请结合以上内容继续帮我细化建议</string>
     <string name="aim_sleep_off">关闭定时</string>
     <string name="aim_sleep_after_current_long">播完当前条自动停</string>
     <string name="aim_sleep_custom_minutes">自定义分钟</string>
@@ -240,9 +240,9 @@
     <string name="aim_switch_play_mode">切换模式：%1$s</string>
 
     <!-- 文档提炼面板 -->
-    <string name="aim_doc_scanned_pdf_no_ocr">该 PDF 为扫描件/纯图片，可前往插件中心下载离线 OCR 后识别。</string>
+    <string name="aim_doc_scanned_pdf_no_ocr">该 PDF 为扫描件/纯图片，可前往插件中心下载离线 OCR 后识别</string>
     <string name="aim_doc_scanned_pdf_has_ocr">该 PDF 为扫描件/纯图片。已检测到离线 OCR 模型包，当前版本可在 AI 对话中授权视觉识图或等待离线推理引擎接入。</string>
-    <string name="aim_doc_offline_ready">离线原文已就绪，联网或连接桌面算力节点后可继续提炼要点。</string>
+    <string name="aim_doc_offline_ready">离线原文已就绪，联网或连接桌面算力节点后可继续提炼要点</string>
     <string name="aim_doc_need_ai_key">请先在「设置 → 6. AI 助手」开启并配置 API Key</string>
     <string name="aim_doc_invalid_ai_format">AI 返回格式异常，请重试</string>
     <string name="aim_doc_distill_failed">提炼失败，请重试</string>

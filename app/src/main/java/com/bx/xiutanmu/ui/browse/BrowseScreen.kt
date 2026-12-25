@@ -329,53 +329,6 @@ private fun HomePane(
             onReorder = { list, movedId -> container.appScope.launch { container.bookmarks.reorder(list, movedId) } },
             favicons = container.favicons,
         )
-        if (bookmarks.isEmpty()) {
-            val view = LocalView.current
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 18.dp, start = 8.dp, end = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .border(1.dp, p.hairline, RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    XiuIcon(R.drawable.ic_aperture, size = 22.dp, tint = p.inkMuted, contentDescription = null)
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    stringResource(R.string.browse_empty_tagline),
-                    color = p.ink,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    stringResource(R.string.browse_empty_hint),
-                    color = p.inkSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PillButton(stringResource(R.string.browse_paste_link), filled = true) {
-                        SiftkeepHaptics.tick(view)
-                        val clip = clipboard.getText()?.text
-                        val target = LinkResolver.resolveInput(clip.orEmpty(), searchEngine.template)
-                        if (target != null) onOpen(target) else context.toast(context.getString(R.string.coreui_browse_no_clipboard_link))
-                    }
-                    PillButton(stringResource(R.string.browse_try_sample), textOnly = true) {
-                        SiftkeepHaptics.tick(view)
-                        onOpen("https://m.bilibili.com/")
-                    }
-                }
-            }
-        }
         Spacer(Modifier.height(bottomReserve))
     }
 }

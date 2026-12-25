@@ -22,8 +22,8 @@
     <!-- Browse -->
     <string name="browse_incognito_title">Siftkeep · Private</string>
     <string name="browse_address_placeholder">Enter URL or paste link</string>
-    <string name="browse_empty_tagline">Keep what is worth watching again.</string>
-    <string name="browse_empty_hint">Add bookmarks for quick access, or paste any link to browse and detect media.</string>
+    <string name="browse_empty_tagline">Keep what is worth watching again</string>
+    <string name="browse_empty_hint">Add bookmarks for quick access, or paste any link to browse and detect media</string>
     <string name="browse_paste_link">Paste Link</string>
     <string name="browse_try_sample">Try Sample</string>
     <string name="browse_address_sheet_title">Address</string>
@@ -45,7 +45,7 @@
     <string name="sniff_download">Save</string>
     <string name="sniff_preview">Preview</string>
     <string name="sniff_parse_ytdlp">Resolve</string>
-    <string name="media_detect_empty">Media detection is active. Open a playable page to identify media automatically.</string>
+    <string name="media_detect_empty">No videos</string>
 
     <!-- Library -->
     <string name="library_title">Library</string>
@@ -69,10 +69,10 @@
     <string name="library_check_files">Verify</string>
     <string name="library_checking">Scanning…</string>
     <string name="library_search_hint">Search filename or tag</string>
-    <string name="library_empty_tagline">Keep what is worth watching again.</string>
-    <string name="library_empty_hint">Saved videos and audio live locally on your device. Removing here never deletes original files.</string>
+    <string name="library_empty_tagline">Keep what is worth watching again</string>
+    <string name="library_empty_hint">Saved locally · Removing keeps originals</string>
     <string name="library_no_match">No matching items</string>
-    <string name="library_remove_keeps_file">Removing from Library only removes the record; original gallery/folder files stay intact.</string>
+    <string name="library_remove_keeps_file">Removing from Library only removes the record; original gallery/folder files stay intact</string>
     <string name="library_locked_title">Library Locked</string>
     <string name="library_locked_subtitle">Verify biometrics or device lock screen to access</string>
     <string name="library_unlock_btn">Unlock</string>
@@ -180,7 +180,7 @@
     <string name="setting_nas_wifi_desc">Queue offline for retry when off Wi-Fi</string>
     <string name="setting_nas_save">Save NAS Config</string>
     <string name="setting_nas_retry">Retry Queue (%1$d)</string>
-    <string name="setting_nas_footer">HTTP allowed on LAN; HTTPS required on WAN.</string>
+    <string name="setting_nas_footer">HTTP allowed on LAN; HTTPS required on WAN</string>
     <string name="library_action_push_nas">Push to NAS</string>
 
     <string name="setting_ai_enable_title">Enable AI Assistant</string>
@@ -196,9 +196,9 @@
     <string name="setting_ai_testing">Testing…</string>
 
     <!-- Ownership & About -->
-    <string name="ownership_line_1">Removing from Library only deletes the index record — never your gallery or folder files.</string>
-    <string name="ownership_line_2">All data belongs locally to you: export JSON index or pick your own SAF folder anytime.</string>
-    <string name="ownership_line_3">Privacy Shield only counts trackers and app-jumps muted locally, with zero uploads.</string>
+    <string name="ownership_line_1">Removing from Library only deletes the index record — never your gallery or folder files</string>
+    <string name="ownership_line_2">All data belongs locally to you: export JSON index or pick your own SAF folder anytime</string>
+    <string name="ownership_line_3">Privacy Shield only counts trackers and app-jumps muted locally, with zero uploads</string>
 
     <string name="about_license">License</string>
     <string name="about_engine">Engine</string>
@@ -211,7 +211,7 @@
     <string name="feedback_hint">Diagnostics below are sanitized (no cookies, tokens, or local paths). Editable before copying:</string>
     <string name="feedback_copy">Copy Diagnostics</string>
     <string name="feedback_email">Email</string>
-    <string name="feedback_github_hint">You may also attach this sanitized text in GitHub Issues.</string>
+    <string name="feedback_github_hint">You may also attach this sanitized text in GitHub Issues</string>
 
     <!-- Author Batch -->
     <string name="author_url_hint">Paste creator / playlist / short link</string>
@@ -300,7 +300,7 @@
     <string name="mine_icon_titanium">Titanium Dark</string>
     <string name="mine_icon_glass">Frosted Light</string>
     <string name="mine_icon_saved_hint">Launcher icon will refresh in a few seconds</string>
-    <string name="mine_icon_desc">Switch between Titanium Dark and Frosted Glass launcher icons.</string>
+    <string name="mine_icon_desc">Switch between Titanium Dark and Frosted Glass launcher icons</string>
     <string name="mine_ai_status_on">Enabled</string>
     <string name="mine_ai_status_off">Not configured</string>
     <string name="mine_haptics">Haptic Feedback</string>
@@ -310,7 +310,7 @@
     <string name="mine_feedback_email">Feedback Email</string>
     <string name="mine_issues_wish">Issues &amp; Wishes</string>
     <string name="mine_share_app">Share with Friends</string>
-    <string name="mine_share_app_text">Check out Siftkeep v%1$s — a minimalist, open-source privacy browser &amp; offline media library.</string>
+    <string name="mine_share_app_text">Check out Siftkeep v%1$s — a minimalist, open-source privacy browser &amp; offline media library</string>
     <string name="mine_changelog">Changelog</string>
     <string name="mine_check_update">Check for Updates</string>
     <string name="mine_latest_version_toast">Already on the latest version (%1$s)</string>

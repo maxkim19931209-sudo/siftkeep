@@ -237,7 +237,7 @@ class SiftkeepToolExecutor(
 
     // ---------- 1. 浏览器与提取 ----------
 
-    /** 在内置浏览器直接打开常见站点的公开搜索结果页，并切到「浏览」Tab（自动清洗语音冗余词） */
+    /** 在内置浏览器直接打开常见站点的公开搜索结果页（自动清洗语音冗余词、切桌面 UA 并等待搜索页 SPA 渲染就绪） */
     private suspend fun openSiteSearch(site: String, keyword: String): String {
         val kw = cleanSearchKeyword(keyword)
         if (kw.isEmpty()) {
@@ -247,21 +247,72 @@ class SiftkeepToolExecutor(
         withContext(Dispatchers.Main) {
             onSwitchToBrowse()
         }
-        delay(60L)
+        delay(80L)
         withContext(Dispatchers.Main) {
             when (normalizedSite) {
                 "bilibili" -> controller.setDesktopUaForHost("bilibili.com", true)
-                "douyin" -> controller.setDesktopUaForHost("douyin.com", true)
+                "douyin" -> {
+                    controller.setDesktopUaForHost("douyin.com", true)
+                    controller.setDesktopUaForHost("so.douyin.com", true)
+                }
             }
             controller.load(url)
         }
+        // 等待搜索结果页真正加载并完成初步 SPA 渲染（最多 9s），防止紧接着调用 open_author_profile 时打在白屏上
+        val deadline = System.currentTimeMillis() + 9_000L
+        var captchaDetected = false
+        while (System.currentTimeMillis() < deadline) {
+            val st = controller.state.value
+            if (st.active && st.url.startsWith("http") && st.progress >= 90) {
+                val readyObj = evalJsObject(
+                    """
+                    (function(){
+                      try {
+                        var ready = document.readyState === 'complete';
+                        var len = (document.body && document.body.innerText || '').trim().length;
+                        var t = (document.body && document.body.innerText || '').slice(0, 2000);
+                        var captcha = !!document.querySelector('[class*="captcha"],[id*="captcha"],[class*="secsdk"]')
+                          || /请完成安全验证|拖动滑块|旋转图片/.test(t);
+                        return JSON.stringify({ready:ready,len:len,captcha:!!captcha});
+                      } catch(e) { return JSON.stringify({ready:false,len:0,captcha:false}); }
+                    })()
+                    """.trimIndent(),
+                    timeoutMs = 1_500L,
+                )
+                if (readyObj != null) {
+                    if (readyObj.optBoolean("captcha", false)) {
+                        captchaDetected = true
+                        break
+                    }
+                    if (readyObj.optBoolean("ready", false) && readyObj.optInt("len", 0) > 80) {
+                        delay(1_200L)
+                        break
+                    }
+                }
+            }
+            delay(350L)
+        }
+        if (!captchaDetected) {
+            runCatching { extractPageLinks(12) }
+        }
+        val actualUrl = controller.state.value.url.ifBlank { url }
         return JSONObject()
             .put("ok", true)
-            .put("status", "opened")
+            .put("status", if (captchaDetected) "captcha_required" else "opened")
+            .put("captcha_detected", captchaDetected)
             .put("site", normalizedSite)
             .put("keyword", kw)
-            .put("url", url)
-            .put("note", "已打开公开搜索页，可直接调用 open_author_profile 自动进入作者主页或调用 extract_page_links 识别当前页")
+            .put("url", sanitizeUrlForAi(actualUrl))
+            .put("creators_found", lastExtractedCreators.size)
+            .put("videos_found", lastExtractedVideos.size)
+            .put(
+                "note",
+                if (captchaDetected) {
+                    "已打开搜索页，但当前触发安全验证弹窗，请先在浏览器中完成验证"
+                } else {
+                    "已打开公开搜索页并等待渲染就绪，可直接调用 open_author_profile 自动进入作者主页或 preview_latest_video 预检"
+                },
+            )
             .toString()
     }
 

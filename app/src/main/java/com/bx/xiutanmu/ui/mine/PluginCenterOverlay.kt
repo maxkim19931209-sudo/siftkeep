@@ -445,7 +445,7 @@ fun PluginCenterOverlay(
                                             else -> "连接中…"
                                         }
                                         Text(
-                                            "$showPct% · %.1f / %.0f MB · $speedText".format(downMb, totMb),
+                                            "$showPct% · ${"%.1f".format(downMb)} / ${"%.0f".format(totMb)} MB · $speedText",
                                             color = p.inkSecondary,
                                             fontSize = 11.sp,
                                             style = TextStyle(fontFeatureSettings = "tnum"),

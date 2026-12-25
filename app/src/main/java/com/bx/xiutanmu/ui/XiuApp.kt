@@ -408,7 +408,8 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                 container = container,
                 controller = controller,
                 onSwitchToBrowse = {
-                    showCompanionChat = false
+                    // 后台将底层切换至「浏览」Tab 确保 WebView 处于挂载活跃态，同时保持对话浮层可见，
+                    // 让多步 ReAct（搜作者 -> 进主页 -> 弹「确认保存到库」卡片）在对话内无缝完成，不把用户踢出对话。
                     tab = XiuTab.Browse
                 },
                 onOpenSettings = {

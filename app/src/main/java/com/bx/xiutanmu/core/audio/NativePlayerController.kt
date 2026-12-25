@@ -219,6 +219,22 @@ class NativePlayerController(
         }
     }
 
+    /** 快进/快退指定毫秒数（如 +15_000L / -15_000L），供锁屏与蓝牙播控调用 */
+    fun seekBy(deltaMs: Long) {
+        val cur = _state.value
+        val base = runCatching { player?.currentPosition?.toLong() }.getOrNull() ?: cur.positionMs
+        val maxDur = cur.durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE
+        val target = (base + deltaMs).coerceIn(0L, maxDur)
+        seekTo(target)
+    }
+
+    /** 响应系统 AudioFocus 临时压低音量（如导航播报）或恢复正常音量 */
+    fun setDuckVolume(ducked: Boolean) {
+        val vol = if (ducked) 0.25f else 1.0f
+        runCatching { player?.setVolume(vol, vol) }
+        runCatching { companionAudioPlayer?.setVolume(vol, vol) }
+    }
+
     /** 直接带请求头预览已识别的网络流/直链；若页面含分离的互补音频轨，自动双轨同步播放实现有声有画 */
     fun openRemoteStream(
         url: String,

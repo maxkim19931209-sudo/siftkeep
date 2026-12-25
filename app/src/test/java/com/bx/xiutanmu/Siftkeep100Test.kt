@@ -487,4 +487,34 @@ class Siftkeep100Test {
         assertEquals("水镜灵态", com.bx.xiutanmu.core.settings.CompanionAppearance.WATER_MIRROR.label)
         assertEquals("极简光带", com.bx.xiutanmu.core.settings.CompanionAppearance.MINIMAL_BARS.label)
     }
+
+    @Test
+    fun localBackupZipRoundTripRejectsSensitiveKeysAndValidatesSchema() {
+        val sampleJson = """
+            {
+              "schema": "siftkeep_backup_v1",
+              "exportedAt": 1766640000000,
+              "library": [{"id": 1, "fileName": "复盘笔记.md"}],
+              "playlists": [{"id": 1, "name": "通勤听单"}],
+              "aiMemories": [{"category": "偏好", "title": "风格", "content": "简洁直接"}],
+              "bookmarks": [{"title": "示例", "url": "https://example.com"}],
+              "dailyActivities": [{"date": "2026-12-24", "title": "复盘笔记.md", "action": "read"}]
+            }
+        """.trimIndent()
+        val zipBytes = com.bx.xiutanmu.core.backup.LocalBackupEngine.packJsonToZip(sampleJson)
+        val summary = com.bx.xiutanmu.core.backup.LocalBackupEngine.inspectBackupZip(zipBytes).getOrThrow()
+        assertEquals(1, summary.libraryCount)
+        assertEquals(1, summary.playlistCount)
+        assertEquals(1, summary.memoryCount)
+        assertEquals(1, summary.bookmarkCount)
+        assertEquals(1, summary.activityCount)
+
+        // 含明文敏感字段（apiKey / cookies）的非法备份必须拒绝导入
+        val dirtyJson = """{"schema":"siftkeep_backup_v1","apiKey":"sk-secret"}"""
+        val dirtyZip = com.bx.xiutanmu.core.backup.LocalBackupEngine.packJsonToZip(dirtyJson)
+        assertTrue(com.bx.xiutanmu.core.backup.LocalBackupEngine.inspectBackupZip(dirtyZip).isFailure)
+
+        // 锁屏快进/快退步长应锁定为 15 秒
+        assertEquals(15_000L, com.bx.xiutanmu.core.audio.AudioPlaybackService.SEEK_STEP_MS)
+    }
 }

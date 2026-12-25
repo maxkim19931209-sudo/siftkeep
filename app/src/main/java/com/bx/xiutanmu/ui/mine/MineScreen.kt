@@ -249,6 +249,9 @@ fun MineScreen(
     var showThemeSheet by remember { mutableStateOf(false) }
     var showIconSheet by remember { mutableStateOf(false) }
     var showBookmarkSheet by remember { mutableStateOf(false) }
+    var showBackupSheet by remember { mutableStateOf(false) }
+    var pendingRestoreBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var pendingRestoreSummary by remember { mutableStateOf<com.bx.xiutanmu.core.backup.BackupInspectSummary?>(null) }
     var showDomainManager by remember { mutableStateOf(false) }
     var showAuthorBatch by remember { mutableStateOf(false) }
     var feedbackText by remember { mutableStateOf("") }
@@ -321,6 +324,38 @@ fun MineScreen(
                 container.bookmarks.importJson(text, overwrite = false)
             }.fold({ "已合并导入 $it 个书签（已自动本地备份）" }, { "导入失败：${it.message}" })
             context.toastOnMain(msg)
+        }
+    }
+    val exportLocalBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        container.appScope.launch(Dispatchers.IO) {
+            val msg = runCatching {
+                val bytes = com.bx.xiutanmu.core.backup.LocalBackupEngine.exportBackupZip(container)
+                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
+                    ?: error("无法写入备份文件")
+            }.fold({ "本地备份已导出（已自动排除 API Key 与 Cookie）" }, { "导出失败：${it.message}" })
+            context.toastOnMain(msg)
+        }
+    }
+    val pickLocalBackupRestore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        container.appScope.launch(Dispatchers.IO) {
+            val bytes = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            }.getOrNull()
+            if (bytes == null) {
+                context.toastOnMain("无法读取备份文件")
+                return@launch
+            }
+            com.bx.xiutanmu.core.backup.LocalBackupEngine.inspectBackupZip(bytes).fold(
+                onSuccess = { summary ->
+                    pendingRestoreBytes = bytes
+                    pendingRestoreSummary = summary
+                },
+                onFailure = { e ->
+                    context.toastOnMain("备份校验失败：${e.message}")
+                },
+            )
         }
     }
     val exportLibraryIndex = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
@@ -573,6 +608,7 @@ fun MineScreen(
                         MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
                     }
                     MineIconRow(R.drawable.ic_history, stringResource(R.string.mine_history), "${history.size}") { showHistory = true }
+                    MineIconRow(R.drawable.ic_download, "导出 / 恢复本地备份", "排除 Key/Cookie") { showBackupSheet = true }
                     MineIconRow(R.drawable.ic_download, "书签导入导出", "") { showBookmarkSheet = true }
                 }
             }
@@ -1835,6 +1871,73 @@ fun MineScreen(
         }
     }
 
+    if (showBackupSheet) {
+        XiuBottomSheet(onDismiss = { showBackupSheet = false }, title = "本地备份导出与恢复") {
+            Text(
+                "包含库条目元数据、短笔记、播单、AI 记忆、书签、昨日回响足迹与外观偏好。默认严格排除 API Key、Cookie 与登录态，绝不解密保险箱。",
+                color = p.inkSecondary,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            )
+            Spacer(Modifier.height(6.dp))
+            SheetAction("导出本地备份 (.zip)") {
+                showBackupSheet = false
+                val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                exportLocalBackup.launch("Siftkeep-Backup-$date.zip")
+            }
+            SheetAction("选择备份文件校验并恢复") {
+                showBackupSheet = false
+                pickLocalBackupRestore.launch(arrayOf("application/zip", "application/json", "application/octet-stream"))
+            }
+            SheetAction(stringResource(R.string.action_cancel), secondary = true) { showBackupSheet = false }
+        }
+    }
+
+    pendingRestoreSummary?.let { summary ->
+        val rawBytes = pendingRestoreBytes
+        XiuDialog(
+            onDismiss = {
+                pendingRestoreSummary = null
+                pendingRestoreBytes = null
+            },
+            title = "确认合并恢复本地备份",
+        ) {
+            Text(
+                "结构校验通过（不含明文 Key）：\n" +
+                    "· 库元数据与笔记：${summary.libraryCount} 条\n" +
+                    "· 播单：${summary.playlistCount} 个\n" +
+                    "· AI 记忆：${summary.memoryCount} 条\n" +
+                    "· 书签：${summary.bookmarkCount} 个\n" +
+                    "· 昨日回响足迹：${summary.activityCount} 条\n\n" +
+                    "将以安全合并模式恢复，不会覆盖当前已有未冲突记录。",
+                color = p.inkSecondary,
+                fontSize = 12.5.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PillButton("取消", textOnly = true) {
+                    pendingRestoreSummary = null
+                    pendingRestoreBytes = null
+                }
+                PillButton("确认恢复", filled = true) {
+                    val bytesToUse = rawBytes
+                    pendingRestoreSummary = null
+                    pendingRestoreBytes = null
+                    if (bytesToUse != null) {
+                        container.appScope.launch(Dispatchers.IO) {
+                            com.bx.xiutanmu.core.backup.LocalBackupEngine.restoreBackupZip(container, bytesToUse).fold(
+                                onSuccess = { context.toastOnMain("本地备份已合并恢复完成") },
+                                onFailure = { e -> context.toastOnMain("恢复失败：${e.message}") },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if (showFeedback) {
         XiuDialog(onDismiss = { showFeedback = false }, title = stringResource(R.string.mine_feedback)) {
             Text(stringResource(R.string.feedback_hint), color = p.inkSecondary, fontSize = 11.sp)
@@ -2053,7 +2156,7 @@ fun MineScreen(
                 HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
                 AboutInfoRow(stringResource(R.string.about_license), "GPL-3.0")
                 HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
-                AboutInfoRow(stringResource(R.string.about_engine), "yt-dlp · ffmpeg")
+                AboutInfoRow(stringResource(R.string.about_engine), "yt-dlp · FFmpeg")
                 HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
                 AboutInfoRow(stringResource(R.string.about_repo_support), stringResource(R.string.about_repo_placeholder))
             }

@@ -56,6 +56,14 @@
 
 ---
 
+## 下载安装（GitHub Releases）
+
+- **普通安卓手机请下载 `Siftkeep-v1.0.0-arm64.apk`（`arm64-v8a`，约 60 MB）**；
+- 老旧 32 位设备可选 `armeabi-v7a`，模拟器/平板 x86 设备可选 `x86_64`；
+- 如不确定机型架构，也可下载通用包 `Siftkeep-v1.0.0-universal.apk`。
+
+---
+
 ## 从源码构建
 
 需要 JDK 17 与 Android SDK（`compileSdk 35` / `minSdk 26`）：

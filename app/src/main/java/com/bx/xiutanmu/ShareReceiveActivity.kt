@@ -57,6 +57,7 @@ import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.XiuRadius
 import com.bx.xiutanmu.ui.theme.XiutanmuTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -76,7 +77,14 @@ class ShareReceiveActivity : AppCompatActivity() {
         val action = intent?.action
         val mime = intent?.type.orEmpty()
         val mediaUris = mutableListOf<android.net.Uri>()
-        if (mime.startsWith("audio/", true) || mime.startsWith("video/", true)) {
+        val isSupportedFileMime = mime.startsWith("audio/", true) ||
+            mime.startsWith("video/", true) ||
+            mime.equals("application/pdf", true) ||
+            mime.equals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", true) ||
+            mime.equals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", true) ||
+            mime.equals("text/csv", true) ||
+            mime.equals("text/comma-separated-values", true)
+        if (isSupportedFileMime) {
             if (action == Intent.ACTION_SEND) {
                 @Suppress("DEPRECATION")
                 intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.let { mediaUris += it }
@@ -101,8 +109,16 @@ class ShareReceiveActivity : AppCompatActivity() {
                         onOpenForDistill = { imported ->
                             val first = imported.firstOrNull()
                             if (first != null) {
-                                container.pendingAiPrompt.value =
+                                val isDoc = first.kind == "DOCUMENT" ||
+                                    first.fileName.endsWith(".pdf", true) ||
+                                    first.fileName.endsWith(".docx", true) ||
+                                    first.fileName.endsWith(".xlsx", true) ||
+                                    first.fileName.endsWith(".csv", true)
+                                container.pendingAiPrompt.value = if (isDoc) {
+                                    "请帮我读取并总结刚刚导入的本地文档「${first.fileName}」（item_id=${first.id}），调用 read_library_document 输出核心结论与要点。"
+                                } else {
                                     "请帮我提取并整理我刚刚导入的本地媒体「${first.fileName}」（item_id=${first.id}），调用 extract_and_summarize_media 输出核心要点与可执行步骤。"
+                                }
                             }
                             startActivity(
                                 Intent(this, MainActivity::class.java).apply {
@@ -118,10 +134,28 @@ class ShareReceiveActivity : AppCompatActivity() {
             return
         }
 
-        val sharedText = intent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        val sharedText = intent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
         val extractedUrl = AuthorFeedFetcher.cleanSharedUrl(sharedText)
         if (extractedUrl == null) {
-            toast("未识别到有效链接或音视频文件")
+            if (sharedText.isNotEmpty()) {
+                setContent {
+                    val themeMode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)
+                    val dark = when (themeMode) {
+                        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                        ThemeMode.PAPER -> false
+                        ThemeMode.DARKROOM -> true
+                    }
+                    XiutanmuTheme(darkTheme = dark) {
+                        PlainTextNoteShareSheet(
+                            container = container,
+                            rawText = sharedText,
+                            onDismiss = { finish() },
+                        )
+                    }
+                }
+                return
+            }
+            toast("未识别到有效链接、文本或支持的文件")
             finish()
             return
         }
@@ -180,7 +214,7 @@ private fun LocalMediaShareSheet(
             }
         } else {
             Text(
-                "已将 ${imported.size} 个本地媒体存入「库」，是否立即 AI 提炼整理？",
+                "已将 ${imported.size} 个本地文件存入「库」（流式复制到私有库，未扫描其他目录），是否立即 AI 整理？",
                 color = p.ink,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
@@ -196,8 +230,66 @@ private fun LocalMediaShareSheet(
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PillButton("稍后查看", modifier = Modifier.weight(1f), onClick = onDismiss)
-                PillButton("立即 AI 提炼", filled = true, modifier = Modifier.weight(1f)) {
+                PillButton("立即 AI 整理", filled = true, modifier = Modifier.weight(1f)) {
                     onOpenForDistill(imported)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlainTextNoteShareSheet(
+    container: AppContainer,
+    rawText: String,
+    onDismiss: () -> Unit,
+) {
+    val p = Xiu.palette
+    val context = LocalContext.current
+    var saving by remember { mutableStateOf(false) }
+
+    XiuBottomSheet(onDismiss = onDismiss, title = "保存为本地短笔记") {
+        Text(
+            rawText.take(240),
+            color = p.inkSecondary,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            maxLines = 6,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton("取消", modifier = Modifier.weight(1f), onClick = onDismiss)
+            PillButton(
+                text = if (saving) "保存中…" else "存进库笔记",
+                filled = true,
+                enabled = !saving,
+                modifier = Modifier.weight(1f),
+            ) {
+                if (saving) return@PillButton
+                saving = true
+                val title = rawText.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(24) ?: "分享摘录"
+                container.appScope.launch(Dispatchers.IO) {
+                    val saved = container.downloads.saveQuickNote(title = title, body = rawText, tag = "摘录")
+                    runCatching {
+                        com.bx.xiutanmu.core.database.LibraryFtsIndex.upsert(
+                            container.database,
+                            saved.id,
+                            title,
+                            "摘录",
+                            rawText,
+                        )
+                    }
+                    container.dailyEcho.recordActivity(
+                        itemId = saved.id,
+                        itemType = "note",
+                        title = title,
+                        action = "note_created",
+                    )
+                    withContext(Dispatchers.Main) {
+                        context.toast("已存为库内短笔记")
+                        onDismiss()
+                    }
                 }
             }
         }

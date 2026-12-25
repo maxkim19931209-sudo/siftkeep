@@ -119,6 +119,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val hapticsEnabled by container.settings.hapticsEnabled.collectAsStateWithLifecycle(initialValue = true)
     // 使用 null 作为初始未加载态，避免 DataStore 读取瞬间闪烁弹窗
     val complianceAccepted by container.settings.complianceAccepted.collectAsStateWithLifecycle(initialValue = null)
+    val welcomeGuideSeen by container.settings.welcomeGuideSeen.collectAsStateWithLifecycle(initialValue = null)
     // 冷启动检查上次未捕获异常堆栈（写入 cache/last_crash.txt），支持一键复制定位新机问题
     var pendingCrashLog by remember {
         mutableStateOf(com.bx.xiutanmu.core.diagnostics.CrashReporter.readPendingCrash(context))
@@ -447,6 +448,65 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         container.appScope.launch { container.settings.setComplianceAccepted(true) }
+                    }
+                }
+            }
+        }
+
+        // 零 Key 新用户冷启动引导卡（仅首次且未填任何 API Key 时展示一次，可一键跳过，绝不强制登录/付费）
+        if (complianceAccepted == true && welcomeGuideSeen == false && !container.aiKeyStore.hasApiKey()) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = {
+                    container.appScope.launch { container.settings.setWelcomeGuideSeen(true) }
+                },
+            ) {
+                androidx.compose.foundation.layout.Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .xiuSurface(p, RoundedCornerShape(24.dp), elevation = 10.dp, opaque = true)
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    com.bx.xiutanmu.ui.common.MirrorSpiritOrb(
+                        mood = com.bx.xiutanmu.ui.common.MirrorSpiritMood.HAPPY,
+                        size = 48.dp,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
+                    Text("欢迎来到澄镜 · Siftkeep", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
+                    Text(
+                        "不填 API Key 也能当纯净阅读/播放器、静音浏览器与加密保险箱用。需要 AI 提炼或离线转写时，随时可按需启用。",
+                        color = p.inkSecondary,
+                        fontSize = 13.sp,
+                        lineHeight = 20.sp,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 14.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                    ) {
+                        com.bx.xiutanmu.ui.common.PillButton(
+                            text = "配置 AI Key",
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            container.appScope.launch { container.settings.setWelcomeGuideSeen(true) }
+                            container.pendingOpenSettings.value = true
+                        }
+                        com.bx.xiutanmu.ui.common.PillButton(
+                            text = "下免费离线包",
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            container.appScope.launch { container.settings.setWelcomeGuideSeen(true) }
+                            container.pendingOpenPlugins.value = true
+                        }
+                    }
+                    androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
+                    com.bx.xiutanmu.ui.common.PillButton(
+                        text = "先逛逛",
+                        filled = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        container.appScope.launch { container.settings.setWelcomeGuideSeen(true) }
                     }
                 }
             }

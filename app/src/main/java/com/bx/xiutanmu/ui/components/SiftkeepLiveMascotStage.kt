@@ -7,9 +7,11 @@ import android.view.View
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
@@ -56,11 +58,16 @@ fun SiftkeepLiveMascotStage(
     var pageReady by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    // 异步从 assets 读取离线 HTML，不阻塞主线程首帧
+    // 异步从 assets 读取离线 HTML，将硬编码深蓝底替换为透明并自适应容器尺寸，不阻塞主线程首帧
     LaunchedEffect(Unit) {
         val loaded = withContext(Dispatchers.IO) {
             runCatching {
-                context.assets.open("chengjing-live-fixed.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val raw = context.assets.open("chengjing-live-fixed.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                raw.replace("background:#0F172A", "background:transparent;overflow:hidden")
+                    .replace(
+                        """style="max-height:100vh"""",
+                        """style="max-width:100vw;max-height:100vh;width:auto;height:100vh;display:block;background:transparent"""",
+                    )
             }.getOrNull()
         }
         if (loaded.isNullOrBlank()) {
@@ -157,10 +164,10 @@ fun SiftkeepLiveMascotStage(
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = false
-                            databaseEnabled = false
                             allowFileAccess = false
                             allowContentAccess = false
-                            blockNetworkLoads = true
+                            // 允许内联 data:image/png;base64 纹理本地解码；所有 http/https 外网请求在 shouldInterceptRequest 物理阻断
+                            blockNetworkLoads = false
                             cacheMode = WebSettings.LOAD_NO_CACHE
                             mediaPlaybackRequiresUserGesture = true
                             builtInZoomControls = false
@@ -170,6 +177,19 @@ fun SiftkeepLiveMascotStage(
 
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
+
+                            override fun shouldInterceptRequest(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                            ): WebResourceResponse? {
+                                val scheme = request?.url?.scheme?.lowercase(Locale.ROOT).orEmpty()
+                                // 仅允许本地 data:/blob: 内联纹理，物理阻断全部外网 HTTP/HTTPS 请求
+                                return if (scheme == "http" || scheme == "https") {
+                                    WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                                } else {
+                                    null
+                                }
+                            }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 pageReady = true

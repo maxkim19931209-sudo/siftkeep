@@ -941,6 +941,24 @@ class BrowserController(
             }catch(e){return '{"urls":[]}';}})();
         """
 
+        /** 将页面卡片角落的时长标签（如 "00:10"、"10:53"、"1:02:15"）解析为秒数；无效或越界返回 null */
+        internal fun parseDurationLabelToSec(label: String?): Long? {
+            if (label.isNullOrBlank()) return null
+            val m = Regex("""\b(\d{1,2}):(\d{2})(?::(\d{2}))?\b""").find(label) ?: return null
+            val a = m.groupValues[1].toLongOrNull() ?: return null
+            val b = m.groupValues[2].toLongOrNull() ?: return null
+            val cStr = m.groupValues[3]
+            val sec = if (cStr.isNotEmpty()) {
+                val c = cStr.toLongOrNull() ?: return null
+                if (b >= 60L || c >= 60L) return null
+                a * 3600L + b * 60L + c
+            } else {
+                if (b >= 60L) return null
+                a * 60L + b
+            }
+            return sec.takeIf { it in 1L..43_200L }
+        }
+
         internal fun parsePageLinksJson(json: String): PageLinksResult {
             val root = JSONObject(json)
             val creatorsArr = root.optJSONArray("creators") ?: JSONArray()
@@ -955,10 +973,12 @@ class BrowserController(
                 val o = videosArr.optJSONObject(i) ?: return@mapNotNull null
                 val u = o.optString("url").trim()
                 if (u.isEmpty()) return@mapNotNull null
+                val durSec = parseDurationLabelToSec(o.optString("duration"))
                 com.bx.xiutanmu.core.resolver.AuthorWorkItem(
                     id = "${i + 1}",
                     title = o.optString("title").ifBlank { u },
                     url = u,
+                    durationSec = durSec,
                     coverUrl = o.optString("cover").takeIf { it.startsWith("http") },
                 )
             }
@@ -999,13 +1019,23 @@ class BrowserController(
               seenC[url]=1;
               creators.push({name:name,profile_url:url});
             }
-            function addVideo(title,url,cover){
+            function extractDuration(el){
+              if(!el)return '';
+              var dEl=el.querySelector&&el.querySelector('.bili-video-card__stats__duration,.duration,.length,[class*="duration"],[class*="time"],time');
+              var dt=dEl?(dEl.innerText||'').trim():'';
+              var dm=dt.match(/\b\d{1,2}:\d{2}(?::\d{2})?\b/);
+              if(dm)return dm[0];
+              var raw=(el.innerText||'').slice(0,240);
+              var dm2=raw.match(/\b\d{1,2}:\d{2}(?::\d{2})?\b/);
+              return dm2?dm2[0]:'';
+            }
+            function addVideo(title,url,cover,duration){
               url=normUrl(url);
               if(!url||seenV[url])return;
-              title=(title||'').replace(/\s+/g,' ').trim();
+              title=(title||'').replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g,' ').replace(/\s+/g,' ').trim();
               if(!title||title.length<2||isNoiseTitle(title))return;
               seenV[url]=1;
-              videos.push({title:title.slice(0,90),url:url,cover:normUrl(cover||'')});
+              videos.push({title:title.slice(0,90),url:url,cover:normUrl(cover||''),duration:(duration||'')});
             }
 
             if(host.indexOf('search.bilibili.com')>=0){
@@ -1040,7 +1070,7 @@ class BrowserController(
                 var title=(tEl&&(tEl.getAttribute('title')||tEl.innerText))||a.getAttribute('title')||a.innerText||'';
                 var img=c.querySelector('img');
                 var cover=img?(img.currentSrc||img.src||''):'';
-                addVideo(title,cleanUrl,cover);
+                addVideo(title,cleanUrl,cover,extractDuration(c));
               }
             } else if(host.indexOf('bilibili.com')>=0){
               var spaceCards=document.querySelectorAll('.bili-video-card,.small-item,.cube-list li,.video-list-item,a[href*="/video/BV"]');
@@ -1056,7 +1086,7 @@ class BrowserController(
                 var t2El=box.querySelector('.bili-video-card__info--tit,.title,a[title]');
                 var t2=(t2El&&(t2El.getAttribute('title')||t2El.innerText))||link.getAttribute('title')||link.innerText||'';
                 var img2=box.querySelector('img');
-                addVideo(t2,u2,img2?(img2.currentSrc||img2.src||''):'');
+                addVideo(t2,u2,img2?(img2.currentSrc||img2.src||''):'',extractDuration(box));
               }
             } else {
               // 抖音 / YouTube / 通用站点（严格过滤抖音侧边栏自己主页 /user/self）
@@ -1073,10 +1103,12 @@ class BrowserController(
                 var h=(a.href||'').split('#')[0];
                 if(!h||h.indexOf('http')!==0)return;
                 var clean=h.indexOf('watch?v=')>=0?h:h.split('?')[0];
-                var t=(a.getAttribute('title')||a.innerText||'').replace(/置顶|\b\d+(?:\.\d+)?[万wW]?\b/g,'').trim();
+                var card=a.closest('li,article,section')||a.parentElement||a;
+                var dur=extractDuration(a)||extractDuration(card);
+                var t=(a.getAttribute('title')||a.innerText||'').replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g,' ').replace(/置顶|\b\d+(?:\.\d+)?[万wW]?\b/g,'').trim();
                 var img=a.querySelector('img')||(a.parentElement&&a.parentElement.querySelector('img'));
                 if(!t&&img&&img.alt)t=img.alt;
-                addVideo(t,clean,img?(img.currentSrc||img.src||''):'');
+                addVideo(t,clean,img?(img.currentSrc||img.src||''):'',dur);
               });
             }
             return JSON.stringify({creators:creators.slice(0,10),videos:videos.slice(0,30)});

@@ -742,7 +742,18 @@ fun AiAssistantOverlay(
                                     val pSubText = when {
                                         pFallback == "extracted_page_links" && (pDur.isBlank() || pDur == "时长未知") ->
                                             "已从当前页识别 · 点击确认保存"
+                                        pFallback == "extracted_page_links" ->
+                                            "$pDur · 已从当前页识别"
                                         else -> pDur
+                                    }
+                                    // 检查该链接是否已在当前会话中成功加入保存队列，防止重复点击入队
+                                    val alreadyQueued = remember(messages.size, pUrl) {
+                                        messages.any { msg ->
+                                            msg.role == "tool" &&
+                                                (msg.toolName == "enqueue_media_url" || msg.toolName == "download_url") &&
+                                                msg.content.contains("\"ok\":true") &&
+                                                (msg.content.contains(pUrl) || (pTitle.isNotBlank() && msg.content.contains(pTitle)))
+                                        }
                                     }
                                     if (pUrl.isNotBlank()) {
                                         Row(
@@ -757,7 +768,11 @@ fun AiAssistantOverlay(
                                                 Text(pSubText, color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"))
                                             }
                                             Spacer(Modifier.width(8.dp))
-                                            PillButton("确认保存到库", filled = true, enabled = !busy) {
+                                            PillButton(
+                                                text = if (alreadyQueued) "已加入队列" else "确认保存到库",
+                                                filled = !alreadyQueued,
+                                                enabled = !busy && !alreadyQueued,
+                                            ) {
                                                 SiftkeepHaptics.confirm(view)
                                                 messages += AiChatMessage(role = "user", content = "确定保存：《$pTitle》")
                                                 persistMessages()

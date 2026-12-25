@@ -681,5 +681,33 @@ class Siftkeep100Test {
             "你好，世界！",
             com.bx.xiutanmu.core.spirit.LocalSpiritEngine.cleanPunctuationLocal("你好 ,  世界!!"),
         )
+        // 明确要求保存/下载/总结的 URL 指令绝不被本地 OpenSharedUrl 截胡
+        assertEquals(
+            null,
+            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent("确定保存：《黄山小桥》，链接：https://www.douyin.com/video/123456"),
+        )
+        assertEquals(
+            null,
+            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent("帮我总结一下 https://example.com/article"),
+        )
+        assertEquals(
+            com.bx.xiutanmu.core.spirit.LocalQuickIntent.OpenSharedUrl("https://www.douyin.com/video/123456"),
+            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent("看看这条分享 https://www.douyin.com/video/123456"),
+        )
+    }
+
+    @Test
+    fun browserPageLinksParserExtractsCardDurationToSeconds() {
+        assertEquals(10L, com.bx.xiutanmu.core.browser.BrowserController.parseDurationLabelToSec("00:10"))
+        assertEquals(653L, com.bx.xiutanmu.core.browser.BrowserController.parseDurationLabelToSec("10:53"))
+        assertEquals(3735L, com.bx.xiutanmu.core.browser.BrowserController.parseDurationLabelToSec("1:02:15"))
+        assertEquals(null, com.bx.xiutanmu.core.browser.BrowserController.parseDurationLabelToSec("00:00"))
+        assertEquals(null, com.bx.xiutanmu.core.browser.BrowserController.parseDurationLabelToSec("99:99"))
+
+        val parsed = com.bx.xiutanmu.core.browser.BrowserController.parsePageLinksJson(
+            """{"creators":[],"videos":[{"title":"开年春天还要来这座小桥","url":"https://www.douyin.com/video/7722751093252643835","cover":"https://example.com/c.jpg","duration":"00:10"}]}""",
+        )
+        assertEquals(1, parsed.videos.size)
+        assertEquals(10L, parsed.videos[0].durationSec)
     }
 }

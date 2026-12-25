@@ -236,17 +236,26 @@ class NativeVoiceHelper(private val context: Context) {
                 }
                 return TtsPlaybackResult(false, provider, 0L, err)
             }
-            var (myGen, result) = trySpeakViaCustomApi(http, baseUrl, model, voice, primaryKey, clean)
-            // 若为 MiMo TTS 且因 TTS 栏残留旧别家 Key 报 401，自动用 ASR Key 重试一次
-            if (!result.usedCloud && isMiMo &&
-                result.errorSummary?.contains("401") == true &&
-                trimmedFallbackKey.isNotEmpty() &&
-                trimmedFallbackKey != primaryKey &&
-                canPlayForGeneration(myGen)
-            ) {
-                val retry = trySpeakViaCustomApi(http, baseUrl, model, voice, trimmedFallbackKey, clean)
-                myGen = retry.first
-                result = retry.second
+            var (myGen, result) = trySpeakViaCustomApi(http, baseUrl, model, voice, primaryKey, clean, forceBearer = false)
+            // 若为 MiMo TTS 报 401：先尝试用 ASR Key + api-key；若仍 401（如国内 Token Plan 集群要求 Bearer），自动切换 Bearer 重试
+            if (!result.usedCloud && isMiMo && result.errorSummary?.contains("401") == true && canPlayForGeneration(myGen)) {
+                val candidateKeys = buildList {
+                    if (trimmedFallbackKey.isNotEmpty() && trimmedFallbackKey != primaryKey) add(trimmedFallbackKey)
+                    add(primaryKey)
+                }
+                for (candKey in candidateKeys) {
+                    if (!canPlayForGeneration(myGen)) break
+                    if (candKey != primaryKey) {
+                        val r1 = trySpeakViaCustomApi(http, baseUrl, model, voice, candKey, clean, forceBearer = false)
+                        myGen = r1.first
+                        result = r1.second
+                        if (result.usedCloud || result.errorSummary?.contains("401") != true) break
+                    }
+                    val r2 = trySpeakViaCustomApi(http, baseUrl, model, voice, candKey, clean, forceBearer = true)
+                    myGen = r2.first
+                    result = r2.second
+                    if (result.usedCloud || result.errorSummary?.contains("401") != true) break
+                }
             }
             // 若已被 stopAndCancelAll() 打断或用户已关声音/退页面，严禁回落系统 TTS 或弹提示
             if (!canPlayForGeneration(myGen)) {
@@ -290,6 +299,7 @@ class NativeVoiceHelper(private val context: Context) {
         voice: String,
         apiKey: String,
         cleanText: String,
+        forceBearer: Boolean = false,
     ): Pair<Long, TtsPlaybackResult> = withContext(Dispatchers.IO) {
         val startedAt = System.currentTimeMillis()
         val isMiMo = isMiMoTts(model, baseUrl)
@@ -328,12 +338,13 @@ class NativeVoiceHelper(private val context: Context) {
                         voice = voice,
                         stream = false,
                     )
-                    AiKeyStore.applyAuthHeader(
-                        Request.Builder().url(endpoint),
-                        endpoint,
-                        cleanKey,
-                    )
-                        .header("Content-Type", "application/json")
+                    val b = Request.Builder().url(endpoint)
+                    if (forceBearer) {
+                        b.header("Authorization", "Bearer $cleanKey")
+                    } else {
+                        AiKeyStore.applyAuthHeader(b, endpoint, cleanKey)
+                    }
+                    b.header("Content-Type", "application/json")
                         .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                         .build()
                 }
@@ -357,12 +368,13 @@ class NativeVoiceHelper(private val context: Context) {
                         .put("voice", voice.trim().ifBlank { "alloy" })
                         .put("input", text)
                         .put("response_format", "mp3")
-                    AiKeyStore.applyAuthHeader(
-                        Request.Builder().url(endpoint),
-                        endpoint,
-                        cleanKey,
-                    )
-                        .header("Content-Type", "application/json")
+                    val b = Request.Builder().url(endpoint)
+                    if (forceBearer) {
+                        b.header("Authorization", "Bearer $cleanKey")
+                    } else {
+                        AiKeyStore.applyAuthHeader(b, endpoint, cleanKey)
+                    }
+                    b.header("Content-Type", "application/json")
                         .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                         .build()
                 }

@@ -25,8 +25,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -208,7 +210,12 @@ class NativeVoiceHelper(private val context: Context) {
             return TtsPlaybackResult(false, "本地语音", 0L, null)
         }
         val trimmedKey = AiKeyStore.normalizeApiKey(apiKey)
-        val provider = if (isFishAudioUrl(baseUrl)) "Fish Audio" else "云端语音"
+        val isMiMo = isMiMoTts(model, baseUrl)
+        val provider = when {
+            isMiMo -> "MiMo TTS"
+            isFishAudioUrl(baseUrl) -> "Fish Audio"
+            else -> "云端语音"
+        }
         if (useCustomApi) {
             if (http == null || baseUrl.isBlank()) {
                 val err = "未填写接口地址"
@@ -232,7 +239,13 @@ class NativeVoiceHelper(private val context: Context) {
                 return TtsPlaybackResult(false, provider, result.elapsedMs, null)
             }
             usageTracker?.record(
-                model = model.trim().ifEmpty { if (isFishAudioUrl(baseUrl)) "s3-pro" else "tts-1" },
+                model = model.trim().ifEmpty {
+                    when {
+                        isMiMo -> DEFAULT_MIMO_TTS_MODEL
+                        isFishAudioUrl(baseUrl) -> "s3-pro"
+                        else -> "tts-1"
+                    }
+                },
                 callType = AiUsageTracker.TYPE_TTS,
                 inputTokens = AiMemoryRepository.estimateTokens(clean),
                 outputTokens = 0,
@@ -265,8 +278,14 @@ class NativeVoiceHelper(private val context: Context) {
         cleanText: String,
     ): Pair<Long, TtsPlaybackResult> = withContext(Dispatchers.IO) {
         val startedAt = System.currentTimeMillis()
-        val isFish = isFishAudioUrl(baseUrl)
-        val provider = if (isFish) "Fish Audio" else "云端语音"
+        val isMiMo = isMiMoTts(model, baseUrl)
+        val isFish = !isMiMo && isFishAudioUrl(baseUrl)
+        val provider = when {
+            isMiMo -> "MiMo TTS"
+            isFish -> "Fish Audio"
+            else -> "云端语音"
+        }
+        val audioExt = if (isMiMo) "wav" else "mp3"
         val chunks = splitForFastFirstAudio(cleanText)
         if (chunks.isEmpty()) {
             return@withContext playGeneration.get() to TtsPlaybackResult(false, provider, 0L, "文本为空")
@@ -286,29 +305,47 @@ class NativeVoiceHelper(private val context: Context) {
 
         fun synthesizeChunk(text: String): Result<ByteArray> = runCatching {
             if (!canPlayForGeneration(myGen)) throw IllegalStateException("CANCELED")
-            val req = if (isFish) {
-                val endpoint = normalizeFishAudioUrl(baseUrl)
-                val payload = buildFishAudioPayload(text, voice.trim())
-                Request.Builder()
-                    .url(endpoint)
-                    .header("Authorization", "Bearer $cleanKey")
-                    .header("Content-Type", "application/json")
-                    .header("model", model.trim().ifEmpty { "s3-pro" })
-                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    .build()
-            } else {
-                val endpoint = normalizeSpeechUrl(baseUrl)
-                val payload = JSONObject()
-                    .put("model", model.trim().ifBlank { "tts-1" })
-                    .put("voice", voice.trim().ifBlank { "alloy" })
-                    .put("input", text)
-                    .put("response_format", "mp3")
-                Request.Builder()
-                    .url(endpoint)
-                    .header("Authorization", "Bearer $cleanKey")
-                    .header("Content-Type", "application/json")
-                    .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
-                    .build()
+            val req = when {
+                isMiMo -> {
+                    val endpoint = normalizeMiMoChatCompletionsUrl(baseUrl)
+                    val payload = buildMiMoTtsPayload(
+                        cleanText = text,
+                        model = model,
+                        voice = voice,
+                        stream = false,
+                    )
+                    Request.Builder()
+                        .url(endpoint)
+                        .header("Authorization", "Bearer $cleanKey")
+                        .header("Content-Type", "application/json")
+                        .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                }
+                isFish -> {
+                    val endpoint = normalizeFishAudioUrl(baseUrl)
+                    val payload = buildFishAudioPayload(text, voice.trim())
+                    Request.Builder()
+                        .url(endpoint)
+                        .header("Authorization", "Bearer $cleanKey")
+                        .header("Content-Type", "application/json")
+                        .header("model", model.trim().ifEmpty { "s3-pro" })
+                        .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                }
+                else -> {
+                    val endpoint = normalizeSpeechUrl(baseUrl)
+                    val payload = JSONObject()
+                        .put("model", model.trim().ifBlank { "tts-1" })
+                        .put("voice", voice.trim().ifBlank { "alloy" })
+                        .put("input", text)
+                        .put("response_format", "mp3")
+                    Request.Builder()
+                        .url(endpoint)
+                        .header("Authorization", "Bearer $cleanKey")
+                        .header("Content-Type", "application/json")
+                        .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                        .build()
+                }
             }
             val call = ttsClient.newCall(req)
             activeCalls.add(call)
@@ -321,15 +358,34 @@ class NativeVoiceHelper(private val context: Context) {
                         _ttsState.value = TtsState.IDLE
                         com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError(
                             "tts",
-                            if (isFish) "fish" else "openai",
+                            when {
+                                isMiMo -> "mimo"
+                                isFish -> "fish"
+                                else -> "openai"
+                            },
                             "HTTP ${resp.code}: $cleanSnippet",
                         )
-                        val msg = if (cleanSnippet.isNotBlank()) "HTTP ${resp.code}：$cleanSnippet" else "HTTP ${resp.code}"
-                        throw IllegalStateException(msg)
+                        throw IllegalStateException(formatHttpTtsError(resp.code, cleanSnippet))
                     }
-                    val bytes = resp.body?.bytes()
-                    if (bytes == null || bytes.size < 256) throw IllegalStateException("空音频流")
-                    bytes
+                    if (isMiMo) {
+                        val contentType = resp.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
+                        if (contentType.startsWith("audio/")) {
+                            val bytes = resp.body?.bytes()
+                            if (bytes == null || bytes.size < 256) throw IllegalStateException("空音频流")
+                            bytes
+                        } else {
+                            val bodyStr = resp.body?.string().orEmpty()
+                            val b64 = extractMiMoAudioBase64(bodyStr)
+                                ?: throw IllegalStateException("未解析到 MiMo 音频数据")
+                            val decoded = runCatching { Base64.getDecoder().decode(b64) }.getOrNull()
+                            if (decoded == null || decoded.size < 256) throw IllegalStateException("MiMo 音频解码失败")
+                            decoded
+                        }
+                    } else {
+                        val bytes = resp.body?.bytes()
+                        if (bytes == null || bytes.size < 256) throw IllegalStateException("空音频流")
+                        bytes
+                    }
                 }
             } finally {
                 activeCalls.remove(call)
@@ -366,7 +422,7 @@ class NativeVoiceHelper(private val context: Context) {
                     } else {
                         null
                     }
-                    val tmp = File(context.cacheDir, "tts_${myGen}_$i.mp3")
+                    val tmp = File(context.cacheDir, "tts_${myGen}_$i.$audioExt")
                     tmp.writeBytes(audioRes.getOrThrow())
                     activeTempFiles.add(tmp)
                     if (i == 0) {
@@ -583,6 +639,9 @@ class NativeVoiceHelper(private val context: Context) {
         const val SYSTEM_SPEECH_RATE = 0.96f
         const val SYSTEM_PITCH = 1.02f
         const val INTER_SENTENCE_PAUSE_MS = 180L
+        const val DEFAULT_MIMO_TTS_MODEL = "mimo-v2.5-tts"
+        const val DEFAULT_MIMO_TTS_VOICE = "mimo_default"
+        const val DEFAULT_MIMO_TTS_STYLE = "语气温和简洁"
 
         /**
          * 播放前双校验（纯 Kotlin 可单测）：
@@ -594,6 +653,113 @@ class NativeVoiceHelper(private val context: Context) {
             voiceEnabled: Boolean,
             pageVisible: Boolean,
         ): Boolean = voiceEnabled && pageVisible && currentGeneration == expectedGeneration
+
+        /** 判断是否启用小米 MiMo-V2.5-TTS 原生分支（模型含 mimo-*-tts，或 Base URL 为 xiaomimimo.com 且模型含 tts/为空） */
+        fun isMiMoTts(model: String, baseUrl: String = ""): Boolean {
+            val m = model.trim().lowercase(Locale.ROOT)
+            if (m.contains("mimo") && m.contains("tts")) return true
+            val u = baseUrl.trim().lowercase(Locale.ROOT)
+            return u.contains("xiaomimimo.com") && (m.isEmpty() || m.contains("tts"))
+        }
+
+        /** 规范化小米 MiMo Chat Completions 端点，兼容国内 Token Plan 与国际 api.xiaomimimo.com */
+        internal fun normalizeMiMoChatCompletionsUrl(baseUrl: String): String {
+            val clean = baseUrl.trim().trimEnd('/')
+            return when {
+                clean.endsWith("/chat/completions") -> clean
+                clean.endsWith("/v1") -> "$clean/chat/completions"
+                else -> "$clean/v1/chat/completions"
+            }
+        }
+
+        /** 规范化 MiMo 音色名：留空或默认 OpenAI 音色 alloy 时回落 mimo_default，其余支持 冰糖/茉莉/苏打/白桦/Mia/Chloe/Milo/Dean 等原样透传 */
+        internal fun normalizeMiMoVoice(voice: String): String {
+            val trimmed = voice.trim()
+            if (trimmed.isEmpty() || trimmed.equals("alloy", ignoreCase = true)) {
+                return DEFAULT_MIMO_TTS_VOICE
+            }
+            return trimmed
+        }
+
+        /**
+         * 构造小米 MiMo-V2.5-TTS 请求体：
+         * - 可选 user 消息承载语气风格指令（不会被读出）；
+         * - 必填 assistant 消息承载待朗读目标文本；
+         * - audio 指定 format（非流式 wav，流式 pcm16）与 voice。
+         */
+        internal fun buildMiMoTtsPayload(
+            cleanText: String,
+            model: String = DEFAULT_MIMO_TTS_MODEL,
+            voice: String = DEFAULT_MIMO_TTS_VOICE,
+            stream: Boolean = false,
+            stylePrompt: String = DEFAULT_MIMO_TTS_STYLE,
+        ): JSONObject {
+            val messages = JSONArray()
+            val trimmedStyle = stylePrompt.trim()
+            if (trimmedStyle.isNotEmpty()) {
+                messages.put(JSONObject().put("role", "user").put("content", trimmedStyle))
+            }
+            messages.put(JSONObject().put("role", "assistant").put("content", cleanText))
+            val obj = JSONObject()
+                .put("model", model.trim().ifEmpty { DEFAULT_MIMO_TTS_MODEL })
+                .put("messages", messages)
+                .put(
+                    "audio",
+                    JSONObject()
+                        .put("format", if (stream) "pcm16" else "wav")
+                        .put("voice", normalizeMiMoVoice(voice)),
+                )
+            if (stream) {
+                obj.put("stream", true)
+            }
+            return obj
+        }
+
+        /**
+         * 从 MiMo TTS 响应体提取音频 Base64（兼容非流式 choices[0].message.audio.data 与流式 SSE choices[0].delta.audio.data）。
+         */
+        internal fun extractMiMoAudioBase64(bodyText: String): String? {
+            val trimmed = bodyText.trim()
+            if (trimmed.isEmpty()) return null
+            // 1) 标准 JSON 响应
+            if (trimmed.startsWith("{")) {
+                val data = runCatching {
+                    val root = JSONObject(trimmed)
+                    val choice = root.optJSONArray("choices")?.optJSONObject(0)
+                    val msgData = choice?.optJSONObject("message")?.optJSONObject("audio")?.optString("data").orEmpty()
+                    val deltaData = choice?.optJSONObject("delta")?.optJSONObject("audio")?.optString("data").orEmpty()
+                    msgData.ifBlank { deltaData }.trim()
+                }.getOrNull()
+                if (!data.isNullOrBlank()) return data
+            }
+            // 2) SSE 流式响应：拼接所有 data: {...} 帧里的 delta.audio.data
+            val sb = StringBuilder()
+            trimmed.lineSequence().forEach { rawLine ->
+                val line = rawLine.trim()
+                if (!line.startsWith("data:")) return@forEach
+                val payload = line.removePrefix("data:").trim()
+                if (payload.isEmpty() || payload == "[DONE]") return@forEach
+                runCatching {
+                    val root = JSONObject(payload)
+                    val choice = root.optJSONArray("choices")?.optJSONObject(0)
+                    val part = choice?.optJSONObject("delta")?.optJSONObject("audio")?.optString("data").orEmpty()
+                        .ifBlank { choice?.optJSONObject("message")?.optJSONObject("audio")?.optString("data").orEmpty() }
+                        .trim()
+                    if (part.isNotEmpty()) sb.append(part)
+                }
+            }
+            return sb.toString().ifBlank { null }
+        }
+
+        /** 将云端 TTS 非 2xx HTTP 状态码映射为简洁友好中文提示（绝不截断暴露原始 JSON） */
+        internal fun formatHttpTtsError(code: Int, cleanSnippet: String): String = when (code) {
+            402 -> "API 余额不足"
+            401 -> "API Key 无效或已过期 (401)"
+            403 -> "接口无访问权限 (403)"
+            404 -> "接口地址或模型不存在 (404)"
+            429 -> "请求过于频繁或额度受限 (429)"
+            else -> if (cleanSnippet.isNotBlank()) "HTTP $code：$cleanSnippet" else "HTTP $code"
+        }
 
         internal fun isFishAudioUrl(baseUrl: String): Boolean =
             baseUrl.trim().lowercase(Locale.ROOT).contains("api.fish.audio")

@@ -1436,14 +1436,19 @@ fun MineScreen(
                                         PillButton(stringResource(if (ttsTesting) R.string.fin_set_tts_testing else R.string.fin_set_tts_test_btn), enabled = !ttsTesting) {
                                             ttsTesting = true
                                             ttsTestStatus = null
+                                            val isMiMoTts = com.bx.xiutanmu.core.ai.NativeVoiceHelper.isMiMoTts(ttsModelInput, ttsUrlInput)
+                                            val urlToUse = ttsUrlInput.trim().ifEmpty {
+                                                if (isMiMoTts) asrBaseUrl.trim().ifEmpty { "https://api.xiaomimimo.com/v1" } else ""
+                                            }
                                             val keyToUse = com.bx.xiutanmu.core.ai.AiKeyStore.normalizeApiKey(ttsKeyInput)
                                                 .ifEmpty { container.aiKeyStore.loadTtsApiKey().orEmpty() }
+                                                .ifEmpty { if (isMiMoTts) container.aiKeyStore.loadAsrApiKey().orEmpty() else "" }
                                             container.appScope.launch {
                                                 val res = testVoiceHelper.speakReply(
                                                     raw = context.getString(R.string.fin_set_tts_sample_text),
                                                     http = container.http,
                                                     useCustomApi = true,
-                                                    baseUrl = ttsUrlInput,
+                                                    baseUrl = urlToUse,
                                                     model = ttsModelInput,
                                                     voice = ttsVoiceInput,
                                                     apiKey = keyToUse,

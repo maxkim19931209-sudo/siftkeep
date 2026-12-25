@@ -138,6 +138,7 @@ fun AiAssistantOverlay(
     val ttsBaseUrl by container.settings.ttsBaseUrl.collectAsStateWithLifecycle(initialValue = "")
     val ttsModel by container.settings.ttsModel.collectAsStateWithLifecycle(initialValue = "tts-1")
     val ttsVoice by container.settings.ttsVoice.collectAsStateWithLifecycle(initialValue = "alloy")
+    val asrBaseUrl by container.settings.asrBaseUrl.collectAsStateWithLifecycle(initialValue = "")
 
     val messages = remember { mutableStateListOf<AiChatMessage>() }
     val listState = rememberLazyListState()
@@ -396,14 +397,21 @@ fun AiAssistantOverlay(
                         }
                         if (ttsEnabledRef.get() && pageVisibleRef.get()) {
                             val job = scope.launch {
+                                val isMiMoTts = NativeVoiceHelper.isMiMoTts(ttsModel, ttsBaseUrl)
+                                val effectiveTtsUrl = ttsBaseUrl.trim().ifEmpty {
+                                    if (isMiMoTts) asrBaseUrl.trim().ifEmpty { "https://api.xiaomimimo.com/v1" } else ""
+                                }
+                                val effectiveTtsKey = container.aiKeyStore.loadTtsApiKey().orEmpty().ifEmpty {
+                                    if (isMiMoTts) container.aiKeyStore.loadAsrApiKey().orEmpty() else ""
+                                }
                                 voiceHelper.speakReply(
                                     raw = runRes.reply,
                                     http = container.http,
                                     useCustomApi = ttsMode == "custom_api",
-                                    baseUrl = ttsBaseUrl,
+                                    baseUrl = effectiveTtsUrl,
                                     model = ttsModel,
                                     voice = ttsVoice,
-                                    apiKey = container.aiKeyStore.loadTtsApiKey(),
+                                    apiKey = effectiveTtsKey,
                                     usageTracker = container.aiUsage,
                                     onFallbackToLocal = { reason ->
                                         if (ttsEnabledRef.get() && pageVisibleRef.get()) {

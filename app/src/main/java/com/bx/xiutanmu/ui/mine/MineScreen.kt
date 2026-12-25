@@ -307,11 +307,11 @@ fun MineScreen(
             val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             context.contentResolver.takePersistableUriPermission(uri, flags)
             val docId = DocumentsContract.getTreeDocumentId(uri)
-            val label = docId.substringAfterLast(':', docId).substringAfterLast('/', docId).ifBlank { "自定义目录" }
+            val label = docId.substringAfterLast(':', docId).substringAfterLast('/', docId).ifBlank { context.getString(R.string.fin_mine_custom_dir) }
             container.appScope.launch { container.settings.setCustomStorage(uri.toString(), label) }
-            context.toast("已将存储位置设为：$label")
+            context.toast(context.getString(R.string.fin_mine_storage_set, label))
         }.onFailure {
-            context.toast("授权目录失败：${it.message}")
+            context.toast(context.getString(R.string.fin_mine_storage_failed, it.message.orEmpty()))
         }
     }
 
@@ -321,8 +321,8 @@ fun MineScreen(
             val msg = runCatching {
                 val json = container.bookmarks.exportJson()
                 context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray()) }
-                    ?: error("无法写入文件")
-            }.fold({ "书签已导出" }, { "导出失败：${it.message}" })
+                    ?: error(context.getString(R.string.fin_mine_cannot_write))
+            }.fold({ context.getString(R.string.fin_mine_bookmarks_exported) }, { context.getString(R.string.fin_mine_export_failed, it.message.orEmpty()) })
             context.toastOnMain(msg)
         }
     }
@@ -331,9 +331,9 @@ fun MineScreen(
         container.appScope.launch(Dispatchers.IO) {
             val msg = runCatching {
                 val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                    ?: error("无法读取文件")
+                    ?: error(context.getString(R.string.fin_mine_cannot_read))
                 container.bookmarks.importJson(text, overwrite = false)
-            }.fold({ "已合并导入 $it 个书签（已自动本地备份）" }, { "导入失败：${it.message}" })
+            }.fold({ context.getString(R.string.fin_mine_bookmarks_imported, it) }, { context.getString(R.string.fin_mine_import_failed, it.message.orEmpty()) })
             context.toastOnMain(msg)
         }
     }
@@ -343,9 +343,9 @@ fun MineScreen(
             val msg = runCatching {
                 val bytes = com.bx.xiutanmu.core.backup.LocalBackupEngine.exportBackupZip(container)
                 context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-                    ?: error("无法写入备份文件")
+                    ?: error(context.getString(R.string.fin_mine_cannot_write_backup))
                 container.settings.recordLocalBackup()
-            }.fold({ "本地备份已导出（已自动排除 API Key 与 Cookie）" }, { "导出失败：${it.message}" })
+            }.fold({ context.getString(R.string.fin_mine_backup_exported) }, { context.getString(R.string.fin_mine_export_failed, it.message.orEmpty()) })
             context.toastOnMain(msg)
         }
     }
@@ -356,7 +356,7 @@ fun MineScreen(
                 context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             }.getOrNull()
             if (bytes == null) {
-                context.toastOnMain("无法读取备份文件")
+                context.toastOnMain(context.getString(R.string.fin_mine_cannot_read_backup))
                 return@launch
             }
             com.bx.xiutanmu.core.backup.LocalBackupEngine.inspectBackupZip(bytes).fold(
@@ -365,7 +365,7 @@ fun MineScreen(
                     pendingRestoreSummary = summary
                 },
                 onFailure = { e ->
-                    context.toastOnMain("备份校验失败：${e.message}")
+                    context.toastOnMain(context.getString(R.string.fin_mine_backup_verify_failed, e.message.orEmpty()))
                 },
             )
         }
@@ -376,8 +376,8 @@ fun MineScreen(
             val msg = runCatching {
                 val json = LibraryIndexJson.encode(saved)
                 context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray()) }
-                    ?: error("无法写入文件")
-            }.fold({ "库元数据索引已导出（${saved.size} 条）" }, { "导出失败：${it.message}" })
+                    ?: error(context.getString(R.string.fin_mine_cannot_write))
+            }.fold({ context.getString(R.string.fin_mine_index_exported, saved.size) }, { context.getString(R.string.fin_mine_export_failed, it.message.orEmpty()) })
             context.toastOnMain(msg)
         }
     }
@@ -386,9 +386,9 @@ fun MineScreen(
         container.appScope.launch(Dispatchers.IO) {
             val msg = runCatching {
                 val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                    ?: error("无法读取文件")
+                    ?: error(context.getString(R.string.fin_mine_cannot_read))
                 LibraryIndexJson.decode(text).size
-            }.fold({ "已校验库元数据索引（共 $it 条，不含视频本体）" }, { "导入失败：${it.message}" })
+            }.fold({ context.getString(R.string.fin_mine_index_verified, it) }, { context.getString(R.string.fin_mine_import_failed, it.message.orEmpty()) })
             context.toastOnMain(msg)
         }
     }
@@ -397,11 +397,11 @@ fun MineScreen(
         container.appScope.launch(Dispatchers.IO) {
             val msg = runCatching {
                 val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
-                    ?: error("无法读取文件")
+                    ?: error(context.getString(R.string.fin_mine_cannot_read))
                 container.adBlocker.importCustomRules(text)
             }.fold(
-                { "已导入 ${it.domains.size} 条域名、${it.cssSelectors.size} 条隐藏规则" },
-                { "规则导入失败：${it.message}" },
+                { context.getString(R.string.fin_mine_rules_imported, it.domains.size, it.cssSelectors.size) },
+                { context.getString(R.string.fin_mine_rules_failed, it.message.orEmpty()) },
             )
             context.toastOnMain(msg)
         }
@@ -458,7 +458,7 @@ fun MineScreen(
             item {
                 Column(Modifier.padding(horizontal = 4.dp)) {
                     Text(
-                        text = "守护第 $guardDays 天",
+                        text = stringResource(R.string.fin_mine_guard_days, guardDays),
                         color = p.ink,
                         fontSize = 26.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -467,7 +467,7 @@ fun MineScreen(
                     )
                     Spacer(Modifier.height(5.dp))
                     Text(
-                        text = "已静音 $totalMutedCount 次弹窗与跳转",
+                        text = stringResource(R.string.fin_mine_muted_count, totalMutedCount),
                         color = p.inkSecondary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Normal,
@@ -487,31 +487,35 @@ fun MineScreen(
                         aiUsageSummary.todayEstimated,
                     )
                 } else {
-                    "未配置"
+                    stringResource(R.string.fin_mine_not_configured)
                 }
-                val aiSubText = if (aiReady) "今日 Token" else "去设置"
+                val aiSubText = stringResource(if (aiReady) R.string.fin_mine_today_tokens else R.string.fin_mine_go_setup)
 
                 val webDavConfigured = nasWebDavEndpoint.isNotBlank()
                 val webDavPrimary = when {
-                    !webDavConfigured -> "未配置"
-                    nasPending.isNotEmpty() -> "待推 ${nasPending.size}"
-                    lastWebDavSyncSummary.isNotBlank() -> "已同步"
-                    else -> "已就绪"
+                    !webDavConfigured -> stringResource(R.string.fin_mine_not_configured)
+                    nasPending.isNotEmpty() -> stringResource(R.string.fin_mine_pending_push, nasPending.size)
+                    lastWebDavSyncSummary.isNotBlank() -> stringResource(R.string.fin_mine_synced)
+                    else -> stringResource(R.string.fin_mine_ready)
                 }
-                val webDavSub = if (webDavConfigured) "WebDAV" else "去配置"
+                val webDavSub = if (webDavConfigured) "WebDAV" else stringResource(R.string.fin_mine_go_setup)
 
                 val usedMb = usedPluginBytes / (1024L * 1024L)
                 val orphanMb = ((orphanPluginBytes + 524_288L) / (1024L * 1024L)).toInt()
                 val freeStorageGb = remember(usedPluginBytes, orphanPluginBytes) { container.plugins.inspectHardware().freeStorageGb }
                 val pluginPrimary = "${usedMb} MB"
-                val pluginSub = if (orphanPluginBytes > 0L) "含残留 ${orphanMb.coerceAtLeast(1)} MB" else "可用 %.1f GB".format(freeStorageGb)
+                val pluginSub = if (orphanPluginBytes > 0L) {
+                    stringResource(R.string.fin_mine_orphan_mb, orphanMb.coerceAtLeast(1))
+                } else {
+                    stringResource(R.string.fin_mine_free_gb, freeStorageGb)
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     StatusTileCard(
-                        title = "AI 助手",
+                        title = stringResource(R.string.fin_mine_card_ai),
                         value = aiPrimaryText,
                         subtitle = aiSubText,
                         active = aiReady,
@@ -521,7 +525,7 @@ fun MineScreen(
                         },
                     )
                     StatusTileCard(
-                        title = "归档同步",
+                        title = stringResource(R.string.fin_mine_card_sync),
                         value = webDavPrimary,
                         subtitle = webDavSub,
                         active = webDavConfigured,
@@ -529,7 +533,7 @@ fun MineScreen(
                         onClick = { showSettings = true },
                     )
                     StatusTileCard(
-                        title = "插件空间",
+                        title = stringResource(R.string.fin_mine_card_plugins),
                         value = pluginPrimary,
                         subtitle = pluginSub,
                         active = usedMb > 0L,
@@ -564,21 +568,21 @@ fun MineScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "昨日回响",
+                                text = stringResource(R.string.fin_mine_echo_title),
                                 color = p.ink,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             if (!hasYesterday) {
                                 Text(
-                                    text = "· 昨天很安静",
+                                    text = stringResource(R.string.fin_mine_echo_quiet),
                                     color = p.inkSecondary,
                                     fontSize = 12.5.sp,
                                 )
                             }
                         }
                         Text(
-                            text = if (hasYesterday) "查看足迹 ›" else "足迹 ›",
+                            text = stringResource(if (hasYesterday) R.string.fin_mine_echo_view else R.string.fin_mine_echo_short),
                             color = p.inkSecondary,
                             fontSize = 12.sp,
                         )
@@ -586,12 +590,12 @@ fun MineScreen(
                     if (hasYesterday) {
                         val durText = com.bx.xiutanmu.core.echo.DailyEchoRepository.formatDurationCompact(yesterdayEcho.totalDurationSeconds)
                         val detailParts = buildList {
-                            if (yesterdayEcho.totalDurationSeconds > 0L) add("沉浸 $durText")
-                            if (yesterdayEcho.totalEvents > 0) add("互动 ${yesterdayEcho.totalEvents} 次")
-                            if (yesterdayEcho.mutedPopupsCount > 0) add("静音 ${yesterdayEcho.mutedPopupsCount} 次")
+                            if (yesterdayEcho.totalDurationSeconds > 0L) add(stringResource(R.string.fin_mine_echo_focus, durText))
+                            if (yesterdayEcho.totalEvents > 0) add(stringResource(R.string.fin_mine_echo_events, yesterdayEcho.totalEvents))
+                            if (yesterdayEcho.mutedPopupsCount > 0) add(stringResource(R.string.fin_mine_echo_muted, yesterdayEcho.mutedPopupsCount))
                         }.joinToString(" · ")
                         Text(
-                            text = detailParts.ifBlank { "昨日已有本地足迹，点开查看回顾与分享长图" },
+                            text = detailParts.ifBlank { stringResource(R.string.fin_mine_echo_fallback) },
                             color = p.inkSecondary,
                             fontSize = 12.5.sp,
                             maxLines = 1,
@@ -607,24 +611,24 @@ fun MineScreen(
                 val aiStatusLabel = stringResource(
                     if (aiEnabled && container.aiKeyStore.hasApiKey()) R.string.mine_ai_status_on else R.string.mine_ai_status_off,
                 )
-                MineGroupCard("工作台与隐私") {
+                MineGroupCard(stringResource(R.string.fin_mine_group_workspace)) {
                     MineIconRow(R.drawable.ic_sparkles, stringResource(R.string.mine_ai_command), aiStatusLabel) { showAiAssistant = true }
-                    MineIconRow(R.drawable.ic_book, "AI 记忆", "${aiMemoryList.size} 条") { showAiMemory = true }
-                    MineIconRow(R.drawable.ic_shield, "本地加密保险箱", "AES-256 · 防截屏") { showVault = true }
-                    MineIconRow(R.drawable.ic_grid, "插件中心", "内置工具 / 离线模型") { showPluginCenter = true }
+                    MineIconRow(R.drawable.ic_book, stringResource(R.string.fin_mine_ai_memory), stringResource(R.string.fin_mine_items_count, aiMemoryList.size)) { showAiMemory = true }
+                    MineIconRow(R.drawable.ic_shield, stringResource(R.string.fin_mine_vault_title), stringResource(R.string.fin_mine_vault_sub)) { showVault = true }
+                    MineIconRow(R.drawable.ic_grid, stringResource(R.string.fin_mine_plugins_title), stringResource(R.string.fin_mine_plugins_sub)) { showPluginCenter = true }
                 }
             }
 
             // 组二：记录与数据（常驻「下载任务」入口，确保三主 Tab 均可随时查看队列与失败记录）
             item {
-                val taskHint = if (taskBadge > 0) "$taskBadge 项待处理" else "查看队列与历史"
-                MineGroupCard("记录与数据") {
-                    MineIconRow(R.drawable.ic_download, "下载任务", taskHint) { onOpenTasks() }
+                val taskHint = if (taskBadge > 0) stringResource(R.string.fin_mine_task_pending, taskBadge) else stringResource(R.string.fin_mine_task_history)
+                MineGroupCard(stringResource(R.string.fin_mine_group_data)) {
+                    MineIconRow(R.drawable.ic_download, stringResource(R.string.fin_mine_tasks_title), taskHint) { onOpenTasks() }
                     if (BuildConfig.IS_FULL) {
                         MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
                     }
-                    MineIconRow(R.drawable.ic_download, "导出 / 恢复本地备份", "排除 Key/Cookie") { showBackupSheet = true }
-                    MineIconRow(R.drawable.ic_download, "书签导入导出", "") { showBookmarkSheet = true }
+                    MineIconRow(R.drawable.ic_download, stringResource(R.string.fin_mine_backup_title), stringResource(R.string.fin_mine_backup_sub)) { showBackupSheet = true }
+                    MineIconRow(R.drawable.ic_download, stringResource(R.string.fin_mine_bookmarks_title), "") { showBookmarkSheet = true }
                 }
             }
 
@@ -658,7 +662,7 @@ fun MineScreen(
             // 建议反馈分组（含两级空间体检、库文件自检与问题/许愿）
             item {
                 MineGroupCard(stringResource(R.string.mine_group_feedback)) {
-                    MineIconRow(R.drawable.ic_trash, "两级空间体检", "缓存清理 / 大文件审阅") {
+                    MineIconRow(R.drawable.ic_trash, stringResource(R.string.fin_mine_audit_title), stringResource(R.string.fin_mine_audit_sub)) {
                         showStorageAudit = true
                     }
                     MineIconRow(
@@ -673,7 +677,7 @@ fun MineScreen(
             // 支持与关于分组
             item {
                 MineGroupCard(stringResource(R.string.mine_group_support)) {
-                    MineIconRow(R.drawable.ic_book, "使用指南", "") { showUserGuide = true }
+                    MineIconRow(R.drawable.ic_book, stringResource(R.string.fin_mine_guide_title), "") { showUserGuide = true }
                     MineIconRow(R.drawable.ic_share, stringResource(R.string.mine_share_app), "") {
                         showShareAppSheet = true
                     }
@@ -714,7 +718,7 @@ fun MineScreen(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CircleIconButton(R.drawable.ic_back, "返回") {
+                    CircleIconButton(R.drawable.ic_back, stringResource(R.string.fin_back)) {
                         container.appScope.launch { container.settings.setNamingRule(namingInput) }
                         showSettings = false
                     }
@@ -813,8 +817,8 @@ fun MineScreen(
                                 size = 34.dp,
                             )
                             Column(Modifier.weight(1f)) {
-                                Text("澄镜小灵外观", color = p.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                                Text("默认水镜光点灵态，可切回 4 根极简光带", color = p.inkSecondary, fontSize = 10.5.sp)
+                                Text(stringResource(R.string.fin_set_companion_title), color = p.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.fin_set_companion_desc), color = p.inkSecondary, fontSize = 10.5.sp)
                             }
                         }
                         Row(Modifier.fillMaxWidth().clip(CircleShape).background(p.surfaceMuted).padding(3.dp)) {
@@ -833,7 +837,13 @@ fun MineScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Text(
-                                        mode.label,
+                                        stringResource(
+                                            if (mode == com.bx.xiutanmu.core.settings.CompanionAppearance.WATER_MIRROR) {
+                                                R.string.fin_set_orb_mirror
+                                            } else {
+                                                R.string.fin_set_orb_bars
+                                            },
+                                        ),
                                         color = if (active) p.onInk else p.inkSecondary,
                                         fontSize = 12.sp,
                                         maxLines = 1,
@@ -1104,7 +1114,7 @@ fun MineScreen(
                                                 nasSecret = ""
                                             }
                                         }
-                                        context.toast("已保存 ${nasProtocol.label} 配置")
+                                        context.toast(context.getString(R.string.fin_set_nas_saved, nasProtocol.label))
                                     }
                                 }
                                 PillButton(
@@ -1142,7 +1152,7 @@ fun MineScreen(
                                     PillButton(stringResource(R.string.setting_nas_retry, nasPending.size)) {
                                         container.appScope.launch {
                                             val ok = container.nasPusher.retryOfflineQueue(nasProtocol, nasEndpoint, nasWifiOnly, nasWebDavUsername)
-                                            context.toastOnMain("已推送 $ok 条")
+                                            context.toastOnMain(context.getString(R.string.fin_set_nas_pushed, ok))
                                         }
                                     }
                                 }
@@ -1198,7 +1208,7 @@ fun MineScreen(
                                             aiKeyInput = ""
                                         }
                                     }
-                                    context.toast("已保存 AI 配置")
+                                    context.toast(context.getString(R.string.fin_set_ai_saved))
                                 }
                                 PillButton(
                                     if (aiTesting) stringResource(R.string.setting_ai_testing) else stringResource(R.string.setting_ai_test),
@@ -1232,9 +1242,9 @@ fun MineScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("语音转写接口（ASR，用于无字幕视频提炼）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text(stringResource(R.string.fin_set_asr_title), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                     Text(
-                                        if (hasAsrKey) "已配置 · $asrModel" else "可选：兼容 OpenAI /v1/audio/transcriptions（如硅基流动 SenseVoiceSmall）",
+                                        if (hasAsrKey) stringResource(R.string.fin_set_asr_configured, asrModel) else stringResource(R.string.fin_set_asr_desc),
                                         color = p.inkSecondary,
                                         fontSize = 11.sp,
                                         maxLines = 2,
@@ -1248,15 +1258,15 @@ fun MineScreen(
                                 )
                             }
                             if (asrExpanded) {
-                                XiuTextField(asrUrlInput, { asrUrlInput = it }, "ASR Base URL（如 https://api.siliconflow.cn/v1）")
-                                XiuTextField(asrModelInput, { asrModelInput = it }, "ASR Model（如 FunAudioLLM/SenseVoiceSmall）")
+                                XiuTextField(asrUrlInput, { asrUrlInput = it }, stringResource(R.string.fin_set_asr_url_hint))
+                                XiuTextField(asrModelInput, { asrModelInput = it }, stringResource(R.string.fin_set_asr_model_hint))
                                 XiuSecretField(
                                     value = asrKeyInput,
                                     onValueChange = { asrKeyInput = it },
-                                    placeholder = if (hasAsrKey) "ASR Key 已加密保存（留空保持不变）" else "ASR API Key（Keystore 加密）",
+                                    placeholder = stringResource(if (hasAsrKey) R.string.fin_set_asr_key_saved else R.string.fin_set_asr_key_hint),
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    PillButton("保存 ASR 配置", filled = true) {
+                                    PillButton(stringResource(R.string.fin_set_asr_save), filled = true) {
                                         container.appScope.launch {
                                             container.settings.setAsrBaseUrl(asrUrlInput)
                                             container.settings.setAsrModel(asrModelInput)
@@ -1265,7 +1275,7 @@ fun MineScreen(
                                                 asrKeyInput = ""
                                             }
                                         }
-                                        context.toast("已保存 ASR 语音转写配置")
+                                        context.toast(context.getString(R.string.fin_set_asr_saved))
                                     }
                                 }
                             }
@@ -1280,9 +1290,9 @@ fun MineScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("视觉理解模型（看视频画面用）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text(stringResource(R.string.fin_set_vlm_title), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                     Text(
-                                        if (vlmReuseLlm) "复用上方 LLM · $vlmModel" else "独立 VLM · $vlmModel",
+                                        stringResource(if (vlmReuseLlm) R.string.fin_set_vlm_reuse_tag else R.string.fin_set_vlm_custom_tag, vlmModel),
                                         color = p.inkSecondary,
                                         fontSize = 11.sp,
                                         maxLines = 1,
@@ -1297,23 +1307,23 @@ fun MineScreen(
                             }
                             if (vlmExpanded) {
                                 SettingSwitch(
-                                    "复用上方 LLM 的地址与 API Key",
-                                    "开启后仅需填写视觉模型名（如 glm-4v-flash）",
+                                    stringResource(R.string.fin_set_vlm_reuse_title),
+                                    stringResource(R.string.fin_set_vlm_reuse_desc),
                                     vlmReuseLlm,
                                 ) { v ->
                                     container.appScope.launch { container.settings.setVlmReuseLlm(v) }
                                 }
                                 if (!vlmReuseLlm) {
-                                    XiuTextField(vlmUrlInput, { vlmUrlInput = it }, "VLM Base URL（如 https://open.bigmodel.cn/api/paas/v4）")
+                                    XiuTextField(vlmUrlInput, { vlmUrlInput = it }, stringResource(R.string.fin_set_vlm_url_hint))
                                     XiuSecretField(
                                         value = vlmKeyInput,
                                         onValueChange = { vlmKeyInput = it },
-                                        placeholder = if (hasVlmKey) "VLM Key 已加密保存（留空保持不变）" else "VLM API Key（Keystore 加密）",
+                                        placeholder = stringResource(if (hasVlmKey) R.string.fin_set_vlm_key_saved else R.string.fin_set_vlm_key_hint),
                                     )
                                 }
-                                XiuTextField(vlmModelInput, { vlmModelInput = it }, "视觉模型名（如 glm-4v-flash）")
+                                XiuTextField(vlmModelInput, { vlmModelInput = it }, stringResource(R.string.fin_set_vlm_model_hint))
                                 Text(
-                                    "免费视觉预设：智谱 glm-4v-flash（以平台最新免费额度政策为准）。",
+                                    stringResource(R.string.fin_set_vlm_preset_note),
                                     color = p.inkMuted,
                                     fontSize = 11.sp,
                                 )
@@ -1322,16 +1332,16 @@ fun MineScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
-                                    PillButton("一键填入免费视觉预设") {
+                                    PillButton(stringResource(R.string.fin_set_vlm_fill_preset)) {
                                         vlmUrlInput = "https://open.bigmodel.cn/api/paas/v4"
                                         vlmModelInput = "glm-4v-flash"
                                         container.appScope.launch {
                                             container.settings.setVlmBaseUrl(vlmUrlInput)
                                             container.settings.setVlmModel(vlmModelInput)
                                         }
-                                        context.toast("已填入智谱 glm-4v-flash 预设")
+                                        context.toast(context.getString(R.string.fin_set_vlm_preset_toast))
                                     }
-                                    PillButton("保存视觉配置", filled = true) {
+                                    PillButton(stringResource(R.string.fin_set_vlm_save), filled = true) {
                                         container.appScope.launch {
                                             container.settings.setVlmBaseUrl(vlmUrlInput)
                                             container.settings.setVlmModel(vlmModelInput)
@@ -1340,7 +1350,7 @@ fun MineScreen(
                                                 vlmKeyInput = ""
                                             }
                                         }
-                                        context.toast("已保存视觉模型配置")
+                                        context.toast(context.getString(R.string.fin_set_vlm_saved))
                                     }
                                 }
                             }
@@ -1360,9 +1370,9 @@ fun MineScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("情感语音（TTS，可选）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text(stringResource(R.string.fin_set_tts_title), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                                     Text(
-                                        if (ttsMode == "custom_api" && hasTtsKey) "自定义 API · $ttsVoice" else "系统本地语音（默认）",
+                                        if (ttsMode == "custom_api" && hasTtsKey) stringResource(R.string.fin_set_tts_custom_tag, ttsVoice) else stringResource(R.string.fin_set_tts_system_tag),
                                         color = p.inkSecondary,
                                         fontSize = 11.sp,
                                         maxLines = 1,
@@ -1377,10 +1387,10 @@ fun MineScreen(
                             }
                             if (ttsExpanded) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    PillButton("系统本地语音", filled = ttsMode != "custom_api", modifier = Modifier.weight(1f)) {
+                                    PillButton(stringResource(R.string.fin_set_tts_system_btn), filled = ttsMode != "custom_api", modifier = Modifier.weight(1f)) {
                                         container.appScope.launch { container.settings.setTtsMode("system") }
                                     }
-                                    PillButton("自定义 API 拟真语音", filled = ttsMode == "custom_api", modifier = Modifier.weight(1f)) {
+                                    PillButton(stringResource(R.string.fin_set_tts_custom_btn), filled = ttsMode == "custom_api", modifier = Modifier.weight(1f)) {
                                         container.appScope.launch { container.settings.setTtsMode("custom_api") }
                                     }
                                 }
@@ -1388,15 +1398,15 @@ fun MineScreen(
                                     var ttsTesting by remember { mutableStateOf(false) }
                                     val testVoiceHelper = remember(context) { com.bx.xiutanmu.core.ai.NativeVoiceHelper(context) }
                                     DisposableEffect(testVoiceHelper) { onDispose { testVoiceHelper.release() } }
-                                    XiuTextField(ttsUrlInput, { ttsUrlInput = it }, "TTS Base URL（OpenAI 兼容或 https://api.fish.audio）")
+                                    XiuTextField(ttsUrlInput, { ttsUrlInput = it }, stringResource(R.string.fin_set_tts_url_hint))
                                     XiuSecretField(
                                         value = ttsKeyInput,
                                         onValueChange = { ttsKeyInput = it },
-                                        placeholder = if (hasTtsKey) "TTS Key 已加密保存（留空保持不变）" else "TTS API Key（Keystore 加密）",
+                                        placeholder = stringResource(if (hasTtsKey) R.string.fin_set_tts_key_saved else R.string.fin_set_tts_key_hint),
                                     )
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Box(Modifier.weight(1f)) {
-                                            XiuTextField(ttsModelInput, { ttsModelInput = it }, "Model（如 tts-1 / s3-pro-free）")
+                                            XiuTextField(ttsModelInput, { ttsModelInput = it }, stringResource(R.string.fin_set_tts_model_hint))
                                         }
                                         Box(Modifier.weight(1f)) {
                                             XiuTextField(ttsVoiceInput, { ttsVoiceInput = it }, "Voice / reference_id")
@@ -1404,7 +1414,7 @@ fun MineScreen(
                                     }
                                     var ttsTestStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        PillButton("保存语音配置", filled = true) {
+                                        PillButton(stringResource(R.string.fin_set_tts_save), filled = true) {
                                             val urlSnap = ttsUrlInput.trim()
                                             val modelSnap = ttsModelInput.trim()
                                             val voiceSnap = ttsVoiceInput.trim()
@@ -1419,16 +1429,16 @@ fun MineScreen(
                                                 container.settings.setTtsModel(modelSnap)
                                                 container.settings.setTtsVoice(voiceSnap)
                                             }
-                                            context.toast("已保存 TTS 语音配置")
+                                            context.toast(context.getString(R.string.fin_set_tts_saved))
                                         }
-                                        PillButton(if (ttsTesting) "试听中…" else "测试发音", enabled = !ttsTesting) {
+                                        PillButton(stringResource(if (ttsTesting) R.string.fin_set_tts_testing else R.string.fin_set_tts_test_btn), enabled = !ttsTesting) {
                                             ttsTesting = true
                                             ttsTestStatus = null
                                             val keyToUse = com.bx.xiutanmu.core.ai.AiKeyStore.normalizeApiKey(ttsKeyInput)
                                                 .ifEmpty { container.aiKeyStore.loadTtsApiKey().orEmpty() }
                                             container.appScope.launch {
                                                 val res = testVoiceHelper.speakReply(
-                                                    raw = "你好，这是澄镜的语音播报测试。",
+                                                    raw = context.getString(R.string.fin_set_tts_sample_text),
                                                     http = container.http,
                                                     useCustomApi = true,
                                                     baseUrl = ttsUrlInput,
@@ -1437,13 +1447,13 @@ fun MineScreen(
                                                     apiKey = keyToUse,
                                                     usageTracker = container.aiUsage,
                                                     onFallbackToLocal = { reason ->
-                                                        context.toast("云端语音失败（$reason），已切回本地")
+                                                        context.toast(context.getString(R.string.fin_set_tts_fallback_toast, reason))
                                                     },
                                                 )
                                                 ttsTestStatus = if (res.usedCloud) {
-                                                    true to "测试成功（${res.provider} · ${res.elapsedMs}ms）"
+                                                    true to context.getString(R.string.fin_set_tts_test_ok, res.provider, res.elapsedMs)
                                                 } else {
-                                                    false to "失败：${res.errorSummary ?: "未知错误"}，已回落本地"
+                                                    false to context.getString(R.string.fin_set_tts_test_fail, res.errorSummary ?: context.getString(R.string.fin_set_tts_unknown_err))
                                                 }
                                                 ttsTesting = false
                                             }
@@ -1464,7 +1474,7 @@ fun MineScreen(
                                     }
                                 }
                                 Text(
-                                    "支持 OpenAI 兼容接口或 Fish Audio（Base URL 填 https://api.fish.audio，Model 可填 s3-pro-free，Voice 填音色 reference_id）；未配置或异常时自动回落本地语音。",
+                                    stringResource(R.string.fin_set_tts_note),
                                     color = p.inkMuted,
                                     fontSize = 11.sp,
                                     lineHeight = 16.sp,
@@ -1472,10 +1482,10 @@ fun MineScreen(
                                 HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
                                 // 轻量本地 AI 用量看板（纯 SQLite 本地统计，零上报）
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("本地 AI 用量看板（零上报）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                    Text(stringResource(R.string.fin_set_usage_title), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                                     if (aiUsageLogs.isNotEmpty()) {
                                         Text(
-                                            "一键清零",
+                                            stringResource(R.string.fin_set_usage_reset),
                                             color = p.inkSecondary,
                                             fontSize = 11.5.sp,
                                             modifier = Modifier
@@ -1493,9 +1503,9 @@ fun MineScreen(
                                             .background(p.surfaceMuted)
                                             .padding(10.dp),
                                     ) {
-                                        Text("今日", color = p.inkMuted, fontSize = 11.sp)
+                                        Text(stringResource(R.string.fin_set_usage_today), color = p.inkMuted, fontSize = 11.sp)
                                         Text(
-                                            "${aiUsageSummary.todayCalls} 次",
+                                            stringResource(R.string.fin_set_usage_calls, aiUsageSummary.todayCalls),
                                             color = p.ink,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -1515,9 +1525,9 @@ fun MineScreen(
                                             .background(p.surfaceMuted)
                                             .padding(10.dp),
                                     ) {
-                                        Text("本月", color = p.inkMuted, fontSize = 11.sp)
+                                        Text(stringResource(R.string.fin_set_usage_month), color = p.inkMuted, fontSize = 11.sp)
                                         Text(
-                                            "${aiUsageSummary.monthCalls} 次",
+                                            stringResource(R.string.fin_set_usage_calls, aiUsageSummary.monthCalls),
                                             color = p.ink,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -1544,7 +1554,7 @@ fun MineScreen(
                                                     modifier = Modifier.weight(1f),
                                                 )
                                                 Text(
-                                                    "${m.calls} 次 · ${com.bx.xiutanmu.core.ai.AiUsageTracker.formatTokenCount(m.totalTokens, m.hasEstimated)} tok",
+                                                    stringResource(R.string.fin_set_usage_model_stat, m.calls, com.bx.xiutanmu.core.ai.AiUsageTracker.formatTokenCount(m.totalTokens, m.hasEstimated)),
                                                     color = p.inkMuted,
                                                     fontSize = 11.sp,
                                                     style = TextStyle(fontFeatureSettings = "tnum"),
@@ -1604,15 +1614,15 @@ fun MineScreen(
         }
 
         if (showClearUsageConfirm) {
-            XiuBottomSheet(onDismiss = { showClearUsageConfirm = false }, title = "清零本地 AI 用量统计") {
-                Text("确认清空本机记录的所有 AI 调用次数与 Token 统计？不会影响已保存的对话与记忆。", color = p.inkSecondary, fontSize = 13.sp)
+            XiuBottomSheet(onDismiss = { showClearUsageConfirm = false }, title = stringResource(R.string.fin_set_usage_clear_title)) {
+                Text(stringResource(R.string.fin_set_usage_clear_desc), color = p.inkSecondary, fontSize = 13.sp)
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillButton("取消", modifier = Modifier.weight(1f)) { showClearUsageConfirm = false }
-                    PillButton("确认清零", filled = true, modifier = Modifier.weight(1f)) {
+                    PillButton(stringResource(R.string.fin_cancel), modifier = Modifier.weight(1f)) { showClearUsageConfirm = false }
+                    PillButton(stringResource(R.string.fin_set_usage_clear_confirm), filled = true, modifier = Modifier.weight(1f)) {
                         container.appScope.launch { container.aiUsage.clearAll() }
                         showClearUsageConfirm = false
-                        context.toast("已清零本地 AI 用量统计")
+                        context.toast(context.getString(R.string.fin_set_usage_cleared))
                     }
                 }
             }
@@ -1644,35 +1654,35 @@ fun MineScreen(
     // 黑白域名管理弹窗
     if (showDomainManager) {
         var hostInput by remember { mutableStateOf("") }
-        XiuDialog(onDismiss = { showDomainManager = false }, title = "黑白域名管理") {
-            XiuTextField(hostInput, { hostInput = it }, "输入域名（如 example.com）")
+        XiuDialog(onDismiss = { showDomainManager = false }, title = stringResource(R.string.fin_set_domain_title)) {
+            XiuTextField(hostInput, { hostInput = it }, stringResource(R.string.fin_set_domain_hint))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("加入白名单", filled = true) {
+                PillButton(stringResource(R.string.fin_set_domain_allow_btn), filled = true) {
                     container.appScope.launch { container.adBlocker.addAllowedHost(hostInput) }
                     hostInput = ""
                 }
-                PillButton("加入黑名单") {
+                PillButton(stringResource(R.string.fin_set_domain_block_btn)) {
                     container.appScope.launch { container.adBlocker.addUserBlockHost(hostInput) }
                     hostInput = ""
                 }
             }
             Spacer(Modifier.height(10.dp))
             Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState())) {
-                Text("白名单放行 (${allowedHosts.size})", color = p.inkSecondary, fontSize = 12.sp)
+                Text(stringResource(R.string.fin_set_domain_allowed, allowedHosts.size), color = p.inkSecondary, fontSize = 12.sp)
                 allowedHosts.sorted().forEach { h ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(h, color = p.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Text("移除", color = p.inkSecondary, fontSize = 12.sp, modifier = Modifier.clickable {
+                        Text(stringResource(R.string.fin_remove), color = p.inkSecondary, fontSize = 12.sp, modifier = Modifier.clickable {
                             container.appScope.launch { container.adBlocker.removeAllowedHost(h) }
                         }.padding(6.dp))
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text("黑名单强拦 (${userBlockHosts.size})", color = p.inkSecondary, fontSize = 12.sp)
+                Text(stringResource(R.string.fin_set_domain_blocked, userBlockHosts.size), color = p.inkSecondary, fontSize = 12.sp)
                 userBlockHosts.sorted().forEach { h ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(h, color = p.ink, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Text("移除", color = p.inkSecondary, fontSize = 12.sp, modifier = Modifier.clickable {
+                        Text(stringResource(R.string.fin_remove), color = p.inkSecondary, fontSize = 12.sp, modifier = Modifier.clickable {
                             container.appScope.launch { container.adBlocker.removeUserBlockHost(h) }
                         }.padding(6.dp))
                     }
@@ -1680,7 +1690,7 @@ fun MineScreen(
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                PillButton("关闭", filled = true) { showDomainManager = false }
+                PillButton(stringResource(R.string.fin_close), filled = true) { showDomainManager = false }
             }
         }
     }
@@ -1698,12 +1708,12 @@ fun MineScreen(
         fun fetchBatch(loadMore: Boolean) {
             val cleaned = AuthorFeedFetcher.cleanSharedUrl(authorUrl)
             if (cleaned == null) {
-                context.toast("未识别到有效链接，请粘贴主页/播放列表/短链")
+                context.toast(context.getString(R.string.fin_mine_invalid_link))
                 return
             }
             authorUrl = cleaned
             fetching = true
-            statusHint = "正在预解析短链并拉取元数据…"
+            statusHint = context.getString(R.string.fin_mine_resolving)
             container.appScope.launch(Dispatchers.IO) {
                 val resolved = if (loadMore && resolvedUrl.isNotBlank()) {
                     ResolvedLink(resolvedUrl, 200)
@@ -1713,7 +1723,7 @@ fun MineScreen(
                 val normalized = AuthorFeedFetcher.normalizeAuthorUrl(resolved.finalUrl)
                 resolvedUrl = normalized
                 if (AuthorFeedFetcher.isDouyinUserPage(normalized)) {
-                    statusHint = "抖音主页需用通道 B 提取，请点「在浏览中打开」"
+                    statusHint = context.getString(R.string.fin_mine_douyin_channel_b)
                     fetching = false
                     return@launch
                 }
@@ -1724,11 +1734,11 @@ fun MineScreen(
                 if (list.isNotEmpty()) {
                     works = if (loadMore) (works + list).distinctBy { it.id } else list
                     nextPageStart = end + 1
-                    statusHint = "通道 A（yt-dlp）已拉取 ${works.size} 条公开作品"
+                    statusHint = context.getString(R.string.fin_mine_channel_a_ok, works.size)
                     showBatchList = true
                 } else {
                     val userErr = ErrorFormatter.toUserMessage(res.exceptionOrNull()?.message ?: resolved.error)
-                    statusHint = "$userErr\n可点「在浏览中打开」登录后用通道 B 提取"
+                    statusHint = context.getString(R.string.fin_mine_channel_a_fallback, userErr)
                 }
                 fetching = false
             }
@@ -1736,7 +1746,7 @@ fun MineScreen(
 
         if (showBatchList && works.isNotEmpty()) {
             BatchWorksDialog(
-                title = "作者公开作品 (${works.size})",
+                title = stringResource(R.string.fin_mine_author_works, works.size),
                 items = works,
                 http = container.http,
                 referer = resolvedUrl.ifBlank { authorUrl },
@@ -1754,7 +1764,7 @@ fun MineScreen(
                 onDownloadSelected = { chosen ->
                     showBatchList = false
                     showAuthorBatch = false
-                    context.toast("开始限速识别并入队 ${chosen.size} 条作品")
+                    context.toast(context.getString(R.string.fin_mine_batch_queue_start, chosen.size))
                     val ua = controller.currentUserAgent()
                     container.appScope.launch(Dispatchers.IO) {
                         var okCount = 0
@@ -1809,8 +1819,8 @@ fun MineScreen(
                             }
                         }
                         context.toastOnMain(
-                            if (okCount > 0) "已加入下载队列 $okCount/${chosen.size} 条"
-                            else "未能自动识别播放流，可点击条目「打开」在页面内播放后保存",
+                            if (okCount > 0) context.getString(R.string.fin_mine_batch_queue_ok, okCount, chosen.size)
+                            else context.getString(R.string.fin_mine_batch_queue_fail),
                         )
                     }
                 },
@@ -1894,21 +1904,21 @@ fun MineScreen(
     }
 
     if (showBackupSheet) {
-        XiuBottomSheet(onDismiss = { showBackupSheet = false }, title = "本地备份导出与恢复") {
+        XiuBottomSheet(onDismiss = { showBackupSheet = false }, title = stringResource(R.string.fin_mine_backup_sheet_title)) {
             Text(
-                "包含库条目元数据、短笔记、播单、AI 记忆、书签、昨日回响足迹与外观偏好。默认严格排除 API Key、Cookie 与登录态，绝不解密保险箱。",
+                stringResource(R.string.fin_mine_backup_sheet_desc),
                 color = p.inkSecondary,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             )
             Spacer(Modifier.height(6.dp))
-            SheetAction("导出本地备份 (.zip)") {
+            SheetAction(stringResource(R.string.fin_mine_backup_export_btn)) {
                 showBackupSheet = false
                 val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
                 exportLocalBackup.launch("Siftkeep-Backup-$date.zip")
             }
-            SheetAction("选择备份文件校验并恢复") {
+            SheetAction(stringResource(R.string.fin_mine_backup_restore_btn)) {
                 showBackupSheet = false
                 pickLocalBackupRestore.launch(arrayOf("application/zip", "application/json", "application/octet-stream"))
             }
@@ -1923,35 +1933,36 @@ fun MineScreen(
                 pendingRestoreSummary = null
                 pendingRestoreBytes = null
             },
-            title = "确认合并恢复本地备份",
+            title = stringResource(R.string.fin_mine_restore_title),
         ) {
             Text(
-                "结构校验通过（不含明文 Key）：\n" +
-                    "· 库元数据与笔记：${summary.libraryCount} 条\n" +
-                    "· 播单：${summary.playlistCount} 个\n" +
-                    "· AI 记忆：${summary.memoryCount} 条\n" +
-                    "· 书签：${summary.bookmarkCount} 个\n" +
-                    "· 昨日回响足迹：${summary.activityCount} 条\n\n" +
-                    "将以安全合并模式恢复，不会覆盖当前已有未冲突记录。",
+                stringResource(
+                    R.string.fin_mine_restore_desc,
+                    summary.libraryCount,
+                    summary.playlistCount,
+                    summary.memoryCount,
+                    summary.bookmarkCount,
+                    summary.activityCount,
+                ),
                 color = p.inkSecondary,
                 fontSize = 12.5.sp,
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                PillButton("取消", textOnly = true) {
+                PillButton(stringResource(R.string.fin_cancel), textOnly = true) {
                     pendingRestoreSummary = null
                     pendingRestoreBytes = null
                 }
-                PillButton("确认恢复", filled = true) {
+                PillButton(stringResource(R.string.fin_mine_restore_confirm), filled = true) {
                     val bytesToUse = rawBytes
                     pendingRestoreSummary = null
                     pendingRestoreBytes = null
                     if (bytesToUse != null) {
                         container.appScope.launch(Dispatchers.IO) {
                             com.bx.xiutanmu.core.backup.LocalBackupEngine.restoreBackupZip(container, bytesToUse).fold(
-                                onSuccess = { context.toastOnMain("本地备份已合并恢复完成") },
-                                onFailure = { e -> context.toastOnMain("恢复失败：${e.message}") },
+                                onSuccess = { context.toastOnMain(context.getString(R.string.fin_mine_restore_ok)) },
+                                onFailure = { e -> context.toastOnMain(context.getString(R.string.fin_mine_restore_fail, e.message.orEmpty())) },
                             )
                         }
                     }
@@ -1991,7 +2002,7 @@ fun MineScreen(
                 if (BuildConfig.REPO_URL.startsWith("http")) {
                     stringResource(R.string.feedback_github_hint)
                 } else {
-                    "官方反馈邮箱：$FEEDBACK_EMAIL（已自动脱敏隐私与访问域名）"
+                    stringResource(R.string.fin_mine_feedback_email_note, FEEDBACK_EMAIL)
                 },
                 color = p.inkSecondary,
                 fontSize = 11.sp,
@@ -2067,7 +2078,7 @@ fun MineScreen(
     if (showShareAppSheet) {
         var sharingApk by remember { mutableStateOf(false) }
         XiuBottomSheet(onDismiss = { showShareAppSheet = false }, title = stringResource(R.string.mine_share_app)) {
-            SheetAction(if (sharingApk) "正在准备安装包…" else "分享安装包（APK）") {
+            SheetAction(stringResource(if (sharingApk) R.string.fin_mine_share_apk_busy else R.string.fin_mine_share_apk_btn)) {
                 if (sharingApk) return@SheetAction
                 sharingApk = true
                 container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -2095,32 +2106,32 @@ fun MineScreen(
                         showShareAppSheet = false
                         result.fold(
                             onSuccess = { intent ->
-                                runCatching { context.startActivity(Intent.createChooser(intent, "分享安装包")) }
-                                    .onFailure { context.toast("未找到可接收安装包的分享应用") }
+                                runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.fin_mine_share_apk_chooser))) }
+                                    .onFailure { context.toast(context.getString(R.string.fin_mine_share_apk_no_app)) }
                             },
-                            onFailure = { err -> context.toast("准备安装包失败：${err.message ?: err.javaClass.simpleName}") },
+                            onFailure = { err -> context.toast(context.getString(R.string.fin_mine_share_apk_fail, err.message ?: err.javaClass.simpleName)) },
                         )
                     }
                 }
             }
             Text(
-                "通过微信发送时文件名可能多出 .1 后缀，对方去掉 .1 即可安装。",
+                stringResource(R.string.fin_mine_share_apk_hint),
                 color = p.inkMuted,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
             )
             Spacer(Modifier.height(6.dp))
-            SheetAction(if (BuildConfig.REPO_URL.startsWith("http")) "分享文字与开源地址" else "分享推荐文案") {
+            SheetAction(stringResource(if (BuildConfig.REPO_URL.startsWith("http")) R.string.fin_mine_share_text_repo else R.string.fin_mine_share_text_only)) {
                 showShareAppSheet = false
                 val ver = SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)
-                val repoLine = BuildConfig.REPO_URL.takeIf { it.startsWith("http") }?.let { "\n源码与下载：$it" }.orEmpty()
-                val shareText = "推荐你试试「澄镜 · Siftkeep」v$ver：纯净无广告的开源本地媒体库与 AI 工作台（GPL-3.0）。$repoLine"
+                val repoLine = BuildConfig.REPO_URL.takeIf { it.startsWith("http") }?.let { context.getString(R.string.fin_mine_share_source_line, it) }.orEmpty()
+                val shareText = context.getString(R.string.fin_mine_share_body, ver, repoLine)
                 val intent = Intent(Intent.ACTION_SEND).apply {
                     type = "text/plain"
                     putExtra(Intent.EXTRA_TEXT, shareText)
                 }
-                runCatching { context.startActivity(Intent.createChooser(intent, "分享文字")) }
+                runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.fin_mine_share_text_chooser))) }
             }
             SheetAction(stringResource(R.string.action_cancel), secondary = true) { showShareAppSheet = false }
         }
@@ -2198,14 +2209,14 @@ fun MineScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (complianceExpanded) "合规声明与责任边界 ▾" else "合规声明与责任边界 ▸",
+                        stringResource(if (complianceExpanded) R.string.fin_mine_compliance_open else R.string.fin_mine_compliance_closed),
                         color = p.ink,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        if (complianceExpanded) "收起" else "展开",
+                        stringResource(if (complianceExpanded) R.string.fin_collapse else R.string.fin_expand),
                         color = p.inkSecondary,
                         fontSize = 11.5.sp,
                     )

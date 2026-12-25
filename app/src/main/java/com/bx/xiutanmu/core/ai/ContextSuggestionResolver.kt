@@ -207,10 +207,11 @@ object ContextSuggestionResolver {
         hasAiKey: Boolean = true,
         nowMs: Long = System.currentTimeMillis(),
         currentHour: Int = java.time.LocalTime.now().hour,
+        isEn: Boolean = false,
     ): Pair<SceneKind, List<ContextSuggestion>> {
         // 保险箱硬红线：绝不读取页面/库内数据或使用统计，仅返回纯中性通用项
         if (inVault) {
-            return SceneKind.DEFAULT to neutralFallbacks(hasAiKey = hasAiKey, webActive = false).take(3)
+            return SceneKind.DEFAULT to neutralFallbacks(hasAiKey = hasAiKey, webActive = false, isEn = isEn).take(3)
         }
 
         val safeRecords = libraryRecords.filter(::isSafeNonVault)
@@ -231,6 +232,7 @@ object ContextSuggestionResolver {
             browserTitle = browserTitle,
             safeRecent = safeRecent,
             hasAiKey = hasAiKey,
+            isEn = isEn,
         )
 
         val picked = mutableListOf(slot1)
@@ -249,10 +251,11 @@ object ContextSuggestionResolver {
                     safeRecent = safeRecent,
                     hasFailedTask = hasFailedTask,
                     hasAiKey = hasAiKey,
+                    isEn = isEn,
                 )
             }
         val slot2 = habitCandidates.firstOrNull()
-            ?: neutralFallbacks(hasAiKey = hasAiKey, webActive = isHttpWeb).firstOrNull { it.actionId !in usedIds }
+            ?: neutralFallbacks(hasAiKey = hasAiKey, webActive = isHttpWeb, isEn = isEn).firstOrNull { it.actionId !in usedIds }
         if (slot2 != null && usedIds.add(slot2.actionId)) {
             picked += slot2
         }
@@ -267,8 +270,9 @@ object ContextSuggestionResolver {
             isHttpWeb = isHttpWeb,
             nowMs = nowMs,
             currentHour = currentHour,
+            isEn = isEn,
         ) ?: habitCandidates.firstOrNull { it.actionId !in usedIds }
-            ?: neutralFallbacks(hasAiKey = hasAiKey, webActive = isHttpWeb).firstOrNull { it.actionId !in usedIds }
+            ?: neutralFallbacks(hasAiKey = hasAiKey, webActive = isHttpWeb, isEn = isEn).firstOrNull { it.actionId !in usedIds }
 
         if (slot3 != null && usedIds.add(slot3.actionId)) {
             picked += slot3
@@ -276,7 +280,7 @@ object ContextSuggestionResolver {
 
         // 兜底补齐至最多 3 条（严格去重）
         if (picked.size < 3) {
-            for (fb in neutralFallbacks(hasAiKey = hasAiKey, webActive = isHttpWeb)) {
+            for (fb in neutralFallbacks(hasAiKey = hasAiKey, webActive = isHttpWeb, isEn = isEn)) {
                 if (picked.size >= 3) break
                 if (usedIds.add(fb.actionId)) picked += fb
             }
@@ -291,39 +295,48 @@ object ContextSuggestionResolver {
         browserTitle: String,
         safeRecent: DownloadEntity?,
         hasAiKey: Boolean,
+        isEn: Boolean,
     ): Pair<SceneKind, ContextSuggestion> {
         // 存在失败下载任务时最高优提示查看失败任务
         if (hasFailedTask) {
-            return SceneKind.FAILED_TASKS to buildFailedTaskSuggestion(hasAiKey)
+            return SceneKind.FAILED_TASKS to buildFailedTaskSuggestion(hasAiKey, isEn)
         }
         if (isHttpWeb) {
             if (isVideoSite) {
                 return if (hasAiKey) {
                     SceneKind.WEB_PAGE to ContextSuggestion(
                         actionId = ACTION_WEB_LATEST_VIDEO,
-                        label = "找最新一条",
-                        prompt = "帮我查看当前页作者或列表里的最新一条公开视频并准备保存",
+                        label = if (isEn) "Latest video" else "找最新一条",
+                        prompt = if (isEn) {
+                            "Find the latest public video from this creator or list and prepare to save it"
+                        } else {
+                            "帮我查看当前页作者或列表里的最新一条公开视频并准备保存"
+                        },
                     )
                 } else {
                     SceneKind.WEB_PAGE to ContextSuggestion(
                         actionId = ACTION_QUICK_NOTE,
-                        label = "记一条",
-                        prompt = "存笔记：记录当前页面灵感",
+                        label = if (isEn) "Quick note" else "记一条",
+                        prompt = if (isEn) "Save note: capture idea from current page" else "存笔记：记录当前页面灵感",
                     )
                 }
             }
             return if (hasAiKey) {
-                val shortTitle = browserTitle.trim().take(12).ifBlank { "当前网页" }
+                val shortTitle = browserTitle.trim().take(12).ifBlank { if (isEn) "this page" else "当前网页" }
                 SceneKind.WEB_PAGE to ContextSuggestion(
                     actionId = ACTION_WEB_SUMMARIZE,
-                    label = "总结本页",
-                    prompt = "帮我提取当前网页「$shortTitle」的正文并总结核心要点",
+                    label = if (isEn) "Summarize page" else "总结本页",
+                    prompt = if (isEn) {
+                        "Extract the main text of \"$shortTitle\" and summarize its key takeaways"
+                    } else {
+                        "帮我提取当前网页「$shortTitle」的正文并总结核心要点"
+                    },
                 )
             } else {
                 SceneKind.WEB_PAGE to ContextSuggestion(
                     actionId = ACTION_QUICK_NOTE,
-                    label = "记一条",
-                    prompt = "存笔记：记录当前网页摘录",
+                    label = if (isEn) "Quick note" else "记一条",
+                    prompt = if (isEn) "Save note: excerpt from current page" else "存笔记：记录当前网页摘录",
                 )
             }
         }
@@ -333,41 +346,73 @@ object ContextSuggestionResolver {
                 ItemKind.VIDEO -> SceneKind.VIDEO_ITEM to if (hasAiKey) {
                     ContextSuggestion(
                         actionId = ACTION_VIDEO_DISTILL,
-                        label = "提炼视频要点",
-                        prompt = "帮我提炼视频「$shortName」（item_id=${safeRecent.id}）的核心要点与章节",
+                        label = if (isEn) "Distill video" else "提炼视频要点",
+                        prompt = if (isEn) {
+                            "Distill key points and chapters for video \"$shortName\" (item_id=${safeRecent.id})"
+                        } else {
+                            "帮我提炼视频「$shortName」（item_id=${safeRecent.id}）的核心要点与章节"
+                        },
                     )
                 } else {
-                    ContextSuggestion(ACTION_PLAY_RESUME, "续播当前媒体", "续播")
+                    ContextSuggestion(
+                        ACTION_PLAY_RESUME,
+                        if (isEn) "Resume playback" else "续播当前媒体",
+                        if (isEn) "Resume" else "续播",
+                    )
                 }
                 ItemKind.AUDIO -> SceneKind.AUDIO_ITEM to if (hasAiKey) {
                     ContextSuggestion(
                         actionId = ACTION_AUDIO_TRANSCRIBE,
-                        label = "转写整理纪要",
-                        prompt = "帮我把录音「$shortName」（item_id=${safeRecent.id}）转写并整理成结构化纪要",
+                        label = if (isEn) "Transcribe & summarize" else "转写整理纪要",
+                        prompt = if (isEn) {
+                            "Transcribe recording \"$shortName\" (item_id=${safeRecent.id}) and organize it into structured notes"
+                        } else {
+                            "帮我把录音「$shortName」（item_id=${safeRecent.id}）转写并整理成结构化纪要"
+                        },
                     )
                 } else {
-                    ContextSuggestion(ACTION_PLAY_RESUME, "续播当前媒体", "续播")
+                    ContextSuggestion(
+                        ACTION_PLAY_RESUME,
+                        if (isEn) "Resume playback" else "续播当前媒体",
+                        if (isEn) "Resume" else "续播",
+                    )
                 }
                 ItemKind.DOC_OR_NOTE -> SceneKind.DOCUMENT_OR_NOTE to if (hasAiKey) {
                     ContextSuggestion(
                         actionId = ACTION_DOC_SUMMARIZE,
-                        label = "总结文档核心",
-                        prompt = "读取并帮我总结文档「$shortName」（item_id=${safeRecent.id}）的核心内容",
+                        label = if (isEn) "Summarize doc" else "总结文档核心",
+                        prompt = if (isEn) {
+                            "Read and summarize the core content of document \"$shortName\" (item_id=${safeRecent.id})"
+                        } else {
+                            "读取并帮我总结文档「$shortName」（item_id=${safeRecent.id}）的核心内容"
+                        },
                     )
                 } else {
-                    ContextSuggestion(ACTION_SEARCH_LIBRARY, "找资料", "搜 $shortName")
+                    ContextSuggestion(
+                        ACTION_SEARCH_LIBRARY,
+                        if (isEn) "Search Library" else "找资料",
+                        if (isEn) "Search $shortName" else "搜 $shortName",
+                    )
                 }
                 ItemKind.OTHER -> SceneKind.DEFAULT to ContextSuggestion(
                     actionId = ACTION_SEARCH_LIBRARY,
-                    label = "找资料",
-                    prompt = if (hasAiKey) "看看我库里最近保存了哪些资料" else "搜 最近",
+                    label = if (isEn) "Search Library" else "找资料",
+                    prompt = if (hasAiKey) {
+                        if (isEn) "Show recent items saved in my Library" else "看看我库里最近保存了哪些资料"
+                    } else {
+                        if (isEn) "Search recent" else "搜 最近"
+                    },
                 )
             }
         }
         return SceneKind.DEFAULT to ContextSuggestion(
             actionId = ACTION_SEARCH_LIBRARY,
-            label = "找资料",
-            prompt = if (hasAiKey) "看看我库里有哪些视频、音频、文档和笔记" else "昨日回响",
+            label = if (isEn) "Search Library" else "找资料",
+            prompt = if (hasAiKey) {
+                if (isEn) "Browse videos, audio, documents, and notes in my Library" else "看看我库里有哪些视频、音频、文档和笔记"
+            } else {
+                if (isEn) "Yesterday's Echo" else "昨日回响"
+            },
         )
     }
 
@@ -380,6 +425,7 @@ object ContextSuggestionResolver {
         isHttpWeb: Boolean,
         nowMs: Long,
         currentHour: Int,
+        isEn: Boolean,
     ): ContextSuggestion? {
         val recent24hDone = safeRecords.filter {
             it.status == DownloadStatus.DONE && (nowMs - it.createdAt) in 0L..DAY_MS
@@ -397,8 +443,12 @@ object ContextSuggestionResolver {
                 val shortName = untranscribed.fileName.substringBeforeLast('.').take(12)
                 return ContextSuggestion(
                     actionId = ACTION_AUDIO_TRANSCRIBE,
-                    label = "转写未处理媒体",
-                    prompt = "帮我把「$shortName」（item_id=${untranscribed.id}）转写并整理核心要点",
+                    label = if (isEn) "Transcribe media" else "转写未处理媒体",
+                    prompt = if (isEn) {
+                        "Transcribe \"$shortName\" (item_id=${untranscribed.id}) and summarize the key takeaways"
+                    } else {
+                        "帮我把「$shortName」（item_id=${untranscribed.id}）转写并整理核心要点"
+                    },
                 )
             }
         }
@@ -409,8 +459,8 @@ object ContextSuggestionResolver {
         if (userUsedSleep && isNight && ACTION_SLEEP_TIMER !in usedIds && !isDecayed(ACTION_SLEEP_TIMER, usageStats)) {
             return ContextSuggestion(
                 actionId = ACTION_SLEEP_TIMER,
-                label = "睡眠定时 30 分",
-                prompt = "睡眠定时 30 分钟",
+                label = if (isEn) "Sleep timer 30m" else "睡眠定时 30 分",
+                prompt = if (isEn) "Sleep timer 30 minutes" else "睡眠定时 30 分钟",
             )
         }
 
@@ -424,14 +474,18 @@ object ContextSuggestionResolver {
             if (hasSameTagGroup || hasMultiRecentDocsOrMedia) {
                 return ContextSuggestion(
                     actionId = ACTION_COMPARE_RELATED,
-                    label = "对比相关资料",
-                    prompt = "帮我对比分析近 24 小时入库的几条相关资料，总结共同点与差异",
+                    label = if (isEn) "Compare items" else "对比相关资料",
+                    prompt = if (isEn) {
+                        "Compare related items saved to Library in the last 24 hours and highlight similarities and differences"
+                    } else {
+                        "帮我对比分析近 24 小时入库的几条相关资料，总结共同点与差异"
+                    },
                 )
             }
         }
 
         // 无特定线索时，如处于网页态且槽位未占满，可按需补中性通用项
-        return neutralFallbacks(hasAiKey = hasAiKey, webActive = isHttpWeb).firstOrNull {
+        return neutralFallbacks(hasAiKey = hasAiKey, webActive = isHttpWeb, isEn = isEn).firstOrNull {
             it.actionId !in usedIds && !isDecayed(it.actionId, usageStats)
         }
     }
@@ -445,76 +499,205 @@ object ContextSuggestionResolver {
         safeRecent: DownloadEntity?,
         hasFailedTask: Boolean,
         hasAiKey: Boolean,
+        isEn: Boolean,
     ): ContextSuggestion? = when (actionId) {
-        ACTION_FAILED_TASKS -> if (hasFailedTask) buildFailedTaskSuggestion(hasAiKey) else null
+        ACTION_FAILED_TASKS -> if (hasFailedTask) buildFailedTaskSuggestion(hasAiKey, isEn) else null
         ACTION_WEB_LATEST_VIDEO -> if (hasAiKey && isVideoSite) {
-            ContextSuggestion(ACTION_WEB_LATEST_VIDEO, "找最新一条", "帮我查看当前页作者或列表里的最新一条公开视频并准备保存")
+            ContextSuggestion(
+                ACTION_WEB_LATEST_VIDEO,
+                if (isEn) "Latest video" else "找最新一条",
+                if (isEn) {
+                    "Find the latest public video from this creator or list and prepare to save it"
+                } else {
+                    "帮我查看当前页作者或列表里的最新一条公开视频并准备保存"
+                },
+            )
         } else null
         ACTION_WEB_EXTRACT_LINKS -> if (hasAiKey && isHttpWeb) {
-            ContextSuggestion(ACTION_WEB_EXTRACT_LINKS, "识别本页作品", "提取当前公开网页上可见的作品列表与作者主页")
+            ContextSuggestion(
+                ACTION_WEB_EXTRACT_LINKS,
+                if (isEn) "Scan page items" else "识别本页作品",
+                if (isEn) {
+                    "Extract visible media items and creator profiles from the current public web page"
+                } else {
+                    "提取当前公开网页上可见的作品列表与作者主页"
+                },
+            )
         } else null
         ACTION_WEB_SUMMARIZE -> if (hasAiKey && isHttpWeb) {
-            val t = browserTitle.trim().take(12).ifBlank { "当前网页" }
-            ContextSuggestion(ACTION_WEB_SUMMARIZE, "总结本页", "帮我提取当前网页「$t」的正文并总结核心要点")
+            val t = browserTitle.trim().take(12).ifBlank { if (isEn) "this page" else "当前网页" }
+            ContextSuggestion(
+                ACTION_WEB_SUMMARIZE,
+                if (isEn) "Summarize page" else "总结本页",
+                if (isEn) {
+                    "Extract the main text of \"$t\" and summarize its key takeaways"
+                } else {
+                    "帮我提取当前网页「$t」的正文并总结核心要点"
+                },
+            )
         } else null
         ACTION_WEB_SAVE_NOTE -> if (hasAiKey && isHttpWeb) {
-            val t = browserTitle.trim().take(12).ifBlank { "当前网页" }
-            ContextSuggestion(ACTION_WEB_SAVE_NOTE, "存为库内笔记", "把当前网页「$t」提炼为简洁笔记存入库")
+            val t = browserTitle.trim().take(12).ifBlank { if (isEn) "this page" else "当前网页" }
+            ContextSuggestion(
+                ACTION_WEB_SAVE_NOTE,
+                if (isEn) "Save as note" else "存为库内笔记",
+                if (isEn) {
+                    "Distill the current web page \"$t\" into a concise note and save it to Library"
+                } else {
+                    "把当前网页「$t」提炼为简洁笔记存入库"
+                },
+            )
         } else null
         ACTION_VIDEO_DISTILL -> if (hasAiKey && safeRecent != null && classifyItem(safeRecent) == ItemKind.VIDEO) {
             val n = safeRecent.fileName.substringBeforeLast('.').take(12)
-            ContextSuggestion(ACTION_VIDEO_DISTILL, "提炼视频要点", "帮我提炼视频「$n」（item_id=${safeRecent.id}）的核心要点与章节")
+            ContextSuggestion(
+                ACTION_VIDEO_DISTILL,
+                if (isEn) "Distill video" else "提炼视频要点",
+                if (isEn) {
+                    "Distill key points and chapters for video \"$n\" (item_id=${safeRecent.id})"
+                } else {
+                    "帮我提炼视频「$n」（item_id=${safeRecent.id}）的核心要点与章节"
+                },
+            )
         } else null
         ACTION_VIDEO_EXTRACT_AUDIO -> if (hasAiKey && safeRecent != null && classifyItem(safeRecent) == ItemKind.VIDEO) {
             val n = safeRecent.fileName.substringBeforeLast('.').take(12)
-            ContextSuggestion(ACTION_VIDEO_EXTRACT_AUDIO, "抽取纯音频", "帮我把视频「$n」（item_id=${safeRecent.id}）提取为纯音频")
+            ContextSuggestion(
+                ACTION_VIDEO_EXTRACT_AUDIO,
+                if (isEn) "Extract audio" else "抽取纯音频",
+                if (isEn) {
+                    "Extract audio only from video \"$n\" (item_id=${safeRecent.id})"
+                } else {
+                    "帮我把视频「$n」（item_id=${safeRecent.id}）提取为纯音频"
+                },
+            )
         } else null
         ACTION_AUDIO_TRANSCRIBE -> if (hasAiKey && safeRecent != null && classifyItem(safeRecent) == ItemKind.AUDIO) {
             val n = safeRecent.fileName.substringBeforeLast('.').take(12)
-            ContextSuggestion(ACTION_AUDIO_TRANSCRIBE, "转写整理纪要", "帮我把录音「$n」（item_id=${safeRecent.id}）转写并整理成结构化纪要")
+            ContextSuggestion(
+                ACTION_AUDIO_TRANSCRIBE,
+                if (isEn) "Transcribe & summarize" else "转写整理纪要",
+                if (isEn) {
+                    "Transcribe recording \"$n\" (item_id=${safeRecent.id}) and organize it into structured notes"
+                } else {
+                    "帮我把录音「$n」（item_id=${safeRecent.id}）转写并整理成结构化纪要"
+                },
+            )
         } else null
         ACTION_DOC_SUMMARIZE -> if (hasAiKey && safeRecent != null && classifyItem(safeRecent) == ItemKind.DOC_OR_NOTE) {
             val n = safeRecent.fileName.substringBeforeLast('.').take(12)
-            ContextSuggestion(ACTION_DOC_SUMMARIZE, "总结文档核心", "读取并帮我总结文档「$n」（item_id=${safeRecent.id}）的核心内容")
+            ContextSuggestion(
+                ACTION_DOC_SUMMARIZE,
+                if (isEn) "Summarize doc" else "总结文档核心",
+                if (isEn) {
+                    "Read and summarize the core content of document \"$n\" (item_id=${safeRecent.id})"
+                } else {
+                    "读取并帮我总结文档「$n」（item_id=${safeRecent.id}）的核心内容"
+                },
+            )
         } else null
         ACTION_COMPARE_RELATED -> if (hasAiKey) {
-            ContextSuggestion(ACTION_COMPARE_RELATED, "对比相关资料", "帮我对比分析库里最近几条相关资料的共同点与差异")
+            ContextSuggestion(
+                ACTION_COMPARE_RELATED,
+                if (isEn) "Compare items" else "对比相关资料",
+                if (isEn) {
+                    "Compare recent related items in Library and highlight similarities and differences"
+                } else {
+                    "帮我对比分析库里最近几条相关资料的共同点与差异"
+                },
+            )
         } else null
         ACTION_SEARCH_LIBRARY -> ContextSuggestion(
             ACTION_SEARCH_LIBRARY,
-            "找资料",
-            if (hasAiKey) "看看我库里有哪些视频、音频、文档和笔记" else "搜 最近",
+            if (isEn) "Search Library" else "找资料",
+            if (hasAiKey) {
+                if (isEn) "Browse videos, audio, documents, and notes in my Library" else "看看我库里有哪些视频、音频、文档和笔记"
+            } else {
+                if (isEn) "Search recent" else "搜 最近"
+            },
         )
-        ACTION_QUICK_NOTE -> ContextSuggestion(ACTION_QUICK_NOTE, "记一条", "存笔记：快速记录")
-        ACTION_YESTERDAY_ECHO -> ContextSuggestion(ACTION_YESTERDAY_ECHO, "昨日回响", "昨日回响")
-        ACTION_SLEEP_TIMER -> ContextSuggestion(ACTION_SLEEP_TIMER, "睡眠定时 30 分", "睡眠定时 30 分钟")
-        ACTION_PLAY_RESUME -> ContextSuggestion(ACTION_PLAY_RESUME, "续播", "续播")
-        ACTION_CLEAN_CACHE -> ContextSuggestion(ACTION_CLEAN_CACHE, "清理检查", "清理残留")
+        ACTION_QUICK_NOTE -> ContextSuggestion(
+            ACTION_QUICK_NOTE,
+            if (isEn) "Quick note" else "记一条",
+            if (isEn) "Save note: quick memo" else "存笔记：快速记录",
+        )
+        ACTION_YESTERDAY_ECHO -> ContextSuggestion(
+            ACTION_YESTERDAY_ECHO,
+            if (isEn) "Yesterday's Echo" else "昨日回响",
+            if (isEn) "Yesterday's Echo" else "昨日回响",
+        )
+        ACTION_SLEEP_TIMER -> ContextSuggestion(
+            ACTION_SLEEP_TIMER,
+            if (isEn) "Sleep timer 30m" else "睡眠定时 30 分",
+            if (isEn) "Sleep timer 30 minutes" else "睡眠定时 30 分钟",
+        )
+        ACTION_PLAY_RESUME -> ContextSuggestion(
+            ACTION_PLAY_RESUME,
+            if (isEn) "Resume" else "续播",
+            if (isEn) "Resume" else "续播",
+        )
+        ACTION_CLEAN_CACHE -> ContextSuggestion(
+            ACTION_CLEAN_CACHE,
+            if (isEn) "Cleanup check" else "清理检查",
+            if (isEn) "Clean leftovers" else "清理残留",
+        )
         else -> null
     }
 
-    private fun buildFailedTaskSuggestion(hasAiKey: Boolean): ContextSuggestion = ContextSuggestion(
+    private fun buildFailedTaskSuggestion(hasAiKey: Boolean, isEn: Boolean): ContextSuggestion = ContextSuggestion(
         actionId = ACTION_FAILED_TASKS,
-        label = "查看失败任务",
-        prompt = if (hasAiKey) "查看当前下载队列里失败的任务并告诉我失败原因" else "查看失败任务",
+        label = if (isEn) "Failed tasks" else "查看失败任务",
+        prompt = if (hasAiKey) {
+            if (isEn) "Check failed tasks in the download queue and explain why they failed" else "查看当前下载队列里失败的任务并告诉我失败原因"
+        } else {
+            if (isEn) "View failed tasks" else "查看失败任务"
+        },
     )
 
     /** 中性、零人设通用兜底项（冷启动及零 Key 本地模式均直接可用） */
-    private fun neutralFallbacks(hasAiKey: Boolean, webActive: Boolean): List<ContextSuggestion> = buildList {
+    private fun neutralFallbacks(hasAiKey: Boolean, webActive: Boolean, isEn: Boolean): List<ContextSuggestion> = buildList {
         add(
             ContextSuggestion(
                 actionId = ACTION_SEARCH_LIBRARY,
-                label = "找资料",
-                prompt = if (hasAiKey) "看看我库里有哪些视频、音频、文档和笔记" else "搜 最近",
+                label = if (isEn) "Search Library" else "找资料",
+                prompt = if (hasAiKey) {
+                    if (isEn) "Browse videos, audio, documents, and notes in my Library" else "看看我库里有哪些视频、音频、文档和笔记"
+                } else {
+                    if (isEn) "Search recent" else "搜 最近"
+                },
             ),
         )
-        add(ContextSuggestion(ACTION_QUICK_NOTE, "记一条", "存笔记：快速记录"))
+        add(
+            ContextSuggestion(
+                ACTION_QUICK_NOTE,
+                if (isEn) "Quick note" else "记一条",
+                if (isEn) "Save note: quick memo" else "存笔记：快速记录",
+            ),
+        )
         if (hasAiKey && webActive) {
-            add(ContextSuggestion(ACTION_WEB_SUMMARIZE, "总结本页", "帮我读取并总结当前公开网页的核心要点"))
+            add(
+                ContextSuggestion(
+                    ACTION_WEB_SUMMARIZE,
+                    if (isEn) "Summarize page" else "总结本页",
+                    if (isEn) "Read and summarize the key takeaways of the current public web page" else "帮我读取并总结当前公开网页的核心要点",
+                ),
+            )
         } else {
-            add(ContextSuggestion(ACTION_YESTERDAY_ECHO, "昨日回响", "昨日回响"))
+            add(
+                ContextSuggestion(
+                    ACTION_YESTERDAY_ECHO,
+                    if (isEn) "Yesterday's Echo" else "昨日回响",
+                    if (isEn) "Yesterday's Echo" else "昨日回响",
+                ),
+            )
         }
-        add(ContextSuggestion(ACTION_CLEAN_CACHE, "清理检查", "清理残留"))
+        add(
+            ContextSuggestion(
+                ACTION_CLEAN_CACHE,
+                if (isEn) "Cleanup check" else "清理检查",
+                if (isEn) "Clean leftovers" else "清理残留",
+            ),
+        )
     }
 
     private enum class ItemKind { VIDEO, AUDIO, DOC_OR_NOTE, OTHER }

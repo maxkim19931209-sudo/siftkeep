@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -141,12 +142,12 @@ fun PdfReaderOverlay(
                         val dir = File(context.cacheDir, "pdf_view").apply { mkdirs() }
                         val tmp = File(dir, "doc_${System.nanoTime()}.pdf")
                         val stream = context.contentResolver.openInputStream(contentUri)
-                            ?: error("无法打开 PDF 文件，可能已被移动或删除")
+                            ?: error(context.getString(R.string.aim_pdf_open_failed))
                         stream.use { inp -> tmp.outputStream().use { out -> inp.copyTo(out) } }
                         ownedTempFile = tmp
                         tmp
                     }
-                    else -> error("未提供有效的 PDF 文件")
+                    else -> error(context.getString(R.string.aim_pdf_invalid_file))
                 }
                 val pfd = ParcelFileDescriptor.open(targetFile, ParcelFileDescriptor.MODE_READ_ONLY)
                 val renderer = PdfRenderer(pfd)
@@ -159,7 +160,7 @@ fun PdfReaderOverlay(
                 if (count <= 0) {
                     runCatching { renderer.close() }
                     runCatching { pfd.close() }
-                    loadError = "该 PDF 文件页数为 0 或格式不受支持"
+                    loadError = context.getString(R.string.aim_pdf_empty_or_unsupported)
                 } else {
                     pfdRef = pfd
                     rendererRef = renderer
@@ -167,7 +168,7 @@ fun PdfReaderOverlay(
                 }
             },
             onFailure = { err ->
-                loadError = "无法预览该 PDF：${err.message?.take(80) ?: err.javaClass.simpleName}"
+                loadError = context.getString(R.string.aim_pdf_preview_failed, err.message?.take(80) ?: err.javaClass.simpleName)
             },
         )
     }
@@ -198,7 +199,7 @@ fun PdfReaderOverlay(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CircleIconButton(R.drawable.ic_back, "返回", onClick = onClose)
+            CircleIconButton(R.drawable.ic_back, stringResource(R.string.aim_back), onClick = onClose)
             Spacer(Modifier.width(8.dp))
             Text(
                 text = title.removeSuffix(".pdf").removeSuffix(".PDF"),
@@ -225,7 +226,11 @@ fun PdfReaderOverlay(
             }
             if (!isVault && (container != null && item != null || onAiSummarize != null)) {
                 Spacer(Modifier.width(6.dp))
-                PillButton(if (extractingText) "提取中…" else "AI 提炼", filled = true, enabled = !extractingText) {
+                PillButton(
+                    stringResource(if (extractingText) R.string.aim_extracting else R.string.aim_ai_distill_title),
+                    filled = true,
+                    enabled = !extractingText,
+                ) {
                     if (container != null && item != null) {
                         if (extractedPdfText != null) {
                             showDistillSheet = true
@@ -247,7 +252,7 @@ fun PdfReaderOverlay(
             }
             if (!isVault && onOpenExternal != null) {
                 Spacer(Modifier.width(6.dp))
-                CircleIconButton(R.drawable.ic_share, "外部打开", onClick = onOpenExternal)
+                CircleIconButton(R.drawable.ic_share, stringResource(R.string.aim_open_external_cd), onClick = onOpenExternal)
             }
         }
 
@@ -288,7 +293,7 @@ fun PdfReaderOverlay(
                 loading -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = p.ink, strokeWidth = 2.dp)
                     Spacer(Modifier.height(10.dp))
-                    Text("正在打开 PDF…", color = p.inkSecondary, fontSize = 12.5.sp)
+                    Text(stringResource(R.string.aim_pdf_opening), color = p.inkSecondary, fontSize = 12.5.sp)
                 }
                 loadError != null -> Column(
                     Modifier.padding(24.dp),
@@ -297,7 +302,7 @@ fun PdfReaderOverlay(
                     Text(loadError!!, color = p.ink, fontSize = 13.5.sp)
                     if (!isVault && onOpenExternal != null) {
                         Spacer(Modifier.height(14.dp))
-                        PillButton("用外部应用打开", filled = true) { onOpenExternal() }
+                        PillButton(stringResource(R.string.aim_open_with_external_app), filled = true) { onOpenExternal() }
                     }
                 }
                 else -> {
@@ -347,7 +352,7 @@ fun PdfReaderOverlay(
             title = title,
             sourceText = fullText,
             currentSectionText = curPageText,
-            currentSectionLabel = "当前页",
+            currentSectionLabel = stringResource(R.string.aim_current_page),
             isScannedPdf = extractedIsScanned,
             container = container,
             onJumpAnchor = { page1Based ->
@@ -411,13 +416,13 @@ private fun PdfPageCard(
         if (current != null) {
             Image(
                 bitmap = current.asImageBitmap(),
-                contentDescription = "第 ${pageIndex + 1} 页",
+                contentDescription = stringResource(R.string.aim_pdf_page_cd, pageIndex + 1),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
             Text(
-                "第 ${pageIndex + 1} 页加载中…",
+                stringResource(R.string.aim_pdf_page_loading, pageIndex + 1),
                 color = p.inkMuted,
                 fontSize = 12.sp,
                 style = TextStyle(fontFeatureSettings = "tnum"),

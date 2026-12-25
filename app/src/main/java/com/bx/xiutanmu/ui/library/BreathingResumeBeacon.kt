@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -547,7 +548,7 @@ private fun ExpandedResumeCard(
                     res = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
                     size = 16.dp,
                     tint = p.onInk,
-                    contentDescription = if (isPlaying) "暂停" else "继续播放",
+                    contentDescription = stringResource(if (isPlaying) R.string.coreui_cd_pause else R.string.coreui_cd_resume_play),
                 )
             }
             if (showNext) {
@@ -559,7 +560,7 @@ private fun ExpandedResumeCard(
                         .clickable(onClick = onNext),
                     contentAlignment = Alignment.Center,
                 ) {
-                    XiuIcon(R.drawable.ic_skip_next, size = 17.dp, tint = p.ink, contentDescription = "下一条")
+                    XiuIcon(R.drawable.ic_skip_next, size = 17.dp, tint = p.ink, contentDescription = stringResource(R.string.coreui_cd_next_track))
                 }
             }
             Box(
@@ -569,7 +570,7 @@ private fun ExpandedResumeCard(
                     .clickable(onClick = onDismiss),
                 contentAlignment = Alignment.Center,
             ) {
-                XiuIcon(R.drawable.ic_close, size = 15.dp, tint = p.inkMuted, contentDescription = "关闭续播")
+                XiuIcon(R.drawable.ic_close, size = 15.dp, tint = p.inkMuted, contentDescription = stringResource(R.string.coreui_cd_close_resume))
             }
         }
         // 底边 2dp 细进度线（由根 Column .clip(cardShape) 严丝合缝裁切，绝不外溢）

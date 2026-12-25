@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -125,14 +126,18 @@ object DocxXmlParser {
     }
 
     /** 导出带章节/段落编号锚点的纯净原文（供四标签 AI 提炼与划词/全文复制） */
-    fun toAnchoredPlainText(blocks: List<DocxBlock>): String = buildString {
+    fun toAnchoredPlainText(
+        blocks: List<DocxBlock>,
+        isEn: Boolean = java.util.Locale.getDefault().language.equals("en", true),
+    ): String = buildString {
+        val tableHeader = if (isEn) "[Table]\n" else "【表格】\n"
         blocks.forEachIndexed { idx, b ->
             val tag = "[§${idx + 1}] "
             when (b) {
                 is DocxBlock.Heading -> append(tag).append("#".repeat(b.level.coerceIn(1, 3))).append(' ').append(b.text).append("\n\n")
                 is DocxBlock.Paragraph -> append(tag).append(b.text).append("\n\n")
                 is DocxBlock.Table -> {
-                    append(tag).append("【表格】\n")
+                    append(tag).append(tableHeader)
                     b.rows.forEach { r -> append(r.joinToString(" | ")).append('\n') }
                     append('\n')
                 }
@@ -196,8 +201,8 @@ fun DocxReaderOverlay(
                 val stream = when {
                     sourceFile != null && sourceFile.exists() -> sourceFile.inputStream()
                     contentUri != null -> context.contentResolver.openInputStream(contentUri)
-                        ?: error("无法打开 Word 文档，可能已被移动或删除")
-                    else -> error("未提供有效的 Word 文档")
+                        ?: error(context.getString(R.string.aim_docx_open_failed))
+                    else -> error(context.getString(R.string.aim_docx_invalid_file))
                 }
                 stream.use { DocxXmlParser.parseFromStream(it) }
             }
@@ -206,9 +211,9 @@ fun DocxReaderOverlay(
         res.fold(
             onSuccess = { list ->
                 blocks = list
-                if (list.isEmpty()) errorMsg = "未解析到可读文本段落"
+                if (list.isEmpty()) errorMsg = context.getString(R.string.aim_docx_no_readable_text)
             },
-            onFailure = { err -> errorMsg = "无法读取该 Word 文档：${err.message?.take(80)}" },
+            onFailure = { err -> errorMsg = context.getString(R.string.aim_docx_read_failed, err.message?.take(80).orEmpty()) },
         )
     }
 
@@ -225,7 +230,7 @@ fun DocxReaderOverlay(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CircleIconButton(R.drawable.ic_back, "返回", onClick = onClose)
+            CircleIconButton(R.drawable.ic_back, stringResource(R.string.aim_back), onClick = onClose)
             Spacer(Modifier.width(8.dp))
             Text(
                 text = title.removeSuffix(".docx").removeSuffix(".DOCX"),
@@ -238,11 +243,11 @@ fun DocxReaderOverlay(
             )
             if (!isVault && container != null && blocks.isNotEmpty()) {
                 Spacer(Modifier.width(6.dp))
-                PillButton("AI 提炼", filled = true) { showDistillSheet = true }
+                PillButton(stringResource(R.string.aim_ai_distill_title), filled = true) { showDistillSheet = true }
             }
             if (!isVault && onOpenExternal != null) {
                 Spacer(Modifier.width(6.dp))
-                CircleIconButton(R.drawable.ic_share, "外部打开", onClick = onOpenExternal)
+                CircleIconButton(R.drawable.ic_share, stringResource(R.string.aim_open_external_cd), onClick = onOpenExternal)
             }
         }
 
@@ -251,13 +256,13 @@ fun DocxReaderOverlay(
                 loading -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = p.ink, strokeWidth = 2.dp)
                     Spacer(Modifier.height(10.dp))
-                    Text("正在解析 Word 文档…", color = p.inkSecondary, fontSize = 12.5.sp)
+                    Text(stringResource(R.string.aim_docx_parsing), color = p.inkSecondary, fontSize = 12.5.sp)
                 }
                 errorMsg != null -> Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(errorMsg!!, color = p.ink, fontSize = 13.5.sp)
                     if (!isVault && onOpenExternal != null) {
                         Spacer(Modifier.height(14.dp))
-                        PillButton("用外部应用打开", filled = true) { onOpenExternal() }
+                        PillButton(stringResource(R.string.aim_open_with_external_app), filled = true) { onOpenExternal() }
                     }
                 }
                 else -> SelectionContainer {
@@ -319,7 +324,7 @@ fun DocxReaderOverlay(
             title = title,
             sourceText = anchoredText,
             currentSectionText = curBlockText,
-            currentSectionLabel = "当前段",
+            currentSectionLabel = stringResource(R.string.aim_current_section),
             isScannedPdf = false,
             container = container,
             onJumpAnchor = { idx1Based ->

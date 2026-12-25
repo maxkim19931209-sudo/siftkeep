@@ -17,15 +17,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import com.bx.xiutanmu.R
-import com.bx.xiutanmu.ui.components.XiuIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,26 +35,51 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bx.xiutanmu.AppContainer
+import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.echo.DailyEchoRepository
 import com.bx.xiutanmu.core.echo.EchoRange
 import com.bx.xiutanmu.core.echo.EchoStats
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
+import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
+/** 本地化格式化沉浸时长（跟随当前应用语言） */
+@Composable
+internal fun formatEchoDuration(totalSeconds: Long): String {
+    if (totalSeconds <= 0L) return stringResource(R.string.mvp_dur_zero)
+    val hours = totalSeconds / 3600L
+    val mins = (totalSeconds % 3600L) / 60L
+    return when {
+        hours > 0L && mins > 0L -> stringResource(R.string.mvp_dur_hm, hours, mins)
+        hours > 0L -> stringResource(R.string.mvp_dur_h, hours)
+        mins > 0L -> stringResource(R.string.mvp_dur_m, mins)
+        else -> stringResource(R.string.mvp_dur_s, totalSeconds)
+    }
+}
+
+@Composable
+private fun echoRangeLabel(range: EchoRange): String = when (range) {
+    EchoRange.YESTERDAY -> stringResource(R.string.mvp_echo_range_yesterday)
+    EchoRange.WEEK -> stringResource(R.string.mvp_echo_range_week)
+    EchoRange.MONTH -> stringResource(R.string.mvp_echo_range_month)
+    EchoRange.YEAR -> stringResource(R.string.mvp_echo_range_year)
+}
+
 /**
- * 澄镜足迹 · 昨日回响详情页：
+ * 足迹 · 昨日回响详情页：
  * - 支持切换「昨日 | 本周 | 本月 | 年度」；
  * - 100% 本地 SQLite 实时统计（零 Token）；
- * - 按日缓存 AI 走心短评（每日最多 1 次，提供「生成昨日短评」手动按钮与可选自动开关）；
+ * - 按日缓存 AI 走心短评（每日最多 1 次，提供手动按钮与可选自动开关）；
  * - 支持一键生成并保存冷雾风竖屏分享长图。
  */
 @Composable
@@ -125,6 +147,8 @@ fun DailyEchoOverlay(
         }
     }
 
+    val selectedRangeLabel = echoRangeLabel(selectedRange)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -151,25 +175,25 @@ fun DailyEchoOverlay(
                 ) {
                     CircleIconButton(
                         icon = R.drawable.ic_back,
-                        contentDescription = "返回",
+                        contentDescription = stringResource(R.string.mvp_back),
                         onClick = onClose,
                     )
                     Column {
                         Text(
-                            text = "澄镜足迹",
+                            text = stringResource(R.string.mvp_echo_title),
                             color = palette.ink,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "已守护第 $companionDays 天 · 本地零追踪统计",
+                            text = stringResource(R.string.mvp_echo_subtitle, companionDays),
                             color = palette.inkSecondary,
                             fontSize = 12.sp,
                         )
                     }
                 }
                 PillButton(
-                    text = if (exportingCard) "生成中…" else "分享长图",
+                    text = stringResource(if (exportingCard) R.string.mvp_echo_generating_card else R.string.mvp_echo_share_card),
                     filled = true,
                     enabled = !exportingCard,
                     onClick = {
@@ -184,17 +208,21 @@ fun DailyEchoOverlay(
                             )
                             exportingCard = false
                             result.onSuccess { uri ->
-                                Toast.makeText(context, "已保存竖屏长图至相册", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, context.getString(R.string.mvp_echo_saved_card_toast), Toast.LENGTH_SHORT).show()
                                 runCatching {
                                     val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "image/png"
                                         putExtra(Intent.EXTRA_STREAM, uri)
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(Intent.createChooser(shareIntent, "分享澄镜足迹"))
+                                    context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.mvp_echo_share_chooser)))
                                 }
                             }.onFailure { e ->
-                                Toast.makeText(context, "保存长图失败：${e.message}", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.mvp_echo_save_card_fail, e.message.orEmpty()),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
                             }
                         }
                     },
@@ -225,7 +253,7 @@ fun DailyEchoOverlay(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = range.label,
+                            text = echoRangeLabel(range),
                             color = if (active) palette.ink else palette.inkSecondary,
                             fontSize = 13.sp,
                             fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
@@ -256,7 +284,11 @@ fun DailyEchoOverlay(
                         fontFamily = FontFamily.Monospace,
                     )
                     Text(
-                        text = if (stats.isQuiet) "安静留白" else "活跃 ${stats.activeDaysCount} 天",
+                        text = if (stats.isQuiet) {
+                            stringResource(R.string.mvp_echo_quiet_badge)
+                        } else {
+                            stringResource(R.string.mvp_echo_active_days, stats.activeDaysCount)
+                        },
                         color = palette.inkSecondary,
                         fontSize = 12.sp,
                     )
@@ -268,13 +300,17 @@ fun DailyEchoOverlay(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = if (selectedRange == EchoRange.YESTERDAY) "昨天很安静" else "${selectedRange.label}暂无足迹",
+                            text = if (selectedRange == EchoRange.YESTERDAY) {
+                                stringResource(R.string.mvp_echo_quiet_yesterday)
+                            } else {
+                                stringResource(R.string.mvp_echo_quiet_range, selectedRangeLabel)
+                            },
                             color = palette.ink,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "听音、观影、阅读文档或 AI 提炼都会在本地轻轻记下一笔，加密保险箱内容始终完全隔离。",
+                            text = stringResource(R.string.mvp_echo_quiet_desc),
                             color = palette.inkSecondary,
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
@@ -283,12 +319,12 @@ fun DailyEchoOverlay(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "沉浸听 / 看 / 读时长",
+                            text = stringResource(R.string.mvp_echo_duration_label),
                             color = palette.inkSecondary,
                             fontSize = 12.sp,
                         )
                         Text(
-                            text = DailyEchoRepository.formatDurationCompact(stats.totalDurationSeconds),
+                            text = formatEchoDuration(stats.totalDurationSeconds),
                             color = palette.ink,
                             fontSize = 28.sp,
                             fontWeight = FontWeight.Bold,
@@ -301,12 +337,12 @@ fun DailyEchoOverlay(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         EchoMetricCell(
-                            label = "视频 / 音频",
+                            label = stringResource(R.string.mvp_echo_metric_va),
                             value = "${stats.videoCount} / ${stats.audioCount}",
                             modifier = Modifier.weight(1f),
                         )
                         EchoMetricCell(
-                            label = "文档 / 笔记",
+                            label = stringResource(R.string.mvp_echo_metric_dn),
                             value = "${stats.documentCount} / ${stats.noteCount}",
                             modifier = Modifier.weight(1f),
                         )
@@ -316,13 +352,13 @@ fun DailyEchoOverlay(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         EchoMetricCell(
-                            label = "AI 提炼",
-                            value = "${stats.aiActionCount} 次",
+                            label = stringResource(R.string.mvp_echo_metric_ai),
+                            value = stringResource(R.string.mvp_echo_times, stats.aiActionCount),
                             modifier = Modifier.weight(1f),
                         )
                         EchoMetricCell(
-                            label = "静音弹窗与跳转",
-                            value = "${stats.mutedPopupsCount} 次",
+                            label = stringResource(R.string.mvp_echo_metric_muted),
+                            value = stringResource(R.string.mvp_echo_times, stats.mutedPopupsCount),
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -338,7 +374,7 @@ fun DailyEchoOverlay(
                         ) {
                             if (!stats.topReplayedTitle.isNullOrBlank()) {
                                 Text(
-                                    text = "最常回放：《${stats.topReplayedTitle}》（${stats.topReplayedCount} 次）",
+                                    text = stringResource(R.string.mvp_echo_top_replayed, stats.topReplayedTitle!!, stats.topReplayedCount),
                                     color = palette.ink,
                                     fontSize = 13.sp,
                                     maxLines = 1,
@@ -347,7 +383,7 @@ fun DailyEchoOverlay(
                             }
                             if (!stats.latestActiveTime.isNullOrBlank()) {
                                 Text(
-                                    text = "最晚陪伴时刻：${stats.latestActiveTime}",
+                                    text = stringResource(R.string.mvp_echo_latest_time, stats.latestActiveTime!!),
                                     color = palette.inkSecondary,
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
@@ -384,14 +420,14 @@ fun DailyEchoOverlay(
                             contentDescription = null,
                         )
                         Text(
-                            text = "AI 晨间短评",
+                            text = stringResource(R.string.mvp_echo_ai_title),
                             color = palette.ink,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
                     Text(
-                        text = if (cachedComment != null) "已按日缓存" else "每日至多 1 次",
+                        text = stringResource(if (cachedComment != null) R.string.mvp_echo_ai_cached else R.string.mvp_echo_ai_limit),
                         color = palette.inkMuted,
                         fontSize = 11.sp,
                     )
@@ -417,24 +453,21 @@ fun DailyEchoOverlay(
                                 strokeWidth = 2.dp,
                                 color = palette.ink,
                             )
-                            Text("正在为你整理两三句短评…", color = palette.inkSecondary, fontSize = 13.sp)
+                            Text(stringResource(R.string.mvp_echo_ai_loading), color = palette.inkSecondary, fontSize = 13.sp)
                         }
                     }
                     else -> {
                         Text(
-                            text = aiErrorHint
-                                ?: if (stats.isQuiet) {
-                                    "当前周期暂无活动记录，待有听读足迹后可生成短评。"
-                                } else {
-                                    "默认不自动消耗额度，需要时点击下方按钮生成 2–3 句短评并永久缓存到本地。"
-                                },
+                            text = aiErrorHint ?: stringResource(
+                                if (stats.isQuiet) R.string.mvp_echo_ai_quiet_hint else R.string.mvp_echo_ai_default_hint,
+                            ),
                             color = palette.inkSecondary,
                             fontSize = 13.sp,
                             lineHeight = 19.sp,
                         )
                         if (!stats.isQuiet) {
                             PillButton(
-                                text = "生成${selectedRange.label}短评",
+                                text = stringResource(R.string.mvp_echo_ai_generate_btn, selectedRangeLabel),
                                 filled = false,
                                 onClick = {
                                     scope.launch {
@@ -473,8 +506,8 @@ fun DailyEchoOverlay(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text("次日早上自动生成 AI 短评", color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text("默认关闭，开启后有昨日记录时每日至多调用 1 次", color = palette.inkSecondary, fontSize = 12.sp)
+                        Text(stringResource(R.string.mvp_echo_auto_ai_title), color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.mvp_echo_auto_ai_desc), color = palette.inkSecondary, fontSize = 12.sp)
                     }
                     Switch(
                         checked = autoAiComment,
@@ -500,8 +533,8 @@ fun DailyEchoOverlay(
                             contentDescription = null,
                         )
                         Column {
-                            Text("次日早上推送昨日回响", color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text("有记录时次日 08:30 本地轻提醒", color = palette.inkSecondary, fontSize = 12.sp, maxLines = 1)
+                            Text(stringResource(R.string.mvp_echo_notify_title), color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.mvp_echo_notify_desc), color = palette.inkSecondary, fontSize = 12.sp, maxLines = 1)
                         }
                     }
                     Switch(
@@ -515,7 +548,7 @@ fun DailyEchoOverlay(
 
             // 隐私隔离说明
             Text(
-                text = "隐私承诺：加密保险箱内的音视频、文档与笔记绝不写入足迹表，不参与统计、短评或分享长图。",
+                text = stringResource(R.string.mvp_echo_privacy_footer),
                 color = palette.inkMuted,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,

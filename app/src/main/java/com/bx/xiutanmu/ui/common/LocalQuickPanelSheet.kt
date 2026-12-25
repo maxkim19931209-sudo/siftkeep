@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,7 +104,7 @@ fun LocalQuickPanelSheet(
                     size = 34.dp,
                 )
                 Text(
-                    text = "本地模式 · 点一下直接用",
+                    text = stringResource(R.string.aim_local_panel_title),
                     color = p.ink,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -111,7 +112,7 @@ fun LocalQuickPanelSheet(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                CircleIconButton(R.drawable.ic_close, "关闭", size = 32.dp, iconSize = 16.dp, onClick = onDismiss)
+                CircleIconButton(R.drawable.ic_close, stringResource(R.string.aim_close), size = 32.dp, iconSize = 16.dp, onClick = onDismiss)
             }
 
             // 场景智能置顶 1 条最顺手按钮（播放中 / 网页浏览页）
@@ -127,7 +128,7 @@ fun LocalQuickPanelSheet(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            text = if (playerState.isPlaying) "正在播放" else "已暂停",
+                            text = stringResource(if (playerState.isPlaying) R.string.aim_now_playing else R.string.aim_paused),
                             color = p.inkSecondary,
                             fontSize = 11.sp,
                         )
@@ -140,11 +141,11 @@ fun LocalQuickPanelSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    PillButton(if (playerState.isPlaying) "暂停" else "续播", filled = true) {
+                    PillButton(stringResource(if (playerState.isPlaying) R.string.aim_pause else R.string.aim_resume), filled = true) {
                         SiftkeepHaptics.tick(view)
                         container.player.togglePlayPause()
                     }
-                    PillButton("快进 15s") {
+                    PillButton(stringResource(R.string.aim_forward_15s)) {
                         SiftkeepHaptics.tick(view)
                         container.player.seekBy(15_000L)
                     }
@@ -166,7 +167,7 @@ fun LocalQuickPanelSheet(
                     XiuIcon(R.drawable.ic_download, size = 18.dp, tint = p.ink, contentDescription = null)
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        text = "识别并保存当前页",
+                        text = stringResource(R.string.aim_detect_save_page),
                         color = p.ink,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -181,8 +182,8 @@ fun LocalQuickPanelSheet(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickGridTile(
                         icon = R.drawable.ic_sparkles,
-                        title = "昨日回响",
-                        subtitle = "本地足迹",
+                        title = stringResource(R.string.aim_tile_echo),
+                        subtitle = stringResource(R.string.aim_tile_echo_sub),
                         modifier = Modifier.weight(1f),
                     ) {
                         onDismiss()
@@ -190,8 +191,8 @@ fun LocalQuickPanelSheet(
                     }
                     QuickGridTile(
                         icon = R.drawable.ic_search,
-                        title = "找资料",
-                        subtitle = "搜库定位",
+                        title = stringResource(R.string.aim_tile_search),
+                        subtitle = stringResource(R.string.aim_tile_search_sub),
                         modifier = Modifier.weight(1f),
                     ) {
                         onDismiss()
@@ -201,8 +202,8 @@ fun LocalQuickPanelSheet(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickGridTile(
                         icon = R.drawable.ic_book,
-                        title = "记一句",
-                        subtitle = "随手入库",
+                        title = stringResource(R.string.aim_tile_note),
+                        subtitle = stringResource(R.string.aim_tile_note_sub),
                         modifier = Modifier.weight(1f),
                     ) {
                         showSleepPicker = false
@@ -210,8 +211,12 @@ fun LocalQuickPanelSheet(
                     }
                     QuickGridTile(
                         icon = R.drawable.ic_volume,
-                        title = "睡眠定时",
-                        subtitle = if (playerState.sleepRemainingMin > 0) "剩 ${playerState.sleepRemainingMin} 分钟" else "定时停播",
+                        title = stringResource(R.string.aim_tile_sleep),
+                        subtitle = if (playerState.sleepRemainingMin > 0) {
+                            stringResource(R.string.aim_sleep_remaining_min, playerState.sleepRemainingMin)
+                        } else {
+                            stringResource(R.string.aim_tile_sleep_sub)
+                        },
                         modifier = Modifier.weight(1f),
                     ) {
                         showQuickNote = false
@@ -222,8 +227,12 @@ fun LocalQuickPanelSheet(
                     val orphanMb = ((orphanBytes + 524_288L) / (1024L * 1024L)).toInt()
                     QuickGridTile(
                         icon = R.drawable.ic_trash,
-                        title = "清理检查",
-                        subtitle = if (orphanBytes > 0L) "含残留 ${orphanMb.coerceAtLeast(1)} MB" else "体检与插件",
+                        title = stringResource(R.string.aim_tile_clean),
+                        subtitle = if (orphanBytes > 0L) {
+                            stringResource(R.string.aim_clean_orphan_mb, orphanMb.coerceAtLeast(1))
+                        } else {
+                            stringResource(R.string.aim_tile_clean_sub)
+                        },
                         modifier = Modifier.weight(1f),
                     ) {
                         onDismiss()
@@ -231,8 +240,8 @@ fun LocalQuickPanelSheet(
                     }
                     QuickGridTile(
                         icon = R.drawable.ic_settings,
-                        title = "接上 AI",
-                        subtitle = "可选填 Key",
+                        title = stringResource(R.string.aim_tile_connect_ai),
+                        subtitle = stringResource(R.string.aim_tile_connect_ai_sub),
                         modifier = Modifier.weight(1f),
                     ) {
                         onDismiss()
@@ -259,7 +268,7 @@ fun LocalQuickPanelSheet(
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                     ) {
                         if (noteDraft.isEmpty()) {
-                            Text("写一句灵感或备忘，点保存直接入库…", color = p.inkMuted, fontSize = 13.sp)
+                            Text(stringResource(R.string.aim_quick_note_placeholder), color = p.inkMuted, fontSize = 13.sp)
                         }
                         BasicTextField(
                             value = noteDraft,
@@ -270,19 +279,21 @@ fun LocalQuickPanelSheet(
                         )
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        PillButton("保存入库", filled = true, enabled = noteDraft.isNotBlank()) {
+                        PillButton(stringResource(R.string.aim_save_to_library), filled = true, enabled = noteDraft.isNotBlank()) {
                             val body = noteDraft.trim()
                             if (body.isEmpty()) return@PillButton
                             noteDraft = ""
                             showQuickNote = false
                             onDismiss()
                             scope.launch(Dispatchers.IO) {
-                                val title = body.lineSequence().firstOrNull { it.isNotBlank() }?.take(22) ?: "随手速记"
-                                val saved = container.downloads.saveQuickNote(title = title, body = body, tag = "笔记")
-                                runCatching { LibraryFtsIndex.upsert(container.database, saved.id, title, "笔记", body) }
+                                val defaultTitle = context.getString(R.string.aim_quick_note_default_title)
+                                val noteTag = context.getString(R.string.aim_tag_note)
+                                val title = body.lineSequence().firstOrNull { it.isNotBlank() }?.take(22) ?: defaultTitle
+                                val saved = container.downloads.saveQuickNote(title = title, body = body, tag = noteTag)
+                                runCatching { LibraryFtsIndex.upsert(container.database, saved.id, title, noteTag, body) }
                                 container.dailyEcho.recordActivity(itemId = saved.id, itemType = "note", title = title, action = "note_created")
                                 withContext(Dispatchers.Main) {
-                                    context.toast("已存进库笔记「$title」")
+                                    context.toast(context.getString(R.string.aim_quick_note_saved, title))
                                 }
                             }
                         }
@@ -297,18 +308,18 @@ fun LocalQuickPanelSheet(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     listOf(15, 30, 60).forEach { mins ->
-                        PillButton("${mins}分", modifier = Modifier.weight(1f)) {
+                        PillButton(stringResource(R.string.aim_minutes_short, mins), modifier = Modifier.weight(1f)) {
                             SiftkeepHaptics.tick(view)
                             container.player.setSleepTimer(mins)
                             showSleepPicker = false
-                            context.toast("已设好睡眠定时：$mins 分钟后停止")
+                            context.toast(context.getString(R.string.aim_sleep_set_minutes, mins))
                         }
                     }
-                    PillButton("播完停", modifier = Modifier.weight(1.1f)) {
+                    PillButton(stringResource(R.string.aim_sleep_after_current_short), modifier = Modifier.weight(1.1f)) {
                         SiftkeepHaptics.tick(view)
                         container.player.setSleepAfterCurrent()
                         showSleepPicker = false
-                        context.toast("已设为播完当前一条后停止")
+                        context.toast(context.getString(R.string.aim_sleep_after_current_toast))
                     }
                 }
             }
@@ -340,13 +351,13 @@ fun LocalQuickPanelSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "这句需要接上 AI 才能回答，随时可去填个 Key。",
+                        text = stringResource(R.string.aim_local_panel_need_ai),
                         color = p.inkSecondary,
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp,
                         modifier = Modifier.weight(1f),
                     )
-                    PillButton("去接 AI", filled = true) {
+                    PillButton(stringResource(R.string.aim_go_connect_ai), filled = true) {
                         onDismiss()
                         onOpenAiSettings()
                     }
@@ -364,7 +375,7 @@ fun LocalQuickPanelSheet(
             ) {
                 Box(Modifier.weight(1f).padding(vertical = 6.dp)) {
                     if (inputText.isEmpty()) {
-                        Text("或者直接说一句想做的事…", color = p.inkMuted, fontSize = 13.sp)
+                        Text(stringResource(R.string.aim_local_panel_input_hint), color = p.inkMuted, fontSize = 13.sp)
                     }
                     BasicTextField(
                         value = inputText,
@@ -376,7 +387,7 @@ fun LocalQuickPanelSheet(
                     )
                 }
                 Spacer(Modifier.width(6.dp))
-                PillButton("发送", filled = inputText.isNotBlank(), enabled = inputText.isNotBlank()) {
+                PillButton(stringResource(R.string.aim_send), filled = inputText.isNotBlank(), enabled = inputText.isNotBlank()) {
                     val q = inputText.trim()
                     if (q.isEmpty()) return@PillButton
                     inputText = ""

@@ -190,7 +190,7 @@ fun BatchWorksDialog(
                         cornerRadius = 8.dp,
                     ) {
                         Text(
-                            "视频",
+                            stringResource(R.string.fin_video_short),
                             color = p.inkSecondary,
                             fontSize = 10.sp,
                         )
@@ -222,7 +222,7 @@ fun BatchWorksDialog(
                     }
                     if (onOpenItem != null) {
                         Text(
-                            "打开",
+                            stringResource(R.string.fin_open),
                             color = p.inkSecondary,
                             fontSize = 11.sp,
                             modifier = Modifier
@@ -236,7 +236,7 @@ fun BatchWorksDialog(
                 item(key = "load_more") {
                     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
                         PillButton(
-                            text = if (loadingMore) "加载中..." else "加载更多",
+                            text = stringResource(if (loadingMore) R.string.fin_loading else R.string.fin_load_more),
                             enabled = !loadingMore,
                             onClick = onLoadMore,
                         )

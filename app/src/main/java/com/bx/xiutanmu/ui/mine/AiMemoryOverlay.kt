@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +97,12 @@ fun AiMemoryOverlay(
         if (block == null) 0 else AiMemoryRepository.estimateTokens(block)
     }
 
+    fun categoryLabelRes(cat: MemoryCategory): Int = when (cat) {
+        MemoryCategory.PREFERENCE -> R.string.aim_cat_preference
+        MemoryCategory.RULE -> R.string.aim_cat_rule
+        MemoryCategory.CORRECTION -> R.string.aim_cat_correction
+    }
+
     BackHandler { onClose() }
 
     Box(Modifier.fillMaxSize()) {
@@ -110,12 +117,12 @@ fun AiMemoryOverlay(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircleIconButton(R.drawable.ic_back, "返回", onClick = onClose)
+                CircleIconButton(R.drawable.ic_back, stringResource(R.string.aim_back), onClick = onClose)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("AI 记忆", color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.aim_memory_title), color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                     Text(
-                        "模型是租的，记忆是你的",
+                        stringResource(R.string.aim_memory_subtitle),
                         color = p.inkSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -123,19 +130,19 @@ fun AiMemoryOverlay(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                CircleIconButton(R.drawable.ic_add, "新增记忆") {
+                CircleIconButton(R.drawable.ic_add, stringResource(R.string.aim_memory_add_cd)) {
                     SiftkeepHaptics.tick(view)
                     editingItem = null
                     showEditor = true
                 }
                 Spacer(Modifier.width(4.dp))
-                CircleIconButton(R.drawable.ic_share, "导出与 WebDAV 备份") {
+                CircleIconButton(R.drawable.ic_share, stringResource(R.string.aim_memory_backup_title)) {
                     SiftkeepHaptics.tick(view)
                     showBackupSheet = true
                 }
                 if (memories.isNotEmpty()) {
                     Spacer(Modifier.width(4.dp))
-                    CircleIconButton(R.drawable.ic_trash, "清空记忆") {
+                    CircleIconButton(R.drawable.ic_trash, stringResource(R.string.aim_memory_clear_cd)) {
                         SiftkeepHaptics.tick(view)
                         showClearConfirm = true
                     }
@@ -149,10 +156,10 @@ fun AiMemoryOverlay(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val cats: List<Pair<String, MemoryCategory?>> = listOf(
-                    "全部" to null,
-                    "偏好" to MemoryCategory.PREFERENCE,
-                    "规则" to MemoryCategory.RULE,
-                    "纠错" to MemoryCategory.CORRECTION,
+                    stringResource(R.string.aim_cat_all) to null,
+                    stringResource(R.string.aim_cat_preference) to MemoryCategory.PREFERENCE,
+                    stringResource(R.string.aim_cat_rule) to MemoryCategory.RULE,
+                    stringResource(R.string.aim_cat_correction) to MemoryCategory.CORRECTION,
                 )
                 cats.forEach { (label, cat) ->
                     val active = filterCat == cat
@@ -168,7 +175,7 @@ fun AiMemoryOverlay(
                 }
                 Spacer(Modifier.weight(1f))
                 Text(
-                    "约 $enabledTokens/${AiMemoryRepository.MAX_MEMORY_TOKENS}",
+                    stringResource(R.string.aim_memory_token_budget, enabledTokens, AiMemoryRepository.MAX_MEMORY_TOKENS),
                     color = p.inkMuted,
                     fontSize = 10.5.sp,
                     style = TextStyle(fontFeatureSettings = "tnum"),
@@ -184,16 +191,16 @@ fun AiMemoryOverlay(
             if (filtered.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("还没有本地 AI 记忆", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.aim_memory_empty_title), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "记下你的回答偏好、总结规则或常用纠错。\n更换 DeepSeek / MiMo / Gemini 或本地模型时自动生效，严禁存 Key 与保险箱信息。",
+                            stringResource(R.string.aim_memory_empty_desc),
                             color = p.inkSecondary,
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                         )
                         Spacer(Modifier.height(14.dp))
-                        PillButton("+ 新建一条记忆", filled = true) {
+                        PillButton(stringResource(R.string.aim_memory_create_first), filled = true) {
                             editingItem = null
                             showEditor = true
                         }
@@ -219,7 +226,7 @@ fun AiMemoryOverlay(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    cat.label,
+                                    stringResource(categoryLabelRes(cat)),
                                     color = p.inkSecondary,
                                     fontSize = 10.5.sp,
                                     modifier = Modifier
@@ -268,29 +275,29 @@ fun AiMemoryOverlay(
 
         XiuBottomSheet(
             onDismiss = { showEditor = false },
-            title = if (init == null) "新建 AI 记忆" else "编辑 AI 记忆",
+            title = stringResource(if (init == null) R.string.aim_memory_create_title else R.string.aim_memory_edit_title),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MemoryCategory.entries.forEach { c ->
-                    PillButton(c.label, filled = cat == c, modifier = Modifier.weight(1f)) { cat = c }
+                    PillButton(stringResource(categoryLabelRes(c)), filled = cat == c, modifier = Modifier.weight(1f)) { cat = c }
                 }
             }
             Spacer(Modifier.height(10.dp))
-            XiuTextField(title, { title = it }, "简短标题（如：摘要风格 / 回答语调）")
+            XiuTextField(title, { title = it }, stringResource(R.string.aim_memory_field_title))
             Spacer(Modifier.height(8.dp))
-            XiuTextField(content, { content = it }, "具体规则或偏好（严禁填写 API Key、密码或保险箱信息）")
+            XiuTextField(content, { content = it }, stringResource(R.string.aim_memory_field_content))
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (init != null) {
-                    PillButton("删除", modifier = Modifier.weight(0.8f)) {
+                    PillButton(stringResource(R.string.aim_delete), modifier = Modifier.weight(0.8f)) {
                         scope.launch {
                             container.aiMemories.delete(init.id)
                             showEditor = false
-                            context.toast("已删除记忆")
+                            context.toast(context.getString(R.string.aim_memory_deleted))
                         }
                     }
                 }
-                PillButton("保存", filled = true, modifier = Modifier.weight(1.2f)) {
+                PillButton(stringResource(R.string.aim_save), filled = true, modifier = Modifier.weight(1.2f)) {
                     scope.launch {
                         container.aiMemories.upsert(
                             id = init?.id ?: 0L,
@@ -301,9 +308,9 @@ fun AiMemoryOverlay(
                         ).fold(
                             onSuccess = {
                                 showEditor = false
-                                context.toast("已保存本地 AI 记忆")
+                                context.toast(context.getString(R.string.aim_memory_saved))
                             },
-                            onFailure = { context.toast(it.message ?: "保存失败") },
+                            onFailure = { context.toast(it.message ?: context.getString(R.string.aim_save_failed)) },
                         )
                     }
                 }
@@ -313,28 +320,32 @@ fun AiMemoryOverlay(
 
     if (showBackupSheet) {
         var importDraft by remember { mutableStateOf("") }
-        XiuBottomSheet(onDismiss = { showBackupSheet = false }, title = "导出与 WebDAV 备份") {
+        XiuBottomSheet(onDismiss = { showBackupSheet = false }, title = stringResource(R.string.aim_memory_backup_title)) {
             Text(
-                "所有导出与备份均严格排除 API Key、WebDAV 密码与保险箱数据。",
+                stringResource(R.string.aim_memory_backup_privacy),
                 color = p.inkSecondary,
                 fontSize = 11.5.sp,
             )
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("复制 Markdown", modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.aim_copy_markdown), modifier = Modifier.weight(1f)) {
                     clipboard.setText(AnnotatedString(AiMemoryRepository.exportToMarkdown(memories)))
-                    context.toast("已复制 Markdown 记忆备份")
+                    context.toast(context.getString(R.string.aim_copied_markdown_backup))
                 }
-                PillButton("复制 JSON", modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.aim_copy_json), modifier = Modifier.weight(1f)) {
                     clipboard.setText(AnnotatedString(AiMemoryRepository.exportToJson(memories)))
-                    context.toast("已复制 JSON 记忆备份")
+                    context.toast(context.getString(R.string.aim_copied_json_backup))
                 }
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(if (webDavBusy) "处理中…" else "WebDAV 备份到 NAS", enabled = !webDavBusy, modifier = Modifier.weight(1f)) {
+                PillButton(
+                    stringResource(if (webDavBusy) R.string.aim_processing else R.string.aim_webdav_backup_nas),
+                    enabled = !webDavBusy,
+                    modifier = Modifier.weight(1f),
+                ) {
                     if (nasProtocol != NasProtocol.WEBDAV || nasEndpoint.isBlank()) {
-                        context.toast("请先在「设置 → NAS 与远程推送」配置 WebDAV")
+                        context.toast(context.getString(R.string.aim_webdav_not_configured))
                         return@PillButton
                     }
                     webDavBusy = true
@@ -346,15 +357,19 @@ fun AiMemoryOverlay(
                             content = json,
                             webDavUsername = nasWebDavUser,
                         ).fold(
-                            onSuccess = { context.toast("已备份 ${memories.size} 条记忆至 NAS WebDAV") },
-                            onFailure = { context.toast(it.message ?: "WebDAV 备份失败") },
+                            onSuccess = { context.toast(context.getString(R.string.aim_webdav_backup_done, memories.size)) },
+                            onFailure = { context.toast(it.message ?: context.getString(R.string.aim_webdav_backup_failed)) },
                         )
                         webDavBusy = false
                     }
                 }
-                PillButton(if (webDavBusy) "处理中…" else "从 NAS 恢复", enabled = !webDavBusy, modifier = Modifier.weight(1f)) {
+                PillButton(
+                    stringResource(if (webDavBusy) R.string.aim_processing else R.string.aim_webdav_restore_nas),
+                    enabled = !webDavBusy,
+                    modifier = Modifier.weight(1f),
+                ) {
                     if (nasProtocol != NasProtocol.WEBDAV || nasEndpoint.isBlank()) {
-                        context.toast("请先在「设置 → NAS 与远程推送」配置 WebDAV")
+                        context.toast(context.getString(R.string.aim_webdav_not_configured))
                         return@PillButton
                     }
                     webDavBusy = true
@@ -366,28 +381,28 @@ fun AiMemoryOverlay(
                         ).fold(
                             onSuccess = { json ->
                                 container.aiMemories.importJson(json).fold(
-                                    onSuccess = { n -> context.toast("已从 NAS 恢复 $n 条新记忆") },
-                                    onFailure = { context.toast("解析备份失败：${it.message}") },
+                                    onSuccess = { n -> context.toast(context.getString(R.string.aim_webdav_restore_done, n)) },
+                                    onFailure = { context.toast(context.getString(R.string.aim_webdav_parse_failed, it.message.orEmpty())) },
                                 )
                             },
-                            onFailure = { context.toast(it.message ?: "WebDAV 恢复失败") },
+                            onFailure = { context.toast(it.message ?: context.getString(R.string.aim_webdav_restore_failed)) },
                         )
                         webDavBusy = false
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
-            XiuTextField(importDraft, { importDraft = it }, "粘贴 JSON 备份文本进行本地导入")
+            XiuTextField(importDraft, { importDraft = it }, stringResource(R.string.aim_memory_import_placeholder))
             Spacer(Modifier.height(8.dp))
-            PillButton("从上方 JSON 导入", filled = true, enabled = importDraft.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+            PillButton(stringResource(R.string.aim_memory_import_btn), filled = true, enabled = importDraft.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                 scope.launch {
                     container.aiMemories.importJson(importDraft).fold(
                         onSuccess = { n ->
                             importDraft = ""
                             showBackupSheet = false
-                            context.toast("已导入 $n 条记忆（自动跳过重复与敏感项）")
+                            context.toast(context.getString(R.string.aim_memory_import_done, n))
                         },
-                        onFailure = { context.toast("JSON 格式错误：${it.message}") },
+                        onFailure = { context.toast(context.getString(R.string.aim_memory_import_json_error, it.message.orEmpty())) },
                     )
                 }
             }
@@ -395,16 +410,16 @@ fun AiMemoryOverlay(
     }
 
     if (showClearConfirm) {
-        XiuBottomSheet(onDismiss = { showClearConfirm = false }, title = "清空全部 AI 记忆") {
-            Text("确认清空本机保存的 ${memories.size} 条 AI 记忆？此操作不可撤销。", color = p.inkSecondary, fontSize = 13.sp)
+        XiuBottomSheet(onDismiss = { showClearConfirm = false }, title = stringResource(R.string.aim_memory_clear_title)) {
+            Text(stringResource(R.string.aim_memory_clear_desc, memories.size), color = p.inkSecondary, fontSize = 13.sp)
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("取消", modifier = Modifier.weight(1f)) { showClearConfirm = false }
-                PillButton("确认清空", filled = true, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.aim_cancel), modifier = Modifier.weight(1f)) { showClearConfirm = false }
+                PillButton(stringResource(R.string.aim_confirm_clear), filled = true, modifier = Modifier.weight(1f)) {
                     scope.launch {
                         container.aiMemories.clearAll()
                         showClearConfirm = false
-                        context.toast("已清空全部 AI 记忆")
+                        context.toast(context.getString(R.string.aim_memory_cleared))
                     }
                 }
             }

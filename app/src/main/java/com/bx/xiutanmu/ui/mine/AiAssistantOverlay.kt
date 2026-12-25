@@ -249,7 +249,7 @@ fun AiAssistantOverlay(
                 pendingImageDataUrl = loaded.second
                 SiftkeepHaptics.tick(view)
             } else {
-                context.toast("图片读取失败")
+                context.toast(context.getString(R.string.aim_image_read_failed))
             }
         }
     }
@@ -305,15 +305,15 @@ fun AiAssistantOverlay(
             messages += AiChatMessage(role = "user", content = trimmed)
             messages += AiChatMessage(
                 role = "assistant",
-                content = "这句需要接上 AI 才能回答，随时可点右上角去「设置」填个 API Key。",
+                content = context.getString(R.string.aim_need_ai_key_reply),
             )
             persistMessages()
             return
         }
         val priorHistory = messages.toList()
         val displayPrompt = when {
-            attachedImageDataUrl != null && trimmed.isNotEmpty() -> "[图片] $trimmed"
-            attachedImageDataUrl != null -> "[图片]"
+            attachedImageDataUrl != null && trimmed.isNotEmpty() -> context.getString(R.string.aim_image_tag_with_text, trimmed)
+            attachedImageDataUrl != null -> context.getString(R.string.aim_image_tag)
             else -> trimmed
         }
         input = ""
@@ -399,7 +399,7 @@ fun AiAssistantOverlay(
                                     usageTracker = container.aiUsage,
                                     onFallbackToLocal = { reason ->
                                         if (ttsEnabledRef.get() && pageVisibleRef.get()) {
-                                            context.toast("云端语音失败（$reason），已切回本地")
+                                            context.toast(context.getString(R.string.aim_cloud_tts_fallback, reason))
                                         }
                                     },
                                 )
@@ -456,7 +456,7 @@ fun AiAssistantOverlay(
     }
 
     val micPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startVoice() else context.toast("未授予录音权限")
+        if (granted) startVoice() else context.toast(context.getString(R.string.aim_mic_permission_denied))
     }
 
     fun toggleVoice() {
@@ -515,12 +515,12 @@ fun AiAssistantOverlay(
                 audioLevel = if (listening) 0.72f else 0f,
             )
             val statusText = when {
-                inVault -> "静默"
-                listening -> "倾听中"
-                busy -> "思考中"
-                !isOnline -> "离线"
-                !aiEnabled || !container.aiKeyStore.hasApiKey() -> "本地模式"
-                else -> "就绪"
+                inVault -> stringResource(R.string.aim_status_silent)
+                listening -> stringResource(R.string.aim_status_listening)
+                busy -> stringResource(R.string.aim_status_thinking)
+                !isOnline -> stringResource(R.string.aim_status_offline)
+                !aiEnabled || !container.aiKeyStore.hasApiKey() -> stringResource(R.string.aim_status_local_mode)
+                else -> stringResource(R.string.aim_status_ready)
             }
             Spacer(Modifier.width(8.dp))
             Row(
@@ -548,7 +548,9 @@ fun AiAssistantOverlay(
                 }
             }
             if (ttsState != NativeVoiceHelper.TtsState.IDLE) {
-                val ttsLabel = if (ttsState == NativeVoiceHelper.TtsState.SYNTHESIZING) "合成中… · 停" else "朗读中 · 停"
+                val ttsLabel = stringResource(
+                    if (ttsState == NativeVoiceHelper.TtsState.SYNTHESIZING) R.string.aim_tts_synthesizing_stop else R.string.aim_tts_speaking_stop,
+                )
                 PillButton(ttsLabel, filled = true) {
                     SiftkeepHaptics.tick(view)
                     voiceHelper.stopAndCancelAll()
@@ -605,6 +607,7 @@ fun AiAssistantOverlay(
         val usageStatsSnapshot = remember(usageVersion, inVaultNow) {
             if (inVaultNow) emptyMap() else container.suggestionUsage.loadAll()
         }
+        val isEnLocale = java.util.Locale.getDefault().language.equals("en", true)
         val (_, contextSuggestions) = remember(
             aiSuggestionsEnabled,
             browserStateNow.active,
@@ -616,6 +619,7 @@ fun AiAssistantOverlay(
             inVaultNow,
             usageVersion,
             hasAiKeyNow,
+            isEnLocale,
         ) {
             if (!aiSuggestionsEnabled) {
                 com.bx.xiutanmu.core.ai.ContextSuggestionResolver.SceneKind.DEFAULT to emptyList()
@@ -630,6 +634,7 @@ fun AiAssistantOverlay(
                     transcribedItemIds = transcribedItemIds,
                     usageStats = usageStatsSnapshot,
                     hasAiKey = hasAiKeyNow,
+                    isEn = isEnLocale,
                 )
             }
         }
@@ -725,7 +730,7 @@ fun AiAssistantOverlay(
                                 size = 46.dp,
                             )
                             Text(
-                                "我在，随时说说你想查什么或整理什么。",
+                                stringResource(R.string.aim_chat_empty_hint),
                                 color = p.inkSecondary,
                                 fontSize = 13.5.sp,
                             )
@@ -753,19 +758,19 @@ fun AiAssistantOverlay(
                                 enabled = !busy,
                                 onRetryStep = {
                                     SiftkeepHaptics.tick(view)
-                                    val label = friendlyToolLabel(m.toolName.orEmpty(), isEn = false)
-                                    send("请重试刚才失败的「$label」这一步")
+                                    val label = friendlyToolLabel(m.toolName.orEmpty(), isEn = isEnLocale)
+                                    send(context.getString(R.string.aim_retry_step_prompt, label))
                                 },
                                 onSwitchFallback = {
                                     SiftkeepHaptics.tick(view)
                                     val fallbackPrompt = when (m.toolName) {
                                         "open_author_profile", "preview_latest_video", "preview_video" ->
-                                            "请切换备用方式：直接提取当前页作品列表（extract_page_links）或换关键词重搜"
+                                            context.getString(R.string.aim_fallback_prompt_video)
                                         "download_url", "enqueue_media_url" ->
-                                            "请切换备用方式：检查当前页可保存媒体并给出浏览器保存指引"
+                                            context.getString(R.string.aim_fallback_prompt_download)
                                         "search_library", "compare_library_items" ->
-                                            "请切换备用方式：列出库里最近条目（list_recent_library）再筛选对比"
-                                        else -> "请切换另一种备用方式帮我完成刚才的操作"
+                                            context.getString(R.string.aim_fallback_prompt_library)
+                                        else -> context.getString(R.string.aim_fallback_prompt_generic)
                                     }
                                     send(fallbackPrompt)
                                 },
@@ -779,9 +784,9 @@ fun AiAssistantOverlay(
                                     val pFallback = previewObj.optString("fallback_source")
                                     val pSubText = when {
                                         pFallback == "extracted_page_links" && (pDur.isBlank() || pDur == "时长未知") ->
-                                            "已从当前页识别 · 点击确认保存"
+                                            stringResource(R.string.aim_preview_detected_confirm)
                                         pFallback == "extracted_page_links" ->
-                                            "$pDur · 已从当前页识别"
+                                            stringResource(R.string.aim_preview_dur_detected, pDur)
                                         else -> pDur
                                     }
                                     // 检查该链接是否已在当前会话中成功加入保存队列，防止重复点击入队
@@ -802,20 +807,20 @@ fun AiAssistantOverlay(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Column(Modifier.weight(1f)) {
-                                                Text("《$pTitle》", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(stringResource(R.string.aim_title_quoted, pTitle), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Text(pSubText, color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"))
                                             }
                                             Spacer(Modifier.width(8.dp))
                                             PillButton(
-                                                text = if (alreadyQueued) "已加入队列" else "确认保存到库",
+                                                text = stringResource(if (alreadyQueued) R.string.aim_queued else R.string.aim_confirm_save_library),
                                                 filled = !alreadyQueued,
                                                 enabled = !busy && !alreadyQueued,
                                             ) {
                                                 SiftkeepHaptics.confirm(view)
-                                                messages += AiChatMessage(role = "user", content = "确定保存：《$pTitle》")
+                                                messages += AiChatMessage(role = "user", content = context.getString(R.string.aim_confirm_save_user_msg, pTitle))
                                                 persistMessages()
                                                 busy = true
-                                                stepLabel = "正在加入保存队列…"
+                                                stepLabel = context.getString(R.string.aim_enqueueing_progress)
                                                 container.appScope.launch {
                                                     try {
                                                         val args = JSONObject()
@@ -826,10 +831,10 @@ fun AiAssistantOverlay(
                                                         val resObj = runCatching { JSONObject(rawRes) }.getOrNull()
                                                         val ok = resObj?.optBoolean("ok", false) == true
                                                         val reply = if (ok) {
-                                                            "已将《$pTitle》加入本地保存队列，可在右上角任务列表查看实时进度。"
+                                                            context.getString(R.string.aim_enqueue_success_reply, pTitle)
                                                         } else {
-                                                            val err = resObj?.optString("error").orEmpty().ifBlank { "加入保存队列失败" }
-                                                            "保存入队未成功：$err"
+                                                            val err = resObj?.optString("error").orEmpty().ifBlank { context.getString(R.string.aim_enqueue_failed_default) }
+                                                            context.getString(R.string.aim_enqueue_failed_reply, err)
                                                         }
                                                         withContext(Dispatchers.Main) {
                                                             messages += AiChatMessage(role = "tool", content = rawRes, toolName = "enqueue_media_url")
@@ -892,7 +897,7 @@ fun AiAssistantOverlay(
                                                 modifier = Modifier.weight(1f),
                                             )
                                             Text(
-                                                "$tRowCount 行 · ${tFormat.uppercase()}",
+                                                stringResource(R.string.aim_table_rows_format, tRowCount, tFormat.uppercase()),
                                                 color = p.inkMuted,
                                                 fontSize = 11.sp,
                                                 style = TextStyle(fontFeatureSettings = "tnum"),
@@ -922,7 +927,7 @@ fun AiAssistantOverlay(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             if (tUriStr.isNotBlank()) {
-                                                PillButton("分享文件", filled = true) {
+                                                PillButton(stringResource(R.string.aim_share_file), filled = true) {
                                                     SiftkeepHaptics.tick(view)
                                                     com.bx.xiutanmu.core.download.ExternalShare.shareFile(
                                                         context,
@@ -932,7 +937,7 @@ fun AiAssistantOverlay(
                                                 }
                                             }
                                             val altFmt = if (tFormat == "xlsx") "csv" else "xlsx"
-                                            PillButton("导出 .$altFmt") {
+                                            PillButton(stringResource(R.string.aim_export_format, altFmt)) {
                                                 SiftkeepHaptics.confirm(view)
                                                 scope.launch {
                                                     val savedAlt = withContext(Dispatchers.IO) {
@@ -944,9 +949,9 @@ fun AiAssistantOverlay(
                                                         } else {
                                                             com.bx.xiutanmu.core.ai.SpreadsheetEngine.generateXlsxBytes(headersList, allRows, sheetName = base.take(20))
                                                         }
-                                                        container.downloads.saveExportedDocument(altName, altMime, bytes, tag = "表格")
+                                                        container.downloads.saveExportedDocument(altName, altMime, bytes, tag = context.getString(R.string.aim_tag_table))
                                                     }
-                                                    context.toast("已另存为 ${savedAlt.fileName} 并入库")
+                                                    context.toast(context.getString(R.string.aim_saved_as_to_library, savedAlt.fileName))
                                                 }
                                             }
                                         }
@@ -1010,7 +1015,7 @@ fun AiAssistantOverlay(
                                         ) {
                                             items(m.sources, key = { "${m.id}_${it.itemId}" }) { src ->
                                                 val locSuffix = if (src.locator.isNotBlank()) " · ${src.locator}" else ""
-                                                SmallContextActionChip(label = "来源：${src.title}$locSuffix") {
+                                                SmallContextActionChip(label = stringResource(R.string.aim_source_label, "${src.title}$locSuffix")) {
                                                     SiftkeepHaptics.tick(view)
                                                     onJumpToLibraryItem(src.itemId)
                                                 }
@@ -1029,43 +1034,50 @@ fun AiAssistantOverlay(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         // 一键存为本地库 Markdown 笔记（并同步建全文索引）
-                                        SmallContextActionChip(label = "存为笔记") {
+                                        SmallContextActionChip(label = stringResource(R.string.aim_save_as_note)) {
                                             SiftkeepHaptics.confirm(view)
                                             scope.launch {
-                                                val noteTitle = "AI 整理 · ${rendered.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(18) ?: "记录"}"
+                                                val snippet = rendered.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(18)
+                                                    ?: context.getString(R.string.aim_ai_note_fallback_name)
+                                                val noteTitle = context.getString(R.string.aim_ai_note_title_prefix, snippet)
+                                                val noteTag = context.getString(R.string.aim_tag_ai_note)
                                                 val id = withContext(Dispatchers.IO) {
-                                                    val created = container.downloads.saveQuickNote(noteTitle, m.content, "AI笔记").id
+                                                    val created = container.downloads.saveQuickNote(noteTitle, m.content, noteTag).id
                                                     if (created > 0L) {
                                                         runCatching {
                                                             com.bx.xiutanmu.core.database.LibraryFtsIndex.upsert(
                                                                 container.database,
                                                                 created,
                                                                 noteTitle,
-                                                                "AI笔记",
+                                                                noteTag,
                                                                 m.content,
                                                             )
                                                         }
                                                     }
                                                     created
                                                 }
-                                                context.toast(if (id > 0L) "已存为库内笔记" else "保存笔记失败")
+                                                context.toast(
+                                                    context.getString(
+                                                        if (id > 0L) R.string.aim_saved_to_library_note else R.string.aim_save_note_failed,
+                                                    ),
+                                                )
                                             }
                                         }
-                                        SmallContextActionChip(label = "复制") {
+                                        SmallContextActionChip(label = stringResource(R.string.aim_copy)) {
                                             SiftkeepHaptics.tick(view)
                                             clipboard.setText(AnnotatedString(rendered.text))
-                                            context.toast("已复制")
+                                            context.toast(context.getString(R.string.aim_copied))
                                         }
                                         if (hasTimestamp) {
-                                            SmallContextActionChip(label = "按时间戳追问") {
+                                            SmallContextActionChip(label = stringResource(R.string.aim_ask_by_timestamp)) {
                                                 SiftkeepHaptics.tick(view)
-                                                input = "请展开讲讲上面提到的关键时间戳片段："
+                                                input = context.getString(R.string.aim_ask_by_timestamp_prompt)
                                             }
                                         }
                                         if (webDavReady) {
-                                            SmallContextActionChip(label = "推送到 NAS") {
+                                            SmallContextActionChip(label = stringResource(R.string.aim_push_to_nas)) {
                                                 SiftkeepHaptics.tick(view)
-                                                send("执行 WebDAV 增量归档")
+                                                send(context.getString(R.string.aim_webdav_archive_prompt))
                                             }
                                         }
                                     }
@@ -1079,7 +1091,7 @@ fun AiAssistantOverlay(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                             PillButton(stringResource(R.string.ai_continue), filled = true) {
                                 SiftkeepHaptics.tick(view)
-                                send("继续完成上一步未完的操作")
+                                send(context.getString(R.string.aim_continue_prompt))
                             }
                         }
                     }
@@ -1227,11 +1239,11 @@ fun AiAssistantOverlay(
     if (showSkillsSheet) {
         com.bx.xiutanmu.ui.common.XiuBottomSheet(
             onDismiss = { showSkillsSheet = false },
-            title = "常用指令模板",
+            title = stringResource(R.string.aim_skills_title),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("点击直接执行，或点编辑修改提示词", color = p.inkSecondary, fontSize = 12.sp)
-                PillButton("+ 新建", filled = true) {
+                Text(stringResource(R.string.aim_skills_hint), color = p.inkSecondary, fontSize = 12.sp)
+                PillButton(stringResource(R.string.aim_new_plus), filled = true) {
                     editingSkill = null
                     showSkillsSheet = false
                     showSkillEditor = true
@@ -1259,7 +1271,7 @@ fun AiAssistantOverlay(
                     }
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "改",
+                        stringResource(R.string.aim_edit_short),
                         color = p.inkSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier
@@ -1282,28 +1294,28 @@ fun AiAssistantOverlay(
         var skPrompt by remember(init) { mutableStateOf(init?.prompt.orEmpty()) }
         com.bx.xiutanmu.ui.common.XiuBottomSheet(
             onDismiss = { showSkillEditor = false },
-            title = if (init == null) "新建指令模板" else "编辑指令模板",
+            title = stringResource(if (init == null) R.string.aim_skill_create_title else R.string.aim_skill_edit_title),
         ) {
-            com.bx.xiutanmu.ui.common.XiuTextField(skTitle, { skTitle = it }, "模板名称（如：整理成行动清单）")
+            com.bx.xiutanmu.ui.common.XiuTextField(skTitle, { skTitle = it }, stringResource(R.string.aim_skill_name_placeholder))
             Spacer(Modifier.height(8.dp))
-            com.bx.xiutanmu.ui.common.XiuTextField(skPrompt, { skPrompt = it }, "提示词内容")
+            com.bx.xiutanmu.ui.common.XiuTextField(skPrompt, { skPrompt = it }, stringResource(R.string.aim_skill_prompt_placeholder))
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (init != null) {
-                    PillButton("删除", modifier = Modifier.weight(0.8f)) {
+                    PillButton(stringResource(R.string.aim_delete), modifier = Modifier.weight(0.8f)) {
                         container.appScope.launch { container.aiSkills.delete(init.id) }
                         showSkillEditor = false
-                        context.toast("已删除模板")
+                        context.toast(context.getString(R.string.aim_skill_deleted))
                     }
                 }
-                PillButton("保存", filled = true, modifier = Modifier.weight(1.2f)) {
+                PillButton(stringResource(R.string.aim_save), filled = true, modifier = Modifier.weight(1.2f)) {
                     scope.launch {
                         container.aiSkills.upsert(init?.id ?: 0L, skTitle, skPrompt).fold(
                             onSuccess = {
                                 showSkillEditor = false
-                                context.toast("已保存指令模板")
+                                context.toast(context.getString(R.string.aim_skill_saved))
                             },
-                            onFailure = { context.toast(it.message ?: "保存失败") },
+                            onFailure = { context.toast(it.message ?: context.getString(R.string.aim_save_failed)) },
                         )
                     }
                 }
@@ -1414,7 +1426,7 @@ private fun VoiceWaveformBar(level: Float) {
 }
 
 /** 将底层英文工具名映射为自然中文/英文人话标签，彻底去工程师味（纯 Kotlin 可单测） */
-internal fun friendlyToolLabel(toolName: String, isEn: Boolean = java.util.Locale.getDefault().language == "en"): String = when (toolName) {
+internal fun friendlyToolLabel(toolName: String, isEn: Boolean = java.util.Locale.getDefault().language.equals("en", true)): String = when (toolName) {
     "open_site_search" -> if (isEn) "Searching public page" else "搜索公开网页"
     "open_author_profile" -> if (isEn) "Opening creator profile" else "进入作者主页"
     "click_element_by_text" -> if (isEn) "Clicking page item" else "点击页面元素"
@@ -1452,7 +1464,7 @@ private fun CollapsibleToolCard(
     val p = Xiu.palette
     var expanded by remember { mutableStateOf(false) }
     val running = rawResult == AiAssistantClient.TOOL_RUNNING_MARKER || rawResult == "执行中..."
-    val isEn = java.util.Locale.getDefault().language == "en"
+    val isEn = java.util.Locale.getDefault().language.equals("en", true)
     val friendlyLabel = remember(toolName, isEn) { friendlyToolLabel(toolName, isEn) }
     val summary = if (running) {
         stringResource(R.string.ai_tool_running)
@@ -1496,10 +1508,10 @@ private fun CollapsibleToolCard(
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                SmallContextActionChip(label = "重试这一步") {
+                SmallContextActionChip(label = stringResource(R.string.aim_retry_step)) {
                     if (enabled) onRetryStep()
                 }
-                SmallContextActionChip(label = "切换备用方式") {
+                SmallContextActionChip(label = stringResource(R.string.aim_switch_fallback)) {
                     if (enabled) onSwitchFallback()
                 }
             }
@@ -1524,7 +1536,7 @@ private fun CollapsibleToolCard(
 
 /** 将全部 20 个工具的原始 JSON 彻底去 JSON 化为干净的中/英文短状态，绝不截断暴露大括号 */
 internal fun summarizeToolJson(toolName: String, raw: String): String {
-    val isEn = java.util.Locale.getDefault().language == "en"
+    val isEn = java.util.Locale.getDefault().language.equals("en", true)
     val obj = runCatching { JSONObject(raw) }.getOrNull()
     val failed = obj == null || obj.has("error") || (obj.has("ok") && !obj.optBoolean("ok", true))
     return when (toolName) {

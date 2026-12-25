@@ -13,9 +13,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.browser.ImageHit
 import com.bx.xiutanmu.core.database.BookmarkEntity
 import com.bx.xiutanmu.core.resolver.LinkResolver
@@ -39,9 +41,9 @@ fun BookmarkMenuDialog(
     XiuDialog(onDismiss = onDismiss, title = item.title) {
         Text(item.url, color = Xiu.palette.inkSecondary, fontSize = 12.sp, maxLines = 2)
         Spacer(Modifier.height(6.dp))
-        SheetAction(if (item.pinned) "取消置顶" else "置顶") { onTogglePin(); onDismiss() }
-        SheetAction("改名 / 编辑网址") { onEdit() }
-        SheetAction(if (confirmDelete) "再次点击确认删除" else "删除") {
+        SheetAction(stringResource(if (item.pinned) R.string.coreui_bookmark_unpin else R.string.coreui_bookmark_pin)) { onTogglePin(); onDismiss() }
+        SheetAction(stringResource(R.string.coreui_bookmark_edit_action)) { onEdit() }
+        SheetAction(stringResource(if (confirmDelete) R.string.coreui_bookmark_confirm_delete else R.string.coreui_action_delete)) {
             if (confirmDelete) {
                 onDelete()
                 onDismiss()
@@ -49,7 +51,7 @@ fun BookmarkMenuDialog(
                 confirmDelete = true
             }
         }
-        SheetAction("取消", secondary = true, onClick = onDismiss)
+        SheetAction(stringResource(R.string.coreui_action_cancel), secondary = true, onClick = onDismiss)
     }
 }
 
@@ -67,16 +69,16 @@ fun BookmarkEditDialog(
     val context = LocalContext.current
     var title by remember { mutableStateOf(initialTitle) }
     var url by remember { mutableStateOf(initialUrl) }
-    XiuDialog(onDismiss = onDismiss, title = if (isNew) "添加书签" else "编辑书签") {
-        XiuTextField(title, { title = it }, "名称")
-        XiuTextField(url, { url = it }, "网址", KeyboardType.Uri)
+    XiuDialog(onDismiss = onDismiss, title = stringResource(if (isNew) R.string.coreui_bookmark_add_title else R.string.coreui_bookmark_edit_title)) {
+        XiuTextField(title, { title = it }, stringResource(R.string.coreui_bookmark_field_name))
+        XiuTextField(url, { url = it }, stringResource(R.string.coreui_bookmark_field_url), KeyboardType.Uri)
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, androidx.compose.ui.Alignment.End)) {
-            PillButton("取消", onClick = onDismiss)
-            PillButton("保存", filled = true) {
+            PillButton(stringResource(R.string.coreui_action_cancel), onClick = onDismiss)
+            PillButton(stringResource(R.string.coreui_action_save), filled = true) {
                 val resolved = LinkResolver.detectLink(url)
                 if (resolved == null) {
-                    context.toast("请输入有效网址")
+                    context.toast(context.getString(R.string.coreui_bookmark_invalid_url))
                 } else {
                     onSave(title, resolved)
                     onDismiss()
@@ -95,19 +97,19 @@ fun ImageActionDialog(
     onCopy: () -> Unit,
     onShare: () -> Unit,
 ) {
-    XiuDialog(onDismiss = onDismiss, title = "图片") {
+    XiuDialog(onDismiss = onDismiss, title = stringResource(R.string.coreui_image_dialog_title)) {
         Text(
-            if (hit.imageUrl.startsWith("data:")) "内嵌图片数据" else hit.imageUrl,
+            if (hit.imageUrl.startsWith("data:")) stringResource(R.string.coreui_image_embedded_data) else hit.imageUrl,
             color = Xiu.palette.inkSecondary,
             fontSize = 12.sp,
             maxLines = 2,
         )
         Spacer(Modifier.height(6.dp))
-        SheetAction("保存原图到相册") { onSave(); onDismiss() }
+        SheetAction(stringResource(R.string.coreui_image_save_gallery)) { onSave(); onDismiss() }
         if (!hit.imageUrl.startsWith("data:")) {
-            SheetAction("复制图片链接") { onCopy(); onDismiss() }
-            SheetAction("分享图片链接") { onShare(); onDismiss() }
+            SheetAction(stringResource(R.string.coreui_image_copy_link)) { onCopy(); onDismiss() }
+            SheetAction(stringResource(R.string.coreui_image_share_link)) { onShare(); onDismiss() }
         }
-        SheetAction("取消", secondary = true, onClick = onDismiss)
+        SheetAction(stringResource(R.string.coreui_action_cancel), secondary = true, onClick = onDismiss)
     }
 }

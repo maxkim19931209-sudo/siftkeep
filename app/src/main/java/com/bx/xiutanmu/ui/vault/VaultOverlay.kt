@@ -55,9 +55,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,7 +73,6 @@ import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.vault.VaultItem
 import com.bx.xiutanmu.core.vault.VaultPinAuth
 import com.bx.xiutanmu.ui.common.CircleIconButton
-import com.bx.xiutanmu.ui.theme.MistBackdrop
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.common.SheetAction
 import com.bx.xiutanmu.ui.common.SiftkeepHaptics
@@ -83,6 +82,7 @@ import com.bx.xiutanmu.ui.common.formatBytes
 import com.bx.xiutanmu.ui.common.formatDuration
 import com.bx.xiutanmu.ui.common.toast
 import com.bx.xiutanmu.ui.components.XiuIcon
+import com.bx.xiutanmu.ui.theme.MistBackdrop
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.XiuRadius
 import com.bx.xiutanmu.ui.theme.xiuSurface
@@ -179,7 +179,10 @@ fun VaultOverlay(
                 if (res.isSuccess) ok++
             }
             importing = false
-            context.toast(if (ok > 0) "已加密移入 $ok 个文件（原相册文件保持不变）" else "加密移入失败")
+            context.toast(
+                if (ok > 0) context.getString(R.string.mvp_vault_imported_toast, ok)
+                else context.getString(R.string.mvp_vault_import_fail_toast),
+            )
         }
     }
 
@@ -213,19 +216,19 @@ fun VaultOverlay(
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            // 顶栏：左「返回 + 加密保险箱 + 数量徽标」，右只留「+ 移入」「🔒 锁定/安全」
+            // 顶栏：左「返回 + 加密保险箱 + 数量徽标」，右只留「+ 移入」「锁定/安全」
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircleIconButton(R.drawable.ic_back, "关闭保险箱", onClick = onClose)
+                CircleIconButton(R.drawable.ic_back, stringResource(R.string.mvp_vault_close_desc), onClick = onClose)
                 Spacer(Modifier.width(8.dp))
                 Row(
                     Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text("加密保险箱", color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(stringResource(R.string.mvp_vault_title), color = p.ink, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                     if (unlocked) {
                         Text(
                             "${items.size}",
@@ -240,12 +243,12 @@ fun VaultOverlay(
                     }
                 }
                 if (unlocked) {
-                    CircleIconButton(R.drawable.ic_add, "移入加密文件") {
+                    CircleIconButton(R.drawable.ic_add, stringResource(R.string.mvp_vault_import_desc)) {
                         SiftkeepHaptics.tick(view)
                         importLauncher.launch(arrayOf("video/*", "audio/*", "image/*", "application/pdf"))
                     }
                     Spacer(Modifier.width(4.dp))
-                    CircleIconButton(R.drawable.ic_shield, "锁定与安全设置") {
+                    CircleIconButton(R.drawable.ic_shield, stringResource(R.string.mvp_vault_settings_desc)) {
                         SiftkeepHaptics.tick(view)
                         showSettingsSheet = true
                     }
@@ -263,7 +266,7 @@ fun VaultOverlay(
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                 ) {
                     Text(
-                        "AES-256-GCM 本机加密 · 截屏已屏蔽 · 与 AI 隔离",
+                        stringResource(R.string.mvp_vault_banner),
                         color = p.inkSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -281,9 +284,9 @@ fun VaultOverlay(
                                     hasPin = true
                                     unlocked = true
                                     SiftkeepHaptics.confirm(view)
-                                    context.toast("已设置 6 位保险箱 PIN")
+                                    context.toast(context.getString(R.string.mvp_vault_pin_set_toast))
                                 },
-                                onFailure = { context.toast(it.message ?: "设置失败") },
+                                onFailure = { context.toast(it.message ?: context.getString(R.string.mvp_vault_pin_set_fail)) },
                             )
                         }
                     },
@@ -307,7 +310,7 @@ fun VaultOverlay(
                                 unlocked = true
                             } else {
                                 SiftkeepHaptics.reject(view)
-                                onFail("PIN 错误，请重试")
+                                onFail(context.getString(R.string.mvp_vault_pin_wrong))
                             }
                         }
                     },
@@ -315,7 +318,7 @@ fun VaultOverlay(
             } else {
                 if (importing) {
                     Text(
-                        "正在流式加密写入私有目录…",
+                        stringResource(R.string.mvp_vault_importing),
                         color = p.inkSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
@@ -334,18 +337,18 @@ fun VaultOverlay(
                                 XiuIcon(R.drawable.ic_shield, size = 28.dp, tint = p.inkSecondary, contentDescription = null)
                             }
                             Spacer(Modifier.height(14.dp))
-                            Text("保险箱暂无文件", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.mvp_vault_empty_title), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                "点击右上角 + 移入文件，或在「库」菜单中选择移入。\n所有内容仅本机加密存储，系统相册与 AI 不可见。",
+                                stringResource(R.string.mvp_vault_empty_desc),
                                 color = p.inkSecondary,
                                 fontSize = 12.5.sp,
                                 lineHeight = 18.sp,
-                                maxLines = 2,
+                                maxLines = 3,
                                 textAlign = TextAlign.Center,
                             )
                             Spacer(Modifier.height(16.dp))
-                            PillButton("+ 移入加密文件", filled = true) {
+                            PillButton(stringResource(R.string.mvp_vault_import_btn), filled = true) {
                                 importLauncher.launch(arrayOf("video/*", "audio/*", "image/*", "application/pdf"))
                             }
                         }
@@ -376,21 +379,21 @@ fun VaultOverlay(
     actionItem?.let { item ->
         XiuBottomSheet(onDismiss = { actionItem = null }, title = item.title) {
             Text(
-                "${formatBytes(item.sizeBytes)} · 已加密存储（AI 与系统相册不可见）",
+                stringResource(R.string.mvp_vault_item_meta, formatBytes(item.sizeBytes)),
                 color = p.inkSecondary,
                 fontSize = 12.sp,
                 style = TextStyle(fontFeatureSettings = "tnum"),
             )
             Spacer(Modifier.height(8.dp))
-            SheetAction("安全打开 / 播放") {
+            SheetAction(stringResource(R.string.mvp_vault_action_open)) {
                 actionItem = null
                 previewingItem = item
             }
-            SheetAction("解密导回相册 / 公共目录") {
+            SheetAction(stringResource(R.string.mvp_vault_action_export)) {
                 actionItem = null
                 confirmExportItem = item
             }
-            SheetAction("永久粉碎删除（不可恢复）") {
+            SheetAction(stringResource(R.string.mvp_vault_action_delete)) {
                 actionItem = null
                 confirmDeleteItem = item
             }
@@ -398,36 +401,36 @@ fun VaultOverlay(
     }
 
     confirmExportItem?.let { item ->
-        XiuBottomSheet(onDismiss = { confirmExportItem = null }, title = "确认移出保险箱") {
+        XiuBottomSheet(onDismiss = { confirmExportItem = null }, title = stringResource(R.string.mvp_vault_export_title)) {
             Text(
-                "将「${item.title}」解密导回系统相册/下载目录？导出后该文件将对系统相册可见。",
+                stringResource(R.string.mvp_vault_export_desc, item.title),
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("取消", modifier = Modifier.weight(1f)) { confirmExportItem = null }
-                PillButton("导出并保留密文", modifier = Modifier.weight(1.1f)) {
+                PillButton(stringResource(R.string.mvp_cancel), modifier = Modifier.weight(1f)) { confirmExportItem = null }
+                PillButton(stringResource(R.string.mvp_vault_export_keep), modifier = Modifier.weight(1.1f)) {
                     val target = item
                     confirmExportItem = null
                     scope.launch {
                         container.vault.exportToPublicStorage(target).fold(
-                            onSuccess = { context.toast("已解密导出到公共目录") },
-                            onFailure = { context.toast("导出失败：${it.message}") },
+                            onSuccess = { context.toast(context.getString(R.string.mvp_vault_exported_toast)) },
+                            onFailure = { context.toast(context.getString(R.string.mvp_vault_export_fail_toast, it.message.orEmpty())) },
                         )
                     }
                 }
-                PillButton("移出并删密文", filled = true, modifier = Modifier.weight(1.1f)) {
+                PillButton(stringResource(R.string.mvp_vault_export_remove), filled = true, modifier = Modifier.weight(1.1f)) {
                     val target = item
                     confirmExportItem = null
                     scope.launch {
                         container.vault.exportToPublicStorage(target).fold(
                             onSuccess = {
                                 container.vault.deleteItem(target.id)
-                                context.toast("已移出至公共目录并清除密文")
+                                context.toast(context.getString(R.string.mvp_vault_moved_out_toast))
                             },
-                            onFailure = { context.toast("移出失败：${it.message}") },
+                            onFailure = { context.toast(context.getString(R.string.mvp_vault_move_out_fail_toast, it.message.orEmpty())) },
                         )
                     }
                 }
@@ -436,22 +439,22 @@ fun VaultOverlay(
     }
 
     confirmDeleteItem?.let { item ->
-        XiuBottomSheet(onDismiss = { confirmDeleteItem = null }, title = "永久粉碎删除") {
+        XiuBottomSheet(onDismiss = { confirmDeleteItem = null }, title = stringResource(R.string.mvp_vault_delete_title)) {
             Text(
-                "确认永久删除保险箱内的「${item.title}」？此操作会覆写并删除加密文件，无法恢复。",
+                stringResource(R.string.mvp_vault_delete_desc, item.title),
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("取消", modifier = Modifier.weight(1f)) { confirmDeleteItem = null }
-                PillButton("确认永久删除", filled = true, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.mvp_cancel), modifier = Modifier.weight(1f)) { confirmDeleteItem = null }
+                PillButton(stringResource(R.string.mvp_vault_delete_confirm), filled = true, modifier = Modifier.weight(1f)) {
                     val target = item
                     confirmDeleteItem = null
                     scope.launch {
                         container.vault.deleteItem(target.id)
-                        context.toast("已永久删除加密文件")
+                        context.toast(context.getString(R.string.mvp_vault_deleted_toast))
                     }
                 }
             }
@@ -460,43 +463,48 @@ fun VaultOverlay(
 
     if (showSettingsSheet) {
         var newPin by remember { mutableStateOf("") }
-        XiuBottomSheet(onDismiss = { showSettingsSheet = false }, title = "保险箱安全设置") {
-            Text("切后台自动重新上锁", color = p.inkSecondary, fontSize = 12.sp)
+        XiuBottomSheet(onDismiss = { showSettingsSheet = false }, title = stringResource(R.string.mvp_vault_settings_title)) {
+            Text(stringResource(R.string.mvp_vault_autolock_label), color = p.inkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("立即上锁（默认）", filled = autoLockMs == 0L, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.mvp_vault_autolock_now), filled = autoLockMs == 0L, modifier = Modifier.weight(1f)) {
                     autoLockMs = 0L
                     container.vault.setAutoLockDelayMs(0L)
                 }
-                PillButton("1 分钟后", filled = autoLockMs == 60_000L, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.mvp_vault_autolock_1m), filled = autoLockMs == 60_000L, modifier = Modifier.weight(1f)) {
                     autoLockMs = 60_000L
                     container.vault.setAutoLockDelayMs(60_000L)
                 }
             }
             Spacer(Modifier.height(14.dp))
-            Text("修改 6 位备用 PIN", color = p.inkSecondary, fontSize = 12.sp)
+            Text(stringResource(R.string.mvp_vault_change_pin_label), color = p.inkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
             XiuSecretField(
                 value = newPin,
                 onValueChange = { if (it.length <= 6 && it.all(Char::isDigit)) newPin = it },
-                placeholder = "输入新的 6 位数字 PIN",
+                placeholder = stringResource(R.string.mvp_vault_new_pin_hint),
             )
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("立即上锁", modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.mvp_vault_lock_now), modifier = Modifier.weight(1f)) {
                     showSettingsSheet = false
                     unlocked = false
                     container.vault.lockAndWipeMemory()
                 }
-                PillButton("更新 PIN", filled = true, enabled = VaultPinAuth.isValidPinFormat(newPin), modifier = Modifier.weight(1f)) {
+                PillButton(
+                    stringResource(R.string.mvp_vault_update_pin),
+                    filled = true,
+                    enabled = VaultPinAuth.isValidPinFormat(newPin),
+                    modifier = Modifier.weight(1f),
+                ) {
                     scope.launch {
                         container.vault.setPin(newPin).fold(
                             onSuccess = {
                                 newPin = ""
                                 showSettingsSheet = false
-                                context.toast("已更新 6 位 PIN")
+                                context.toast(context.getString(R.string.mvp_vault_pin_updated_toast))
                             },
-                            onFailure = { context.toast(it.message ?: "更新失败") },
+                            onFailure = { context.toast(it.message ?: context.getString(R.string.mvp_vault_pin_update_fail)) },
                         )
                     }
                 }
@@ -508,6 +516,7 @@ fun VaultOverlay(
 @Composable
 private fun VaultSetupPinPane(onPinSaved: (String) -> Unit) {
     val p = Xiu.palette
+    val context = LocalContext.current
     var pin1 by remember { mutableStateOf("") }
     var pin2 by remember { mutableStateOf("") }
     var err by remember { mutableStateOf<String?>(null) }
@@ -530,9 +539,9 @@ private fun VaultSetupPinPane(onPinSaved: (String) -> Unit) {
             ) {
                 XiuIcon(R.drawable.ic_shield, size = 28.dp, tint = p.ink, contentDescription = null)
             }
-            Text("加密保险箱", color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.mvp_vault_title), color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "仅本机加密存储，AI 与记忆无法读取",
+                stringResource(R.string.mvp_vault_subtitle),
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -547,7 +556,7 @@ private fun VaultSetupPinPane(onPinSaved: (String) -> Unit) {
                         err = null
                     }
                 },
-                placeholder = "设置 6 位数字备用 PIN",
+                placeholder = stringResource(R.string.mvp_vault_setup_pin1_hint),
             )
             XiuSecretField(
                 value = pin2,
@@ -557,13 +566,13 @@ private fun VaultSetupPinPane(onPinSaved: (String) -> Unit) {
                         err = null
                     }
                 },
-                placeholder = "再次输入确认 6 位 PIN",
+                placeholder = stringResource(R.string.mvp_vault_setup_pin2_hint),
             )
             err?.let { Text(it, color = Color(0xFFB83A3A), fontSize = 12.sp) }
-            PillButton("完成设置并进入", filled = true, modifier = Modifier.fillMaxWidth()) {
+            PillButton(stringResource(R.string.mvp_vault_setup_submit), filled = true, modifier = Modifier.fillMaxWidth()) {
                 when {
-                    !VaultPinAuth.isValidPinFormat(pin1) -> err = "请输入 6 位纯数字 PIN"
-                    pin1 != pin2 -> err = "两次输入的 PIN 不一致"
+                    !VaultPinAuth.isValidPinFormat(pin1) -> err = context.getString(R.string.mvp_vault_err_pin_format)
+                    pin1 != pin2 -> err = context.getString(R.string.mvp_vault_err_pin_mismatch)
                     else -> onPinSaved(pin1)
                 }
             }
@@ -604,9 +613,9 @@ private fun VaultUnlockPane(
             ) {
                 XiuIcon(R.drawable.ic_shield, size = 28.dp, tint = p.ink, contentDescription = null)
             }
-            Text("加密保险箱", color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.mvp_vault_title), color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
             Text(
-                "仅本机加密存储，AI 与记忆无法读取",
+                stringResource(R.string.mvp_vault_subtitle),
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 maxLines = 1,
@@ -621,14 +630,14 @@ private fun VaultUnlockPane(
                         err = null
                     }
                 },
-                placeholder = "输入 6 位数字 PIN",
+                placeholder = stringResource(R.string.mvp_vault_enter_pin_hint),
             )
             err?.let { Text(it, color = Color(0xFFB83A3A), fontSize = 12.sp) }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    PillButton("指纹 / 面容", modifier = Modifier.weight(1f), onClick = onBiometricClick)
+                    PillButton(stringResource(R.string.mvp_vault_biometric_btn), modifier = Modifier.weight(1f), onClick = onBiometricClick)
                 }
-                PillButton("PIN 解锁", filled = true, enabled = pin.length == 6, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.mvp_vault_pin_unlock_btn), filled = true, enabled = pin.length == 6, modifier = Modifier.weight(1f)) {
                     onVerifyPin(pin) { msg ->
                         err = msg
                         pin = ""
@@ -705,7 +714,7 @@ private fun VaultItemRow(
             val sub = listOfNotNull(
                 formatDuration(item.durationMs / 1000.0),
                 formatBytes(item.sizeBytes),
-                "已加密",
+                stringResource(R.string.mvp_vault_tag_encrypted),
             ).joinToString(" · ")
             Text(sub, color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1)
         }
@@ -725,6 +734,7 @@ private fun VaultSecurePreview(
     item: VaultItem,
     onClose: () -> Unit,
 ) {
+    val context = LocalContext.current
     var tempFile by remember(item.id) { mutableStateOf<File?>(null) }
     var imageBmp by remember(item.id) { mutableStateOf<Bitmap?>(null) }
     var errorMsg by remember(item.id) { mutableStateOf<String?>(null) }
@@ -741,7 +751,7 @@ private fun VaultSecurePreview(
                     imageBmp = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(f.absolutePath) }
                 }
             },
-            onFailure = { errorMsg = it.message ?: "解密失败" },
+            onFailure = { errorMsg = it.message ?: context.getString(R.string.mvp_vault_decrypt_fail) },
         )
     }
 
@@ -764,7 +774,7 @@ private fun VaultSecurePreview(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CircleIconButton(R.drawable.ic_back, "返回保险箱", tint = Color(0xFFF4F3EF), onClick = onClose)
+            CircleIconButton(R.drawable.ic_back, stringResource(R.string.mvp_vault_preview_back_desc), tint = Color(0xFFF4F3EF), onClick = onClose)
             Spacer(Modifier.width(8.dp))
             Text(
                 item.title,
@@ -775,7 +785,7 @@ private fun VaultSecurePreview(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                "防截屏隔离播放",
+                stringResource(R.string.mvp_vault_preview_badge),
                 color = Color(0x99F4F3EF),
                 fontSize = 10.5.sp,
                 modifier = Modifier
@@ -788,7 +798,7 @@ private fun VaultSecurePreview(
             val file = tempFile
             when {
                 errorMsg != null -> Text(errorMsg!!, color = Color(0xFFE0866B), fontSize = 13.sp)
-                file == null -> Text("正在安全解密…", color = Color(0x99F4F3EF), fontSize = 13.sp)
+                file == null -> Text(stringResource(R.string.mvp_vault_decrypting), color = Color(0x99F4F3EF), fontSize = 13.sp)
                 item.kind == "IMAGE" -> {
                     val bmp = imageBmp
                     if (bmp != null) {
@@ -886,11 +896,21 @@ private fun VaultSecurePreview(
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             XiuIcon(R.drawable.ic_audio, size = 48.dp, tint = Color(0xFFF4F3EF), contentDescription = null)
                             Spacer(Modifier.height(10.dp))
-                            Text(if (isPlaying) "正在保险箱内安全播放" else "已暂停", color = Color(0xB8F4F3EF), fontSize = 13.sp)
+                            Text(
+                                stringResource(if (isPlaying) R.string.mvp_vault_audio_playing else R.string.mvp_vault_audio_paused),
+                                color = Color(0xB8F4F3EF),
+                                fontSize = 13.sp,
+                            )
                         }
                     }
                 }
-                else -> Text("已解密至隔离沙箱，该文档类型暂不支持内嵌预览，可在菜单选择「解密导回」查看。", color = Color(0xB8F4F3EF), fontSize = 13.sp, modifier = Modifier.padding(24.dp), textAlign = TextAlign.Center)
+                else -> Text(
+                    stringResource(R.string.mvp_vault_unsupported_doc),
+                    color = Color(0xB8F4F3EF),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(24.dp),
+                    textAlign = TextAlign.Center,
+                )
             }
         }
         if (item.kind == "VIDEO" || item.kind == "AUDIO") {
@@ -919,7 +939,7 @@ private fun VaultSecurePreview(
                         res = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
                         size = 22.dp,
                         tint = Color(0xFF0A0B0E),
-                        contentDescription = if (isPlaying) "暂停" else "播放",
+                        contentDescription = stringResource(if (isPlaying) R.string.mvp_vault_pause_desc else R.string.mvp_vault_play_desc),
                     )
                 }
             }
@@ -934,15 +954,15 @@ private fun triggerBiometricUnlock(
     onError: (String) -> Unit,
 ) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-        onError("当前系统版本请使用 6 位 PIN 解锁")
+        onError(context.getString(R.string.mvp_vault_bio_old_api))
         return
     }
     runCatching {
         val executor = ContextCompat.getMainExecutor(context)
         val prompt = BiometricPrompt.Builder(context)
-            .setTitle("解锁本地加密保险箱")
-            .setSubtitle("验证指纹或面容以查看加密文件")
-            .setNegativeButton("改用 6 位 PIN", executor) { _, _ -> }
+            .setTitle(context.getString(R.string.mvp_vault_bio_title))
+            .setSubtitle(context.getString(R.string.mvp_vault_bio_subtitle))
+            .setNegativeButton(context.getString(R.string.mvp_vault_bio_neg), executor) { _, _ -> }
             .build()
         prompt.authenticate(
             CancellationSignal(),
@@ -953,12 +973,12 @@ private fun triggerBiometricUnlock(
                 }
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
                     if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED && errorCode != 13) {
-                        onError(errString?.toString() ?: "生物识别不可用，请用 6 位 PIN")
+                        onError(errString?.toString() ?: context.getString(R.string.mvp_vault_bio_unavailable))
                     }
                 }
             },
         )
     }.onFailure {
-        onError("设备未开启生物识别，请使用 6 位 PIN 解锁")
+        onError(context.getString(R.string.mvp_vault_bio_not_enabled))
     }
 }

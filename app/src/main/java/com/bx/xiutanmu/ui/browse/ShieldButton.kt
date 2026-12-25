@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -100,7 +101,7 @@ fun ShieldButton(
                 R.drawable.ic_shield,
                 size = 22.dp,
                 tint = if (activeOnCurrent) p.ink else p.inkSecondary.copy(alpha = 0.45f),
-                contentDescription = "纯净盾牌",
+                contentDescription = stringResource(R.string.coreui_shield_cd),
             )
             if (activeOnCurrent && totalPageBlocked > 0) {
                 Box(
@@ -137,18 +138,18 @@ fun ShieldButton(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("纯净阅读总开关", color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.coreui_shield_master_switch), color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
                     XiuSwitch(checked = enabled, onCheckedChange = { v -> scope.launch { adBlocker.setEnabled(v) } })
                 }
-                Text("内置规则 $rules 条 · 已放行 ${allowedHosts.size} 站", color = p.inkSecondary, fontSize = 11.sp)
+                Text(stringResource(R.string.coreui_shield_stats, rules, allowedHosts.size), color = p.inkSecondary, fontSize = 11.sp)
 
                 if (enabled) {
                     Spacer(Modifier.height(8.dp))
                     HorizontalDivider(color = p.hairline, thickness = 0.5.dp)
-                    CategorySwitchRow("广告与追踪", blocked, blockAds, onRowClick = { if (blockedDomains.isNotEmpty()) showDomains = !showDomains }) { v -> scope.launch { adBlocker.setBlockAds(v) } }
-                    CategorySwitchRow("App 唤起与跳转", intercepted, blockAppJump, onRowClick = { if (blockedDomains.isNotEmpty()) showDomains = !showDomains }) { v -> scope.launch { adBlocker.setBlockAppJump(v) } }
-                    CategorySwitchRow("弹窗遮罩", overlayBlocked, blockOverlay, onRowClick = { if (blockedDomains.isNotEmpty()) showDomains = !showDomains }) { v -> scope.launch { adBlocker.setBlockOverlay(v) } }
+                    CategorySwitchRow(stringResource(R.string.coreui_shield_cat_ads), blocked, blockAds, onRowClick = { if (blockedDomains.isNotEmpty()) showDomains = !showDomains }) { v -> scope.launch { adBlocker.setBlockAds(v) } }
+                    CategorySwitchRow(stringResource(R.string.coreui_shield_cat_app_jump), intercepted, blockAppJump, onRowClick = { if (blockedDomains.isNotEmpty()) showDomains = !showDomains }) { v -> scope.launch { adBlocker.setBlockAppJump(v) } }
+                    CategorySwitchRow(stringResource(R.string.coreui_shield_cat_overlay), overlayBlocked, blockOverlay, onRowClick = { if (blockedDomains.isNotEmpty()) showDomains = !showDomains }) { v -> scope.launch { adBlocker.setBlockOverlay(v) } }
 
                     if (blockedDomains.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
@@ -156,9 +157,9 @@ fun ShieldButton(
                             Modifier.fillMaxWidth().clickable { showDomains = !showDomains }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text("本页已拦域名明细 (${blockedDomains.size})", color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.coreui_shield_blocked_domains, blockedDomains.size), color = p.ink, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                             Spacer(Modifier.weight(1f))
-                            Text(if (showDomains) "收起" else "展开", color = p.inkSecondary, fontSize = 11.sp)
+                            Text(stringResource(if (showDomains) R.string.coreui_action_collapse else R.string.coreui_action_expand), color = p.inkSecondary, fontSize = 11.sp)
                         }
                         if (showDomains) {
                             blockedDomains.take(15).forEach { d ->
@@ -173,8 +174,8 @@ fun ShieldButton(
                         Spacer(Modifier.height(6.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("强力净化（本页）", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                Text("拦第三方图/脚本，放行视频流", color = p.inkSecondary, fontSize = 11.sp)
+                                Text(stringResource(R.string.coreui_shield_strict_title), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.coreui_shield_strict_desc), color = p.inkSecondary, fontSize = 11.sp)
                             }
                             XiuSwitch(
                                 checked = strictPurify,
@@ -188,8 +189,8 @@ fun ShieldButton(
                         if (AdBlocker.isDouyinHost(normalizedHost)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("抖音纯净去边框", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                    Text("隐藏唤端条、侧栏与遮罩", color = p.inkSecondary, fontSize = 11.sp)
+                                    Text(stringResource(R.string.coreui_shield_douyin_clean_title), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                    Text(stringResource(R.string.coreui_shield_douyin_clean_desc), color = p.inkSecondary, fontSize = 11.sp)
                                 }
                                 XiuSwitch(
                                     checked = douyinClean,
@@ -205,7 +206,7 @@ fun ShieldButton(
                         }
                         Spacer(Modifier.height(6.dp))
                         PillButton(
-                            text = if (isCurrentAllowed) "恢复拦截并刷新 ($normalizedHost)" else "单站放行并刷新",
+                            text = if (isCurrentAllowed) stringResource(R.string.coreui_shield_resume_host, normalizedHost) else stringResource(R.string.coreui_shield_allow_host),
                             filled = !isCurrentAllowed,
                             icon = R.drawable.ic_refresh,
                             modifier = Modifier.fillMaxWidth(),

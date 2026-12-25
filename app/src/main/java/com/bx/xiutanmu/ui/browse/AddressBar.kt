@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,7 +72,7 @@ fun AddressBar(
             decorationBox = { inner ->
                 Box(contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
-                        Text("输入网址或粘贴链接", color = p.inkSecondary, fontSize = 16.sp, maxLines = 1)
+                        Text(stringResource(R.string.coreui_address_placeholder), color = p.inkSecondary, fontSize = 16.sp, maxLines = 1)
                     }
                     inner()
                 }
@@ -86,7 +87,7 @@ fun AddressBar(
                 .clickable(onClick = onSubmit),
             contentAlignment = Alignment.Center,
         ) {
-            XiuIcon(R.drawable.ic_arrow_right, size = 18.dp, tint = p.onInk, contentDescription = "打开")
+            XiuIcon(R.drawable.ic_arrow_right, size = 18.dp, tint = p.onInk, contentDescription = stringResource(R.string.coreui_action_open))
         }
     }
 }
@@ -110,26 +111,26 @@ fun ClipboardHint(link: String?, onOpen: () -> Unit, onDismiss: () -> Unit) {
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                if (link != null) "检测到剪贴板链接 · 仅本地读取，不上传" else "剪贴板有内容 · 仅本地读取，不上传",
+                stringResource(if (link != null) R.string.coreui_clip_link_detected else R.string.coreui_clip_has_content),
                 color = p.inkSecondary,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                if (link != null) hostOf(link).ifEmpty { link } else "点「前往」读取并打开",
+                if (link != null) hostOf(link).ifEmpty { link } else stringResource(R.string.coreui_clip_tap_go),
                 color = p.ink,
                 fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Text("前往", color = p.ink, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 10.dp))
+        Text(stringResource(R.string.coreui_action_go), color = p.ink, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 10.dp))
         Box(
             Modifier.size(36.dp).clip(CircleShape).clickable(onClick = onDismiss),
             contentAlignment = Alignment.Center,
         ) {
-            XiuIcon(R.drawable.ic_close, size = 16.dp, tint = p.inkSecondary, contentDescription = "忽略")
+            XiuIcon(R.drawable.ic_close, size = 16.dp, tint = p.inkSecondary, contentDescription = stringResource(R.string.coreui_action_dismiss))
         }
     }
 }

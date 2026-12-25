@@ -96,8 +96,8 @@ enum class LibraryFilter(val labelRes: Int, val fallbackLabel: String = "") {
     ALL(R.string.library_filter_all),
     VIDEO(R.string.library_filter_video),
     AUDIO(R.string.library_filter_audio),
-    IMAGE(R.string.library_filter_all, "图片"),
-    DOC_NOTE(R.string.library_filter_all, "文档/笔记"),
+    IMAGE(R.string.fin_lib_filter_image),
+    DOC_NOTE(R.string.fin_lib_filter_doc_note),
     FAVORITE(R.string.library_filter_fav),
 }
 
@@ -143,7 +143,7 @@ fun LibraryScreen(
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         uiScope.launch {
             val list = container.downloads.importLocalMedia(uris, fromSystemShare = false)
-            context.toast(if (list.isNotEmpty()) "已导入 ${list.size} 个本地媒体" else "未能导入所选文件")
+            context.toast(if (list.isNotEmpty()) context.getString(R.string.fin_lib_imported_count, list.size) else context.getString(R.string.fin_lib_import_failed))
         }
     }
 
@@ -312,7 +312,7 @@ fun LibraryScreen(
             val uri = Uri.parse(uriStr)
             val exists = withContext(Dispatchers.IO) { ExternalShare.fileExists(context, uri) }
             if (exists) {
-                runCatching { action(uri) }.onFailure { context.toast("操作失败：${it.javaClass.simpleName}") }
+                runCatching { action(uri) }.onFailure { context.toast(context.getString(R.string.fin_lib_op_failed, it.javaClass.simpleName)) }
             } else {
                 missingRecord = rec
             }
@@ -337,7 +337,7 @@ fun LibraryScreen(
                     it.id in selectedIds && (it.kind == "VIDEO" || it.kind == "AUDIO" || it.mimeType.startsWith("video/") || it.mimeType.startsWith("audio/"))
                 }.map { it.id }
                 if (playableSelectedIds.isNotEmpty()) {
-                    PillButton("加播单") {
+                    PillButton(stringResource(R.string.fin_lib_add_to_playlist)) {
                         SiftkeepHaptics.tick(view)
                         addToPlaylistIds = playableSelectedIds
                     }
@@ -369,12 +369,12 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "已选 ${selectedIds.size} 条素材，可跨库二次创作",
+                        stringResource(R.string.fin_lib_selected_synthesis, selectedIds.size),
                         color = p.inkSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f),
                     )
-                    PillButton("二次创作", filled = true) {
+                    PillButton(stringResource(R.string.fin_lib_synthesis_btn), filled = true) {
                         showSynthesisSheet = true
                     }
                 }
@@ -411,17 +411,17 @@ fun LibraryScreen(
                     onOpenProcess()
                 }
                 Spacer(Modifier.width(4.dp))
-                CircleIconButton(R.drawable.ic_add, "新增或导入", size = 36.dp, iconSize = 19.dp) {
+                CircleIconButton(R.drawable.ic_add, stringResource(R.string.fin_lib_cd_add_import), size = 36.dp, iconSize = 19.dp) {
                     SiftkeepHaptics.tick(view)
                     showAddMenuSheet = true
                 }
                 Spacer(Modifier.width(4.dp))
-                CircleIconButton(R.drawable.ic_checklist, "多选", size = 36.dp, iconSize = 19.dp) {
+                CircleIconButton(R.drawable.ic_checklist, stringResource(R.string.fin_lib_cd_multiselect), size = 36.dp, iconSize = 19.dp) {
                     SiftkeepHaptics.tick(view)
                     manualMultiSelect = true
                 }
                 Spacer(Modifier.width(4.dp))
-                CircleIconButton(R.drawable.ic_sort, "排序", size = 36.dp, iconSize = 19.dp) {
+                CircleIconButton(R.drawable.ic_sort, stringResource(R.string.fin_lib_cd_sort), size = 36.dp, iconSize = 19.dp) {
                     SiftkeepHaptics.tick(view)
                     showSortSheet = true
                 }
@@ -436,8 +436,8 @@ fun LibraryScreen(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("已更新 ${snapshot.size} 条标签（仅索引）", color = p.ink, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    PillButton("撤销", filled = true) {
+                    Text(stringResource(R.string.fin_lib_tags_updated, snapshot.size), color = p.ink, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    PillButton(stringResource(R.string.fin_lib_undo), filled = true) {
                         SiftkeepHaptics.tick(view)
                         snapshot.forEach { (id, oldTag) -> container.downloads.setTag(listOf(id), oldTag) }
                         undoTagSnapshot = null
@@ -535,7 +535,7 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "播单 · ${playlists.size}",
+                        stringResource(R.string.fin_lib_playlists_count, playlists.size),
                         color = p.inkSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -543,7 +543,7 @@ fun LibraryScreen(
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        "查看全部 ›",
+                        stringResource(R.string.fin_lib_view_all),
                         color = p.inkSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier
@@ -580,7 +580,7 @@ fun LibraryScreen(
                         ) {
                             Text(pl.name, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "$cnt 条媒体",
+                                stringResource(R.string.fin_lib_media_count, cnt),
                                 color = p.inkMuted,
                                 fontSize = 10.5.sp,
                                 style = TextStyle(fontFeatureSettings = "tnum"),
@@ -597,7 +597,7 @@ fun LibraryScreen(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PillButton("+ 记笔记", filled = true) {
+                PillButton(stringResource(R.string.fin_lib_add_note_btn), filled = true) {
                     SiftkeepHaptics.tick(view)
                     editingNoteId = 0L
                     noteTitleDraft = ""
@@ -735,27 +735,27 @@ fun LibraryScreen(
             Text("${formatBytes(rec.totalBytes)}" + if (rec.tag.isNotBlank()) " · #${rec.tag}" else "", color = p.inkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
             if (isNoteOrText) {
-                SheetAction("查看 / 编辑正文") {
+                SheetAction(stringResource(R.string.fin_lib_action_view_edit_note)) {
                     actionItem = null
                     viewingNoteItem = rec
                 }
             } else if (isPlayableMedia) {
                 SheetAction(stringResource(R.string.library_action_play)) { actionItem = null; withExistingFile(rec) { onPlayItem(rec) } }
-                SheetAction("加入播单") {
+                SheetAction(stringResource(R.string.fin_lib_action_add_playlist)) {
                     SiftkeepHaptics.tick(view)
                     actionItem = null
                     addToPlaylistIds = listOf(rec.id)
                 }
-                SheetAction("加入当前播放队列") {
+                SheetAction(stringResource(R.string.fin_lib_action_add_queue)) {
                     SiftkeepHaptics.confirm(view)
                     actionItem = null
                     val added = container.player.appendToQueue(rec)
-                    context.toast(if (added) "已加入播放队列" else "已在当前队列中")
+                    context.toast(context.getString(if (added) R.string.fin_lib_added_queue else R.string.fin_lib_already_in_queue))
                 }
             } else {
                 val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
                 val isDocx = rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)
-                SheetAction("预览 / 打开文件") {
+                SheetAction(stringResource(R.string.fin_lib_action_preview_open)) {
                     actionItem = null
                     when {
                         isPdf -> withExistingFile(rec) { viewingPdfItem = rec }
@@ -783,12 +783,12 @@ fun LibraryScreen(
             }
             if (!isNoteOrText) {
                 if (rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")) {
-                    SheetAction("生成带图步骤卡（长图 / Markdown）") {
+                    SheetAction(stringResource(R.string.fin_lib_action_step_card)) {
                         actionItem = null
                         stepCardTarget = rec
                     }
                 }
-                SheetAction("移入本地加密保险箱") {
+                SheetAction(stringResource(R.string.fin_lib_action_move_vault)) {
                     actionItem = null
                     confirmVaultMoveItem = rec
                 }
@@ -798,7 +798,7 @@ fun LibraryScreen(
                     actionItem = null
                     withExistingFile(rec) { uri ->
                         val titleClean = stripMediaExtension(rec.fileName)
-                        nasPushLabel = "正在推送至 ${nasProtocol.label}：$titleClean…"
+                        nasPushLabel = context.getString(R.string.fin_lib_pushing_nas, nasProtocol.label, titleClean)
                         container.appScope.launch {
                             val res = container.nasPusher.pushLocalFile(
                                 protocol = nasProtocol,
@@ -810,7 +810,7 @@ fun LibraryScreen(
                                 wifiOnly = nasWifiOnly,
                                 webDavUsername = nasWebDavUser,
                                 onProgress = { pct ->
-                                    nasPushLabel = "正在上传至 ${nasProtocol.label}：$titleClean ($pct%)"
+                                    nasPushLabel = context.getString(R.string.fin_lib_uploading_nas, nasProtocol.label, titleClean, pct)
                                 },
                             )
                             nasPushLabel = null
@@ -847,7 +847,7 @@ fun LibraryScreen(
                 }
             }
             if (rec.kind == "NOTE") {
-                SheetAction("删除笔记 / 移出库") {
+                SheetAction(stringResource(R.string.fin_lib_action_delete_note)) {
                     actionItem = null
                     confirmDeleteNote = rec
                 }
@@ -871,13 +871,13 @@ fun LibraryScreen(
     // 视频转带图步骤卡抽屉（抽关键帧 + 对齐转写文本，导出长图 PNG 或 Markdown 教程）
     stepCardTarget?.let { rec ->
         var generating by remember(rec.id) { mutableStateOf(false) }
-        var statusText by remember(rec.id) { mutableStateOf("点击下方按钮离线抽取关键帧并对齐转写文本，生成高清长图或 Markdown 图文教程。") }
+        var statusText by remember(rec.id) { mutableStateOf(context.getString(R.string.fin_lib_step_card_init)) }
         val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-        XiuBottomSheet(onDismiss = { stepCardTarget = null }, title = "视频转带图步骤卡") {
+        XiuBottomSheet(onDismiss = { stepCardTarget = null }, title = stringResource(R.string.fin_lib_step_card_title)) {
             Text(statusText, color = p.inkSecondary, fontSize = 12.5.sp, lineHeight = 18.sp)
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(if (generating) "生成中…" else "导出 Markdown", enabled = !generating, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(if (generating) R.string.fin_lib_generating else R.string.fin_lib_export_md), enabled = !generating, modifier = Modifier.weight(1f)) {
                     generating = true
                     uiScope.launch {
                         val tr = knowledgeMap[rec.id]?.transcript
@@ -885,16 +885,16 @@ fun LibraryScreen(
                             onSuccess = { steps ->
                                 val md = com.bx.xiutanmu.core.ai.MediaStudioEngine.exportStepCardMarkdown(rec.fileName, steps)
                                 clipboard.setText(androidx.compose.ui.text.AnnotatedString(md))
-                                container.downloads.saveQuickNote("${stripMediaExtension(rec.fileName)} · 步骤卡", md)
-                                statusText = "已生成 ${steps.size} 步 Markdown 教程，已复制到剪贴板并存入「库 → 笔记」。"
-                                context.toast("已导出 Markdown 并存入笔记")
+                                container.downloads.saveQuickNote("${stripMediaExtension(rec.fileName)} · ${context.getString(R.string.fin_lib_step_card_suffix)}", md)
+                                statusText = context.getString(R.string.fin_lib_step_md_done, steps.size)
+                                context.toast(context.getString(R.string.fin_lib_step_md_toast))
                             },
-                            onFailure = { statusText = "生成失败：${it.message}" },
+                            onFailure = { statusText = context.getString(R.string.fin_lib_gen_failed, it.message.orEmpty()) },
                         )
                         generating = false
                     }
                 }
-                PillButton(if (generating) "合成中…" else "导出高清长图", filled = true, enabled = !generating, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(if (generating) R.string.fin_lib_compositing else R.string.fin_lib_export_long_img), filled = true, enabled = !generating, modifier = Modifier.weight(1f)) {
                     generating = true
                     uiScope.launch {
                         val tr = knowledgeMap[rec.id]?.transcript
@@ -902,16 +902,16 @@ fun LibraryScreen(
                             onSuccess = { steps ->
                                 com.bx.xiutanmu.core.ai.MediaStudioEngine.renderStepCardLongImage(context, rec.fileName, steps).fold(
                                     onSuccess = { pngFile ->
-                                        val cleanName = "${stripMediaExtension(rec.fileName)}_步骤卡.png"
+                                        val cleanName = "${stripMediaExtension(rec.fileName)}_stepcard.png"
                                         container.mediaStore.publishFile(pngFile, cleanName, "image/png", com.bx.xiutanmu.core.sniffer.MediaKind.IMAGE)
                                         runCatching { pngFile.delete() }
-                                        statusText = "已离线合成 ${steps.size} 步高清长图并保存至系统相册。"
-                                        context.toast("带图步骤卡长图已存入相册")
+                                        statusText = context.getString(R.string.fin_lib_step_img_done, steps.size)
+                                        context.toast(context.getString(R.string.fin_lib_step_img_toast))
                                     },
-                                    onFailure = { statusText = "长图合成失败：${it.message}" },
+                                    onFailure = { statusText = context.getString(R.string.fin_lib_img_failed, it.message.orEmpty()) },
                                 )
                             },
-                            onFailure = { statusText = "抽帧失败：${it.message}" },
+                            onFailure = { statusText = context.getString(R.string.fin_lib_frame_failed, it.message.orEmpty()) },
                         )
                         generating = false
                     }
@@ -923,8 +923,8 @@ fun LibraryScreen(
     // 跨库素材二次创作模式选择（综述 / 研究报告 / 结构化大纲 / CSV 台账，带原视频时间戳引用）
     if (showSynthesisSheet) {
         val chosen = doneItems.filter { it.id in selectedIds }.take(5)
-        XiuBottomSheet(onDismiss = { showSynthesisSheet = false }, title = "跨库二次创作（${chosen.size} 条素材）") {
-            Text("选择输出体裁，将携带素材正文与时间戳进入「AI 指令」生成带引用来源的产物：", color = p.inkSecondary, fontSize = 12.sp)
+        XiuBottomSheet(onDismiss = { showSynthesisSheet = false }, title = stringResource(R.string.fin_lib_synthesis_title, chosen.size)) {
+            Text(stringResource(R.string.fin_lib_synthesis_desc), color = p.inkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
             com.bx.xiutanmu.core.ai.SynthesisMode.entries.forEach { mode ->
                 SheetAction("${mode.label} · ${mode.formatHint.take(22)}…") {
@@ -933,7 +933,7 @@ fun LibraryScreen(
                     showSynthesisSheet = false
                     selectedIds = emptySet()
                     manualMultiSelect = false
-                    context.toast("已携 ${chosen.size} 条素材进入「AI 指令」")
+                    context.toast(context.getString(R.string.fin_lib_synthesis_toast, chosen.size))
                 }
             }
         }
@@ -941,29 +941,29 @@ fun LibraryScreen(
 
     // 移入本地加密保险箱二次确认弹窗（明确告知是否保留库记录，绝不静默删相册原件）
     confirmVaultMoveItem?.let { rec ->
-        XiuBottomSheet(onDismiss = { confirmVaultMoveItem = null }, title = "移入本地加密保险箱") {
+        XiuBottomSheet(onDismiss = { confirmVaultMoveItem = null }, title = stringResource(R.string.fin_lib_vault_move_title)) {
             Text(
-                "将「${stripMediaExtension(rec.fileName)}」以 AES-256-GCM 流式加密存入独立私有目录？\n移入后该副本对系统相册与 AI 均不可见；相册原文件请按需自行处理。",
+                stringResource(R.string.fin_lib_vault_move_desc, stripMediaExtension(rec.fileName)),
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("取消", modifier = Modifier.weight(0.9f)) { confirmVaultMoveItem = null }
-                PillButton("保留库记录", modifier = Modifier.weight(1.1f)) {
+                PillButton(stringResource(R.string.fin_cancel), modifier = Modifier.weight(0.9f)) { confirmVaultMoveItem = null }
+                PillButton(stringResource(R.string.fin_lib_keep_lib_record), modifier = Modifier.weight(1.1f)) {
                     val target = rec
                     confirmVaultMoveItem = null
                     withExistingFile(target) { uri ->
                         uiScope.launch {
                             container.vault.importFromUri(uri, target.fileName, target.mimeType, target.durationMs).fold(
-                                onSuccess = { context.toast("已加密存入保险箱（原件与库记录已保留）") },
-                                onFailure = { context.toast("移入失败：${it.message}") },
+                                onSuccess = { context.toast(context.getString(R.string.fin_lib_vault_kept_toast)) },
+                                onFailure = { context.toast(context.getString(R.string.fin_lib_move_failed, it.message.orEmpty())) },
                             )
                         }
                     }
                 }
-                PillButton("移入并移出库", filled = true, modifier = Modifier.weight(1.2f)) {
+                PillButton(stringResource(R.string.fin_lib_move_and_remove), filled = true, modifier = Modifier.weight(1.2f)) {
                     val target = rec
                     confirmVaultMoveItem = null
                     withExistingFile(target) { uri ->
@@ -971,9 +971,9 @@ fun LibraryScreen(
                             container.vault.importFromUri(uri, target.fileName, target.mimeType, target.durationMs).fold(
                                 onSuccess = {
                                     container.downloads.removeRecords(listOf(target.id))
-                                    context.toast("已加密存入保险箱并移出库索引（相册原件未删）")
+                                    context.toast(context.getString(R.string.fin_lib_vault_removed_toast))
                                 },
-                                onFailure = { context.toast("移入失败：${it.message}") },
+                                onFailure = { context.toast(context.getString(R.string.fin_lib_move_failed, it.message.orEmpty())) },
                             )
                         }
                     }
@@ -984,19 +984,19 @@ fun LibraryScreen(
 
     // 顶栏「+」新增/导入菜单
     if (showAddMenuSheet) {
-        XiuBottomSheet(onDismiss = { showAddMenuSheet = false }, title = "添加到库") {
-            SheetAction("记笔记") {
+        XiuBottomSheet(onDismiss = { showAddMenuSheet = false }, title = stringResource(R.string.fin_lib_add_menu_title)) {
+            SheetAction(stringResource(R.string.fin_lib_menu_note)) {
                 showAddMenuSheet = false
                 editingNoteId = 0L
                 noteTitleDraft = ""
                 noteBodyDraft = ""
                 showNoteEditor = true
             }
-            SheetAction("导入本地文件（音视频 / 图片 / 文档）") {
+            SheetAction(stringResource(R.string.fin_lib_menu_import_local)) {
                 showAddMenuSheet = false
                 importLocalLauncher.launch(arrayOf("audio/*", "video/*", "image/*", "application/pdf", "text/*"))
             }
-            SheetAction("新建播单") {
+            SheetAction(stringResource(R.string.fin_lib_menu_new_playlist)) {
                 showAddMenuSheet = false
                 showPlaylistsSheet = true
             }
@@ -1006,20 +1006,20 @@ fun LibraryScreen(
 
     // 删除笔记二次确认
     confirmDeleteNote?.let { note ->
-        XiuDialog(onDismiss = { confirmDeleteNote = null }, title = "删除笔记") {
+        XiuDialog(onDismiss = { confirmDeleteNote = null }, title = stringResource(R.string.fin_lib_del_note_title)) {
             Text(
-                "确认删除笔记「${stripMediaExtension(note.fileName)}」吗？删除后无法恢复。",
+                stringResource(R.string.fin_lib_del_note_desc, stripMediaExtension(note.fileName)),
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("取消", modifier = Modifier.weight(1f)) { confirmDeleteNote = null }
-                PillButton("确认删除", filled = true, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.fin_cancel), modifier = Modifier.weight(1f)) { confirmDeleteNote = null }
+                PillButton(stringResource(R.string.fin_lib_confirm_delete), filled = true, modifier = Modifier.weight(1f)) {
                     container.downloads.deleteRecord(note.id)
                     confirmDeleteNote = null
-                    context.toast("已删除笔记")
+                    context.toast(context.getString(R.string.fin_lib_note_deleted))
                 }
             }
         }
@@ -1038,14 +1038,14 @@ fun LibraryScreen(
 
         XiuBottomSheet(
             onDismiss = { showPlaylistsSheet = false },
-            title = activePl?.name ?: "播单（${playlists.size}）",
+            title = activePl?.name ?: stringResource(R.string.fin_lib_playlists_title, playlists.size),
         ) {
             if (activePl == null) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f)) {
-                        XiuTextField(newPlName, { newPlName = it }, "新建播单名称（如 助眠 / 精选）")
+                        XiuTextField(newPlName, { newPlName = it }, stringResource(R.string.fin_lib_new_pl_hint))
                     }
-                    PillButton("新建", filled = true) {
+                    PillButton(stringResource(R.string.fin_lib_create), filled = true) {
                         val n = newPlName.trim()
                         if (n.isNotEmpty()) {
                             SiftkeepHaptics.confirm(view)
@@ -1056,7 +1056,7 @@ fun LibraryScreen(
                 }
                 Spacer(Modifier.height(10.dp))
                 if (playlists.isEmpty()) {
-                    Text("还没有播单，新建后可在任意视频/音频菜单点击「加入播单」。", color = p.inkSecondary, fontSize = 12.sp)
+                    Text(stringResource(R.string.fin_lib_no_playlists), color = p.inkSecondary, fontSize = 12.sp)
                 } else {
                     playlists.forEach { pl ->
                         val count = playlistAllItems.count { it.playlistId == pl.id }
@@ -1069,9 +1069,9 @@ fun LibraryScreen(
                         ) {
                             Column(Modifier.weight(1f)) {
                                 Text(pl.name, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                                Text("$count 条媒体", color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                                Text(stringResource(R.string.fin_lib_media_count, count), color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"))
                             }
-                            PillButton("播放全部", filled = count > 0, enabled = count > 0, icon = R.drawable.ic_play) {
+                            PillButton(stringResource(R.string.fin_lib_play_all), filled = count > 0, enabled = count > 0, icon = R.drawable.ic_play) {
                                 SiftkeepHaptics.confirm(view)
                                 uiScope.launch {
                                     val playable = container.playlists.resolvePlayableItems(pl.id)
@@ -1079,13 +1079,13 @@ fun LibraryScreen(
                                         showPlaylistsSheet = false
                                         container.player.openQueue(playable)
                                     } else {
-                                        context.toast("播单内暂无可播放条目")
+                                        context.toast(context.getString(R.string.fin_lib_no_playable))
                                     }
                                 }
                             }
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                "删",
+                                stringResource(R.string.fin_lib_del_short),
                                 color = p.inkSecondary,
                                 fontSize = 12.sp,
                                 modifier = Modifier.clickable {
@@ -1101,9 +1101,9 @@ fun LibraryScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PillButton("← 返回播单列表") { activePlId = null }
+                    PillButton(stringResource(R.string.fin_lib_back_playlists)) { activePlId = null }
                     Spacer(Modifier.weight(1f))
-                    PillButton("播放全部", filled = true, enabled = activeItems.isNotEmpty(), icon = R.drawable.ic_play) {
+                    PillButton(stringResource(R.string.fin_lib_play_all), filled = true, enabled = activeItems.isNotEmpty(), icon = R.drawable.ic_play) {
                         SiftkeepHaptics.confirm(view)
                         uiScope.launch {
                             val playable = container.playlists.resolvePlayableItems(activePl.id)
@@ -1111,15 +1111,16 @@ fun LibraryScreen(
                                 showPlaylistsSheet = false
                                 container.player.openQueue(playable)
                             } else {
-                                context.toast("播单内暂无可播放条目")
+                                context.toast(context.getString(R.string.fin_lib_no_playable))
                             }
                         }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
                 if (activeItems.isEmpty()) {
-                    Text("播单为空，可在库内条目菜单选择「加入播单」。", color = p.inkSecondary, fontSize = 12.sp)
+                    Text(stringResource(R.string.fin_lib_playlist_empty), color = p.inkSecondary, fontSize = 12.sp)
                 } else {
+                    val removedLabel = stringResource(R.string.fin_lib_removed_item)
                     activeItems.forEachIndexed { idx, entry ->
                         val media = itemById[entry.downloadId]
                         Row(
@@ -1141,7 +1142,7 @@ fun LibraryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "${idx + 1}. ${stripMediaExtension(media?.fileName ?: "已移出条目")}",
+                                "${idx + 1}. ${stripMediaExtension(media?.fileName ?: removedLabel)}",
                                 color = p.ink,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -1188,14 +1189,14 @@ fun LibraryScreen(
         var quickName by remember { mutableStateOf("") }
         XiuBottomSheet(
             onDismiss = { addToPlaylistIds = null },
-            title = if (targetIds.size > 1) "批量加入播单（${targetIds.size} 条）" else "加入播单",
+            title = if (targetIds.size > 1) stringResource(R.string.fin_lib_batch_add_pl, targetIds.size) else stringResource(R.string.fin_lib_action_add_playlist),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
-                    XiuTextField(quickName, { quickName = it }, "新建播单并直接加入")
+                    XiuTextField(quickName, { quickName = it }, stringResource(R.string.fin_lib_quick_pl_hint))
                 }
-                PillButton("新建加入", filled = true) {
-                    val n = quickName.trim().ifEmpty { "默认播单" }
+                PillButton(stringResource(R.string.fin_lib_create_and_add), filled = true) {
+                    val n = quickName.trim().ifEmpty { context.getString(R.string.fin_lib_default_pl) }
                     SiftkeepHaptics.confirm(view)
                     uiScope.launch {
                         val plId = container.playlists.createPlaylist(n)
@@ -1204,7 +1205,7 @@ fun LibraryScreen(
                         addToPlaylistIds = null
                         selectedIds = emptySet()
                         manualMultiSelect = false
-                        context.toast("已加入播单「$n」")
+                        context.toast(context.getString(R.string.fin_lib_added_to_pl, n))
                     }
                 }
             }
@@ -1219,9 +1220,9 @@ fun LibraryScreen(
                         selectedIds = emptySet()
                         manualMultiSelect = false
                         val tip = when {
-                            added == 0 -> "该条目已在播单「${pl.name}」中"
-                            targetIds.size > 1 -> "已将 $added 条加入播单「${pl.name}」"
-                            else -> "已加入播单「${pl.name}」"
+                            added == 0 -> context.getString(R.string.fin_lib_already_in_pl, pl.name)
+                            targetIds.size > 1 -> context.getString(R.string.fin_lib_batch_added_pl, added, pl.name)
+                            else -> context.getString(R.string.fin_lib_added_to_pl, pl.name)
                         }
                         context.toast(tip)
                     }
@@ -1232,20 +1233,20 @@ fun LibraryScreen(
 
     // 短笔记新建/编辑弹窗（自动入本地 FTS 全文索引）
     if (showNoteEditor) {
-        XiuDialog(onDismiss = { showNoteEditor = false }, title = if (editingNoteId > 0L) "编辑短笔记" else "新建短笔记") {
-            XiuTextField(noteTitleDraft, { noteTitleDraft = it }, "标题（可选，留空取首行）")
+        XiuDialog(onDismiss = { showNoteEditor = false }, title = stringResource(if (editingNoteId > 0L) R.string.fin_lib_edit_note_title else R.string.fin_lib_new_note_title)) {
+            XiuTextField(noteTitleDraft, { noteTitleDraft = it }, stringResource(R.string.fin_lib_note_title_hint))
             Spacer(Modifier.height(8.dp))
-            XiuTextField(noteBodyDraft, { noteBodyDraft = it }, "输入灵感、摘录或备忘，支持全文检索…")
+            XiuTextField(noteBodyDraft, { noteBodyDraft = it }, stringResource(R.string.fin_lib_note_body_hint))
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                PillButton("取消", textOnly = true) { showNoteEditor = false }
-                PillButton("保存笔记", filled = true) {
+                PillButton(stringResource(R.string.fin_cancel), textOnly = true) { showNoteEditor = false }
+                PillButton(stringResource(R.string.fin_lib_save_note), filled = true) {
                     if (noteBodyDraft.isBlank() && noteTitleDraft.isBlank()) return@PillButton
                     SiftkeepHaptics.confirm(view)
                     uiScope.launch {
                         container.downloads.saveQuickNote(noteTitleDraft, noteBodyDraft, existingId = editingNoteId)
                         showNoteEditor = false
-                        context.toast("已存入库并建立全文索引")
+                        context.toast(context.getString(R.string.fin_lib_note_saved))
                     }
                 }
             }
@@ -1257,7 +1258,7 @@ fun LibraryScreen(
         val body = knowledgeMap[rec.id]?.transcript.orEmpty()
         XiuBottomSheet(onDismiss = { viewingNoteItem = null }, title = stripMediaExtension(rec.fileName)) {
             Text(
-                body.ifBlank { "（正文为空）" },
+                body.ifBlank { stringResource(R.string.fin_lib_empty_body) },
                 color = p.ink,
                 fontSize = 14.sp,
                 lineHeight = 22.sp,
@@ -1265,7 +1266,7 @@ fun LibraryScreen(
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (rec.kind == "NOTE") {
-                    PillButton("编辑", modifier = Modifier.weight(1f)) {
+                    PillButton(stringResource(R.string.fin_edit), modifier = Modifier.weight(1f)) {
                         editingNoteId = rec.id
                         noteTitleDraft = rec.fileName
                         noteBodyDraft = body
@@ -1273,7 +1274,7 @@ fun LibraryScreen(
                         showNoteEditor = true
                     }
                 }
-                PillButton("关闭", filled = true, modifier = Modifier.weight(1f)) { viewingNoteItem = null }
+                PillButton(stringResource(R.string.fin_close), filled = true, modifier = Modifier.weight(1f)) { viewingNoteItem = null }
             }
         }
     }
@@ -1297,7 +1298,7 @@ fun LibraryScreen(
                     onAiSummarize = {
                         viewingPdfItem = null
                         container.pendingAiPrompt.value =
-                            "请调用 read_library_document(item_id=${rec.id}) 读取这份 PDF「${rec.fileName}」并总结核心要点与关键页码。"
+                            context.getString(R.string.fin_lib_pdf_ai_prompt, rec.id, rec.fileName)
                     },
                     onOpenExternal = {
                         viewingPdfItem = null
@@ -1628,10 +1629,10 @@ private fun AssetGridCard(
                             .background(p.surfaceMuted)
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
-                        Text("笔记", color = p.inkSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.fin_lib_badge_note), color = p.inkSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.Medium)
                     }
                     Text(
-                        noteExcerpt?.trim().orEmpty().ifEmpty { "点击查看或编辑笔记内容…" },
+                        noteExcerpt?.trim().orEmpty().ifEmpty { stringResource(R.string.fin_lib_note_tap_hint) },
                         color = p.inkSecondary,
                         fontSize = 11.sp,
                         lineHeight = 15.5.sp,
@@ -1799,7 +1800,7 @@ private fun AssetListRow(
                     XiuIcon(R.drawable.ic_article, size = 18.dp, tint = p.inkSecondary, contentDescription = null)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        if (rec.kind == "NOTE") "笔记" else "文档",
+                        stringResource(if (rec.kind == "NOTE") R.string.fin_lib_badge_note else R.string.fin_lib_badge_doc),
                         color = p.inkMuted,
                         fontSize = 9.5.sp,
                         maxLines = 1,
@@ -1964,7 +1965,7 @@ internal fun FloatingMiniPlayerBar(
                     res = if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
                     size = 16.dp,
                     tint = p.onInk,
-                    contentDescription = if (isPlaying) "暂停" else "继续播放",
+                    contentDescription = stringResource(if (isPlaying) R.string.fin_lib_cd_pause else R.string.fin_lib_cd_resume),
                 )
             }
             if (showNext) {
@@ -1980,7 +1981,7 @@ internal fun FloatingMiniPlayerBar(
                         res = R.drawable.ic_skip_next,
                         size = 17.dp,
                         tint = p.ink,
-                        contentDescription = "下一条",
+                        contentDescription = stringResource(R.string.fin_lib_cd_next),
                     )
                 }
             }
@@ -1995,7 +1996,7 @@ internal fun FloatingMiniPlayerBar(
                     res = R.drawable.ic_close,
                     size = 15.dp,
                     tint = p.inkMuted,
-                    contentDescription = "隐藏续播条",
+                    contentDescription = stringResource(R.string.fin_lib_cd_hide_mini),
                 )
             }
         }
@@ -2042,7 +2043,7 @@ fun ProcessBadgeButton(count: Int, onClick: () -> Unit) {
         Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        XiuIcon(R.drawable.ic_nav_sniff, size = 21.dp, contentDescription = "已识别媒体与任务")
+        XiuIcon(R.drawable.ic_nav_sniff, size = 21.dp, contentDescription = stringResource(R.string.fin_lib_cd_tasks))
         if (count > 0) {
             Box(
                 Modifier

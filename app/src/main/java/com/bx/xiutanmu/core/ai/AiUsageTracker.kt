@@ -111,7 +111,8 @@ class AiUsageTracker(private val dao: AiUsageLogDao) {
                 tokens >= 1_000L -> "%.1fK".format(tokens / 1_000.0)
                 else -> tokens.toString()
             }
-            return if (estimated && tokens > 0L) "约 $base" else base
+            val prefix = if (java.util.Locale.getDefault().language.equals("en", ignoreCase = true)) "~" else "约 "
+            return if (estimated && tokens > 0L) "$prefix$base" else base
         }
     }
 }

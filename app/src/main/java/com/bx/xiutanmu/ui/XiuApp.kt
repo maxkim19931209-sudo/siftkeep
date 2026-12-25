@@ -35,12 +35,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
+import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
@@ -177,8 +179,8 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                 activeProactiveBubble = com.bx.xiutanmu.ui.common.ProactiveBubble(
                     triggerType = "download_done",
                     itemId = rec.id,
-                    message = "「${rec.fileName.take(12)}」已入库，要我提炼要点吗？",
-                    quickPrompt = "帮我提炼刚保存的「${rec.fileName}」（item_id=${rec.id}）的核心要点",
+                    message = context.getString(R.string.coreui_bubble_download_done_msg, rec.fileName.take(12)),
+                    quickPrompt = context.getString(R.string.coreui_bubble_download_done_prompt, rec.fileName, rec.id),
                 )
             }
             if (aiEnabled && aiAutoOrganize && rec.id > 0L) {
@@ -354,7 +356,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     "memory_echo" -> {
                         if (b.itemId > 0L && b.quickPrompt.isNotBlank()) {
                             container.downloads.setTag(listOf(b.itemId), b.quickPrompt)
-                            android.widget.Toast.makeText(context, "已自动归入标签「${b.quickPrompt}」", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, context.getString(R.string.coreui_toast_auto_tagged, b.quickPrompt), android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                     "orphan_cache" -> {
@@ -362,7 +364,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                             val freed = container.plugins.clearOrphanPluginCache()
                             val mb = ((freed + 524_288L) / (1024L * 1024L)).coerceAtLeast(1L)
                             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                android.widget.Toast.makeText(context, "已清理残留缓存，释放约 $mb MB", android.widget.Toast.LENGTH_SHORT).show()
+                                android.widget.Toast.makeText(context, context.getString(R.string.coreui_toast_orphan_cache_cleared, mb), android.widget.Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
@@ -462,7 +464,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "已存入库：${rec.fileName}",
+                        stringResource(R.string.coreui_toast_saved_to_library, rec.fileName),
                         color = p.ink,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -470,7 +472,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(10.dp))
-                    Text("打开", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.coreui_action_open), color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -515,7 +517,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                         .xiuSurface(p, RoundedCornerShape(22.dp), elevation = 8.dp, opaque = true)
                         .padding(horizontal = 20.dp, vertical = 20.dp),
                 ) {
-                    Text("使用须知与合规承诺", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.coreui_compliance_title), color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
                     Text(
                         com.bx.xiutanmu.ui.mine.ComplianceNotices.SHORT_SUMMARY,
@@ -525,7 +527,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 16.dp))
                     com.bx.xiutanmu.ui.common.PillButton(
-                        text = "我已了解并同意",
+                        text = stringResource(R.string.coreui_compliance_agree),
                         filled = true,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -554,10 +556,10 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                         size = 48.dp,
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
-                    Text("欢迎来到澄镜 · Siftkeep", color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.coreui_welcome_title), color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 8.dp))
                     Text(
-                        "不填 API Key 也能当纯净阅读/播放器、静音浏览器与加密保险箱用。需要 AI 提炼或离线转写时，随时可按需启用。",
+                        stringResource(R.string.coreui_welcome_desc),
                         color = p.inkSecondary,
                         fontSize = 13.sp,
                         lineHeight = 20.sp,
@@ -568,14 +570,14 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                     ) {
                         com.bx.xiutanmu.ui.common.PillButton(
-                            text = "配置 AI Key",
+                            text = stringResource(R.string.coreui_welcome_config_ai),
                             modifier = Modifier.weight(1f),
                         ) {
                             container.appScope.launch { container.settings.setWelcomeGuideSeen(true) }
                             container.pendingOpenSettings.value = true
                         }
                         com.bx.xiutanmu.ui.common.PillButton(
-                            text = "下免费离线包",
+                            text = stringResource(R.string.coreui_welcome_offline_pack),
                             modifier = Modifier.weight(1f),
                         ) {
                             container.appScope.launch { container.settings.setWelcomeGuideSeen(true) }
@@ -584,7 +586,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     }
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
                     com.bx.xiutanmu.ui.common.PillButton(
-                        text = "先逛逛",
+                        text = stringResource(R.string.coreui_welcome_explore),
                         filled = true,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -607,10 +609,10 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                         .xiuSurface(p, RoundedCornerShape(22.dp), elevation = 8.dp, opaque = true)
                         .padding(horizontal = 20.dp, vertical = 18.dp),
                 ) {
-                    Text("检测到上次运行异常退出", color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.coreui_crash_title), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 6.dp))
                     Text(
-                        "仅保存于本地缓存，可一键复制堆栈用于排查问题：",
+                        stringResource(R.string.coreui_crash_desc),
                         color = p.inkSecondary,
                         fontSize = 12.sp,
                     )
@@ -626,18 +628,18 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 14.dp))
                     Row(Modifier.fillMaxWidth()) {
                         com.bx.xiutanmu.ui.common.PillButton(
-                            text = "复制堆栈",
+                            text = stringResource(R.string.coreui_crash_copy),
                             filled = true,
                             modifier = Modifier.weight(1f),
                         ) {
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString(crashText))
-                            android.widget.Toast.makeText(context, "已复制崩溃堆栈", android.widget.Toast.LENGTH_SHORT).show()
+                            android.widget.Toast.makeText(context, context.getString(R.string.coreui_crash_copied), android.widget.Toast.LENGTH_SHORT).show()
                             com.bx.xiutanmu.core.diagnostics.CrashReporter.clearPendingCrash(context)
                             pendingCrashLog = null
                         }
                         Spacer(Modifier.width(10.dp))
                         com.bx.xiutanmu.ui.common.PillButton(
-                            text = "关闭",
+                            text = stringResource(R.string.coreui_action_close),
                             modifier = Modifier.weight(1f),
                         ) {
                             com.bx.xiutanmu.core.diagnostics.CrashReporter.clearPendingCrash(context)

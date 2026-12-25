@@ -14,9 +14,13 @@ object ErrorFormatter {
 
     /**
      * 过滤服务商返回的裸 HTML 页面（如 `<html>...openresty` / `nginx` / Cloudflare 报错页），
-     * 转换为简短可读的中文错误提示。
+     * 转换为简短可读的中/英文错误提示。
      */
-    fun stripHtmlError(raw: String?, httpCode: Int? = null): String {
+    fun stripHtmlError(
+        raw: String?,
+        httpCode: Int? = null,
+        isEnglish: Boolean = Locale.getDefault().language.equals("en", true),
+    ): String {
         val text = raw?.trim().orEmpty()
         val lower = text.lowercase(Locale.ROOT)
         val looksLikeHtml = lower.contains("<!doctype html") ||
@@ -31,20 +35,56 @@ object ErrorFormatter {
             val code = httpCode ?: Regex("""\b(400|401|403|404|405|413|429|500|502|503|504)\b""")
                 .find(title.ifEmpty { text })?.value?.toIntOrNull()
             return when (code) {
-                401, 403 -> "接口鉴权失败（HTTP $code），请检查 API Key 或权限配置"
-                404 -> "接口路径不存在（HTTP 404），请检查 Base URL 或模型接入方式"
-                405 -> "接口不支持当前请求方式（HTTP 405），请检查服务商路径配置"
-                413 -> "音频或请求体积超限（HTTP 413），请缩短片段后重试"
-                429 -> "接口请求过于频繁（HTTP 429），请稍后重试"
-                500, 502, 503, 504 -> "服务端网关异常（HTTP $code），请稍后重试"
+                401, 403 -> if (isEnglish) {
+                    "Authentication failed (HTTP $code). Check your API Key or permissions."
+                } else {
+                    "接口鉴权失败（HTTP $code），请检查 API Key 或权限配置"
+                }
+                404 -> if (isEnglish) {
+                    "Endpoint not found (HTTP 404). Check Base URL or model configuration."
+                } else {
+                    "接口路径不存在（HTTP 404），请检查 Base URL 或模型接入方式"
+                }
+                405 -> if (isEnglish) {
+                    "Request method not allowed (HTTP 405). Check provider endpoint configuration."
+                } else {
+                    "接口不支持当前请求方式（HTTP 405），请检查服务商路径配置"
+                }
+                413 -> if (isEnglish) {
+                    "Audio or request payload too large (HTTP 413). Try a shorter clip."
+                } else {
+                    "音频或请求体积超限（HTTP 413），请缩短片段后重试"
+                }
+                429 -> if (isEnglish) {
+                    "Too many requests (HTTP 429). Please retry later."
+                } else {
+                    "接口请求过于频繁（HTTP 429），请稍后重试"
+                }
+                500, 502, 503, 504 -> if (isEnglish) {
+                    "Server gateway error (HTTP $code). Please retry later."
+                } else {
+                    "服务端网关异常（HTTP $code），请稍后重试"
+                }
                 else -> {
                     val cleanTitle = title.replace(HTML_TAG_REGEX, " ").replace(Regex("\\s+"), " ").trim()
                     if (cleanTitle.isNotEmpty() && cleanTitle.length <= 60) {
-                        "服务端返回异常页面（$cleanTitle），请检查接口地址"
+                        if (isEnglish) {
+                            "Server returned an error page ($cleanTitle). Check endpoint URL."
+                        } else {
+                            "服务端返回异常页面（$cleanTitle），请检查接口地址"
+                        }
                     } else if (code != null) {
-                        "服务端返回异常页面（HTTP $code），请检查接口地址"
+                        if (isEnglish) {
+                            "Server returned an error page (HTTP $code). Check endpoint URL."
+                        } else {
+                            "服务端返回异常页面（HTTP $code），请检查接口地址"
+                        }
                     } else {
-                        "服务端返回非预期网页响应，请检查接口地址是否正确"
+                        if (isEnglish) {
+                            "Server returned an unexpected HTML response. Check endpoint URL."
+                        } else {
+                            "服务端返回非预期网页响应，请检查接口地址是否正确"
+                        }
                     }
                 }
             }
@@ -53,13 +93,13 @@ object ErrorFormatter {
         return stripped.take(180)
     }
 
-    fun toUserMessage(raw: String?, isEnglish: Boolean = Locale.getDefault().language == "en"): String {
+    fun toUserMessage(raw: String?, isEnglish: Boolean = Locale.getDefault().language.equals("en", true)): String {
         val rawText = raw?.trim().orEmpty()
         if (rawText.isEmpty()) {
             return if (isEnglish) "Something went wrong. Please retry." else "操作未完成，可一键重试"
         }
         val text = if (rawText.contains("<html", true) || rawText.contains("openresty", true) || rawText.contains("<!doctype", true)) {
-            stripHtmlError(rawText)
+            stripHtmlError(rawText, isEnglish = isEnglish)
         } else {
             rawText
         }
@@ -115,7 +155,7 @@ object ErrorFormatter {
         }
     }
 
-    fun toUserMessage(throwable: Throwable?, isEnglish: Boolean = Locale.getDefault().language == "en"): String {
+    fun toUserMessage(throwable: Throwable?, isEnglish: Boolean = Locale.getDefault().language.equals("en", true)): String {
         val root = throwable?.let { generateSequence(it) { c -> c.cause }.last() }
         val combined = listOfNotNull(root?.javaClass?.simpleName, root?.message, throwable?.message)
             .joinToString(": ")

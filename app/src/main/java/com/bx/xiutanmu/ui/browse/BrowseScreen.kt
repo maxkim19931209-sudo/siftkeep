@@ -132,7 +132,7 @@ fun BrowseScreen(
         controller.events.collect { e ->
             when (e) {
                 is BrowserEvent.Image -> imageHit = e.hit
-                is BrowserEvent.DownloadOffered -> context.toast("已加入媒体列表：${e.fileName}")
+                is BrowserEvent.DownloadOffered -> context.toast(context.getString(R.string.coreui_browse_added_media_list, e.fileName))
             }
         }
     }
@@ -191,7 +191,7 @@ fun BrowseScreen(
             onSave = { title, url ->
                 appScope.launch {
                     if (t.id == 0L) container.bookmarks.add(title, url) else container.bookmarks.edit(t.id, title, url)
-                    context.toastOnMain(if (t.id == 0L) "已添加到首页" else "已保存")
+                    context.toastOnMain(context.getString(if (t.id == 0L) R.string.coreui_browse_bookmark_added else R.string.coreui_browse_bookmark_saved))
                 }
             },
         )
@@ -207,8 +207,8 @@ fun BrowseScreen(
                         val r = runCatching { container.imageSaver.save(hit.imageUrl, hit.pageUrl) }
                         context.toastOnMain(
                             r.fold(
-                                onSuccess = { "已保存到 Pictures/Siftkeep" },
-                                onFailure = { "保存失败：${it.message ?: it.javaClass.simpleName}" },
+                                onSuccess = { context.getString(R.string.coreui_browse_image_saved) },
+                                onFailure = { context.getString(R.string.coreui_browse_save_failed, it.message ?: it.javaClass.simpleName) },
                             ),
                         )
                     }
@@ -216,7 +216,7 @@ fun BrowseScreen(
             },
             onCopy = {
                 clipboard.setText(AnnotatedString(hit.imageUrl))
-                context.toast("已复制")
+                context.toast(context.getString(R.string.coreui_toast_copied))
             },
             onShare = { ExternalShare.shareLink(context, hit.imageUrl) },
         )
@@ -309,7 +309,7 @@ private fun HomePane(
                     onOpen = {
                         val target = hint.link ?: LinkResolver.detectLink(clipboard.getText()?.text)
                         clipHint = null
-                        if (target != null) onOpen(target) else context.toast("剪贴板中没有可识别的链接")
+                        if (target != null) onOpen(target) else context.toast(context.getString(R.string.coreui_browse_no_clipboard_link))
                     },
                     onDismiss = {
                         hint.link?.let { dismissedClip = it }
@@ -367,7 +367,7 @@ private fun HomePane(
                         SiftkeepHaptics.tick(view)
                         val clip = clipboard.getText()?.text
                         val target = LinkResolver.resolveInput(clip.orEmpty(), searchEngine.template)
-                        if (target != null) onOpen(target) else context.toast("剪贴板中没有可识别的链接")
+                        if (target != null) onOpen(target) else context.toast(context.getString(R.string.coreui_browse_no_clipboard_link))
                     }
                     PillButton(stringResource(R.string.browse_try_sample), textOnly = true) {
                         SiftkeepHaptics.tick(view)
@@ -419,7 +419,7 @@ private fun WebPane(
             Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CircleIconButton(R.drawable.ic_back, "返回") {
+            CircleIconButton(R.drawable.ic_back, stringResource(R.string.coreui_cd_back)) {
                 if (!controller.goBack()) controller.close()
             }
             Spacer(Modifier.width(4.dp))
@@ -450,13 +450,13 @@ private fun WebPane(
                     .xiuSurface(p, RoundedCornerShape(15.dp), elevation = 1.dp)
                     .clickable {
                         val nowDesktop = controller.toggleDesktopUaAndReload()
-                        context.toast(if (nowDesktop) "已切至桌面版并刷新" else "已切至移动版并刷新")
+                        context.toast(context.getString(if (nowDesktop) R.string.coreui_browse_ua_desktop_toast else R.string.coreui_browse_ua_mobile_toast))
                     }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    if (state.desktopUa) "桌面" else "移动",
+                    stringResource(if (state.desktopUa) R.string.coreui_browse_ua_desktop else R.string.coreui_browse_ua_mobile),
                     color = p.ink,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
@@ -492,7 +492,7 @@ private fun WebPane(
                         .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 2.dp)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     decorationBox = { inner ->
-                        if (findQuery.isEmpty()) Text("页内查找", color = p.inkSecondary, fontSize = 13.sp)
+                        if (findQuery.isEmpty()) Text(stringResource(R.string.coreui_browse_find_in_page), color = p.inkSecondary, fontSize = 13.sp)
                         inner()
                     },
                 )
@@ -502,9 +502,9 @@ private fun WebPane(
                     color = p.inkSecondary,
                     fontSize = 12.sp,
                 )
-                PillButton("上") { controller.findNext(false) }
-                PillButton("下") { controller.findNext(true) }
-                CircleIconButton(R.drawable.ic_close, "关闭查找", size = 32.dp, iconSize = 14.dp) {
+                PillButton(stringResource(R.string.coreui_browse_find_prev)) { controller.findNext(false) }
+                PillButton(stringResource(R.string.coreui_browse_find_next)) { controller.findNext(true) }
+                CircleIconButton(R.drawable.ic_close, stringResource(R.string.coreui_browse_find_close), size = 32.dp, iconSize = 14.dp) {
                     findQuery = ""
                     controller.setFindActive(false)
                 }
@@ -532,25 +532,25 @@ private fun WebPane(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (isDouyinUserPage) "当前为作者主页" else "当前为单条分享页",
+                        stringResource(if (isDouyinUserPage) R.string.coreui_browse_douyin_profile else R.string.coreui_browse_douyin_single),
                         color = p.ink,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         modifier = Modifier.weight(1f),
                     )
-                    PillButton("去抖音网页版") {
+                    PillButton(stringResource(R.string.coreui_browse_douyin_web)) {
                         controller.setDesktopUaForHost("douyin.com", true)
                         val target = AuthorFeedFetcher.normalizeAuthorUrl(state.url)
                             .takeIf { it.contains("douyin.com", true) && !it.contains("iesdouyin.com", true) }
                             ?: "https://www.douyin.com/"
                         controller.load(target)
                     }
-                    CircleIconButton(R.drawable.ic_close, "关闭提示", size = 30.dp, iconSize = 14.dp) {
+                    CircleIconButton(R.drawable.ic_close, stringResource(R.string.coreui_browse_dismiss_tip), size = 30.dp, iconSize = 14.dp) {
                         dismissDouyinShareBar = true
                     }
                 }
                 Text(
-                    "抖音对网页端启用风控限制，可点单站放行或切换桌面 UA 尝试，仍受限时请用分享链接方式提取",
+                    stringResource(R.string.coreui_browse_douyin_tip),
                     color = p.inkSecondary,
                     fontSize = 10.sp,
                     lineHeight = 14.sp,
@@ -616,13 +616,13 @@ private fun WebPane(
                     )
                 }
                 if (addrField.text.isNotEmpty()) {
-                    CircleIconButton(R.drawable.ic_close, "清空网址", size = 30.dp, iconSize = 14.dp, tint = p.inkMuted) {
+                    CircleIconButton(R.drawable.ic_close, stringResource(R.string.coreui_browse_clear_url), size = 30.dp, iconSize = 14.dp, tint = p.inkMuted) {
                         addrField = TextFieldValue("")
                         text = ""
                     }
-                    CircleIconButton(R.drawable.ic_copy, "复制网址", size = 30.dp, iconSize = 15.dp, tint = p.inkSecondary) {
+                    CircleIconButton(R.drawable.ic_copy, stringResource(R.string.coreui_browse_copy_url), size = 30.dp, iconSize = 15.dp, tint = p.inkSecondary) {
                         clipboard.setText(AnnotatedString(addrField.text))
-                        context.toast("已复制链接")
+                        context.toast(context.getString(R.string.coreui_toast_link_copied))
                     }
                 }
             }
@@ -645,7 +645,7 @@ private fun WebPane(
                     val clip = clipboard.getText()?.text
                     val target = LinkResolver.resolveInput(clip.orEmpty(), webSearchEngine.template)
                     if (target == null) {
-                        context.toast("剪贴板为空")
+                        context.toast(context.getString(R.string.coreui_browse_clipboard_empty))
                     } else {
                         showAddressDialog = false
                         controller.load(target)
@@ -666,7 +666,7 @@ private fun WebPane(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AddressActionTile(
                     icon = R.drawable.ic_grid,
-                    label = "标签 (${state.tabCount})",
+                    label = stringResource(R.string.coreui_browse_tile_tabs, state.tabCount),
                     modifier = Modifier.weight(1f),
                 ) {
                     showAddressDialog = false
@@ -674,7 +674,7 @@ private fun WebPane(
                 }
                 AddressActionTile(
                     icon = if (loading) R.drawable.ic_close else R.drawable.ic_refresh,
-                    label = if (loading) "停止" else "刷新",
+                    label = stringResource(if (loading) R.string.coreui_browse_tile_stop else R.string.coreui_browse_tile_refresh),
                     modifier = Modifier.weight(1f),
                 ) {
                     showAddressDialog = false
@@ -682,7 +682,7 @@ private fun WebPane(
                 }
                 AddressActionTile(
                     icon = R.drawable.ic_book,
-                    label = "存书签",
+                    label = stringResource(R.string.coreui_browse_tile_bookmark),
                     modifier = Modifier.weight(1f),
                 ) {
                     showAddressDialog = false
@@ -690,7 +690,7 @@ private fun WebPane(
                 }
                 AddressActionTile(
                     icon = R.drawable.ic_search,
-                    label = "页内查找",
+                    label = stringResource(R.string.coreui_browse_find_in_page),
                     modifier = Modifier.weight(1f),
                 ) {
                     showAddressDialog = false
@@ -712,7 +712,7 @@ private fun WebPane(
                             .clickable {
                                 showAddressDialog = false
                                 controller.extractVisibleWorks { list ->
-                                    if (list.isEmpty()) context.toast("当前页未找到可见作品链接")
+                                    if (list.isEmpty()) context.toast(context.getString(R.string.coreui_browse_no_visible_works))
                                     else channelBWorks = list
                                 }
                             }
@@ -722,7 +722,7 @@ private fun WebPane(
                         XiuIcon(R.drawable.ic_stream, size = 18.dp, tint = p.inkSecondary, contentDescription = null)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "提取当前页作品",
+                            stringResource(R.string.coreui_browse_extract_works),
                             color = p.ink,
                             fontSize = 13.5.sp,
                             modifier = Modifier.weight(1f),
@@ -748,7 +748,7 @@ private fun WebPane(
                         XiuIcon(R.drawable.ic_trash, size = 17.dp, tint = dangerColor, contentDescription = null)
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            "清除当前站点 Cookie",
+                            stringResource(R.string.coreui_browse_clear_site_cookie),
                             color = dangerColor,
                             fontSize = 13.5.sp,
                             modifier = Modifier.weight(1f),
@@ -769,20 +769,20 @@ private fun WebPane(
     }
 
     confirmClearCookieHost?.let { host ->
-        XiuBottomSheet(onDismiss = { confirmClearCookieHost = null }, title = "清除站点 Cookie") {
+        XiuBottomSheet(onDismiss = { confirmClearCookieHost = null }, title = stringResource(R.string.coreui_browse_clear_cookie_title)) {
             Text(
-                "确认清除 $host 的本地 Cookie？清除后该站点的网页登录态将失效。",
+                stringResource(R.string.coreui_browse_clear_cookie_desc, host),
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("取消", modifier = Modifier.weight(1f)) { confirmClearCookieHost = null }
-                PillButton("确认清除", filled = true, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.coreui_action_cancel), modifier = Modifier.weight(1f)) { confirmClearCookieHost = null }
+                PillButton(stringResource(R.string.coreui_browse_confirm_clear), filled = true, modifier = Modifier.weight(1f)) {
                     val ok = controller.clearCookiesForHost(host)
                     confirmClearCookieHost = null
-                    context.toast(if (ok) "已清除 $host 的 Cookie" else "本站暂无 Cookie")
+                    context.toast(if (ok) context.getString(R.string.coreui_browse_cookie_cleared, host) else context.getString(R.string.coreui_browse_no_cookie))
                 }
             }
         }
@@ -792,7 +792,7 @@ private fun WebPane(
         XiuBottomSheet(onDismiss = { showTabsDialog = false }, title = stringResource(R.string.browse_tabs, tabs.size)) {
             tabs.forEach { t ->
                 val mark = if (t.id == activeTabId) "● " else ""
-                val inc = if (t.incognito) "[无痕] " else ""
+                val inc = if (t.incognito) "${stringResource(R.string.coreui_browse_incognito_tag)} " else ""
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "$mark$inc${t.title}",
@@ -805,18 +805,18 @@ private fun WebPane(
                             controller.switchTab(t.id)
                         }.padding(vertical = 10.dp),
                     )
-                    CircleIconButton(R.drawable.ic_close, "关闭标签", size = 32.dp, iconSize = 14.dp) {
+                    CircleIconButton(R.drawable.ic_close, stringResource(R.string.coreui_browse_close_tab), size = 32.dp, iconSize = 14.dp) {
                         controller.closeTab(t.id)
                     }
                 }
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("新建标签", filled = true) {
+                PillButton(stringResource(R.string.coreui_browse_new_tab), filled = true) {
                     showTabsDialog = false
                     controller.newTab(incognito = false)
                 }
-                PillButton("新建无痕") {
+                PillButton(stringResource(R.string.coreui_browse_new_incognito)) {
                     showTabsDialog = false
                     controller.newTab(incognito = true)
                 }
@@ -827,7 +827,7 @@ private fun WebPane(
     // 通道 B：从当前 WebView DOM 提取的可见作品列表（共用可勾选批量下载弹窗）
     channelBWorks?.let { list ->
         BatchWorksDialog(
-            title = "当前页可见作品 (${list.size})",
+            title = stringResource(R.string.coreui_browse_visible_works_title, list.size),
             items = list,
             http = container.http,
             referer = state.url,
@@ -838,7 +838,7 @@ private fun WebPane(
             },
             onDownloadSelected = { chosen ->
                 channelBWorks = null
-                context.toast("开始限速识别并入队 ${chosen.size} 条作品")
+                context.toast(context.getString(R.string.coreui_browse_works_queuing, chosen.size))
                 val ua = controller.currentUserAgent()
                 container.appScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                     var okCount = 0
@@ -895,8 +895,8 @@ private fun WebPane(
                         }
                     }
                     context.toastOnMain(
-                        if (okCount > 0) "已加入下载队列 $okCount/${chosen.size} 条"
-                        else "未能自动识别播放流，可点击「打开」在页面内播放后保存",
+                        if (okCount > 0) context.getString(R.string.coreui_browse_works_queued, okCount, chosen.size)
+                        else context.getString(R.string.coreui_browse_works_none_found),
                     )
                 }
             },

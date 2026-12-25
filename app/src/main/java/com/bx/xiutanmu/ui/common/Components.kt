@@ -232,7 +232,9 @@ fun XiuSecretField(
         trailingIcon = {
             CircleIconButton(
                 icon = if (visible) com.bx.xiutanmu.R.drawable.ic_eye else com.bx.xiutanmu.R.drawable.ic_eye_off,
-                contentDescription = if (visible) "隐藏敏感信息" else "显示敏感信息",
+                contentDescription = androidx.compose.ui.res.stringResource(
+                    if (visible) com.bx.xiutanmu.R.string.fin_hide_secret else com.bx.xiutanmu.R.string.fin_show_secret,
+                ),
                 size = 34.dp,
                 iconSize = 18.dp,
                 tint = p.inkSecondary,

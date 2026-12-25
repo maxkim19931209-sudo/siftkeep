@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,7 +98,7 @@ fun ProcessOverlay(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircleIconButton(R.drawable.ic_back, "返回", onClick = onClose)
+                CircleIconButton(R.drawable.ic_back, stringResource(R.string.coreui_cd_back), onClick = onClose)
                 Spacer(Modifier.width(14.dp))
                 Row(
                     Modifier
@@ -105,7 +106,10 @@ fun ProcessOverlay(
                         .xiuSurface(p, CircleShape, elevation = 2.dp)
                         .padding(4.dp),
                 ) {
-                listOf("已识别媒体 (${sniffItems.size})", "任务 ($pendingCount)").forEachIndexed { idx, label ->
+                listOf(
+                    stringResource(R.string.coreui_process_tab_media, sniffItems.size),
+                    stringResource(R.string.coreui_process_tab_tasks, pendingCount),
+                ).forEachIndexed { idx, label ->
                     val active = tab == idx
                     Box(
                         Modifier
@@ -140,10 +144,10 @@ fun ProcessOverlay(
                             contentDescription = null,
                         )
                         Spacer(Modifier.height(10.dp))
-                        Text("暂无下载任务", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.coreui_tasks_empty_title), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "进行中、失败待重试与近期已完成记录都会保留在这里，划掉系统通知不会删掉任务。",
+                            stringResource(R.string.coreui_tasks_empty_desc),
                             color = p.inkSecondary,
                             fontSize = 12.5.sp,
                         )
@@ -156,7 +160,7 @@ fun ProcessOverlay(
                 ) {
                     if (activeItems.isNotEmpty()) {
                         item(key = "hdr_active") {
-                            TaskSectionHeader("进行中 (${activeItems.size})")
+                            TaskSectionHeader(stringResource(R.string.coreui_tasks_section_active, activeItems.size))
                         }
                         items(activeItems, key = { it.id }) { rec ->
                             QueueTaskCard(
@@ -172,7 +176,7 @@ fun ProcessOverlay(
                     }
                     if (failedItems.isNotEmpty()) {
                         item(key = "hdr_failed") {
-                            TaskSectionHeader("失败 / 已取消 (${failedItems.size})")
+                            TaskSectionHeader(stringResource(R.string.coreui_tasks_section_failed, failedItems.size))
                         }
                         items(failedItems, key = { it.id }) { rec ->
                             QueueTaskCard(
@@ -188,7 +192,7 @@ fun ProcessOverlay(
                     }
                     if (doneItems.isNotEmpty()) {
                         item(key = "hdr_done") {
-                            TaskSectionHeader("最近已完成 (${doneItems.size})")
+                            TaskSectionHeader(stringResource(R.string.coreui_tasks_section_done, doneItems.size))
                         }
                         items(doneItems, key = { it.id }) { rec ->
                             QueueTaskCard(
@@ -235,19 +239,19 @@ private fun QueueTaskCard(
     val running = rec.status == DownloadStatus.RUNNING || rec.status == DownloadStatus.QUEUED
     val resumable = rec.status == DownloadStatus.PAUSED || rec.status == DownloadStatus.FAILED
     val status = when (rec.status) {
-        DownloadStatus.QUEUED -> "准备中…"
+        DownloadStatus.QUEUED -> stringResource(R.string.coreui_task_status_queued)
         DownloadStatus.RUNNING -> progress?.let {
             if (it.isHls && it.totalSegments > 0) {
-                "分片 ${it.completedSegments}/${it.totalSegments} · ${formatBytes(it.downloaded)} · ${formatBytes(it.bytesPerSecond)}/s"
+                stringResource(R.string.coreui_task_status_hls, it.completedSegments, it.totalSegments, formatBytes(it.downloaded), formatBytes(it.bytesPerSecond))
             } else {
                 val total = if (it.total > 0) " / ${formatBytes(it.total)}" else ""
-                "${formatBytes(it.downloaded)}$total · ${formatBytes(it.bytesPerSecond)}/s · ${it.threads} 线程"
+                stringResource(R.string.coreui_task_status_http, formatBytes(it.downloaded), total, formatBytes(it.bytesPerSecond), it.threads)
             }
-        } ?: "下载中…"
-        DownloadStatus.PAUSED -> rec.error ?: "已暂停 · 可继续"
-        DownloadStatus.DONE -> "已存入库 · ${formatBytes(rec.totalBytes)}"
-        DownloadStatus.CANCELED -> "已取消"
-        else -> "失败：${com.bx.xiutanmu.core.diagnostics.ErrorFormatter.toUserMessage(rec.error)}"
+        } ?: stringResource(R.string.coreui_task_status_running)
+        DownloadStatus.PAUSED -> rec.error ?: stringResource(R.string.coreui_task_status_paused)
+        DownloadStatus.DONE -> stringResource(R.string.coreui_task_status_done, formatBytes(rec.totalBytes))
+        DownloadStatus.CANCELED -> stringResource(R.string.coreui_task_status_canceled)
+        else -> stringResource(R.string.coreui_task_status_failed, com.bx.xiutanmu.core.diagnostics.ErrorFormatter.toUserMessage(rec.error))
     }
     val fraction: Float? = when {
         running && progress != null && progress.isHls && progress.totalSegments > 0 ->
@@ -270,9 +274,9 @@ private fun QueueTaskCard(
                 Text(status, color = p.inkSecondary, fontSize = 12.sp, maxLines = 2)
             }
             if (running) {
-                CircleIconButton(R.drawable.ic_pause, "暂停", size = 34.dp, iconSize = 15.dp, onClick = onPause)
+                CircleIconButton(R.drawable.ic_pause, stringResource(R.string.coreui_cd_pause), size = 34.dp, iconSize = 15.dp, onClick = onPause)
             }
-            CircleIconButton(R.drawable.ic_close, if (running) "取消" else "移除", size = 34.dp, iconSize = 15.dp) {
+            CircleIconButton(R.drawable.ic_close, stringResource(if (running) R.string.coreui_action_cancel else R.string.coreui_action_remove), size = 34.dp, iconSize = 15.dp) {
                 if (running) onCancel() else onDelete()
             }
         }
@@ -298,13 +302,13 @@ private fun QueueTaskCard(
         if (resumable) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val actionText = if (rec.status == DownloadStatus.FAILED) "一键重试" else "继续下载"
+                val actionText = stringResource(if (rec.status == DownloadStatus.FAILED) R.string.coreui_task_btn_retry else R.string.coreui_task_btn_resume)
                 PillButton(actionText, filled = true, icon = R.drawable.ic_play, onClick = onResume)
-                PillButton("移除", onClick = onDelete)
+                PillButton(stringResource(R.string.coreui_action_remove), onClick = onDelete)
             }
         } else if (rec.status == DownloadStatus.DONE) {
             Spacer(Modifier.height(10.dp))
-            PillButton("去库中打开", filled = true, icon = R.drawable.ic_play, onClick = onOpen)
+            PillButton(stringResource(R.string.coreui_task_btn_open_library), filled = true, icon = R.drawable.ic_play, onClick = onOpen)
         }
     }
 }

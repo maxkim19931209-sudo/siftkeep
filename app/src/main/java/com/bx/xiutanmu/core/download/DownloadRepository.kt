@@ -5,6 +5,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.browser.WebHeaders
 import com.bx.xiutanmu.core.database.DownloadDao
 import com.bx.xiutanmu.core.database.DownloadEntity
@@ -146,9 +147,9 @@ class DownloadRepository(
                 val dup = dao.findDuplicateActiveOrDone(req.url, req.fileName, req.referer)
                 if (dup != null) {
                     val tip = if (dup.status == DownloadStatus.DONE) {
-                        "「${dup.fileName}」已在库中，已跳过重复保存"
+                        context.getString(R.string.coreui_dl_dup_in_library, dup.fileName)
                     } else {
-                        "「${dup.fileName}」正在任务队列中，请勿重复添加"
+                        context.getString(R.string.coreui_dl_dup_in_queue, dup.fileName)
                     }
                     _duplicateEvents.tryEmit(tip)
                     return@launch
@@ -190,9 +191,9 @@ class DownloadRepository(
                 val dup = dao.findDuplicateActiveOrDone(pageUrl, initialName, pageUrl)
                 if (dup != null) {
                     val tip = if (dup.status == DownloadStatus.DONE) {
-                        "「${dup.fileName}」已在库中，已跳过重复保存"
+                        context.getString(R.string.coreui_dl_dup_in_library, dup.fileName)
                     } else {
-                        "「${dup.fileName}」正在任务队列中，请勿重复添加"
+                        context.getString(R.string.coreui_dl_dup_in_queue, dup.fileName)
                     }
                     _duplicateEvents.tryEmit(tip)
                     return@launch
@@ -254,10 +255,10 @@ class DownloadRepository(
                     if (!valid) {
                         // 允许确实无声轨的静音短视频仅在有画面且时长>0时保留，但拒绝纯音频伪装视频
                         if (kind == MediaKind.VIDEO && (!tracks.hasVideo || tracks.durationMs <= 0L)) {
-                            throw IOException("下载产物缺少视频画面轨或时长异常，已丢弃")
+                            throw IOException(context.getString(R.string.coreui_dl_err_no_video_track))
                         }
                         if (tracks.durationMs <= 0L) {
-                            throw IOException("下载产物缺少有效音视频轨或时长异常，已丢弃")
+                            throw IOException(context.getString(R.string.coreui_dl_err_no_valid_track))
                         }
                     }
                     val finalExt = dl.file.extension.lowercase().ifBlank { ext }
@@ -290,11 +291,12 @@ class DownloadRepository(
                         _completedEvents.tryEmit(doneEntity)
                     }
                 } catch (e: CancellationException) {
-                    updateRecord(id) { it.copy(status = DownloadStatus.CANCELED, error = "已取消") }
+                    updateRecord(id) { it.copy(status = DownloadStatus.CANCELED, error = context.getString(R.string.coreui_task_status_canceled)) }
                 } catch (e: Throwable) {
                     val reason = e.message ?: e.javaClass.simpleName
                     DiagnosticsLog.recordRuntimeError("download_ytdlp", pageUrl, reason)
-                    val friendly = com.bx.xiutanmu.core.diagnostics.ErrorFormatter.toUserMessage(reason, isEnglish = false)
+                    val isEn = context.resources.configuration.locales[0]?.language != "zh"
+                    val friendly = com.bx.xiutanmu.core.diagnostics.ErrorFormatter.toUserMessage(reason, isEnglish = isEn)
                     updateRecord(id) { it.copy(status = DownloadStatus.FAILED, error = friendly) }
                 } finally {
                     workDir.deleteRecursively()
@@ -476,7 +478,7 @@ class DownloadRepository(
                         req.url,
                         "rejected content-type=${probe.contentType}, http=${probe.statusCode}, finalHost=${probe.finalHost}",
                     )
-                    throw IOException("服务器未返回媒体文件（HTTP ${probe.statusCode} · ${probe.contentType} · ${probe.finalHost}）")
+                    throw IOException(context.getString(R.string.coreui_dl_err_not_media, probe.statusCode, probe.contentType.orEmpty(), probe.finalHost))
                 }
                 var verifiedDurationMs = 0L
                 var finalPartFile = part
@@ -487,7 +489,7 @@ class DownloadRepository(
                         part.delete()
                         rangeMeta.delete()
                         DiagnosticsLog.recordRuntimeError("download_verify", req.url, "invalid media track or duration=0")
-                        throw IOException("文件缺少有效音视频轨或时长为 0，已拦截假文件入库")
+                        throw IOException(context.getString(R.string.coreui_dl_err_fake_media))
                     }
                     // 双向 DASH 缺轨校验：用户保存视频却只拿到纯视频（无声）或纯音频（无画面）时，自动合并同页互补轨或回退 yt-dlp 合并
                     if (req.kind == MediaKind.VIDEO && (!tracks.hasVideo || !tracks.hasAudio)) {
@@ -506,12 +508,12 @@ class DownloadRepository(
                                     webHeaders.forUrl(companion.url, req.referer).forEach { (k, v) -> header(k, v) }
                                 }.build()
                                 http.newCall(cReq).execute().use { resp ->
-                                    if (!resp.isSuccessful) error("互补轨 HTTP ${resp.code}")
+                                    if (!resp.isSuccessful) error(context.getString(R.string.coreui_dl_err_companion_http, resp.code))
                                     resp.body?.byteStream()?.use { inp ->
                                         compFile.outputStream().use { out -> inp.copyTo(out) }
                                     }
                                 }
-                                if (!compFile.exists() || compFile.length() <= 4096L) error("互补轨下载为空")
+                                if (!compFile.exists() || compFile.length() <= 4096L) error(context.getString(R.string.coreui_dl_err_companion_empty))
                             }
                             if (compRes.isSuccess) {
                                 val videoSrc = if (needAudio) part else compFile
@@ -525,16 +527,16 @@ class DownloadRepository(
                                         repaired = muxed
                                         tracks = mTracks
                                     } else {
-                                        failReasons += "ffmpeg 合并后轨道仍不完整"
+                                        failReasons += context.getString(R.string.coreui_dl_err_mux_incomplete)
                                     }
                                 } else {
-                                    failReasons += "ffmpeg 合并失败：${muxRes.exceptionOrNull()?.message.orEmpty().take(80)}"
+                                    failReasons += context.getString(R.string.coreui_dl_err_mux_failed, muxRes.exceptionOrNull()?.message.orEmpty().take(80))
                                 }
                             } else {
-                                failReasons += "拉取互补轨失败：${compRes.exceptionOrNull()?.message.orEmpty().take(60)}"
+                                failReasons += context.getString(R.string.coreui_dl_err_companion_failed, compRes.exceptionOrNull()?.message.orEmpty().take(60))
                             }
                         } else {
-                            failReasons += "当前页未识别到可配对的${if (needAudio) "音频" else "视频"}轨"
+                            failReasons += context.getString(if (needAudio) R.string.coreui_dl_err_no_companion_audio else R.string.coreui_dl_err_no_companion_video)
                         }
 
                         // 优先尝试 2：同页未配对成功且存在原网页 URL 时，回退 yt-dlp + ffmpeg 合并下载完整视频
@@ -548,10 +550,10 @@ class DownloadRepository(
                                     repaired = fallback.file
                                     tracks = fTracks
                                 } else {
-                                    failReasons += "yt-dlp 回退产物仍缺少音视频轨"
+                                    failReasons += context.getString(R.string.coreui_dl_err_ytdlp_incomplete)
                                 }
                             } else {
-                                failReasons += "yt-dlp 回退失败：${fbRes.exceptionOrNull()?.message.orEmpty().take(80)}"
+                                failReasons += context.getString(R.string.coreui_dl_err_ytdlp_failed, fbRes.exceptionOrNull()?.message.orEmpty().take(80))
                             }
                         }
 
@@ -562,10 +564,10 @@ class DownloadRepository(
                             part.delete()
                             rangeMeta.delete()
                             mergeDir.deleteRecursively()
-                            val missingDesc = if (!tracks.hasVideo) "缺少视频画面轨" else "缺少音轨（无声流）"
-                            val detail = failReasons.joinToString("；").ifBlank { "自动合并失败" }
-                            DiagnosticsLog.recordRuntimeError("download_dash", req.url, "$missingDesc：$detail")
-                            throw IOException("音视频分离流$missingDesc，自动合并未成功（$detail）")
+                            val missingDesc = context.getString(if (!tracks.hasVideo) R.string.coreui_dl_err_missing_video else R.string.coreui_dl_err_missing_audio)
+                            val detail = failReasons.joinToString("; ").ifBlank { context.getString(R.string.coreui_dl_err_auto_merge_failed) }
+                            DiagnosticsLog.recordRuntimeError("download_dash", req.url, "$missingDesc: $detail")
+                            throw IOException(context.getString(R.string.coreui_dl_err_dash_merge_failed, missingDesc, detail))
                         }
                     }
                     verifiedDurationMs = tracks.durationMs
@@ -615,7 +617,8 @@ class DownloadRepository(
         } catch (e: Throwable) {
             val rawReason = e.message ?: e.javaClass.simpleName
             DiagnosticsLog.recordRuntimeError("download_http", req.url, rawReason)
-            val friendly = com.bx.xiutanmu.core.diagnostics.ErrorFormatter.toUserMessage(rawReason, isEnglish = false)
+            val isEn = context.resources.configuration.locales[0]?.language != "zh"
+            val friendly = com.bx.xiutanmu.core.diagnostics.ErrorFormatter.toUserMessage(rawReason, isEnglish = isEn)
             // 失败时保留临时文件，允许用户直接点继续/重试
             updateRecord(id) {
                 it.copy(
@@ -679,7 +682,7 @@ class DownloadRepository(
         http.newCall(reqBuilder.build()).execute().use { resp ->
             val appending = canAppend && resp.code == 206
             if (!appending && !resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            val body = resp.body ?: throw IOException("响应体为空")
+            val body = resp.body ?: throw IOException(context.getString(R.string.coreui_dl_err_empty_body))
             downloaded.set(if (appending) existing else 0L)
             body.byteStream().use { input ->
                 java.io.FileOutputStream(part, appending).use { out ->
@@ -741,8 +744,8 @@ class DownloadRepository(
                 val offset = seg.current.get()
                 val request = baseRequest(req).header("Range", "bytes=$offset-${seg.end}").build()
                 http.newCall(request).execute().use { resp ->
-                    if (resp.code != 206) throw IOException("分段请求返回 HTTP ${resp.code}")
-                    val input = resp.body?.byteStream() ?: throw IOException("响应体为空")
+                    if (resp.code != 206) throw IOException(context.getString(R.string.coreui_dl_err_range_http, resp.code))
+                    val input = resp.body?.byteStream() ?: throw IOException(context.getString(R.string.coreui_dl_err_empty_body))
                     RandomAccessFile(part, "rw").use { raf ->
                         raf.seek(offset)
                         val buf = ByteArray(BUFFER)
@@ -765,7 +768,7 @@ class DownloadRepository(
                     }
                 }
                 persistMeta()
-                if (seg.current.get() <= seg.end) throw IOException("分段数据提前结束")
+                if (seg.current.get() <= seg.end) throw IOException(context.getString(R.string.coreui_dl_err_range_eof))
             } catch (e: CancellationException) {
                 persistMeta()
                 throw e
@@ -907,7 +910,7 @@ class DownloadRepository(
                             isTextDoc -> "txt"
                             else -> "bin"
                         }
-                        "本地资产_${System.currentTimeMillis()}.$ext"
+                        "${context.getString(R.string.coreui_dl_local_asset_prefix)}_${System.currentTimeMillis()}.$ext"
                     }
                     val persisted = if (!fromSystemShare) {
                         runCatching {
@@ -927,7 +930,7 @@ class DownloadRepository(
                         val dst = File(dir, "${System.currentTimeMillis()}_${safeName.replace(Regex("[\\\\/:*?\"<>|]"), "_")}")
                         context.contentResolver.openInputStream(uri)?.use { input ->
                             dst.outputStream().use { output -> input.copyTo(output) }
-                        } ?: error("无法读取分享文件")
+                        } ?: error(context.getString(R.string.coreui_dl_err_unreadable_shared))
                         if (sizeBytes <= 0L) sizeBytes = dst.length()
                         Uri.fromFile(dst).toString()
                     }
@@ -949,10 +952,10 @@ class DownloadRepository(
                         else -> "DOCUMENT"
                     }
                     val tag = when {
-                        isAudio || safeName.contains("录音") || safeName.contains("record", true) -> "录音"
-                        isImage -> "图片"
-                        isPdf || isTextDoc -> "文档"
-                        else -> "本地导入"
+                        isAudio || safeName.contains("录音") || safeName.contains("record", true) -> context.getString(R.string.coreui_tag_recording)
+                        isImage -> context.getString(R.string.coreui_tag_image)
+                        isPdf || isTextDoc -> context.getString(R.string.coreui_tag_doc)
+                        else -> context.getString(R.string.coreui_tag_local_import)
                     }
                     val entity = DownloadEntity(
                         url = "",
@@ -1003,8 +1006,9 @@ class DownloadRepository(
         fileName: String,
         mimeType: String,
         bytes: ByteArray,
-        tag: String = "表格",
+        tag: String = "",
     ): DownloadEntity = withContext(Dispatchers.IO) {
+        val resolvedTag = tag.ifBlank { context.getString(R.string.coreui_tag_table) }
         val tmp = File(context.cacheDir, "export_${System.nanoTime()}_${fileName.replace(Regex("""[^\w.\-\u4e00-\u9fa5]"""), "_")}")
         try {
             tmp.writeBytes(bytes)
@@ -1018,7 +1022,7 @@ class DownloadRepository(
                 totalBytes = bytes.size.toLong(),
                 downloadedBytes = bytes.size.toLong(),
                 contentUri = published.uri.toString(),
-                tag = tag,
+                tag = resolvedTag,
             )
             val id = dao.insert(entity)
             entity.copy(id = id)
@@ -1028,11 +1032,11 @@ class DownloadRepository(
     }
 
     /** 新建或更新库内「短笔记」（纯本地存储 + 自动入 FTS 全文索引） */
-    suspend fun saveQuickNote(title: String, body: String, tag: String = "笔记", existingId: Long = 0L): DownloadEntity =
+    suspend fun saveQuickNote(title: String, body: String, tag: String = "", existingId: Long = 0L): DownloadEntity =
         withContext(Dispatchers.IO) {
-            val cleanTitle = title.trim().ifEmpty { body.trim().lineSequence().firstOrNull()?.take(24).orEmpty().ifEmpty { "未命名笔记" } }
+            val cleanTitle = title.trim().ifEmpty { body.trim().lineSequence().firstOrNull()?.take(24).orEmpty().ifEmpty { context.getString(R.string.coreui_note_untitled) } }
             val cleanBody = body.trim()
-            val cleanTag = tag.trim().ifEmpty { "笔记" }
+            val cleanTag = tag.trim().ifEmpty { context.getString(R.string.coreui_tag_note) }
             val bytes = cleanBody.toByteArray(Charsets.UTF_8).size.toLong()
             val id = if (existingId > 0L) {
                 val old = dao.getById(existingId)

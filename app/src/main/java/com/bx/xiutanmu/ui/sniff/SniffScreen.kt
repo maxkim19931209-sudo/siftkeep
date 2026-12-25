@@ -117,7 +117,7 @@ fun SniffScreen(
     fun resolveWithYtDlp(media: SniffedMedia, audioOnly: Boolean) {
         if (ytdlpBusy) return
         ytdlpBusy = true
-        context.toast(if (audioOnly) "正在用 yt-dlp 解析纯音频..." else "正在用 yt-dlp 解析视频...")
+        context.toast(context.getString(if (audioOnly) R.string.coreui_media_ytdlp_resolving_audio else R.string.coreui_media_ytdlp_resolving_video))
         scope.launch(Dispatchers.IO) {
             val res = YtDlpBridge.resolveDirectMedia(context, media.url, audioOnly = audioOnly)
             ytdlpBusy = false
@@ -136,7 +136,7 @@ fun SniffScreen(
                             headers = container.webHeaders.forUrl(direct.directUrl, media.url),
                         ),
                     )
-                    context.toastOnMain("已解析并加入下载队列：$fileName")
+                    context.toastOnMain(context.getString(R.string.coreui_media_ytdlp_queued, fileName))
                 },
                 onFailure = { err ->
                     context.toastOnMain(ErrorFormatter.toUserMessage(err))
@@ -198,7 +198,7 @@ fun SniffScreen(
                         headers = container.webHeaders.forUrl(targetUrl, media.pageUrl),
                     ),
                 )
-                context.toast("已开始下载，可在「库」查看进度")
+                context.toast(context.getString(R.string.coreui_media_download_started))
             }
         }
     }
@@ -218,16 +218,16 @@ fun SniffScreen(
             Spacer(Modifier.width(8.dp))
             Text("${items.size}", color = p.inkSecondary, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
-            CircleIconButton(R.drawable.ic_refresh, "重新扫描", enabled = browser.active) {
+            CircleIconButton(R.drawable.ic_refresh, stringResource(R.string.coreui_media_cd_rescan), enabled = browser.active) {
                 controller.rescan(force = true)
-                context.toast("已重新扫描页面")
+                context.toast(context.getString(R.string.coreui_media_rescanned_toast))
             }
-            CircleIconButton(R.drawable.ic_close, "清空", enabled = items.isNotEmpty()) {
+            CircleIconButton(R.drawable.ic_close, stringResource(R.string.coreui_cd_clear), enabled = items.isNotEmpty()) {
                 container.sniffer.clear()
             }
         }
         Text(
-            if (browser.active) hostOf(page).ifEmpty { "当前网页" } else "尚未打开网页",
+            if (browser.active) hostOf(page).ifEmpty { stringResource(R.string.coreui_media_current_page) } else stringResource(R.string.coreui_media_no_page),
             color = p.inkSecondary,
             fontSize = 12.sp,
             modifier = Modifier.padding(horizontal = 24.dp),
@@ -264,8 +264,8 @@ fun SniffScreen(
                     Text(
                         when (bucket) {
                             SniffBucket.VIDEO -> stringResource(R.string.media_detect_empty)
-                            SniffBucket.AUDIO -> "当前页面暂未识别到音频直链\n（音频不受 60 秒时长限制）。"
-                            SniffBucket.OTHER_OR_SHORT -> "暂无短片段、分片或其他文件。"
+                            SniffBucket.AUDIO -> stringResource(R.string.coreui_media_empty_audio)
+                            SniffBucket.OTHER_OR_SHORT -> stringResource(R.string.coreui_media_empty_other)
                         },
                         color = p.inkSecondary,
                         fontSize = 13.sp,
@@ -297,7 +297,7 @@ fun SniffScreen(
                                 onPreview = if (m.source == "ytdlp") null else ({ previewInApp(m) }),
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(m.url))
-                                    context.toast("已复制链接")
+                                    context.toast(context.getString(R.string.coreui_toast_link_copied))
                                 },
                             )
                         }
@@ -322,7 +322,7 @@ fun SniffScreen(
                                         onPreview = { previewInApp(m) },
                                         onCopy = {
                                             clipboard.setText(AnnotatedString(m.url))
-                                            context.toast("已复制链接")
+                                            context.toast(context.getString(R.string.coreui_toast_link_copied))
                                         },
                                     )
                                 }
@@ -331,7 +331,7 @@ fun SniffScreen(
                         if (encryptedDups.isNotEmpty()) {
                             item(key = "enc_fold_header") {
                                 FoldBar(
-                                    label = "同源加密重复流 (${encryptedDups.size})",
+                                    label = stringResource(R.string.coreui_media_encrypted_dups, encryptedDups.size),
                                     expanded = expandEncryptedDups,
                                     onToggle = { expandEncryptedDups = !expandEncryptedDups },
                                 )
@@ -347,7 +347,7 @@ fun SniffScreen(
                                         onPreview = { previewInApp(m) },
                                         onCopy = {
                                             clipboard.setText(AnnotatedString(m.url))
-                                            context.toast("已复制链接")
+                                            context.toast(context.getString(R.string.coreui_toast_link_copied))
                                         },
                                     )
                                 }
@@ -366,7 +366,7 @@ fun SniffScreen(
                                 onPreview = { previewInApp(m) },
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(m.url))
-                                    context.toast("已复制链接")
+                                    context.toast(context.getString(R.string.coreui_toast_link_copied))
                                 },
                             )
                         }
@@ -385,7 +385,7 @@ fun SniffScreen(
                                 onPreview = { previewInApp(m) },
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(m.url))
-                                    context.toast("已复制链接")
+                                    context.toast(context.getString(R.string.coreui_toast_link_copied))
                                 },
                             )
                         }
@@ -396,7 +396,7 @@ fun SniffScreen(
     }
 
     variantTarget?.let { media ->
-        XiuBottomSheet(onDismiss = { variantTarget = null }, title = "选择清晰度") {
+        XiuBottomSheet(onDismiss = { variantTarget = null }, title = stringResource(R.string.coreui_media_choose_quality)) {
             media.variants.forEach { v ->
                 val detail = listOfNotNull(v.label, v.resolution?.takeIf { it != v.label }).joinToString(" · ")
                 SheetAction(detail) {
@@ -409,18 +409,18 @@ fun SniffScreen(
     }
 
     ytdlpTarget?.let { media ->
-        XiuBottomSheet(onDismiss = { ytdlpTarget = null }, title = "yt-dlp 解析") {
+        XiuBottomSheet(onDismiss = { ytdlpTarget = null }, title = stringResource(R.string.coreui_media_ytdlp_title)) {
             Text(
-                "选择要解析并入库的媒体格式（YouTube 公开视频/音频）",
+                stringResource(R.string.coreui_media_ytdlp_desc),
                 color = p.inkSecondary,
                 fontSize = 12.sp,
             )
             Spacer(Modifier.height(10.dp))
-            SheetAction("下载视频（最优 MP4）") {
+            SheetAction(stringResource(R.string.coreui_media_ytdlp_video)) {
                 ytdlpTarget = null
                 storageGate { notifyGate { SiftkeepHaptics.confirm(view); resolveWithYtDlp(media, audioOnly = false) } }
             }
-            SheetAction("仅下载纯音频（最优 M4A）") {
+            SheetAction(stringResource(R.string.coreui_media_ytdlp_audio)) {
                 ytdlpTarget = null
                 storageGate { notifyGate { SiftkeepHaptics.confirm(view); resolveWithYtDlp(media, audioOnly = true) } }
             }
@@ -429,16 +429,16 @@ fun SniffScreen(
     }
 
     externalWarnTarget?.let { media ->
-        XiuBottomSheet(onDismiss = { externalWarnTarget = null }, title = "用外部播放器打开") {
+        XiuBottomSheet(onDismiss = { externalWarnTarget = null }, title = stringResource(R.string.coreui_media_external_warn_title)) {
             Text(
-                "此站点校验请求头，外部播放器可能无法直接播放，建议用内置预览或下载后播放。",
+                stringResource(R.string.coreui_media_external_warn_desc),
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                PillButton("仍尝试外部打开", textOnly = true) {
+                PillButton(stringResource(R.string.coreui_media_external_try_anyway), textOnly = true) {
                     externalWarnTarget = null
                     ExternalShare.openLinkWith(
                         context,
@@ -447,7 +447,7 @@ fun SniffScreen(
                         container.webHeaders.forUrl(media.url, media.pageUrl),
                     )
                 }
-                PillButton("内置播放", filled = true) {
+                PillButton(stringResource(R.string.coreui_media_play_in_app), filled = true) {
                     externalWarnTarget = null
                     previewInApp(media)
                 }
@@ -468,9 +468,9 @@ private fun SniffSegmentBar(
 ) {
     val p = Xiu.palette
     val tabs = listOf(
-        SniffBucket.VIDEO to if (videoCount > 0) "视频 $videoCount" else "视频",
-        SniffBucket.AUDIO to if (audioCount > 0) "音频 $audioCount" else "音频",
-        SniffBucket.OTHER_OR_SHORT to if (otherCount > 0) "短片段 $otherCount" else "短片段",
+        SniffBucket.VIDEO to if (videoCount > 0) stringResource(R.string.coreui_media_tab_video_count, videoCount) else stringResource(R.string.coreui_media_tab_video),
+        SniffBucket.AUDIO to if (audioCount > 0) stringResource(R.string.coreui_media_tab_audio_count, audioCount) else stringResource(R.string.coreui_media_tab_audio),
+        SniffBucket.OTHER_OR_SHORT to if (otherCount > 0) stringResource(R.string.coreui_media_tab_clips_count, otherCount) else stringResource(R.string.coreui_media_tab_clips),
     )
     Row(
         modifier = modifier
@@ -506,7 +506,7 @@ private fun SniffSegmentBar(
 /** `<60s` 短视频折叠栏（默认折叠不删） */
 @Composable
 private fun ShortVideoFoldBar(count: Int, expanded: Boolean, onToggle: () -> Unit) =
-    FoldBar("短于 60 秒的视频 ($count)", expanded, onToggle)
+    FoldBar(stringResource(R.string.coreui_media_short_videos, count), expanded, onToggle)
 
 @Composable
 private fun FoldBar(label: String, expanded: Boolean, onToggle: () -> Unit) {
@@ -527,7 +527,7 @@ private fun FoldBar(label: String, expanded: Boolean, onToggle: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         Text(
-            if (expanded) "收起" else "展开",
+            stringResource(if (expanded) R.string.coreui_action_collapse else R.string.coreui_action_expand),
             color = p.ink,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
@@ -555,7 +555,7 @@ private fun SniffCard(
     }
     val ext = media.fileName.substringAfterLast('.', "").uppercase().take(5)
     val durationLabel = formatDuration(media.durationSeconds)
-    val segLabel = media.segmentCount?.takeIf { it > 0 }?.let { "${it}分片" }
+    val segLabel = media.segmentCount?.takeIf { it > 0 }?.let { stringResource(R.string.coreui_media_segments_count, it) }
     val meta = listOfNotNull(
         media.resolution ?: media.kind.label,
         durationLabel,
@@ -566,13 +566,13 @@ private fun SniffCard(
     ).joinToString(" · ")
 
     val notice = when {
-        media.source == "ytdlp" -> "用 yt-dlp 解析（可选视频 MP4 或纯音频 M4A）"
-        media.isEncrypted -> "含加密标记，不支持下载"
-        media.isLive -> "直播流不支持离线合并，可复制或外部分享"
-        media.isSegmentFallback -> "分片兜底条目：单个分片无法完整播放，建议播放完整视频后重新扫描"
-        media.kind == MediaKind.STREAM && !media.isHls -> "流媒体清单：本版本不做分片合并，可分享到外部工具"
-        ExternalShare.requiresHeadersForPlayback(media.url, media.pageUrl) -> "此站需带请求头播放，建议下载后在「库」里打开"
-        media.variants.size > 1 -> "包含 ${media.variants.size} 个清晰度，点击下载选择画质"
+        media.source == "ytdlp" -> stringResource(R.string.coreui_media_notice_ytdlp)
+        media.isEncrypted -> stringResource(R.string.coreui_media_notice_encrypted)
+        media.isLive -> stringResource(R.string.coreui_media_notice_live)
+        media.isSegmentFallback -> stringResource(R.string.coreui_media_notice_segment)
+        media.kind == MediaKind.STREAM && !media.isHls -> stringResource(R.string.coreui_media_notice_stream)
+        ExternalShare.requiresHeadersForPlayback(media.url, media.pageUrl) -> stringResource(R.string.coreui_media_notice_headers)
+        media.variants.size > 1 -> stringResource(R.string.coreui_media_notice_variants, media.variants.size)
         else -> null
     }
 
@@ -634,10 +634,10 @@ private fun SniffCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             PillButton(
                 text = when {
-                    media.source == "ytdlp" -> "yt-dlp 解析"
-                    media.isLive -> "录制直播"
-                    media.isHls && media.canDownload -> "下载合并"
-                    else -> "下载"
+                    media.source == "ytdlp" -> stringResource(R.string.coreui_media_ytdlp_title)
+                    media.isLive -> stringResource(R.string.coreui_media_btn_record_live)
+                    media.isHls && media.canDownload -> stringResource(R.string.coreui_media_btn_download_merge)
+                    else -> stringResource(R.string.coreui_media_btn_download)
                 },
                 filled = !media.isSegmentFallback,
                 enabled = media.canDownload,
@@ -646,14 +646,14 @@ private fun SniffCard(
             )
             if (onPreview != null && !media.isSegmentFallback && !media.isEncrypted) {
                 Spacer(Modifier.width(6.dp))
-                PillButton("预览", icon = R.drawable.ic_play, onClick = onPreview)
+                PillButton(stringResource(R.string.coreui_media_btn_preview), icon = R.drawable.ic_play, onClick = onPreview)
             }
             Spacer(Modifier.weight(1f))
-            CircleIconButton(R.drawable.ic_share, "分享链接", size = 38.dp, iconSize = 18.dp, filledBackground = true, onClick = onShare)
+            CircleIconButton(R.drawable.ic_share, stringResource(R.string.coreui_cd_share_link), size = 38.dp, iconSize = 18.dp, filledBackground = true, onClick = onShare)
             Spacer(Modifier.width(8.dp))
-            CircleIconButton(R.drawable.ic_open_external, "用外部应用打开", size = 38.dp, iconSize = 18.dp, filledBackground = true, onClick = onOpenExternal)
+            CircleIconButton(R.drawable.ic_open_external, stringResource(R.string.coreui_cd_open_external), size = 38.dp, iconSize = 18.dp, filledBackground = true, onClick = onOpenExternal)
             Spacer(Modifier.width(8.dp))
-            CircleIconButton(R.drawable.ic_copy, "复制链接", size = 38.dp, iconSize = 18.dp, filledBackground = true, onClick = onCopy)
+            CircleIconButton(R.drawable.ic_copy, stringResource(R.string.coreui_cd_copy_link), size = 38.dp, iconSize = 18.dp, filledBackground = true, onClick = onCopy)
         }
     }
 }

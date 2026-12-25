@@ -29,7 +29,7 @@ fun rememberStorageGate(): (() -> Unit) -> Unit {
     val context = LocalContext.current
     var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) pending?.invoke() else context.toast("未授予存储权限，无法保存到相册")
+        if (granted) pending?.invoke() else context.toast(context.getString(com.bx.xiutanmu.R.string.fin_storage_perm_denied))
         pending = null
     }
     return remember(launcher) {
@@ -82,7 +82,7 @@ suspend fun Context.toastOnMain(message: String) = withContext(Dispatchers.Main)
 
 /** 字节数格式化（配合 tnum 等宽数字显示） */
 fun formatBytes(bytes: Long?): String {
-    if (bytes == null || bytes < 0) return "未知大小"
+    if (bytes == null || bytes < 0) return if (Locale.getDefault().language.equals("en", true)) "Unknown size" else "未知大小"
     val kb = 1024.0
     return when {
         bytes < kb -> "$bytes B"

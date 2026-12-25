@@ -20,7 +20,7 @@
     <string name="search_engine_google">Google</string>
 
     <!-- 浏览 -->
-    <string name="browse_incognito_title">Siftkeep · 无痕</string>
+    <string name="browse_incognito_title">澄镜 · Siftkeep · 无痕</string>
     <string name="browse_address_placeholder">输入网址或粘贴链接</string>
     <string name="browse_empty_tagline">留住值得再看的东西。</string>
     <string name="browse_empty_hint">点「添加」把常用网站放到首页，或粘贴链接开始浏览与媒体识别。</string>
@@ -76,7 +76,7 @@
     <string name="library_locked_title">库已锁定</string>
     <string name="library_locked_subtitle">验证生物识别或设备锁屏后访问</string>
     <string name="library_unlock_btn">验证解锁</string>
-    <string name="library_lock_prompt_title">解锁 Siftkeep「库」</string>
+    <string name="library_lock_prompt_title">解锁 澄镜 · Siftkeep「库」</string>
     <string name="library_lock_prompt_desc">验证身份以查看已存媒体</string>
     <string name="library_lock_failed">验证未通过或已取消，无法访问「库」</string>
     <string name="library_lock_no_secure">当前设备未设置锁屏密码或生物识别，请先在系统设置中开启锁屏保护</string>
@@ -221,7 +221,7 @@
     <string name="author_view_list">查看列表 (%1$d)</string>
 
     <!-- 分享半屏 -->
-    <string name="share_sheet_title">收进 Siftkeep</string>
+    <string name="share_sheet_title">收进 澄镜 · Siftkeep</string>
     <string name="share_sheet_parsing">正在解析链接信息…</string>
     <string name="share_sheet_video">视频</string>
     <string name="share_sheet_audio">纯音频</string>
@@ -314,7 +314,7 @@
     <string name="mine_changelog">更新日志</string>
     <string name="mine_check_update">检查更新</string>
     <string name="mine_latest_version_toast">当前已是最新版本（%1$s）</string>
-    <string name="mine_about_brand">关于澄镜</string>
+    <string name="mine_about_brand">关于 澄镜 · Siftkeep</string>
     <string name="about_brand_display">澄镜 · Siftkeep</string>
     <string name="about_privacy_full">零统计 · 零广告 · 不绕过 DRM · 移出不删原文件</string>
     <string name="about_repo_support">开源仓库 / 源码</string>

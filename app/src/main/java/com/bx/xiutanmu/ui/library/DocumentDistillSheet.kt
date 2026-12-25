@@ -29,11 +29,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bx.xiutanmu.AppContainer
+import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.ai.DistillStyle
 import com.bx.xiutanmu.core.ai.MediaKnowledgeEngine
 import com.bx.xiutanmu.core.ai.MediaKnowledgeSummary
@@ -78,17 +80,23 @@ fun DocumentDistillSheet(
     var loadingStyle by remember { mutableStateOf<DistillStyle?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
+    fun styleLabelRes(style: DistillStyle): Int = when (style) {
+        DistillStyle.STUDY -> R.string.aim_style_study
+        DistillStyle.MEETING -> R.string.aim_style_meeting
+        DistillStyle.IDEA -> R.string.aim_style_idea
+    }
+
     fun loadStyle(style: DistillStyle, force: Boolean = false) {
         if (!force && styleCache[style] != null) {
             errorMsg = null
             return
         }
         if (isScannedPdf || sourceText.isBlank()) {
-            errorMsg = "该 PDF 为扫描件/纯图片，可前往插件中心下载离线 OCR 后识别。"
+            errorMsg = context.getString(R.string.aim_doc_scanned_pdf_no_ocr)
             return
         }
         if (!MediaKnowledgeEngine.isNetworkAvailable(context)) {
-            errorMsg = "离线原文已就绪，联网或连接桌面算力节点后可继续提炼要点。"
+            errorMsg = context.getString(R.string.aim_doc_offline_ready)
             return
         }
         loadingStyle = style
@@ -98,7 +106,7 @@ fun DocumentDistillSheet(
                 runCatching {
                     val aiEnabled = container.settings.aiEnabled.first()
                     if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
-                        error("请先在「设置 → 6. AI 助手」开启并配置 API Key")
+                        error(context.getString(R.string.aim_doc_need_ai_key))
                     }
                     val baseUrl = container.settings.aiBaseUrl.first()
                     val model = container.settings.aiModel.first()
@@ -110,13 +118,13 @@ fun DocumentDistillSheet(
                         styleHint = "${style.label}（${style.promptHint}）",
                     ).getOrThrow()
                     MediaKnowledgeEngine.parseSummaryJson(rawJson, sourceText, "document")
-                        ?: error("AI 返回格式异常，请重试")
+                        ?: error(context.getString(R.string.aim_doc_invalid_ai_format))
                 }
             }
             loadingStyle = null
             res.fold(
                 onSuccess = { styleCache[style] = it },
-                onFailure = { err -> errorMsg = err.message ?: "提炼失败，请重试" },
+                onFailure = { err -> errorMsg = err.message ?: context.getString(R.string.aim_doc_distill_failed) },
             )
         }
     }
@@ -129,7 +137,12 @@ fun DocumentDistillSheet(
         }
     }
 
-    val tabLabels = listOf("原文", DistillStyle.STUDY.label, DistillStyle.MEETING.label, DistillStyle.IDEA.label)
+    val tabLabels = listOf(
+        stringResource(R.string.aim_tab_source_text),
+        stringResource(R.string.aim_style_study),
+        stringResource(R.string.aim_style_meeting),
+        stringResource(R.string.aim_style_idea),
+    )
     val selectedStyle = when (activeTab) {
         1 -> DistillStyle.STUDY
         2 -> DistillStyle.MEETING
@@ -137,7 +150,7 @@ fun DocumentDistillSheet(
         else -> null
     }
 
-    XiuBottomSheet(onDismiss = onDismiss, title = "AI 提炼") {
+    XiuBottomSheet(onDismiss = onDismiss, title = stringResource(R.string.aim_ai_distill_title)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             tabLabels.forEachIndexed { idx, label ->
                 PillButton(label, filled = activeTab == idx, modifier = Modifier.weight(1f)) {
@@ -152,18 +165,16 @@ fun DocumentDistillSheet(
             if (isScannedPdf || sourceText.isBlank()) {
                 val hasOcr = "rapidocr-zh-lite" in container.plugins.installedIds.value
                 Text(
-                    if (hasOcr) {
-                        "该 PDF 为扫描件/纯图片。已检测到离线 OCR 模型包，当前版本可在 AI 对话中授权视觉识图或等待离线推理引擎接入。"
-                    } else {
-                        "该 PDF 为扫描件/纯图片，可前往插件中心下载离线 OCR 后识别。"
-                    },
+                    stringResource(
+                        if (hasOcr) R.string.aim_doc_scanned_pdf_has_ocr else R.string.aim_doc_scanned_pdf_no_ocr,
+                    ),
                     color = p.ink,
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
                 )
                 if (!hasOcr && onOpenPluginCenter != null) {
                     Spacer(Modifier.height(12.dp))
-                    PillButton("前往插件中心下载离线 OCR", filled = true) {
+                    PillButton(stringResource(R.string.aim_go_plugin_download_ocr), filled = true) {
                         onDismiss()
                         onOpenPluginCenter()
                     }
@@ -203,24 +214,29 @@ fun DocumentDistillSheet(
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (currentSectionText.isNotBlank()) {
-                        PillButton("复制$currentSectionLabel", modifier = Modifier.weight(1f)) {
+                        PillButton(stringResource(R.string.aim_copy_section, currentSectionLabel), modifier = Modifier.weight(1f)) {
                             SiftkeepHaptics.tick(view)
                             clipboard.setText(AnnotatedString(currentSectionText))
-                            context.toast("已复制$currentSectionLabel")
+                            context.toast(context.getString(R.string.aim_copied_section, currentSectionLabel))
                         }
                     }
-                    PillButton("复制全文", filled = true, modifier = Modifier.weight(1f)) {
+                    PillButton(stringResource(R.string.aim_copy_full_text), filled = true, modifier = Modifier.weight(1f)) {
                         SiftkeepHaptics.tick(view)
                         clipboard.setText(AnnotatedString(sourceText))
-                        context.toast("已复制全文（保留页码/章节锚点）")
+                        context.toast(context.getString(R.string.aim_copied_full_doc))
                     }
                 }
             }
         } else if (selectedStyle != null) {
             val summary = styleCache[selectedStyle]
+            val selectedStyleLabel = stringResource(styleLabelRes(selectedStyle))
             when {
                 loadingStyle == selectedStyle -> {
-                    Text("正在基于缓存原文提炼「${selectedStyle.label}」…", color = p.inkSecondary, fontSize = 13.sp)
+                    Text(
+                        stringResource(R.string.aim_doc_distilling_style, selectedStyleLabel),
+                        color = p.inkSecondary,
+                        fontSize = 13.sp,
+                    )
                     Spacer(Modifier.height(10.dp))
                 }
                 errorMsg != null && summary == null -> {
@@ -228,12 +244,12 @@ fun DocumentDistillSheet(
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (isScannedPdf && onOpenPluginCenter != null) {
-                            PillButton("前往插件中心", filled = true) {
+                            PillButton(stringResource(R.string.aim_go_plugin_center), filled = true) {
                                 onDismiss()
                                 onOpenPluginCenter()
                             }
                         } else {
-                            PillButton("重试", filled = true) { loadStyle(selectedStyle, force = true) }
+                            PillButton(stringResource(R.string.aim_retry), filled = true) { loadStyle(selectedStyle, force = true) }
                         }
                     }
                 }
@@ -246,13 +262,13 @@ fun DocumentDistillSheet(
                                 .verticalScroll(rememberScrollState()),
                         ) {
                             if (summary.oneLiner.isNotBlank()) {
-                                Text("一句话结论", color = p.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.aim_section_one_liner), color = p.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(3.dp))
                                 Text(summary.oneLiner, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
                                 Spacer(Modifier.height(10.dp))
                             }
                             if (summary.bullets.isNotEmpty()) {
-                                Text("核心要点", color = p.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.aim_section_bullets), color = p.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(4.dp))
                                 summary.bullets.forEach { b ->
                                     Text("· $b", color = p.ink, fontSize = 13.sp, lineHeight = 19.sp)
@@ -261,7 +277,7 @@ fun DocumentDistillSheet(
                                 Spacer(Modifier.height(8.dp))
                             }
                             if (summary.actions.isNotEmpty()) {
-                                Text("可执行步骤", color = p.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                                Text(stringResource(R.string.aim_section_actions), color = p.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                                 Spacer(Modifier.height(4.dp))
                                 summary.actions.forEachIndexed { idx, a ->
                                     Text("${idx + 1}. $a", color = p.ink, fontSize = 13.sp, lineHeight = 19.sp)
@@ -272,25 +288,29 @@ fun DocumentDistillSheet(
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillButton("重新提炼") { loadStyle(selectedStyle, force = true) }
+                        PillButton(stringResource(R.string.aim_redistill)) { loadStyle(selectedStyle, force = true) }
                         Spacer(Modifier.weight(1f))
-                        PillButton("复制全文", filled = true) {
+                        PillButton(stringResource(R.string.aim_copy_full_text), filled = true) {
                             SiftkeepHaptics.tick(view)
                             val copyText = buildString {
-                                append("$title · ${selectedStyle.label}\n\n")
-                                if (summary.oneLiner.isNotBlank()) append("结论：${summary.oneLiner}\n\n")
+                                append("$title · $selectedStyleLabel\n\n")
+                                if (summary.oneLiner.isNotBlank()) {
+                                    append(context.getString(R.string.aim_copy_label_conclusion))
+                                    append(summary.oneLiner)
+                                    append("\n\n")
+                                }
                                 if (summary.bullets.isNotEmpty()) {
-                                    append("核心要点：\n")
+                                    append(context.getString(R.string.aim_copy_label_bullets))
                                     summary.bullets.forEach { append("• $it\n") }
                                     append('\n')
                                 }
                                 if (summary.actions.isNotEmpty()) {
-                                    append("可执行步骤：\n")
+                                    append(context.getString(R.string.aim_copy_label_actions))
                                     summary.actions.forEachIndexed { i, a -> append("${i + 1}. $a\n") }
                                 }
                             }.trim()
                             clipboard.setText(AnnotatedString(copyText))
-                            context.toast("已复制提炼结果")
+                            context.toast(context.getString(R.string.aim_copied_distill_result))
                         }
                     }
                 }

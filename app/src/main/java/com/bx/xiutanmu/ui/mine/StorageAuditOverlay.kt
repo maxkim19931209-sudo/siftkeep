@@ -1,6 +1,7 @@
 package com.bx.xiutanmu.ui.mine
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,10 +95,13 @@ fun StorageAuditOverlay(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircleIconButton(R.drawable.ic_back, "返回", onClick = onClose)
+                CircleIconButton(R.drawable.ic_back, stringResource(R.string.mvp_back), onClick = onClose)
                 Spacer(Modifier.width(8.dp))
-                Text("空间体检", color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                PillButton(if (scanning) "扫描中…" else "重新扫描", enabled = !scanning) { rescan() }
+                Text(stringResource(R.string.mvp_audit_title), color = p.ink, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                PillButton(
+                    text = stringResource(if (scanning) R.string.mvp_audit_scanning else R.string.mvp_audit_rescan),
+                    enabled = !scanning,
+                ) { rescan() }
             }
 
             LazyColumn(
@@ -107,7 +112,7 @@ fun StorageAuditOverlay(
                 val rep = report
                 if (rep == null) {
                     item {
-                        Text("正在扫描本地缓存与库索引…", color = p.inkSecondary, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+                        Text(stringResource(R.string.mvp_audit_loading), color = p.inkSecondary, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
                     }
                 } else {
                     // 第一级：可一键清理
@@ -121,8 +126,8 @@ fun StorageAuditOverlay(
                         ) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("第一级 · 可安全清理缓存", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                    Text("仅清理纯临时缓存与残余碎片，不动相册原文件", color = p.inkSecondary, fontSize = 11.5.sp)
+                                    Text(stringResource(R.string.mvp_audit_tier1_title), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(stringResource(R.string.mvp_audit_tier1_desc), color = p.inkSecondary, fontSize = 11.5.sp)
                                 }
                                 Text(
                                     formatBytes(rep.tierOneTotalBytes),
@@ -134,10 +139,26 @@ fun StorageAuditOverlay(
                             }
                             HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
                             rep.tierOneBuckets.forEach { b ->
+                                val bucketTitle = when (b.id) {
+                                    "temp_cache" -> stringResource(R.string.mvp_audit_bucket_temp_t)
+                                    "failed_partials" -> stringResource(R.string.mvp_audit_bucket_partial_t)
+                                    "orphan_thumbs" -> stringResource(R.string.mvp_audit_bucket_thumb_t)
+                                    else -> b.title
+                                }
+                                val bucketDesc = when (b.id) {
+                                    "temp_cache" -> stringResource(R.string.mvp_audit_bucket_temp_d)
+                                    "failed_partials" -> stringResource(R.string.mvp_audit_bucket_partial_d)
+                                    "orphan_thumbs" -> stringResource(R.string.mvp_audit_bucket_thumb_d)
+                                    else -> b.description
+                                }
                                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(b.title, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                                        Text("${b.description}（${b.fileCount} 项）", color = p.inkMuted, fontSize = 11.sp)
+                                        Text(bucketTitle, color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                        Text(
+                                            stringResource(R.string.mvp_audit_bucket_sub_fmt, bucketDesc, b.fileCount),
+                                            color = p.inkMuted,
+                                            fontSize = 11.sp,
+                                        )
                                     }
                                     Text(
                                         formatBytes(b.bytes),
@@ -149,7 +170,11 @@ fun StorageAuditOverlay(
                             }
                             Spacer(Modifier.height(4.dp))
                             PillButton(
-                                text = if (cleaning) "清理中…" else if (rep.tierOneTotalBytes > 0L) "一键清理 (${formatBytes(rep.tierOneTotalBytes)})" else "当前很干净，无需清理",
+                                text = when {
+                                    cleaning -> stringResource(R.string.mvp_audit_cleaning)
+                                    rep.tierOneTotalBytes > 0L -> stringResource(R.string.mvp_audit_clean_btn, formatBytes(rep.tierOneTotalBytes))
+                                    else -> stringResource(R.string.mvp_audit_clean_empty)
+                                },
                                 filled = rep.tierOneTotalBytes > 0L,
                                 enabled = !cleaning && rep.tierOneTotalBytes > 0L,
                                 modifier = Modifier.fillMaxWidth(),
@@ -159,7 +184,7 @@ fun StorageAuditOverlay(
                                     val freed = container.storageAudit.cleanTierOne()
                                     cleaning = false
                                     SiftkeepHaptics.confirm(view)
-                                    context.toast("已安全释放 ${formatBytes(freed)}")
+                                    context.toast(context.getString(R.string.mvp_audit_freed_toast, formatBytes(freed)))
                                     rescan()
                                 }
                             }
@@ -169,7 +194,7 @@ fun StorageAuditOverlay(
                     // 第二级：仅列清单，默认不勾选、不自动删
                     item {
                         Text(
-                            "第二级 · 审阅清单（仅提示，默认不勾选、绝不自动删除）",
+                            stringResource(R.string.mvp_audit_tier2_header),
                             color = p.inkSecondary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
@@ -179,8 +204,9 @@ fun StorageAuditOverlay(
 
                     item {
                         ReviewSectionCard(
-                            title = "大体积文件（≥ 50 MB）",
-                            emptyText = "未发现超过 50 MB 的大文件",
+                            title = stringResource(R.string.mvp_audit_large_title),
+                            emptyText = stringResource(R.string.mvp_audit_large_empty),
+                            reasonRes = R.string.mvp_audit_reason_large,
                             items = rep.largeFiles,
                             onInspect = { confirmRemoveItem = it },
                         )
@@ -188,8 +214,9 @@ fun StorageAuditOverlay(
 
                     item {
                         ReviewSectionCard(
-                            title = "疑似重复文件",
-                            emptyText = "未发现疑似重复条目",
+                            title = stringResource(R.string.mvp_audit_dup_title),
+                            emptyText = stringResource(R.string.mvp_audit_dup_empty),
+                            reasonRes = R.string.mvp_audit_reason_dup_name,
                             items = rep.duplicateFiles,
                             onInspect = { confirmRemoveItem = it },
                         )
@@ -197,8 +224,9 @@ fun StorageAuditOverlay(
 
                     item {
                         ReviewSectionCard(
-                            title = "敏感关键词文件提醒",
-                            emptyText = "未检出含敏感关键词的文件名",
+                            title = stringResource(R.string.mvp_audit_sensitive_title),
+                            emptyText = stringResource(R.string.mvp_audit_sensitive_empty),
+                            reasonRes = R.string.mvp_audit_reason_sensitive,
                             items = rep.sensitiveFiles,
                             onInspect = { confirmRemoveItem = it },
                         )
@@ -211,21 +239,21 @@ fun StorageAuditOverlay(
     confirmRemoveItem?.let { item ->
         XiuDialog(
             onDismiss = { confirmRemoveItem = null },
-            title = "移出库索引确认",
+            title = stringResource(R.string.mvp_audit_remove_dialog_title),
         ) {
             Text(
-                "确认将「${item.title}」移出库索引吗？\n\n安全承诺：此操作仅移除软件内的记录，不会删除手机相册或磁盘原文件。",
+                stringResource(R.string.mvp_audit_remove_dialog_desc, item.title),
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("取消", modifier = Modifier.weight(1f)) { confirmRemoveItem = null }
-                PillButton("确认移出库", filled = true, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.mvp_cancel), modifier = Modifier.weight(1f)) { confirmRemoveItem = null }
+                PillButton(stringResource(R.string.mvp_audit_remove_confirm), filled = true, modifier = Modifier.weight(1f)) {
                     container.downloads.removeRecords(listOf(item.downloadId))
                     confirmRemoveItem = null
-                    context.toast("已移出库索引（原文件保留）")
+                    context.toast(context.getString(R.string.mvp_audit_removed_toast))
                     rescan()
                 }
             }
@@ -237,10 +265,12 @@ fun StorageAuditOverlay(
 private fun ReviewSectionCard(
     title: String,
     emptyText: String,
+    @StringRes reasonRes: Int,
     items: List<ReviewFileItem>,
     onInspect: (ReviewFileItem) -> Unit,
 ) {
     val p = Xiu.palette
+    val localizedReason = stringResource(reasonRes)
     Column(
         Modifier
             .fillMaxWidth()
@@ -251,7 +281,7 @@ private fun ReviewSectionCard(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(
-                "${items.size} 项",
+                stringResource(R.string.mvp_audit_count_items, items.size),
                 color = p.inkMuted,
                 fontSize = 12.sp,
                 style = TextStyle(fontFeatureSettings = "tnum"),
@@ -266,14 +296,14 @@ private fun ReviewSectionCard(
                     Column(Modifier.weight(1f)) {
                         Text(item.title, color = p.ink, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "${formatBytes(item.sizeBytes)} · ${item.reason}",
+                            "${formatBytes(item.sizeBytes)} · $localizedReason",
                             color = p.inkMuted,
                             fontSize = 11.sp,
                             style = TextStyle(fontFeatureSettings = "tnum"),
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    PillButton("移出库") { onInspect(item) }
+                    PillButton(stringResource(R.string.mvp_audit_remove_btn)) { onInspect(item) }
                 }
             }
         }

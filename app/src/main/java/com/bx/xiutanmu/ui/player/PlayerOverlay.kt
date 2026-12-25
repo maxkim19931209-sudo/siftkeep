@@ -53,6 +53,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -157,12 +158,19 @@ fun PlayerOverlay(
     var coverBitmap by remember(item.id, state.coverUrl) { mutableStateOf<Bitmap?>(null) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
+    fun playModeLabelRes(mode: com.bx.xiutanmu.core.audio.PlayMode): Int = when (mode) {
+        com.bx.xiutanmu.core.audio.PlayMode.SEQUENTIAL -> R.string.aim_play_mode_sequential
+        com.bx.xiutanmu.core.audio.PlayMode.SHUFFLE -> R.string.aim_play_mode_shuffle
+        com.bx.xiutanmu.core.audio.PlayMode.REPEAT_ALL -> R.string.aim_play_mode_repeat_all
+        com.bx.xiutanmu.core.audio.PlayMode.REPEAT_ONE -> R.string.aim_play_mode_repeat_one
+    }
+
     fun loadTranscriptOnly(forceRefresh: Boolean = false) {
         showSummarySheet = true
         if (!forceRefresh && !cachedTranscript.isNullOrBlank()) return
         if (summaryLoading) return
         summaryLoading = true
-        summaryProgress = "正在预处理并提取逐字稿…"
+        summaryProgress = context.getString(R.string.aim_player_extracting_transcript)
         summaryError = null
         summaryReasonCode = ""
         summaryNeedsSettings = false
@@ -202,7 +210,7 @@ fun PlayerOverlay(
         if (!forceRefresh && !forceReExtract && knowledgeResult != null) return
         if (summaryLoading) return
         summaryLoading = true
-        summaryProgress = "正在准备音视频文稿…"
+        summaryProgress = context.getString(R.string.aim_player_preparing_media)
         summaryError = null
         summaryReasonCode = ""
         summaryNeedsSettings = false
@@ -241,7 +249,7 @@ fun PlayerOverlay(
     fun runVisionAsk() {
         val uriStr = item.contentUri
         if (uriStr.isNullOrBlank() || item.id <= 0L) {
-            visionError = "请先将该视频保存至「库」后再使用画面问答"
+            visionError = context.getString(R.string.aim_vision_save_first)
             return
         }
         visionLoading = true
@@ -318,16 +326,20 @@ fun PlayerOverlay(
         // 顶栏（PiP 模式下彻底隐藏）：左 ⌄ 收起回迷你条 · 中标题与静默徽标 · 右 ⋮ 更多菜单
         if (!inPip) {
             val extBadge = item.fileName.substringAfterLast('.', "").uppercase().takeIf { it.length in 2..4 }
+            val localBadge = stringResource(R.string.aim_badge_local)
+            val audioBadge = stringResource(R.string.aim_badge_audio)
+            val videoBadge = stringResource(R.string.aim_badge_video)
+            val transcribedBadge = stringResource(R.string.aim_badge_transcribed)
             val badges = buildList {
-                if (item.id > 0L) add("本地")
-                if (isAudio) add("音频") else if (extBadge != null) add(extBadge) else add("视频")
-                if (hasTranscript) add("已转写")
+                if (item.id > 0L) add(localBadge)
+                if (isAudio) add(audioBadge) else if (extBadge != null) add(extBadge) else add(videoBadge)
+                if (hasTranscript) add(transcribedBadge)
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CircleIconButton(R.drawable.ic_chevron_down, "收起为迷你续播条", tint = Color(0xFFF4F3EF)) {
+                CircleIconButton(R.drawable.ic_chevron_down, stringResource(R.string.aim_player_minimize_cd), tint = Color(0xFFF4F3EF)) {
                     SiftkeepHaptics.tick(view)
                     onClose()
                 }
@@ -363,7 +375,7 @@ fun PlayerOverlay(
                     }
                 }
                 Spacer(Modifier.width(6.dp))
-                CircleIconButton(R.drawable.ic_more_vert, "更多选项", tint = Color(0xFFF4F3EF)) {
+                CircleIconButton(R.drawable.ic_more_vert, stringResource(R.string.aim_more_options_cd), tint = Color(0xFFF4F3EF)) {
                     SiftkeepHaptics.tick(view)
                     showMoreSheet = true
                 }
@@ -422,7 +434,7 @@ fun PlayerOverlay(
                     }
                     if (!inPip) {
                         Spacer(Modifier.height(16.dp))
-                        Text("支持熄屏纯音频继续播放", color = Color(0xFF9A9DA4), fontSize = 12.sp)
+                        Text(stringResource(R.string.aim_player_bg_audio_hint), color = Color(0xFF9A9DA4), fontSize = 12.sp)
                     }
                 }
             } else {
@@ -506,7 +518,7 @@ fun PlayerOverlay(
                         )
                         if (item.id == -1L && item.url.startsWith("http")) {
                             Spacer(Modifier.height(12.dp))
-                            PillButton("保存后播放", filled = true) {
+                            PillButton(stringResource(R.string.aim_save_and_play), filled = true) {
                                 container.downloads.enqueue(
                                     com.bx.xiutanmu.core.download.DownloadRequest(
                                         url = item.url,
@@ -574,7 +586,7 @@ fun PlayerOverlay(
                             .clickable {
                                 SiftkeepHaptics.tick(view)
                                 val nextMode = player.togglePlayMode()
-                                context.toast("播放模式：${nextMode.label}")
+                                context.toast(context.getString(R.string.aim_play_mode_toast, context.getString(playModeLabelRes(nextMode))))
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -582,7 +594,7 @@ fun PlayerOverlay(
                             res = modeIcon,
                             size = 20.dp,
                             tint = if (state.playMode == com.bx.xiutanmu.core.audio.PlayMode.SEQUENTIAL) Color(0x99F4F3EF) else Color(0xFFF4F3EF),
-                            contentDescription = state.playMode.label,
+                            contentDescription = stringResource(playModeLabelRes(state.playMode)),
                         )
                         if (state.playMode == com.bx.xiutanmu.core.audio.PlayMode.REPEAT_ONE) {
                             Text(
@@ -610,7 +622,7 @@ fun PlayerOverlay(
                             res = R.drawable.ic_skip_prev,
                             size = 22.dp,
                             tint = if (hasMulti) Color(0xFFF4F3EF) else Color(0x44F4F3EF),
-                            contentDescription = "上一条",
+                            contentDescription = stringResource(R.string.aim_player_prev_cd),
                         )
                     }
 
@@ -630,7 +642,7 @@ fun PlayerOverlay(
                             res = if (state.isPlaying) R.drawable.ic_pause else R.drawable.ic_play,
                             size = 24.dp,
                             tint = Color(0xFF0A0B0E),
-                            contentDescription = if (state.isPlaying) "暂停" else "播放",
+                            contentDescription = stringResource(if (state.isPlaying) R.string.aim_pause else R.string.aim_play),
                         )
                     }
 
@@ -649,7 +661,7 @@ fun PlayerOverlay(
                             res = R.drawable.ic_skip_next,
                             size = 22.dp,
                             tint = if (hasMulti) Color(0xFFF4F3EF) else Color(0x44F4F3EF),
-                            contentDescription = "下一条",
+                            contentDescription = stringResource(R.string.aim_player_next_cd),
                         )
                     }
 
@@ -668,7 +680,7 @@ fun PlayerOverlay(
                             res = R.drawable.ic_queue,
                             size = 20.dp,
                             tint = if (state.queue.isNotEmpty()) Color(0xFFF4F3EF) else Color(0x88F4F3EF),
-                            contentDescription = "播放队列",
+                            contentDescription = stringResource(R.string.aim_player_queue_cd),
                         )
                         if (state.queue.size > 1) {
                             Text(
@@ -689,13 +701,13 @@ fun PlayerOverlay(
     if (showMoreSheet && !inPip) {
         val sheetP = com.bx.xiutanmu.ui.theme.Xiu.palette
         val sleepLabel = when {
-            state.sleepAfterCurrent -> "睡眠定时 · 播完当前条"
-            state.sleepRemainingSec > 0 -> "睡眠定时 · %d:%02d".format(state.sleepRemainingSec / 60, state.sleepRemainingSec % 60)
-            state.sleepRemainingMin > 0 -> "睡眠定时 · ${state.sleepRemainingMin} 分钟"
-            else -> "睡眠定时"
+            state.sleepAfterCurrent -> stringResource(R.string.aim_sleep_status_after_current)
+            state.sleepRemainingSec > 0 -> stringResource(R.string.aim_sleep_status_countdown, state.sleepRemainingSec / 60, state.sleepRemainingSec % 60)
+            state.sleepRemainingMin > 0 -> stringResource(R.string.aim_sleep_status_minutes, state.sleepRemainingMin)
+            else -> stringResource(R.string.aim_tile_sleep)
         }
-        XiuBottomSheet(onDismiss = { showMoreSheet = false }, title = "播放选项") {
-            Text("倍速播放", color = sheetP.inkSecondary, fontSize = 12.sp)
+        XiuBottomSheet(onDismiss = { showMoreSheet = false }, title = stringResource(R.string.aim_player_options_title)) {
+            Text(stringResource(R.string.aim_playback_speed), color = sheetP.inkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SPEEDS.forEach { spd ->
@@ -715,17 +727,17 @@ fun PlayerOverlay(
                 showSleepDialog = true
             }
             if (!isAudio) {
-                SheetAction("问视频画面（抽帧理解）") {
+                SheetAction(stringResource(R.string.aim_ask_video_frame)) {
                     showMoreSheet = false
                     showVisionSheet = true
                 }
             }
-            SheetAction("AI 摘要与逐字稿") {
+            SheetAction(stringResource(R.string.aim_ai_summary_transcript)) {
                 showMoreSheet = false
                 loadSubtitleSummary()
             }
             if (!isAudio) {
-                SheetAction("画中画小窗") {
+                SheetAction(stringResource(R.string.aim_pip_mode)) {
                     showMoreSheet = false
                     val act = context as? Activity
                     val ratio = clampPipRatio(state.videoWidth, state.videoHeight)
@@ -737,12 +749,12 @@ fun PlayerOverlay(
                 }
             }
             if (item.contentUri != null) {
-                SheetAction("使用外部播放器打开") {
+                SheetAction(stringResource(R.string.aim_open_external_player)) {
                     showMoreSheet = false
                     ExternalShare.openFile(context, Uri.parse(item.contentUri), item.mimeType)
                 }
             }
-            SheetAction("关闭播放器（停止续播）") {
+            SheetAction(stringResource(R.string.aim_close_player_stop)) {
                 showMoreSheet = false
                 onHardClose()
             }
@@ -752,12 +764,12 @@ fun PlayerOverlay(
     if (showSummarySheet && !inPip) {
         val sheetP = com.bx.xiutanmu.ui.theme.Xiu.palette
         val sourceUrl = item.referer?.takeIf { it.startsWith("http") } ?: item.url.takeIf { it.startsWith("http") }
-        XiuBottomSheet(onDismiss = { showSummarySheet = false }, title = "AI 提炼与章节") {
+        XiuBottomSheet(onDismiss = { showSummarySheet = false }, title = stringResource(R.string.aim_ai_distill_chapters)) {
             val tabLabels = listOf(
-                "逐字稿",
-                com.bx.xiutanmu.core.ai.DistillStyle.STUDY.label,
-                com.bx.xiutanmu.core.ai.DistillStyle.MEETING.label,
-                com.bx.xiutanmu.core.ai.DistillStyle.IDEA.label,
+                stringResource(R.string.aim_tab_transcript),
+                stringResource(R.string.aim_style_study),
+                stringResource(R.string.aim_style_meeting),
+                stringResource(R.string.aim_style_idea),
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 tabLabels.forEachIndexed { idx, label ->
@@ -778,7 +790,7 @@ fun PlayerOverlay(
             when {
                 summaryLoading -> {
                     Text(
-                        summaryProgress.ifBlank { "正在提取字幕 / 语音转写并提炼要点…" },
+                        summaryProgress.ifBlank { stringResource(R.string.aim_distill_loading_default) },
                         color = sheetP.inkSecondary,
                         fontSize = 13.sp,
                     )
@@ -789,7 +801,7 @@ fun PlayerOverlay(
                     if (summaryReasonCode.isNotBlank()) {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "诊断码：$summaryReasonCode",
+                            stringResource(R.string.aim_diag_code, summaryReasonCode),
                             color = sheetP.inkMuted,
                             fontSize = 10.5.sp,
                             style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
@@ -801,22 +813,22 @@ fun PlayerOverlay(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (summaryNeedsPlugins) {
-                            PillButton("去插件中心下载", filled = true) {
+                            PillButton(stringResource(R.string.aim_go_plugin_center_download), filled = true) {
                                 showSummarySheet = false
                                 container.pendingOpenPlugins.value = true
                             }
                         } else if (summaryNeedsSettings) {
-                            PillButton("去配置设置", filled = true) {
+                            PillButton(stringResource(R.string.aim_go_configure_settings), filled = true) {
                                 showSummarySheet = false
                                 container.pendingOpenSettings.value = true
                             }
                         }
-                        PillButton("重试", filled = !summaryNeedsSettings && !summaryNeedsPlugins) {
+                        PillButton(stringResource(R.string.aim_retry), filled = !summaryNeedsSettings && !summaryNeedsPlugins) {
                             if (summaryTab == 0) loadTranscriptOnly(forceRefresh = true)
                             else loadSubtitleSummary(forceRefresh = true, forceReExtract = true)
                         }
                         if (sourceUrl != null) {
-                            PillButton("用浏览器打开") {
+                            PillButton(stringResource(R.string.aim_open_in_browser)) {
                                 showSummarySheet = false
                                 container.pendingLink.value = sourceUrl
                                 onClose()
@@ -827,7 +839,7 @@ fun PlayerOverlay(
                 summaryTab == 0 -> {
                     val tr = cachedTranscript ?: knowledgeResult?.transcript.orEmpty()
                     if (tr.isBlank()) {
-                        PillButton("开始提取逐字稿", filled = true) { loadTranscriptOnly(forceRefresh = false) }
+                        PillButton(stringResource(R.string.aim_start_extract_transcript), filled = true) { loadTranscriptOnly(forceRefresh = false) }
                     } else {
                         androidx.compose.foundation.text.selection.SelectionContainer {
                             Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
@@ -865,12 +877,12 @@ fun PlayerOverlay(
                         }
                         Spacer(Modifier.height(12.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PillButton("重新转写") { loadTranscriptOnly(forceRefresh = true) }
+                            PillButton(stringResource(R.string.aim_retranscribe)) { loadTranscriptOnly(forceRefresh = true) }
                             Spacer(Modifier.weight(1f))
-                            PillButton("复制全文", filled = true) {
+                            PillButton(stringResource(R.string.aim_copy_full_text), filled = true) {
                                 SiftkeepHaptics.tick(view)
                                 clipboard.setText(androidx.compose.ui.text.AnnotatedString(tr))
-                                context.toast("已复制完整逐字稿（保留时间戳）")
+                                context.toast(context.getString(R.string.aim_copied_full_transcript))
                             }
                         }
                     }
@@ -880,13 +892,13 @@ fun PlayerOverlay(
                     androidx.compose.foundation.text.selection.SelectionContainer {
                     Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                         if (sr.oneLiner.isNotBlank()) {
-                            Text("一句话结论", color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.aim_section_one_liner), color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             Spacer(Modifier.height(3.dp))
                             Text(sr.oneLiner, color = sheetP.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
                             Spacer(Modifier.height(10.dp))
                         }
                         if (sr.bullets.isNotEmpty()) {
-                            Text("核心要点", color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.aim_section_bullets), color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             Spacer(Modifier.height(4.dp))
                             sr.bullets.forEach { b ->
                                 Text("· $b", color = sheetP.ink, fontSize = 13.sp, lineHeight = 19.sp)
@@ -895,7 +907,7 @@ fun PlayerOverlay(
                             Spacer(Modifier.height(8.dp))
                         }
                         if (sr.actions.isNotEmpty()) {
-                            Text("可执行步骤", color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.aim_section_actions), color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             Spacer(Modifier.height(4.dp))
                             sr.actions.forEachIndexed { idx, a ->
                                 Text("${idx + 1}. $a", color = sheetP.ink, fontSize = 13.sp, lineHeight = 19.sp)
@@ -904,7 +916,7 @@ fun PlayerOverlay(
                             Spacer(Modifier.height(8.dp))
                         }
                         if (sr.chapters.isNotEmpty()) {
-                            Text("章节时间戳（点击直跳）", color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                            Text(stringResource(R.string.aim_section_chapters_jump), color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             Spacer(Modifier.height(4.dp))
                             sr.chapters.forEach { ch ->
                                 val stamp = "%02d:%02d".format(ch.timeSec / 60, ch.timeSec % 60)
@@ -930,40 +942,42 @@ fun PlayerOverlay(
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillButton("复制") {
+                        PillButton(stringResource(R.string.aim_copy)) {
                             SiftkeepHaptics.tick(view)
                             val copyText = buildString {
                                 append(item.fileName).append("\n\n")
-                                if (sr.oneLiner.isNotBlank()) append("结论：").append(sr.oneLiner).append("\n\n")
+                                if (sr.oneLiner.isNotBlank()) {
+                                    append(context.getString(R.string.aim_copy_label_conclusion)).append(sr.oneLiner).append("\n\n")
+                                }
                                 if (sr.bullets.isNotEmpty()) {
-                                    append("核心要点：\n")
+                                    append(context.getString(R.string.aim_copy_label_bullets))
                                     sr.bullets.forEach { append("• ").append(it).append('\n') }
                                     append('\n')
                                 }
                                 if (sr.actions.isNotEmpty()) {
-                                    append("可执行步骤：\n")
+                                    append(context.getString(R.string.aim_copy_label_actions))
                                     sr.actions.forEachIndexed { i, a -> append("${i + 1}. $a\n") }
                                     append('\n')
                                 }
                                 if (sr.chapters.isNotEmpty()) {
-                                    append("章节时间戳：\n")
+                                    append(context.getString(R.string.aim_copy_label_chapters))
                                     sr.chapters.forEach { ch ->
                                         append("[%02d:%02d] %s\n".format(ch.timeSec / 60, ch.timeSec % 60, ch.label))
                                     }
                                 }
                             }.trim()
                             clipboard.setText(androidx.compose.ui.text.AnnotatedString(copyText))
-                            context.toast("已复制提炼结果")
+                            context.toast(context.getString(R.string.aim_copied_distill_result))
                         }
-                        PillButton("重新提炼") { loadSubtitleSummary(forceRefresh = true) }
+                        PillButton(stringResource(R.string.aim_redistill)) { loadSubtitleSummary(forceRefresh = true) }
                         Spacer(Modifier.weight(1f))
-                        PillButton("去 AI 追问", filled = true) {
+                        PillButton(stringResource(R.string.aim_ask_ai_followup), filled = true) {
                             showSummarySheet = false
                             val ctxPrompt = buildString {
-                                append("我正在看视频「${item.fileName}」，以下是已提炼的文稿上下文：\n")
-                                if (sr.oneLiner.isNotBlank()) append("结论：${sr.oneLiner}\n")
-                                if (sr.transcript.isNotBlank()) append("逐字稿节选：\n${sr.transcript.take(1800)}\n")
-                                append("请帮我进一步拆解其中的关键细节，并准备回答我的追问。")
+                                append(context.getString(R.string.aim_player_followup_header, item.fileName))
+                                if (sr.oneLiner.isNotBlank()) append(context.getString(R.string.aim_player_followup_conclusion, sr.oneLiner))
+                                if (sr.transcript.isNotBlank()) append(context.getString(R.string.aim_player_followup_transcript, sr.transcript.take(1800)))
+                                append(context.getString(R.string.aim_player_followup_footer))
                             }
                             container.pendingAiPrompt.value = ctxPrompt
                         }
@@ -978,23 +992,19 @@ fun PlayerOverlay(
         // 「分析中…」锁定防误触关闭
         XiuBottomSheet(
             onDismiss = { if (!visionLoading) showVisionSheet = false },
-            title = "看视频画面问答",
+            title = stringResource(R.string.aim_vision_sheet_title),
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("看当前画面", filled = visionMode == "current", enabled = !visionLoading, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.aim_vision_mode_current), filled = visionMode == "current", enabled = !visionLoading, modifier = Modifier.weight(1f)) {
                     visionMode = "current"
                 }
-                PillButton("分析整段视频", filled = visionMode == "full", enabled = !visionLoading, modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.aim_vision_mode_full), filled = visionMode == "full", enabled = !visionLoading, modifier = Modifier.weight(1f)) {
                     visionMode = "full"
                 }
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                if (visionMode == "current") {
-                    "截取当前画面 1 张高清帧提问（适合 PPT、文字识别与局部细节）。"
-                } else {
-                    "按时间均匀抽帧分析（适合梳理步骤、识别画面文字与细节；跨帧去重，以原视频为准）。"
-                },
+                stringResource(if (visionMode == "current") R.string.aim_vision_desc_current else R.string.aim_vision_desc_full),
                 color = sheetP.inkSecondary,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
@@ -1003,18 +1013,18 @@ fun PlayerOverlay(
             XiuTextField(
                 value = visionQuestion,
                 onValueChange = { if (!visionLoading) visionQuestion = it },
-                label = "输入想问的问题（如：总结核心步骤、提取画面文字或细节）",
+                label = stringResource(R.string.aim_vision_question_label),
             )
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(
-                    if (visionLoading) "分析中…" else "开始分析",
+                    stringResource(if (visionLoading) R.string.aim_analyzing else R.string.aim_start_analyze),
                     filled = true,
                     enabled = !visionLoading,
                     modifier = Modifier.weight(1f),
                 ) { runVisionAsk() }
                 if (visionNeedsSettings && !visionLoading) {
-                    PillButton("去配置视觉模型") {
+                    PillButton(stringResource(R.string.aim_go_configure_vlm)) {
                         showVisionSheet = false
                         container.pendingOpenSettings.value = true
                     }
@@ -1037,15 +1047,16 @@ fun PlayerOverlay(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                 ) {
-                    PillButton("复制") {
+                    PillButton(stringResource(R.string.aim_copy)) {
                         SiftkeepHaptics.tick(view)
                         clipboard.setText(androidx.compose.ui.text.AnnotatedString(renderedVision.text))
-                        context.toast("已复制分析结果")
+                        context.toast(context.getString(R.string.aim_copied_analysis_result))
                     }
-                    PillButton("去 AI 指令追问", filled = true) {
+                    PillButton(stringResource(R.string.aim_go_ai_followup_vision), filled = true) {
                         showVisionSheet = false
+                        val q = visionQuestion.ifBlank { context.getString(R.string.aim_vision_default_question) }
                         container.pendingAiPrompt.value =
-                            "我刚才对视频「${item.fileName}」做了画面分析，问题：${visionQuestion.ifBlank { "整段画面分析" }}\n结果如下：\n${renderedVision.text}\n请结合以上内容继续帮我细化建议。"
+                            context.getString(R.string.aim_vision_followup_prompt, item.fileName, q, renderedVision.text)
                     }
                 }
             }
@@ -1054,26 +1065,26 @@ fun PlayerOverlay(
 
     if (showSleepDialog && !inPip) {
         var customMin by remember { mutableStateOf("") }
-        XiuBottomSheet(onDismiss = { showSleepDialog = false }, title = "睡眠定时") {
-            SheetAction("关闭定时") { player.setSleepTimer(0); showSleepDialog = false }
-            SheetAction("播完当前条自动停") { player.setSleepAfterCurrent(); showSleepDialog = false }
+        XiuBottomSheet(onDismiss = { showSleepDialog = false }, title = stringResource(R.string.aim_tile_sleep)) {
+            SheetAction(stringResource(R.string.aim_sleep_off)) { player.setSleepTimer(0); showSleepDialog = false }
+            SheetAction(stringResource(R.string.aim_sleep_after_current_long)) { player.setSleepAfterCurrent(); showSleepDialog = false }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SLEEP_PRESETS.take(3).forEach { m ->
-                    PillButton("${m}分") { SiftkeepHaptics.tick(view); player.setSleepTimer(m); showSleepDialog = false }
+                    PillButton(stringResource(R.string.aim_minutes_short, m)) { SiftkeepHaptics.tick(view); player.setSleepTimer(m); showSleepDialog = false }
                 }
             }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SLEEP_PRESETS.drop(3).forEach { m ->
-                    PillButton("${m}分") { SiftkeepHaptics.tick(view); player.setSleepTimer(m); showSleepDialog = false }
+                    PillButton(stringResource(R.string.aim_minutes_short, m)) { SiftkeepHaptics.tick(view); player.setSleepTimer(m); showSleepDialog = false }
                 }
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
-                    XiuTextField(customMin, { customMin = it.filter(Char::isDigit) }, "自定义分钟", KeyboardType.Number)
+                    XiuTextField(customMin, { customMin = it.filter(Char::isDigit) }, stringResource(R.string.aim_sleep_custom_minutes), KeyboardType.Number)
                 }
-                PillButton("确定", filled = true) {
+                PillButton(stringResource(R.string.aim_confirm), filled = true) {
                     val m = customMin.toIntOrNull()?.coerceIn(1, 600) ?: return@PillButton
                     SiftkeepHaptics.confirm(view)
                     player.setSleepTimer(m)
@@ -1084,9 +1095,10 @@ fun PlayerOverlay(
     }
     if (showQueueSheet && !inPip) {
         val sheetP = com.bx.xiutanmu.ui.theme.Xiu.palette
+        val currentPlayModeLabel = stringResource(playModeLabelRes(state.playMode))
         XiuBottomSheet(
             onDismiss = { showQueueSheet = false },
-            title = "当前播放队列（${state.queue.size} · ${state.playMode.label}）",
+            title = stringResource(R.string.aim_queue_sheet_title, state.queue.size, currentPlayModeLabel),
         ) {
             Column(
                 Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
@@ -1151,11 +1163,11 @@ fun PlayerOverlay(
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("切换模式：${state.playMode.label}", modifier = Modifier.weight(1f)) {
+                PillButton(stringResource(R.string.aim_switch_play_mode, currentPlayModeLabel), modifier = Modifier.weight(1f)) {
                     SiftkeepHaptics.tick(view)
                     player.togglePlayMode()
                 }
-                PillButton("关闭", filled = true) { showQueueSheet = false }
+                PillButton(stringResource(R.string.aim_close), filled = true) { showQueueSheet = false }
             }
         }
     }

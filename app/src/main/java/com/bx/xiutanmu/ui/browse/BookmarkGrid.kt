@@ -43,6 +43,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -247,10 +248,10 @@ private fun AddTile() {
                 .xiuSurface(p, RoundedCornerShape(16.dp), elevation = 1.dp),
             contentAlignment = Alignment.Center,
         ) {
-            XiuIcon(R.drawable.ic_add, size = 21.dp, tint = p.inkSecondary, contentDescription = "添加书签")
+            XiuIcon(R.drawable.ic_add, size = 21.dp, tint = p.inkSecondary, contentDescription = stringResource(R.string.coreui_bookmark_add_title))
         }
         Spacer(Modifier.height(7.dp))
-        Text("添加", color = p.inkSecondary, fontSize = 12.sp)
+        Text(stringResource(R.string.coreui_action_add), color = p.inkSecondary, fontSize = 12.sp)
     }
 }
 

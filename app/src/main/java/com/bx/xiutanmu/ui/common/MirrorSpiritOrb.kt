@@ -107,6 +107,7 @@ fun MirrorSpiritOrb(
     gazeOffsetX: Float = 0f,
     gazeOffsetY: Float = 0f,
     enableDragSquish: Boolean = false,
+    animationsActive: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
@@ -118,11 +119,13 @@ fun MirrorSpiritOrb(
     val dragY = remember { Animatable(0f) }
     var isDragging by remember { mutableStateOf(false) }
 
-    // 4–7 秒随机轻眨一次（光点收成细水平光丝再展开）
+    val shouldAnimate = animationsActive && mood != MirrorSpiritMood.VAULT_SILENT
+
+    // 4–7 秒随机轻眨一次（光点收成细水平光丝再展开；休眠/后台/保险箱自动暂停）
     val blinkAnim = remember { Animatable(1f) }
-    LaunchedEffect(mood) {
+    LaunchedEffect(mood, shouldAnimate) {
         blinkAnim.snapTo(1f)
-        if (mood == MirrorSpiritMood.IDLE || mood == MirrorSpiritMood.PLAYING) {
+        if (shouldAnimate && (mood == MirrorSpiritMood.IDLE || mood == MirrorSpiritMood.PLAYING)) {
             while (true) {
                 delay(Random.nextLong(4_200L, 6_800L))
                 blinkAnim.animateTo(0.08f, tween(95, easing = FastOutSlowInEasing))
@@ -134,8 +137,8 @@ fun MirrorSpiritOrb(
     // 任务完成/早安时的轻微弹性跳动与斜向高光闪过
     val happyBounce = remember { Animatable(0f) }
     val glossFlash = remember { Animatable(0f) }
-    LaunchedEffect(mood) {
-        if (mood == MirrorSpiritMood.HAPPY) {
+    LaunchedEffect(mood, shouldAnimate) {
+        if (shouldAnimate && mood == MirrorSpiritMood.HAPPY) {
             launch {
                 happyBounce.animateTo(-5f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
                 happyBounce.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessLow))
@@ -151,25 +154,35 @@ fun MirrorSpiritOrb(
         }
     }
 
-    val inf = rememberInfiniteTransition(label = "mirror_spirit_loop")
-    val breath by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "spirit_breath",
-    )
-    val wavePhase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
-        label = "spirit_wave",
-    )
-    val ripplePhase by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Restart),
-        label = "spirit_ripple",
-    )
+    // 休眠淡化、退后台、息屏或保险箱内暂停 Canvas 连续动画循环，零空转省电
+    val breath: Float
+    val wavePhase: Float
+    val ripplePhase: Float
+    if (shouldAnimate) {
+        val inf = rememberInfiniteTransition(label = "mirror_spirit_loop")
+        breath = inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2400, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+            label = "spirit_breath",
+        ).value
+        wavePhase = inf.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(tween(2200, easing = LinearEasing), RepeatMode.Restart),
+            label = "spirit_wave",
+        ).value
+        ripplePhase = inf.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1800, easing = FastOutSlowInEasing), RepeatMode.Restart),
+            label = "spirit_ripple",
+        ).value
+    } else {
+        breath = 0.35f
+        wavePhase = 0f
+        ripplePhase = 0.25f
+    }
 
     val squishX by animateFloatAsState(
         targetValue = when {

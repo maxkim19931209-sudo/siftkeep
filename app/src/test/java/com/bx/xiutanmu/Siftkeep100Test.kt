@@ -574,4 +574,36 @@ class Siftkeep100Test {
         assertEquals(2, stats.topReplayedCount)
         assertEquals("改名后新标题", stats.topReplayedTitle)
     }
+
+    @Test
+    fun proactiveBubbleCooldownAndEdgeSnapBoundsWork() {
+        val tracker = com.bx.xiutanmu.ui.common.ProactiveBubbleTracker(cooldownMs = 24L * 3600_000L)
+        val t0 = 1_766_640_000_000L
+
+        // 保险箱硬隔离：任何时候绝不弹出主动气泡
+        assertFalse(tracker.canShow("download_done", 99L, inVault = true, nowMs = t0))
+        // 正常首次允许弹出，同屏弹出一次后不再重复打扰
+        assertTrue(tracker.canShow("download_done", 99L, inVault = false, nowMs = t0))
+        tracker.markShown()
+        assertFalse(tracker.canShow("download_done", 100L, inVault = false, nowMs = t0))
+
+        // 切屏重置单屏计数，但被关闭过的 (triggerType, itemId) 24 小时内不再重复弹出
+        tracker.markDismissed("download_done", 99L, nowMs = t0)
+        tracker.onScreenChanged()
+        assertFalse(tracker.canShow("download_done", 99L, inVault = false, nowMs = t0 + 3_600_000L))
+        assertTrue(tracker.canShow("download_done", 99L, inVault = false, nowMs = t0 + 25L * 3_600_000L))
+
+        // 边缘磁吸：安全边距 >= 10dp（12dp）
+        assertTrue(com.bx.xiutanmu.ui.common.FloatingOrbPhysics.EDGE_MARGIN_DP >= 10f)
+        val (leftX, isRight1) = com.bx.xiutanmu.ui.common.FloatingOrbPhysics.snapTargetX(
+            currentX = 120f, orbPx = 156f, containerWidthPx = 1080f, marginPx = 36f,
+        )
+        assertFalse(isRight1)
+        assertEquals(36f, leftX)
+        val (rightX, isRight2) = com.bx.xiutanmu.ui.common.FloatingOrbPhysics.snapTargetX(
+            currentX = 720f, orbPx = 156f, containerWidthPx = 1080f, marginPx = 36f,
+        )
+        assertTrue(isRight2)
+        assertEquals(1080f - 156f - 36f, rightX)
+    }
 }

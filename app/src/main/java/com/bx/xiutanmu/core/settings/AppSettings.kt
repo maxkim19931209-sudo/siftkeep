@@ -123,6 +123,8 @@ class AppSettings(private val context: Context) {
         runCatching { CompanionAppearance.valueOf(prefs[KEY_COMPANION_APPEARANCE] ?: CompanionAppearance.WATER_MIRROR.name) }
             .getOrDefault(CompanionAppearance.WATER_MIRROR)
     }
+    val spiritDockRight: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_SPIRIT_DOCK_RIGHT] ?: true }
+    val spiritYFraction: Flow<Float> = context.appSettingsStore.data.map { (it[KEY_SPIRIT_Y_FRACTION] ?: 0.72f).coerceIn(0.18f, 0.84f) }
     val libraryViewMode: Flow<String> = context.appSettingsStore.data.map { it[KEY_LIBRARY_VIEW_MODE] ?: "grid" }
     val firstLaunchAt: Flow<Long> = context.appSettingsStore.data.map { it[KEY_FIRST_LAUNCH_AT] ?: 0L }
     val totalMutedCount: Flow<Long> = context.appSettingsStore.data.map { it[KEY_TOTAL_MUTED_COUNT] ?: 0L }
@@ -173,6 +175,10 @@ class AppSettings(private val context: Context) {
     suspend fun setHapticsEnabled(enabled: Boolean) = edit { it[KEY_HAPTICS_ENABLED] = enabled }
     suspend fun setAppIconSkin(skin: String) = edit { it[KEY_APP_ICON_SKIN] = skin }
     suspend fun setCompanionAppearance(mode: CompanionAppearance) = edit { it[KEY_COMPANION_APPEARANCE] = mode.name }
+    suspend fun setSpiritPosition(dockRight: Boolean, yFraction: Float) = edit {
+        it[KEY_SPIRIT_DOCK_RIGHT] = dockRight
+        it[KEY_SPIRIT_Y_FRACTION] = yFraction.coerceIn(0.18f, 0.84f)
+    }
     suspend fun setLibraryViewMode(mode: String) = edit { it[KEY_LIBRARY_VIEW_MODE] = mode }
     suspend fun ensureFirstLaunchRecorded(nowMs: Long = System.currentTimeMillis()) = edit {
         val current = it[KEY_FIRST_LAUNCH_AT] ?: 0L
@@ -252,6 +258,8 @@ class AppSettings(private val context: Context) {
         val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
         val KEY_APP_ICON_SKIN = stringPreferencesKey("app_icon_skin")
         val KEY_COMPANION_APPEARANCE = stringPreferencesKey("companion_appearance")
+        val KEY_SPIRIT_DOCK_RIGHT = booleanPreferencesKey("spirit_dock_right")
+        val KEY_SPIRIT_Y_FRACTION = floatPreferencesKey("spirit_y_fraction")
         val KEY_LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")
         val KEY_FIRST_LAUNCH_AT = longPreferencesKey("first_launch_at")
         val KEY_TOTAL_MUTED_COUNT = longPreferencesKey("total_muted_count")

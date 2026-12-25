@@ -457,10 +457,36 @@ fun AiAssistantOverlay(
                 size = 34.dp,
                 audioLevel = if (listening) 0.72f else 0f,
             )
+            val statusText = when {
+                inVault -> "静默"
+                listening -> "倾听中"
+                busy -> "思考中"
+                !isOnline -> "离线"
+                !aiEnabled || !container.aiKeyStore.hasApiKey() -> "未配置"
+                else -> "就绪"
+            }
             Spacer(Modifier.width(8.dp))
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.mine_ai_command), color = p.ink, fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                Text(stringResource(R.string.ai_subtitle), color = p.inkSecondary, fontSize = 11.sp)
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    stringResource(R.string.mine_ai_command),
+                    color = p.ink,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    "· $statusText",
+                    color = p.inkSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Box(Modifier.alpha(if (ttsEnabled) 1f else 0.38f)) {
                 CircleIconButton(
@@ -488,56 +514,32 @@ fun AiAssistantOverlay(
             }
         }
 
-        // 横向可滑动快捷胶囊（双层边界：内置浏览器公开网页 + 本地库内资料与任务队列）
+        // 仅空会话时展示 3 个动态短胶囊，开聊后自动淡出，把空间完全让给连续时间线
         val chips = listOf(
             "查库内资料" to "看看我库里有哪些视频、音频、文档和笔记",
             "识别当前页" to "看看内置浏览器当前打开的公开网页有哪些常规可保存媒体或作品",
             "总结最新笔记" to "读取并帮我总结库里最新的一条笔记或文档",
-            "看任务队列" to "看看当前任务队列里有哪些任务",
-            "应用体检" to "帮我做一次应用与配置体检，简短告诉我结果",
         )
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        AnimatedVisibility(
+            visible = messages.isEmpty(),
+            enter = fadeIn(),
+            exit = fadeOut(),
         ) {
-            item(key = "skills_entry") {
-                Box(
-                    Modifier
-                        .clip(CircleShape)
-                        .background(p.ink)
-                        .clickable {
-                            SiftkeepHaptics.tick(view)
-                            showSkillsSheet = true
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text("模板 (${skills.size})", color = p.onInk, fontSize = 12.sp, maxLines = 1, softWrap = false)
-                }
-            }
-            item(key = "memory_entry") {
-                Box(
-                    Modifier
-                        .clip(CircleShape)
-                        .background(p.surface)
-                        .clickable {
-                            SiftkeepHaptics.tick(view)
-                            onOpenMemories()
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text("AI 记忆", color = p.ink, fontSize = 12.sp, maxLines = 1, softWrap = false)
-                }
-            }
-            items(chips) { (label, prompt) ->
-                Box(
-                    Modifier
-                        .clip(CircleShape)
-                        .background(p.surface)
-                        .clickable { send(prompt) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(label, color = p.ink, fontSize = 12.sp, maxLines = 1, softWrap = false)
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(chips) { (label, prompt) ->
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(p.surface)
+                            .clickable { send(prompt) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(label, color = p.ink, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
@@ -592,31 +594,18 @@ fun AiAssistantOverlay(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 4.dp)
-                                .padding(18.dp),
+                                .padding(horizontal = 12.dp, vertical = 28.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Image(
-                                painter = painterResource(
-                                    if (p.isDark) R.drawable.empty_obsidian_prism else R.drawable.empty_chalk_prism,
-                                ),
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)),
+                            com.bx.xiutanmu.ui.common.MirrorSpiritOrb(
+                                mood = com.bx.xiutanmu.ui.common.MirrorSpiritMood.IDLE,
+                                size = 46.dp,
                             )
                             Text(
-                                stringResource(R.string.ai_capabilities_title),
-                                color = p.ink,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            Text(
-                                stringResource(R.string.ai_capabilities_body),
+                                "我在，随时说说你想查什么或整理什么。",
                                 color = p.inkSecondary,
-                                fontSize = 12.sp,
-                                lineHeight = 18.sp,
-                                modifier = Modifier.fillMaxWidth(),
+                                fontSize = 13.5.sp,
                             )
                         }
                     }

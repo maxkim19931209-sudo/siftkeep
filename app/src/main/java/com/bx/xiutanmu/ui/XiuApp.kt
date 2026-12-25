@@ -100,17 +100,18 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val playerFullScreen = playerState.activeItem != null && !playerState.minimized
     val showBottomDock = !inSecondaryPage && !showProcess && !playerFullScreen
     val showMiniBar = showBottomDock && miniItem != null && (tab == XiuTab.Library || activeMiniItem != null)
-    var beaconExpanded by remember { mutableStateOf(false) }
-    var beaconTouchTick by remember { mutableIntStateOf(0) }
-    // 展开后 5 秒无操作自动平滑缩回呼吸微光光标
-    LaunchedEffect(beaconExpanded, beaconTouchTick, showMiniBar) {
-        if (!showMiniBar) {
-            beaconExpanded = false
-            return@LaunchedEffect
-        }
-        if (beaconExpanded) {
-            kotlinx.coroutines.delay(5_000L)
-            beaconExpanded = false
+    var showCompanionChat by remember { mutableStateOf(false) }
+    val proactiveTracker = remember { com.bx.xiutanmu.ui.common.ProactiveBubbleTracker() }
+    var activeProactiveBubble by remember { mutableStateOf<com.bx.xiutanmu.ui.common.ProactiveBubble?>(null) }
+    LaunchedEffect(tab) {
+        proactiveTracker.onScreenChanged()
+        activeProactiveBubble = null
+    }
+    val inVault by container.inVaultSession.collectAsStateWithLifecycle()
+    LaunchedEffect(inVault) {
+        if (inVault) {
+            activeProactiveBubble = null
+            showCompanionChat = false
         }
     }
     val defaultSpeed by container.settings.defaultPlaybackSpeed.collectAsStateWithLifecycle(initialValue = 1.0f)
@@ -157,6 +158,15 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                 delay(2_200L)
                 container.spiritHappyPulse.value = false
             }
+            if (proactiveTracker.canShow("download_done", rec.id, container.inVaultSession.value)) {
+                proactiveTracker.markShown()
+                activeProactiveBubble = com.bx.xiutanmu.ui.common.ProactiveBubble(
+                    triggerType = "download_done",
+                    itemId = rec.id,
+                    message = "「${rec.fileName.take(12)}」已入库，要我提炼要点吗？",
+                    quickPrompt = "帮我提炼刚保存的「${rec.fileName}」（item_id=${rec.id}）的核心要点",
+                )
+            }
             if (aiEnabled && aiAutoOrganize && rec.id > 0L) {
                 val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
                 val (cleanTitle, suggestedTag) = com.bx.xiutanmu.core.ai.SubtitleSummaryHelper
@@ -186,12 +196,12 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
         }
     }
 
-    // 处理跨页联动：播放器/库直跳 AI 指令或设置页
+    // 处理跨页联动：播放器/库/气泡原地拉起连续对话浮层，不跳走丢失当前页上下文
     LaunchedEffect(pendingAiPrompt) {
         if (!pendingAiPrompt.isNullOrBlank()) {
             container.player.close()
             showProcess = false
-            tab = XiuTab.Mine
+            showCompanionChat = true
         }
     }
     LaunchedEffect(pendingOpenSettings, pendingOpenPlugins) {
@@ -258,20 +268,8 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             )
         }
 
-        // 展开态点击卡片外任意空白区域，立即平滑缩回呼吸律动微光光标
-        if (showMiniBar && beaconExpanded) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clickable(
-                        indication = null,
-                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    ) { beaconExpanded = false },
-            )
-        }
-
-        // 统一底部停靠容器：上方仅在点击圆标时弹出操作卡；下方为 3-Tab 导航栏与右侧并排呼吸圆标（无续播时底栏自动全宽）
-        if (showBottomDock) {
+        // 底部导航栏恢复居中舒展全宽（澄镜小灵已拆入全局顶层自由拖动 Overlay）
+        if (showBottomDock && !showCompanionChat) {
             androidx.compose.foundation.layout.Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -279,59 +277,15 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                     .navigationBarsPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                AnimatedVisibility(
-                    visible = showMiniBar && beaconExpanded && miniItem != null,
-                    enter = fadeIn() + scaleIn(initialScale = 0.94f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.95f),
-                ) {
-                    if (miniItem != null) {
-                        val isLiveMini = activeMiniItem?.id == miniItem.id
-                        val curPosMs = if (isLiveMini) playerState.positionMs else miniItem.lastPositionMs
-                        val curDurMs = if (isLiveMini && playerState.durationMs > 0L) playerState.durationMs else miniItem.durationMs
-                        com.bx.xiutanmu.ui.library.ExpandedResumePopupCard(
-                            rec = miniItem,
-                            container = container,
-                            positionMs = curPosMs,
-                            durationMs = curDurMs,
-                            isPlaying = isLiveMini && playerState.isPlaying,
-                            showNext = isLiveMini && playerState.queue.size > 1,
-                            onOpenFullPlayer = {
-                                SiftkeepHaptics.tick(view)
-                                beaconExpanded = false
-                                if (isLiveMini) container.player.expand()
-                                else container.player.open(miniItem, defaultSpeed)
-                            },
-                            onTogglePlay = {
-                                SiftkeepHaptics.tick(view)
-                                beaconTouchTick++
-                                if (isLiveMini) container.player.togglePlayPause()
-                                else container.player.open(miniItem, defaultSpeed)
-                            },
-                            onNext = {
-                                SiftkeepHaptics.tick(view)
-                                beaconTouchTick++
-                                container.player.next()
-                            },
-                            onDismiss = {
-                                SiftkeepHaptics.tick(view)
-                                beaconExpanded = false
-                                if (isLiveMini) container.player.close()
-                                dismissedMiniId = miniItem.id
-                            },
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
-                        )
-                    }
-                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = if (showMiniBar) 16.dp else 24.dp, vertical = 10.dp),
+                        .padding(horizontal = 24.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     FloatingNavBar(
                         selected = tab,
                         onSelect = { t ->
-                            beaconExpanded = false
                             if (t == XiuTab.Browse && tab == XiuTab.Browse && browserState.active) controller.close()
                             if (t == XiuTab.Library && tab != XiuTab.Library) libraryInitialFilter = LibraryFilter.ALL
                             tab = t
@@ -339,22 +293,56 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                         compactDock = true,
                         modifier = Modifier.weight(1f),
                     )
-                    if (showMiniBar && miniItem != null) {
-                        val isLiveMini = activeMiniItem?.id == miniItem.id
-                        Spacer(Modifier.width(8.dp))
-                        com.bx.xiutanmu.ui.library.DockedGlowOrb(
-                            rec = miniItem,
-                            container = container,
-                            isPlaying = isLiveMini && playerState.isPlaying,
-                            onClick = {
-                                SiftkeepHaptics.tick(view)
-                                beaconTouchTick++
-                                beaconExpanded = !beaconExpanded
-                            },
-                        )
-                    }
                 }
             }
+        }
+
+        // 全局顶层自由拖动「澄镜小灵」悬浮球（零系统悬浮窗权限；12dp 安全距磁吸 + 位置持久化 + 休眠停动画 + 零 Token 24h 冷却气泡）
+        val isLivePlaying = activeMiniItem != null && playerState.isPlaying
+        com.bx.xiutanmu.ui.common.FloatingMirrorSpiritHost(
+            container = container,
+            visible = showBottomDock && !showCompanionChat,
+            isPlaying = isLivePlaying,
+            proactiveBubble = activeProactiveBubble,
+            onDismissBubble = { b ->
+                proactiveTracker.markDismissed(b.triggerType, b.itemId)
+                activeProactiveBubble = null
+            },
+            onAcceptBubble = { b ->
+                proactiveTracker.markDismissed(b.triggerType, b.itemId)
+                activeProactiveBubble = null
+                container.pendingAiPrompt.value = b.quickPrompt
+                showCompanionChat = true
+            },
+            onTapOrb = {
+                activeProactiveBubble = null
+                showCompanionChat = true
+            },
+        )
+
+        // 原地冷雾毛玻璃 Muse 式连续对话浮层（与「我的 → 澄镜对话」共享唯一 AiChatStore，不跳走丢上下文）
+        AnimatedVisibility(
+            visible = showCompanionChat,
+            enter = fadeIn() + scaleIn(initialScale = 0.96f),
+            exit = fadeOut() + scaleOut(targetScale = 0.97f),
+        ) {
+            com.bx.xiutanmu.ui.mine.AiAssistantOverlay(
+                container = container,
+                controller = controller,
+                onSwitchToBrowse = {
+                    showCompanionChat = false
+                    tab = XiuTab.Browse
+                },
+                onOpenSettings = {
+                    showCompanionChat = false
+                    container.pendingOpenSettings.value = true
+                },
+                onOpenMemories = {
+                    showCompanionChat = false
+                    tab = XiuTab.Mine
+                },
+                onClose = { showCompanionChat = false },
+            )
         }
 
         // 顶部下载完成轻提示「已存入库 · 打开」

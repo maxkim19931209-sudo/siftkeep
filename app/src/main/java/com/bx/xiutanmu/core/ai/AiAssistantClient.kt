@@ -463,7 +463,8 @@ class AiAssistantClient(
 
     companion object {
         private const val MAX_TOOL_STEPS = 6
-        private const val MAX_HISTORY_TURNS = 20
+        /** 每次 LLM 请求仅带最近 8 轮（16 条）精简历史，严格控制 Token 消耗 */
+        private const val MAX_HISTORY_TURNS = 16
         const val TOOL_RUNNING_MARKER = "__RUNNING__"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
 

@@ -113,7 +113,7 @@
     <string name="mine_history">观看历史</string>
     <string name="mine_favorites">我的收藏</string>
     <string name="mine_author_batch">整理与管理</string>
-    <string name="mine_ai_command">AI 指令</string>
+    <string name="mine_ai_command">澄镜对话</string>
     <string name="mine_self_check">库文件自检</string>
     <string name="mine_bookmarks_json">书签 JSON 导入导出</string>
     <string name="mine_feedback">意见反馈</string>

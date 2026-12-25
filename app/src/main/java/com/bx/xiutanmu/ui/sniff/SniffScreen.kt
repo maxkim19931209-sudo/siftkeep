@@ -215,8 +215,6 @@ fun SniffScreen(
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-0.4).sp,
             )
-            Spacer(Modifier.width(8.dp))
-            Text("${items.size}", color = p.inkSecondary, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
             CircleIconButton(R.drawable.ic_refresh, stringResource(R.string.coreui_media_cd_rescan), enabled = browser.active) {
                 controller.rescan(force = true)

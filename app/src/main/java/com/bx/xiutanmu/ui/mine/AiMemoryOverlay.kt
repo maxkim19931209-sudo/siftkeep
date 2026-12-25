@@ -189,17 +189,30 @@ fun AiMemoryOverlay(
             }
 
             if (filtered.isEmpty()) {
-                Box(Modifier.weight(1f).fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(start = 28.dp, end = 28.dp, top = 76.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(stringResource(R.string.aim_memory_empty_title), color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            stringResource(R.string.aim_memory_empty_title),
+                            color = p.ink,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        )
                         Spacer(Modifier.height(6.dp))
                         Text(
                             stringResource(R.string.aim_memory_empty_desc),
                             color = p.inkSecondary,
                             fontSize = 12.sp,
-                            lineHeight = 18.sp,
+                            lineHeight = 19.sp,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         )
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(16.dp))
                         PillButton(stringResource(R.string.aim_memory_create_first), filled = true) {
                             editingItem = null
                             showEditor = true

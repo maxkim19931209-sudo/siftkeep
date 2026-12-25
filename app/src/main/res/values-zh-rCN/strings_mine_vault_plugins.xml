@@ -385,7 +385,7 @@
     <string name="mvp_echo_range_yesterday">昨日</string>
     <string name="mvp_echo_range_week">本周</string>
     <string name="mvp_echo_range_month">本月</string>
-    <string name="mvp_echo_range_year">年度</string>
+    <string name="mvp_echo_range_year">今年</string>
     <string name="mvp_echo_quiet_badge">安静留白</string>
     <string name="mvp_echo_active_days">活跃 %1$d 天</string>
     <string name="mvp_echo_quiet_yesterday">昨天很安静</string>
@@ -407,7 +407,7 @@
     <string name="mvp_echo_ai_default_hint">默认不自动消耗额度，需要时点击下方按钮生成 2–3 句短评并永久缓存到本地</string>
     <string name="mvp_echo_ai_generate_btn">生成%1$s短评</string>
     <string name="mvp_echo_auto_ai_title">次日早上自动生成 AI 短评</string>
-    <string name="mvp_echo_auto_ai_desc">默认关闭，开启后有昨日记录时每日至多调用 1 次</string>
+    <string name="mvp_echo_auto_ai_desc">默认关闭，有记录时每日至多生成 1 次</string>
     <string name="mvp_echo_notify_title">次日早上推送昨日回响</string>
     <string name="mvp_echo_notify_desc">有记录时次日 08:30 本地轻提醒</string>
     <string name="mvp_echo_privacy_footer">隐私承诺：加密保险箱内的音视频、文档与笔记绝不写入足迹表，不参与统计、短评或分享长图</string>

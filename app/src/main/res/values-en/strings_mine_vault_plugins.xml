@@ -407,7 +407,7 @@
     <string name="mvp_echo_ai_default_hint">No quota is consumed automatically. Tap below to generate a 2–3 sentence reflection and cache it locally.</string>
     <string name="mvp_echo_ai_generate_btn">Generate %1$s Reflection</string>
     <string name="mvp_echo_auto_ai_title">Auto-generate morning AI reflection</string>
-    <string name="mvp_echo_auto_ai_desc">Off by default; runs at most once/day when yesterday has activity</string>
+    <string name="mvp_echo_auto_ai_desc">Off by default · Max once/day when active</string>
     <string name="mvp_echo_notify_title">Morning Yesterday\'s Echo reminder</string>
     <string name="mvp_echo_notify_desc">Gentle local reminder at 08:30 next morning when active</string>
     <string name="mvp_echo_privacy_footer">Privacy promise: videos, audio, documents, and notes inside Encrypted Vault are never logged, summarized, or included in share cards</string>

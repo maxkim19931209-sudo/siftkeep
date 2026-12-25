@@ -2,9 +2,12 @@ package com.bx.xiutanmu.ui.components
 
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
+import android.util.Log
 import android.view.MotionEvent
-import android.view.View
+import android.view.ViewGroup
+import android.webkit.ConsoleMessage
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -32,8 +35,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.util.Locale
+
+private const val LIVE_MASCOT_TAG = "SiftkeepLiveMascot"
 
 /**
  * 离线 WebView 真骨骼动态形象舞台（仅用于「澄镜对话」全屏页中央大形象 120–140dp）：
@@ -55,18 +61,31 @@ fun SiftkeepLiveMascotStage(
 
     var htmlContent by remember { mutableStateOf<String?>(null) }
     var loadFailed by remember { mutableStateOf(false) }
-    var pageReady by remember { mutableStateOf(false) }
+    var pageLoaded by remember { mutableStateOf(false) }
+    var playerReady by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    // 异步从 assets 读取离线 HTML，将硬编码深蓝底替换为透明并自适应容器尺寸，不阻塞主线程首帧
-    LaunchedEffect(Unit) {
+    val stageDp = size.value.toInt().coerceAtLeast(80)
+    // 异步从 assets 读取离线 HTML，将硬编码深蓝底替换为透明、用明确 CSS px 尺寸（避开 WebView WRAP_CONTENT 下 100vh=0 的坑）并修正帧步长
+    LaunchedEffect(stageDp) {
         val loaded = withContext(Dispatchers.IO) {
             runCatching {
                 val raw = context.assets.open("chengjing-live-fixed.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
-                raw.replace("background:#0F172A", "background:transparent;overflow:hidden")
+                raw.replace(
+                    "<meta charset=\"utf-8\">",
+                    "<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no\">",
+                )
+                    .replace(
+                        "<body style=\"margin:0;background:#0F172A;display:grid;place-items:center;height:100vh\">",
+                        "<style>html,body{margin:0;padding:0;width:${stageDp}px;height:${stageDp}px;background:transparent!important;overflow:hidden;}canvas{position:fixed;left:0;top:0;width:${stageDp}px;height:${stageDp}px;object-fit:contain;display:block;background:transparent!important;}</style><body>",
+                    )
                     .replace(
                         """style="max-height:100vh"""",
-                        """style="max-width:100vw;max-height:100vh;width:auto;height:100vh;display:block;background:transparent"""",
+                        """style="position:fixed;left:0;top:0;width:${stageDp}px;height:${stageDp}px;object-fit:contain;display:block;background:transparent"""",
+                    )
+                    .replace(
+                        "let t=0; (function loop(){ t+=16; player.frame(t); requestAnimationFrame(loop); })();",
+                        "let __last=performance.now(); (function loop(now){ const dt=Math.min(0.05,Math.max(0.008,(now-__last)/1000)); __last=now; player.frame(dt); requestAnimationFrame(loop); })(__last);",
                     )
             }.getOrNull()
         }
@@ -74,6 +93,28 @@ fun SiftkeepLiveMascotStage(
             loadFailed = true
         } else {
             htmlContent = loaded
+        }
+    }
+
+    // 轮询确认 window.__player 真正完成纹理异步解码与首帧启动；超时 4 秒则平滑回落至 7 帧 PNG，杜绝空白
+    LaunchedEffect(pageLoaded, loadFailed) {
+        if (!pageLoaded || loadFailed || playerReady) return@LaunchedEffect
+        val deadline = System.currentTimeMillis() + 4500L
+        while (System.currentTimeMillis() < deadline && !playerReady && !loadFailed) {
+            val wv = webViewRef ?: break
+            wv.evaluateJavascript("(function(){if(!window.__player)return '';var c=document.getElementById('c');var r=c?c.getBoundingClientRect():{width:0,height:0};return window.__player.kind+'|'+Math.round(r.width)+'x'+Math.round(r.height);})()") { raw ->
+                val info = raw?.trim()?.trim('"').orEmpty()
+                val kind = info.substringBefore('|')
+                if (kind == "webgl2" || kind == "canvas2d") {
+                    Log.i(LIVE_MASCOT_TAG, "Live mascot ready: $info")
+                    playerReady = true
+                }
+            }
+            delay(150L)
+        }
+        if (!playerReady && !loadFailed) {
+            Log.w(LIVE_MASCOT_TAG, "Live mascot init timeout, falling back to 7-frame PNG")
+            loadFailed = true
         }
     }
 
@@ -87,8 +128,8 @@ fun SiftkeepLiveMascotStage(
     }
 
     // 实时同步状态至安全 JS 桥接 API
-    LaunchedEffect(pageReady, stateToken) {
-        if (!pageReady) return@LaunchedEffect
+    LaunchedEffect(playerReady, stateToken) {
+        if (!playerReady) return@LaunchedEffect
         val wv = webViewRef ?: return@LaunchedEffect
         wv.evaluateJavascript("window.setSiftkeepState && window.setSiftkeepState('$stateToken');", null)
         if (state == MascotState.IDLE) {
@@ -97,8 +138,8 @@ fun SiftkeepLiveMascotStage(
     }
 
     // 实时同步口型/说话振幅（日常映射 0.2~0.65，非说话归零）
-    LaunchedEffect(pageReady, mappedSpeech) {
-        if (!pageReady) return@LaunchedEffect
+    LaunchedEffect(playerReady, mappedSpeech) {
+        if (!playerReady) return@LaunchedEffect
         val wv = webViewRef ?: return@LaunchedEffect
         val lvl = String.format(Locale.US, "%.3f", mappedSpeech)
         wv.evaluateJavascript("window.setSiftkeepSpeech && window.setSiftkeepSpeech($lvl);", null)
@@ -153,11 +194,14 @@ fun SiftkeepLiveMascotStage(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
                         setBackgroundColor(AndroidColor.TRANSPARENT)
-                        setLayerType(View.LAYER_TYPE_HARDWARE, null)
                         isVerticalScrollBarEnabled = false
                         isHorizontalScrollBarEnabled = false
-                        overScrollMode = View.OVER_SCROLL_NEVER
+                        overScrollMode = android.view.View.OVER_SCROLL_NEVER
                         isLongClickable = false
                         setOnLongClickListener { true }
 
@@ -173,6 +217,18 @@ fun SiftkeepLiveMascotStage(
                             builtInZoomControls = false
                             displayZoomControls = false
                             setSupportZoom(false)
+                        }
+
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                                val msg = consoleMessage?.message().orEmpty()
+                                val level = consoleMessage?.messageLevel()
+                                if (level == ConsoleMessage.MessageLevel.ERROR) {
+                                    Log.w(LIVE_MASCOT_TAG, "JS error: $msg")
+                                    loadFailed = true
+                                }
+                                return true
+                            }
                         }
 
                         webViewClient = object : WebViewClient() {
@@ -192,11 +248,7 @@ fun SiftkeepLiveMascotStage(
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
-                                pageReady = true
-                                view?.evaluateJavascript(
-                                    "window.setSiftkeepState && window.setSiftkeepState('${state.toBridgeToken()}');",
-                                    null,
-                                )
+                                pageLoaded = true
                             }
 
                             override fun onReceivedError(
@@ -240,7 +292,7 @@ fun SiftkeepLiveMascotStage(
                         }
 
                         loadDataWithBaseURL(
-                            "https://siftkeep.local/",
+                            null,
                             html,
                             "text/html",
                             "UTF-8",
@@ -253,7 +305,7 @@ fun SiftkeepLiveMascotStage(
         }
 
         // 加载中或异常兜底：无缝回落至 7 帧 PNG SiftkeepMascot，零白屏、零闪烁
-        if (loadFailed || !pageReady) {
+        if (loadFailed || !playerReady) {
             SiftkeepMascot(
                 state = state,
                 size = size,

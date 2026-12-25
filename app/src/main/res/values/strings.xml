@@ -328,4 +328,6 @@
     <string name="ai_clear_confirm_title">Clear chat history?</string>
     <string name="ai_clear_confirm_desc">All history stays locally on your device. Only the latest 20 messages are sent per request to save traffic and quota.</string>
     <string name="ai_input_hint">Tell me what to do…</string>
+    <string name="setting_ai_suggestions_title">Top suggestion chips</string>
+    <string name="setting_ai_suggestions_desc">Show up to 3 local personalized action chips at the top of chat</string>
 </resources>

@@ -2,6 +2,7 @@ package com.bx.xiutanmu
 
 import com.bx.xiutanmu.core.ai.AiAssistantClient
 import com.bx.xiutanmu.core.ai.CellFormula
+import com.bx.xiutanmu.core.ai.ContextSuggestionResolver
 import com.bx.xiutanmu.core.ai.GeminiAdapterConfig
 import com.bx.xiutanmu.core.ai.GeminiCapability
 import com.bx.xiutanmu.core.ai.LibraryDocumentReader
@@ -9,6 +10,8 @@ import com.bx.xiutanmu.core.ai.MediaKnowledgeEngine
 import com.bx.xiutanmu.core.ai.MediaStudioEngine
 import com.bx.xiutanmu.core.ai.SiftkeepToolExecutor
 import com.bx.xiutanmu.core.ai.SpreadsheetEngine
+import com.bx.xiutanmu.core.ai.SuggestionActionStats
+import com.bx.xiutanmu.core.ai.SuggestionUsageStore
 import com.bx.xiutanmu.core.ai.SynthesisMode
 import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.database.DownloadEntity
@@ -709,5 +712,115 @@ class Siftkeep100Test {
         )
         assertEquals(1, parsed.videos.size)
         assertEquals(10L, parsed.videos[0].durationSec)
+    }
+
+    @Test
+    fun contextSuggestionResolverEnforcesThreeSlotsZeroPersonaDecayAndVaultIsolation() {
+        val nowMs = 1_798_000_000_000L
+
+        // 1. 统计序列化往返无损，仅保存 actionId 与数值，无任何标题正文
+        val rawStats = mapOf(
+            ContextSuggestionResolver.ACTION_QUICK_NOTE to SuggestionActionStats(
+                actionId = ContextSuggestionResolver.ACTION_QUICK_NOTE,
+                clickCount = 4,
+                impressionCount = 9,
+                consecutiveSkips = 0,
+                lastUsedAtMs = nowMs - 3600_000L,
+            ),
+        )
+        val restored = SuggestionUsageStore.parseStatsJson(SuggestionUsageStore.serializeStatsJson(rawStats))
+        assertEquals(4, restored[ContextSuggestionResolver.ACTION_QUICK_NOTE]?.clickCount)
+        assertEquals(9, restored[ContextSuggestionResolver.ACTION_QUICK_NOTE]?.impressionCount)
+
+        // 2. 零人设冷启动：夜间 23:00 无历史时严禁强塞睡眠定时或未用过的转写
+        val (_, coldNight) = ContextSuggestionResolver.resolve(
+            browserActive = false,
+            browserUrl = "",
+            browserTitle = "",
+            recentItem = null,
+            usageStats = emptyMap(),
+            hasAiKey = false,
+            nowMs = nowMs,
+            currentHour = 23,
+        )
+        assertEquals(3, coldNight.size)
+        assertEquals(3, coldNight.map { it.actionId }.toSet().size)
+        assertFalse(coldNight.any { it.actionId == ContextSuggestionResolver.ACTION_SLEEP_TIMER })
+        // 零 Key 模式下每一条建议均可被本地引擎直接解析执行
+        coldNight.forEach { s ->
+            assertNotNull("零 Key 建议应可本地执行: ${s.label} -> ${s.prompt}", com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent(s.prompt))
+        }
+
+        // 3. 失败任务最高优占槽位 1 + 用户真实用过睡眠定时后，夜间 23:00 才出现睡眠定时
+        val failedRec = DownloadEntity(
+            id = 88L, url = "https://example.com/a.mp4", fileName = "测试视频.mp4",
+            mimeType = "video/mp4", kind = "VIDEO", status = "FAILED", createdAt = nowMs - 1000L,
+        )
+        val nightHabitStats = mapOf(
+            ContextSuggestionResolver.ACTION_YESTERDAY_ECHO to SuggestionActionStats(
+                actionId = ContextSuggestionResolver.ACTION_YESTERDAY_ECHO,
+                clickCount = 6, impressionCount = 10, consecutiveSkips = 0, lastUsedAtMs = nowMs - 1000L,
+            ),
+            ContextSuggestionResolver.ACTION_SLEEP_TIMER to SuggestionActionStats(
+                actionId = ContextSuggestionResolver.ACTION_SLEEP_TIMER,
+                clickCount = 2, impressionCount = 3, consecutiveSkips = 0, lastUsedAtMs = nowMs - 86_400_000L,
+            ),
+        )
+        val (failedKind, failedChips) = ContextSuggestionResolver.resolve(
+            browserActive = false,
+            browserUrl = "",
+            browserTitle = "",
+            recentItem = null,
+            libraryRecords = listOf(failedRec),
+            usageStats = nightHabitStats,
+            hasAiKey = false,
+            nowMs = nowMs,
+            currentHour = 23,
+        )
+        assertEquals(ContextSuggestionResolver.SceneKind.FAILED_TASKS, failedKind)
+        assertEquals(ContextSuggestionResolver.ACTION_FAILED_TASKS, failedChips[0].actionId)
+        assertEquals(ContextSuggestionResolver.ACTION_YESTERDAY_ECHO, failedChips[1].actionId)
+        assertEquals(ContextSuggestionResolver.ACTION_SLEEP_TIMER, failedChips[2].actionId)
+        assertEquals(
+            com.bx.xiutanmu.core.spirit.LocalQuickIntent.InspectFailedTasks,
+            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent(failedChips[0].prompt),
+        )
+
+        // 4. 连续 5 次未点击自动降权衰减
+        val freshScore = ContextSuggestionResolver.computeHabitScore(
+            SuggestionActionStats(ContextSuggestionResolver.ACTION_SLEEP_TIMER, clickCount = 3, consecutiveSkips = 0, lastUsedAtMs = nowMs),
+            nowMs,
+        )
+        val decayedScore = ContextSuggestionResolver.computeHabitScore(
+            SuggestionActionStats(ContextSuggestionResolver.ACTION_SLEEP_TIMER, clickCount = 3, consecutiveSkips = 5, lastUsedAtMs = nowMs),
+            nowMs,
+        )
+        assertTrue(decayedScore <= freshScore * 0.26)
+        assertTrue(
+            ContextSuggestionResolver.isDecayed(
+                ContextSuggestionResolver.ACTION_SLEEP_TIMER,
+                mapOf(ContextSuggestionResolver.ACTION_SLEEP_TIMER to SuggestionActionStats(ContextSuggestionResolver.ACTION_SLEEP_TIMER, clickCount = 3, consecutiveSkips = 5)),
+            ),
+        )
+
+        // 5. 保险箱物理隔离：路径含 /vault/ 的失败任务或未转写音频绝不参与生成
+        val vaultAudio = DownloadEntity(
+            id = 99L, url = "", fileName = "私密录音.m4a", mimeType = "audio/mp4",
+            kind = "AUDIO", status = "FAILED", contentUri = "file:///data/user/0/com.bx.xiutanmu/files/vault/99.enc",
+            createdAt = nowMs - 1000L,
+        )
+        val (vaultSafeKind, vaultSafeChips) = ContextSuggestionResolver.resolve(
+            browserActive = false,
+            browserUrl = "",
+            browserTitle = "",
+            recentItem = vaultAudio,
+            libraryRecords = listOf(vaultAudio),
+            inVault = false,
+            usageStats = emptyMap(),
+            nowMs = nowMs,
+        )
+        assertEquals(ContextSuggestionResolver.SceneKind.DEFAULT, vaultSafeKind)
+        assertFalse(vaultSafeChips.any { it.actionId == ContextSuggestionResolver.ACTION_FAILED_TASKS })
+        assertFalse(vaultSafeChips.any { it.prompt.contains("私密录音") })
     }
 }

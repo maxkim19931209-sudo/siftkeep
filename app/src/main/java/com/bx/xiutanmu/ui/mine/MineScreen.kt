@@ -167,6 +167,7 @@ fun MineScreen(
     val customStorageLabel by container.settings.customStorageLabel.collectAsStateWithLifecycle(initialValue = "")
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
     val aiAutoOrganize by container.settings.aiAutoOrganize.collectAsStateWithLifecycle(initialValue = false)
+    val aiSuggestionsEnabled by container.settings.aiSuggestionsEnabled.collectAsStateWithLifecycle(initialValue = true)
     val aiBaseUrl by container.settings.aiBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.openai.com/v1")
     val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
     val asrBaseUrl by container.settings.asrBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.siliconflow.cn/v1")
@@ -1164,6 +1165,13 @@ fun MineScreen(
                             aiEnabled,
                         ) { v ->
                             container.appScope.launch { container.settings.setAiEnabled(v) }
+                        }
+                        SettingSwitch(
+                            stringResource(R.string.setting_ai_suggestions_title),
+                            stringResource(R.string.setting_ai_suggestions_desc),
+                            aiSuggestionsEnabled,
+                        ) { v ->
+                            container.appScope.launch { container.settings.setAiSuggestionsEnabled(v) }
                         }
                         if (aiEnabled) {
                             SettingSwitch(

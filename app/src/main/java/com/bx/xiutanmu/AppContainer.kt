@@ -118,6 +118,9 @@ class AppContainer(context: Context) {
     val nasPusher: NasPusher by lazy { NasPusher(app, http, nasCredentials) }
     val aiKeyStore: AiKeyStore by lazy { AiKeyStore(app) }
     val aiChatStore: AiChatStore by lazy { AiChatStore(app) }
+    val suggestionUsage: com.bx.xiutanmu.core.ai.SuggestionUsageStore by lazy {
+        com.bx.xiutanmu.core.ai.SuggestionUsageStore(app)
+    }
     val aiMemories: com.bx.xiutanmu.core.ai.AiMemoryRepository by lazy {
         com.bx.xiutanmu.core.ai.AiMemoryRepository(database.aiMemoryDao())
     }

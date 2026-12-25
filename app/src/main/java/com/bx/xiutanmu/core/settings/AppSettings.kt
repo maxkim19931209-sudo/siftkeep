@@ -85,6 +85,8 @@ class AppSettings(private val context: Context) {
     val aiModel: Flow<String> = context.appSettingsStore.data.map { it[KEY_AI_MODEL] ?: "gpt-4o-mini" }
     val aiAutoOrganize: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AI_AUTO_ORGANIZE] ?: false }
     val aiTtsEnabled: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AI_TTS_ENABLED] ?: false }
+    /** 「澄镜对话」顶部建议胶囊显示开关（默认开启，允许偏好极简的用户一键关闭） */
+    val aiSuggestionsEnabled: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AI_SUGGESTIONS_ENABLED] ?: true }
     // 可选语音转写接口（ASR，用于抖音等无外挂字幕视频听写提炼）
     val asrBaseUrl: Flow<String> = context.appSettingsStore.data.map { it[KEY_ASR_BASE_URL] ?: "https://api.siliconflow.cn/v1" }
     val asrModel: Flow<String> = context.appSettingsStore.data.map { it[KEY_ASR_MODEL] ?: "FunAudioLLM/SenseVoiceSmall" }
@@ -153,6 +155,7 @@ class AppSettings(private val context: Context) {
     suspend fun setAiModel(model: String) = edit { it[KEY_AI_MODEL] = model.trim() }
     suspend fun setAiAutoOrganize(enabled: Boolean) = edit { it[KEY_AI_AUTO_ORGANIZE] = enabled }
     suspend fun setAiTtsEnabled(enabled: Boolean) = edit { it[KEY_AI_TTS_ENABLED] = enabled }
+    suspend fun setAiSuggestionsEnabled(enabled: Boolean) = edit { it[KEY_AI_SUGGESTIONS_ENABLED] = enabled }
     suspend fun setAsrBaseUrl(url: String) = edit { it[KEY_ASR_BASE_URL] = url.trim().trimEnd('/') }
     suspend fun setAsrModel(model: String) = edit { it[KEY_ASR_MODEL] = model.trim() }
     suspend fun setVlmReuseLlm(reuse: Boolean) = edit { it[KEY_VLM_REUSE_LLM] = reuse }
@@ -241,6 +244,7 @@ class AppSettings(private val context: Context) {
         val KEY_AI_MODEL = stringPreferencesKey("ai_model")
         val KEY_AI_AUTO_ORGANIZE = booleanPreferencesKey("ai_auto_organize")
         val KEY_AI_TTS_ENABLED = booleanPreferencesKey("ai_tts_enabled")
+        val KEY_AI_SUGGESTIONS_ENABLED = booleanPreferencesKey("ai_suggestions_enabled")
         val KEY_TTS_MODE = stringPreferencesKey("tts_mode")
         val KEY_TTS_BASE_URL = stringPreferencesKey("tts_base_url")
         val KEY_TTS_MODEL = stringPreferencesKey("tts_model")

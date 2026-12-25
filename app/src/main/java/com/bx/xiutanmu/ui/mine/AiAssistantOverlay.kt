@@ -582,48 +582,86 @@ fun AiAssistantOverlay(
             }
         }
 
-        // 零 API 成本主动情境感知置顶建议胶囊（根据长网页/视频/录音/PDF 动态置顶，点击立即触发）
+        // 纯本地、零人设 3 槽位个性化建议胶囊（零 API 成本，支持设置页一键关闭，严格过滤保险箱）
+        val aiSuggestionsEnabled by container.settings.aiSuggestionsEnabled.collectAsStateWithLifecycle(initialValue = true)
         val browserStateNow by controller.state.collectAsStateWithLifecycle()
         val libraryRecordsNow by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
         val playerStateNow by container.player.state.collectAsStateWithLifecycle()
         val inVaultNow by container.inVaultSession.collectAsStateWithLifecycle()
+        val usageVersion by container.suggestionUsage.version.collectAsStateWithLifecycle()
+        val knowledgeRows by container.database.mediaKnowledgeDao().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
+        val transcribedItemIds = remember(knowledgeRows) {
+            knowledgeRows.asSequence()
+                .filter { it.transcript.trim().length >= 5 }
+                .map { it.downloadId }
+                .toSet()
+        }
         val recentLibraryItem = remember(libraryRecordsNow, playerStateNow.activeItem) {
             playerStateNow.activeItem ?: libraryRecordsNow
                 .filter { it.status == com.bx.xiutanmu.core.download.DownloadStatus.DONE }
                 .maxByOrNull { it.createdAt }
         }
+        val hasAiKeyNow = remember(aiEnabled) { aiEnabled && container.aiKeyStore.hasApiKey() }
+        val usageStatsSnapshot = remember(usageVersion, inVaultNow) {
+            if (inVaultNow) emptyMap() else container.suggestionUsage.loadAll()
+        }
         val (_, contextSuggestions) = remember(
+            aiSuggestionsEnabled,
             browserStateNow.active,
             browserStateNow.url,
             browserStateNow.title,
             recentLibraryItem?.id,
+            libraryRecordsNow.size,
+            transcribedItemIds.size,
             inVaultNow,
+            usageVersion,
+            hasAiKeyNow,
         ) {
-            com.bx.xiutanmu.core.ai.ContextSuggestionResolver.resolve(
-                browserActive = browserStateNow.active,
-                browserUrl = browserStateNow.url,
-                browserTitle = browserStateNow.title,
-                recentItem = recentLibraryItem,
-                inVault = inVaultNow,
-            )
+            if (!aiSuggestionsEnabled) {
+                com.bx.xiutanmu.core.ai.ContextSuggestionResolver.SceneKind.DEFAULT to emptyList()
+            } else {
+                com.bx.xiutanmu.core.ai.ContextSuggestionResolver.resolve(
+                    browserActive = browserStateNow.active,
+                    browserUrl = browserStateNow.url,
+                    browserTitle = browserStateNow.title,
+                    recentItem = recentLibraryItem,
+                    inVault = inVaultNow,
+                    libraryRecords = libraryRecordsNow,
+                    transcribedItemIds = transcribedItemIds,
+                    usageStats = usageStatsSnapshot,
+                    hasAiKey = hasAiKeyNow,
+                )
+            }
         }
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(contextSuggestions, key = { it.label }) { item ->
-                Box(
-                    Modifier
-                        .clip(CircleShape)
-                        .background(p.surface)
-                        .clickable(enabled = !busy) {
-                            SiftkeepHaptics.tick(view)
-                            send(item.prompt)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(item.label, color = p.ink, fontSize = 12.sp, maxLines = 1, softWrap = false)
+        // 记录展示次数与连续未点击（严格在非保险箱态且胶囊集合变化时记录，零打开延迟）
+        val impressionKey = remember(contextSuggestions) { contextSuggestions.joinToString("|") { it.actionId } }
+        LaunchedEffect(aiSuggestionsEnabled, impressionKey, inVaultNow) {
+            if (aiSuggestionsEnabled && !inVaultNow && contextSuggestions.isNotEmpty()) {
+                container.suggestionUsage.recordImpressions(contextSuggestions.map { it.actionId })
+            }
+        }
+        if (aiSuggestionsEnabled && contextSuggestions.isNotEmpty()) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(contextSuggestions, key = { it.actionId }) { item ->
+                    Box(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(p.surface)
+                            .clickable(enabled = !busy) {
+                                SiftkeepHaptics.tick(view)
+                                if (!inVaultNow) {
+                                    container.suggestionUsage.recordClick(item.actionId)
+                                }
+                                send(item.prompt)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(item.label, color = p.ink, fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }

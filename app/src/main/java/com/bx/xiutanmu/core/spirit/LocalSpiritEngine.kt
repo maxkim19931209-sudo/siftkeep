@@ -35,6 +35,7 @@ sealed interface LocalQuickIntent {
     data object OpenBackupGuide : LocalQuickIntent
     data class CleanPunctuation(val text: String) : LocalQuickIntent
     data class ConvertTradSimp(val text: String) : LocalQuickIntent
+    data object InspectFailedTasks : LocalQuickIntent
 }
 
 /** 零 AI 快捷指令执行结果 */
@@ -303,6 +304,7 @@ object LocalSpiritEngine {
         if (text in setOf("关闭静音护盾", "关掉静音护盾")) return LocalQuickIntent.SetSilentShield(false)
         if (text in setOf("昨日回响", "看看昨日回响", "今日足迹", "澄镜足迹")) return LocalQuickIntent.ShowYesterdayEcho
         if (text in setOf("备份", "本地备份", "导出备份", "导出本地备份")) return LocalQuickIntent.OpenBackupGuide
+        if (text in setOf("查看失败任务", "失败任务", "查看下载失败", "失败的下载")) return LocalQuickIntent.InspectFailedTasks
 
         // 5. 搜库定位：搜 XX / 找 XX / 搜索 XX
         val searchMatch = Regex("""^(?:搜|找|搜索|查一下|搜库)\s+(.+)$""").matchEntire(text)
@@ -418,6 +420,22 @@ object LocalSpiritEngine {
                 } else {
                     val mb = ((freed + 524_288L) / (1024L * 1024L)).coerceAtLeast(1L)
                     "已清理插件残留缓存，释放约 $mb MB 空间。"
+                }
+                LocalQuickActionResult(handled = true, replyText = reply)
+            }
+
+            LocalQuickIntent.InspectFailedTasks -> {
+                val failed = container.downloads.records.first()
+                    .filter { it.status == DownloadStatus.FAILED }
+                    .take(5)
+                val reply = if (failed.isEmpty()) {
+                    "当前下载队列很干净，没有失败的任务。"
+                } else {
+                    val lines = failed.map { item ->
+                        val reason = item.error?.take(48)?.ifBlank { "网络或站点限制" } ?: "网络或站点限制"
+                        "· ${item.fileName}（$reason）"
+                    }
+                    "当前有 ${failed.size} 条失败任务，可在右上角任务列表中一键重试：\n" + lines.joinToString("\n")
                 }
                 LocalQuickActionResult(handled = true, replyText = reply)
             }

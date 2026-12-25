@@ -406,6 +406,11 @@ fun LibraryScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                ProcessBadgeButton(count = processBadge) {
+                    SiftkeepHaptics.tick(view)
+                    onOpenProcess()
+                }
+                Spacer(Modifier.width(4.dp))
                 CircleIconButton(R.drawable.ic_add, "新增或导入", size = 36.dp, iconSize = 19.dp) {
                     SiftkeepHaptics.tick(view)
                     showAddMenuSheet = true

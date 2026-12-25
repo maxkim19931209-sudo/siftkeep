@@ -111,7 +111,9 @@ fun BrowseScreen(
     controller: BrowserController,
     bottomReserve: Dp,
     processBadge: Int = 0,
+    taskBadge: Int = 0,
     onOpenProcess: () -> Unit = {},
+    onOpenTasks: () -> Unit = onOpenProcess,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -155,8 +157,8 @@ fun BrowseScreen(
                 container = container,
                 controller = controller,
                 bottomReserve = bottomReserve,
-                processBadge = processBadge,
-                onOpenProcess = onOpenProcess,
+                taskBadge = taskBadge,
+                onOpenTasks = onOpenTasks,
                 onOpen = controller::load,
                 onMenu = { menuTarget = it },
                 onAdd = { prefill -> editTarget = EditTarget(0, "", prefill.orEmpty()) },
@@ -229,8 +231,8 @@ private fun HomePane(
     container: AppContainer,
     controller: BrowserController,
     bottomReserve: Dp,
-    processBadge: Int,
-    onOpenProcess: () -> Unit,
+    taskBadge: Int,
+    onOpenTasks: () -> Unit,
     onOpen: (String) -> Unit,
     onMenu: (BookmarkEntity) -> Unit,
     onAdd: (prefillUrl: String?) -> Unit,
@@ -277,6 +279,8 @@ private fun HomePane(
                 letterSpacing = (-0.4).sp,
             )
             Spacer(Modifier.weight(1f))
+            ProcessBadgeButton(count = taskBadge, onClick = onOpenTasks)
+            Spacer(Modifier.width(4.dp))
             ShieldButton(container.adBlocker)
         }
         Spacer(Modifier.height(30.dp))

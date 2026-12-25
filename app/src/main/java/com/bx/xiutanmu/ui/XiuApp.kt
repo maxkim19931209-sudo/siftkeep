@@ -156,7 +156,11 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
         lastPageMutedTotal = nowTotal
     }
 
-    val processBadge = sniffed.size + activeDownloads
+    val failedDownloads = remember(allRecords) {
+        allRecords.count { it.status == com.bx.xiutanmu.core.download.DownloadStatus.FAILED }
+    }
+    val taskBadge = activeDownloads + failedDownloads
+    val processBadge = sniffed.size + taskBadge
 
     // 监听下载完成：顶部弹出轻提示「已存入库 · 打开」+ 轻触感 + 触发澄镜小灵任务完成柔弧微闪 + 可选入库自动洗标题/打标签（仅改索引）
     LaunchedEffect(aiEnabled, aiAutoOrganize) {
@@ -238,8 +242,13 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                 controller = controller,
                 bottomReserve = dockReserve,
                 processBadge = processBadge,
+                taskBadge = taskBadge,
                 onOpenProcess = {
-                    processInitialTab = if (activeDownloads > 0 && sniffed.isEmpty()) 1 else 0
+                    processInitialTab = if (taskBadge > 0 && sniffed.isEmpty()) 1 else 0
+                    showProcess = true
+                },
+                onOpenTasks = {
+                    processInitialTab = 1
                     showProcess = true
                 },
             )
@@ -247,7 +256,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                 container = container,
                 bottomReserve = dockReserve,
                 initialFilter = libraryInitialFilter,
-                processBadge = processBadge,
+                processBadge = taskBadge,
                 onOpenProcess = {
                     processInitialTab = 1
                     showProcess = true
@@ -258,6 +267,11 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                 container = container,
                 controller = controller,
                 bottomReserve = dockReserve,
+                taskBadge = taskBadge,
+                onOpenTasks = {
+                    processInitialTab = 1
+                    showProcess = true
+                },
                 onJumpLibraryFavorites = {
                     libraryInitialFilter = LibraryFilter.FAVORITE
                     tab = XiuTab.Library

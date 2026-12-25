@@ -132,6 +132,8 @@ fun MineScreen(
     container: AppContainer,
     controller: BrowserController,
     bottomReserve: Dp,
+    taskBadge: Int = 0,
+    onOpenTasks: () -> Unit = {},
     onJumpLibraryFavorites: () -> Unit,
     onPlayItem: (DownloadEntity) -> Unit,
     onOpenInBrowser: (String) -> Unit = {},
@@ -612,9 +614,11 @@ fun MineScreen(
                 }
             }
 
-            // 组二：记录与数据（移除重复的「观看历史」独立行，已并入澄镜足迹）
+            // 组二：记录与数据（常驻「下载任务」入口，确保三主 Tab 均可随时查看队列与失败记录）
             item {
+                val taskHint = if (taskBadge > 0) "$taskBadge 项待处理" else "查看队列与历史"
                 MineGroupCard("记录与数据") {
+                    MineIconRow(R.drawable.ic_download, "下载任务", taskHint) { onOpenTasks() }
                     if (BuildConfig.IS_FULL) {
                         MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
                     }

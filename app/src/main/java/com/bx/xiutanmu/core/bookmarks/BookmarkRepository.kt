@@ -125,6 +125,7 @@ class BookmarkRepository(
 
     companion object {
         private val KNOWN_BRAND_PREFIXES = listOf(
+            "抖音精选" to "抖音精选",
             "抖音" to "抖音",
             "汽水音乐" to "汽水音乐",
             "哔哩哔哩" to "哔哩哔哩",
@@ -136,17 +137,19 @@ class BookmarkRepository(
         )
 
         /**
-         * 清洗书签默认标题：去除「抖音-记录美好生活」「哔哩哔哩 (゜-゜)つロ 干杯~-bilibili」等冗长副标题。
+         * 清洗书签默认标题：去除「抖音精选电脑版...」「抖音-记录美好生活」「哔哩哔哩 (゜-゜)つロ 干杯~-bilibili」等冗长副标题。
          */
         fun cleanBookmarkTitle(rawTitle: String, url: String): String {
             val trimmed = rawTitle.trim()
             if (trimmed.isEmpty()) return BookmarkJson.hostOf(url)
+            if (trimmed.startsWith("抖音精选")) return "抖音精选"
             for ((prefix, clean) in KNOWN_BRAND_PREFIXES) {
                 if (trimmed.startsWith(prefix) && trimmed.length > prefix.length) {
                     val rest = trimmed.substring(prefix.length)
                     if (rest.startsWith("-") || rest.startsWith(" ") || rest.startsWith("_") ||
                         rest.startsWith("|") || rest.startsWith("｜") || rest.startsWith("·") ||
-                        rest.startsWith("(") || rest.startsWith("（") || rest.startsWith("—")
+                        rest.startsWith("(") || rest.startsWith("（") || rest.startsWith("—") ||
+                        rest.startsWith("电脑版") || rest.startsWith("网页版") || rest.startsWith("官网")
                     ) {
                         return clean
                     }

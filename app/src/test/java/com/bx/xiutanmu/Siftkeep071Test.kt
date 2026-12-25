@@ -159,4 +159,22 @@ class Siftkeep071Test {
         assertTrue("open_author_profile" in names)
         assertTrue("click_element_by_text" in names)
     }
+
+    @Test
+    fun shortensDouyinJingxuanDesktopBookmarkTitleWithoutEllipsis() {
+        assertEquals(
+            "抖音精选",
+            com.bx.xiutanmu.core.bookmarks.BookmarkRepository.cleanBookmarkTitle(
+                "抖音精选电脑版 - 发现更多精彩视频",
+                "https://www.douyin.com/",
+            ),
+        )
+        assertEquals(
+            "抖音",
+            com.bx.xiutanmu.core.bookmarks.BookmarkRepository.cleanBookmarkTitle(
+                "抖音网页版",
+                "https://www.douyin.com/",
+            ),
+        )
+    }
 }

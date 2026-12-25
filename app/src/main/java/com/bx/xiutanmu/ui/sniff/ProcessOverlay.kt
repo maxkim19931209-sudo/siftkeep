@@ -72,9 +72,16 @@ fun ProcessOverlay(
     val storageGate = rememberStorageGate()
     val notifyGate = rememberNotificationGate()
 
-    // 过程队列：所有非完成任务 + 最近 5 条刚完成任务
-    val queueItems = records.filter { it.status != DownloadStatus.DONE } +
-        records.filter { it.status == DownloadStatus.DONE }.take(5)
+    // 分区展示：进行中/已暂停、失败（可一键重试）、已完成（点击跳转库播放）
+    val activeItems = records.filter {
+        it.status == DownloadStatus.RUNNING || it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.PAUSED
+    }
+    val failedItems = records.filter {
+        it.status == DownloadStatus.FAILED || it.status == DownloadStatus.CANCELED
+    }
+    val doneItems = records.filter { it.status == DownloadStatus.DONE }.take(10)
+    val pendingCount = activeItems.size + failedItems.size
+    val hasAnyTask = activeItems.isNotEmpty() || failedItems.isNotEmpty() || doneItems.isNotEmpty()
 
     BackHandler { onClose() }
 
@@ -98,7 +105,7 @@ fun ProcessOverlay(
                         .xiuSurface(p, CircleShape, elevation = 2.dp)
                         .padding(4.dp),
                 ) {
-                listOf("已识别媒体 (${sniffItems.size})", "任务 (${queueItems.count { it.status != DownloadStatus.DONE }})").forEachIndexed { idx, label ->
+                listOf("已识别媒体 (${sniffItems.size})", "任务 ($pendingCount)").forEachIndexed { idx, label ->
                     val active = tab == idx
                     Box(
                         Modifier
@@ -123,31 +130,95 @@ fun ProcessOverlay(
         if (tab == 0) {
             SniffScreen(container = container, controller = controller, bottomReserve = 16.dp)
         } else {
-            if (queueItems.isEmpty()) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("当前没有进行中或近期任务", color = p.inkSecondary, fontSize = 13.sp)
+            if (!hasAnyTask) {
+                Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        com.bx.xiutanmu.ui.components.XiuIcon(
+                            R.drawable.ic_download,
+                            size = 28.dp,
+                            tint = p.inkMuted,
+                            contentDescription = null,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text("暂无下载任务", color = p.ink, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "进行中、失败待重试与近期已完成记录都会保留在这里，划掉系统通知不会删掉任务。",
+                            color = p.inkSecondary,
+                            fontSize = 12.5.sp,
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    items(queueItems, key = { it.id }) { rec ->
-                        QueueTaskCard(
-                            rec = rec,
-                            progress = progress[rec.id],
-                            onPause = { container.downloads.pause(rec.id) },
-                            onResume = { storageGate { notifyGate { container.downloads.resume(rec.id) } } },
-                            onCancel = { container.downloads.cancel(rec.id) },
-                            onDelete = { container.downloads.deleteRecord(rec.id) },
-                            onOpen = { onOpenInLibrary(rec) },
-                        )
+                    if (activeItems.isNotEmpty()) {
+                        item(key = "hdr_active") {
+                            TaskSectionHeader("进行中 (${activeItems.size})")
+                        }
+                        items(activeItems, key = { it.id }) { rec ->
+                            QueueTaskCard(
+                                rec = rec,
+                                progress = progress[rec.id],
+                                onPause = { container.downloads.pause(rec.id) },
+                                onResume = { storageGate { notifyGate { container.downloads.resume(rec.id) } } },
+                                onCancel = { container.downloads.cancel(rec.id) },
+                                onDelete = { container.downloads.deleteRecord(rec.id) },
+                                onOpen = { onOpenInLibrary(rec) },
+                            )
+                        }
+                    }
+                    if (failedItems.isNotEmpty()) {
+                        item(key = "hdr_failed") {
+                            TaskSectionHeader("失败 / 已取消 (${failedItems.size})")
+                        }
+                        items(failedItems, key = { it.id }) { rec ->
+                            QueueTaskCard(
+                                rec = rec,
+                                progress = progress[rec.id],
+                                onPause = { container.downloads.pause(rec.id) },
+                                onResume = { storageGate { notifyGate { container.downloads.resume(rec.id) } } },
+                                onCancel = { container.downloads.cancel(rec.id) },
+                                onDelete = { container.downloads.deleteRecord(rec.id) },
+                                onOpen = { onOpenInLibrary(rec) },
+                            )
+                        }
+                    }
+                    if (doneItems.isNotEmpty()) {
+                        item(key = "hdr_done") {
+                            TaskSectionHeader("最近已完成 (${doneItems.size})")
+                        }
+                        items(doneItems, key = { it.id }) { rec ->
+                            QueueTaskCard(
+                                rec = rec,
+                                progress = progress[rec.id],
+                                onPause = { container.downloads.pause(rec.id) },
+                                onResume = { storageGate { notifyGate { container.downloads.resume(rec.id) } } },
+                                onCancel = { container.downloads.cancel(rec.id) },
+                                onDelete = { container.downloads.deleteRecord(rec.id) },
+                                onOpen = { onOpenInLibrary(rec) },
+                            )
+                        }
                     }
                 }
             }
         }
     }
     }
+}
+
+@Composable
+private fun TaskSectionHeader(title: String) {
+    val p = Xiu.palette
+    Text(
+        text = title,
+        color = p.inkSecondary,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+    )
 }
 
 @Composable
@@ -227,12 +298,13 @@ private fun QueueTaskCard(
         if (resumable) {
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("继续下载", filled = true, icon = R.drawable.ic_play, onClick = onResume)
-                PillButton("取消", onClick = onCancel)
+                val actionText = if (rec.status == DownloadStatus.FAILED) "一键重试" else "继续下载"
+                PillButton(actionText, filled = true, icon = R.drawable.ic_play, onClick = onResume)
+                PillButton("移除", onClick = onDelete)
             }
         } else if (rec.status == DownloadStatus.DONE) {
             Spacer(Modifier.height(10.dp))
-            PillButton("打开播放", filled = true, icon = R.drawable.ic_play, onClick = onOpen)
+            PillButton("去库中打开", filled = true, icon = R.drawable.ic_play, onClick = onOpen)
         }
     }
 }

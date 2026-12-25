@@ -312,8 +312,9 @@ object LocalSpiritEngine {
             if (kw.isNotEmpty() && !kw.startsWith("http")) return LocalQuickIntent.SearchLibrary(kw)
         }
 
-        // 6. 直接粘贴含 URL 的分享口令（提取干净链接）
-        if (text.contains("http://", ignoreCase = true) || text.contains("https://", ignoreCase = true)) {
+        // 6. 直接粘贴含 URL 的分享口令（提取干净链接；明确要求保存/下载/总结/预检的 AI 指令绝不截胡）
+        val isAiUrlAction = Regex("""确定保存|确认保存|保存到库|加入队列|下载|总结|提炼|预检|分析|提取""").containsMatchIn(text)
+        if (!isAiUrlAction && (text.contains("http://", ignoreCase = true) || text.contains("https://", ignoreCase = true))) {
             val cleanUrl = AuthorFeedFetcher.cleanSharedUrl(text)
             if (!cleanUrl.isNullOrBlank()) {
                 return LocalQuickIntent.OpenSharedUrl(cleanUrl)

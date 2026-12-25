@@ -759,7 +759,37 @@ fun AiAssistantOverlay(
                                             Spacer(Modifier.width(8.dp))
                                             PillButton("确认保存到库", filled = true, enabled = !busy) {
                                                 SiftkeepHaptics.confirm(view)
-                                                send("确定保存：《$pTitle》，链接：$pUrl")
+                                                messages += AiChatMessage(role = "user", content = "确定保存：《$pTitle》")
+                                                persistMessages()
+                                                busy = true
+                                                stepLabel = "正在加入保存队列…"
+                                                container.appScope.launch {
+                                                    try {
+                                                        val args = JSONObject()
+                                                            .put("url", pUrl)
+                                                            .put("title", pTitle)
+                                                            .toString()
+                                                        val rawRes = executor.execute("enqueue_media_url", args)
+                                                        val resObj = runCatching { JSONObject(rawRes) }.getOrNull()
+                                                        val ok = resObj?.optBoolean("ok", false) == true
+                                                        val reply = if (ok) {
+                                                            "已将《$pTitle》加入本地保存队列，可在右上角任务列表查看实时进度。"
+                                                        } else {
+                                                            val err = resObj?.optString("error").orEmpty().ifBlank { "加入保存队列失败" }
+                                                            "保存入队未成功：$err"
+                                                        }
+                                                        withContext(Dispatchers.Main) {
+                                                            messages += AiChatMessage(role = "tool", content = rawRes, toolName = "enqueue_media_url")
+                                                            messages += AiChatMessage(role = "assistant", content = reply)
+                                                            persistMessages()
+                                                        }
+                                                    } finally {
+                                                        withContext(Dispatchers.Main) {
+                                                            busy = false
+                                                            stepLabel = ""
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }

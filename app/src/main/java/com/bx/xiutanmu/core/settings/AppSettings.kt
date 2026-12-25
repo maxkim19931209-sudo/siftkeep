@@ -42,12 +42,6 @@ enum class NasProtocol(val label: String) {
     WEBDAV("WebDAV"),
 }
 
-/** 澄镜小灵外观风格：水镜灵态（默认） / 极简光带（4 根竖条） */
-enum class CompanionAppearance(val label: String) {
-    WATER_MIRROR("水镜灵态"),
-    MINIMAL_BARS("极简光带"),
-}
-
 /**
  * 全局极简设置（DataStore 本地持久化，零遥测）。
  */
@@ -120,11 +114,6 @@ class AppSettings(private val context: Context) {
 
     // 0.6.6 体验与仪表偏好
     val hapticsEnabled: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_HAPTICS_ENABLED] ?: true }
-    val appIconSkin: Flow<String> = context.appSettingsStore.data.map { it[KEY_APP_ICON_SKIN] ?: "titanium" }
-    val companionAppearance: Flow<CompanionAppearance> = context.appSettingsStore.data.map { prefs ->
-        runCatching { CompanionAppearance.valueOf(prefs[KEY_COMPANION_APPEARANCE] ?: CompanionAppearance.WATER_MIRROR.name) }
-            .getOrDefault(CompanionAppearance.WATER_MIRROR)
-    }
     val spiritDockRight: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_SPIRIT_DOCK_RIGHT] ?: true }
     val spiritYFraction: Flow<Float> = context.appSettingsStore.data.map { (it[KEY_SPIRIT_Y_FRACTION] ?: 0.86f).coerceIn(0.18f, 0.90f) }
     val libraryViewMode: Flow<String> = context.appSettingsStore.data.map { it[KEY_LIBRARY_VIEW_MODE] ?: "grid" }
@@ -176,8 +165,6 @@ class AppSettings(private val context: Context) {
     suspend fun setNasWebDavUsername(username: String) = edit { it[KEY_NAS_WEBDAV_USER] = username.trim() }
     suspend fun setNasWifiOnly(enabled: Boolean) = edit { it[KEY_NAS_WIFI_ONLY] = enabled }
     suspend fun setHapticsEnabled(enabled: Boolean) = edit { it[KEY_HAPTICS_ENABLED] = enabled }
-    suspend fun setAppIconSkin(skin: String) = edit { it[KEY_APP_ICON_SKIN] = skin }
-    suspend fun setCompanionAppearance(mode: CompanionAppearance) = edit { it[KEY_COMPANION_APPEARANCE] = mode.name }
     suspend fun setSpiritPosition(dockRight: Boolean, yFraction: Float) = edit {
         it[KEY_SPIRIT_DOCK_RIGHT] = dockRight
         it[KEY_SPIRIT_Y_FRACTION] = yFraction.coerceIn(0.18f, 0.84f)

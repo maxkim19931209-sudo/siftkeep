@@ -502,8 +502,7 @@ class Siftkeep100Test {
             com.bx.xiutanmu.ui.common.MirrorSpiritMood.IDLE,
             com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.resolve(),
         )
-        assertEquals("水镜灵态", com.bx.xiutanmu.core.settings.CompanionAppearance.WATER_MIRROR.label)
-        assertEquals("极简光带", com.bx.xiutanmu.core.settings.CompanionAppearance.MINIMAL_BARS.label)
+        assertEquals(6, com.bx.xiutanmu.ui.components.MascotState.entries.size)
     }
 
     @Test

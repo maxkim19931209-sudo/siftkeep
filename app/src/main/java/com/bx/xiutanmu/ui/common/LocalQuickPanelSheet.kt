@@ -99,9 +99,15 @@ fun LocalQuickPanelSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                MirrorSpiritOrb(
-                    mood = if (playerState.isPlaying) MirrorSpiritMood.PLAYING else MirrorSpiritMood.IDLE,
-                    size = 34.dp,
+                com.bx.xiutanmu.ui.components.SiftkeepMascot(
+                    state = if (playerState.isPlaying) {
+                        com.bx.xiutanmu.ui.components.MascotState.SPEAKING
+                    } else {
+                        com.bx.xiutanmu.ui.components.MascotState.IDLE
+                    },
+                    size = 36.dp,
+                    enableTouchLook = false,
+                    compact = true,
                 )
                 Text(
                     text = stringResource(R.string.aim_local_panel_title),

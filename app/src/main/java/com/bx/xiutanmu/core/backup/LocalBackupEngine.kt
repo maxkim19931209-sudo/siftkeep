@@ -8,7 +8,6 @@ import com.bx.xiutanmu.core.database.DailyEchoCacheEntity
 import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.database.PlaylistEntity
 import com.bx.xiutanmu.core.database.PlaylistItemEntity
-import com.bx.xiutanmu.core.settings.CompanionAppearance
 import com.bx.xiutanmu.core.settings.SearchEngine
 import com.bx.xiutanmu.core.settings.ThemeMode
 import kotlinx.coroutines.Dispatchers
@@ -55,7 +54,6 @@ object LocalBackupEngine {
         val bookmarks = db.bookmarkDao().getAll()
         val activities = db.dailyActivityDao().getByDateRange("2000-01-01", "2099-12-31")
         val theme = container.settings.themeMode.first().name
-        val appearance = container.settings.companionAppearance.first().name
         val searchEngine = container.settings.searchEngine.first().name
         val enabledHands = container.plugins.enabledHands.first().toList()
 
@@ -65,7 +63,6 @@ object LocalBackupEngine {
             put("privacyNote", "excludes_api_keys_cookies_and_vault_plaintext")
             put("preferences", JSONObject().apply {
                 put("themeMode", theme)
-                put("companionAppearance", appearance)
                 put("searchEngine", searchEngine)
                 put("enabledHands", JSONArray(enabledHands))
             })
@@ -227,8 +224,6 @@ object LocalBackupEngine {
             obj.optJSONObject("preferences")?.let { prefs ->
                 runCatching { ThemeMode.valueOf(prefs.optString("themeMode")) }
                     .onSuccess { container.settings.setThemeMode(it) }
-                runCatching { CompanionAppearance.valueOf(prefs.optString("companionAppearance")) }
-                    .onSuccess { container.settings.setCompanionAppearance(it) }
                 runCatching { SearchEngine.valueOf(prefs.optString("searchEngine")) }
                     .onSuccess { container.settings.setSearchEngine(it) }
                 prefs.optJSONArray("enabledHands")?.let { arr ->

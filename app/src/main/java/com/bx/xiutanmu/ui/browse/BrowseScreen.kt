@@ -269,7 +269,12 @@ private fun HomePane(
     ) {
         Spacer(Modifier.height(22.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            XiuIcon(R.drawable.ic_aperture, size = 32.dp, contentDescription = null)
+            com.bx.xiutanmu.ui.components.SiftkeepMascot(
+                state = com.bx.xiutanmu.ui.components.MascotState.IDLE,
+                size = 32.dp,
+                enableTouchLook = false,
+                compact = true,
+            )
             Spacer(Modifier.width(10.dp))
             Text(
                 if (browserState.incognito) stringResource(R.string.browse_incognito_title) else stringResource(R.string.app_name),

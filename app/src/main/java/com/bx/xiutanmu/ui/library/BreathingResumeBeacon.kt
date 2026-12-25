@@ -59,11 +59,11 @@ import androidx.compose.ui.unit.sp
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.database.DownloadEntity
-import com.bx.xiutanmu.core.settings.CompanionAppearance
 import com.bx.xiutanmu.ui.common.MirrorSpiritMood
-import com.bx.xiutanmu.ui.common.MirrorSpiritOrb
 import com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver
 import com.bx.xiutanmu.ui.common.formatDuration
+import com.bx.xiutanmu.ui.components.MascotState
+import com.bx.xiutanmu.ui.components.SiftkeepMascot
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
@@ -83,134 +83,33 @@ internal fun DockedGlowOrb(
     modifier: Modifier = Modifier,
 ) {
     val p = Xiu.palette
-    val appearance by container.settings.companionAppearance.collectAsStateWithLifecycle(initialValue = CompanionAppearance.WATER_MIRROR)
     val inVault by container.inVaultSession.collectAsStateWithLifecycle()
     val listening by container.spiritListening.collectAsStateWithLifecycle()
     val thinking by container.spiritThinking.collectAsStateWithLifecycle()
     val happyPulse by container.spiritHappyPulse.collectAsStateWithLifecycle()
     val audioLevel by container.spiritAudioLevel.collectAsStateWithLifecycle()
 
-    val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
-    var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(rec.id, rec.contentUri) {
-        val uri = rec.contentUri ?: return@LaunchedEffect
-        thumb = container.thumbnails.load(rec.id, uri, isAudio)
+    val mascotState = when {
+        inVault -> MascotState.IDLE
+        listening -> MascotState.LISTENING
+        thinking -> MascotState.THINKING
+        isPlaying -> MascotState.SPEAKING
+        happyPulse -> MascotState.SUCCESS
+        else -> MascotState.IDLE
     }
-    val glowBase = remember(thumb, p.isDark) { sampleMutedGlow(thumb, p.isDark) }
-
-    // 默认外观：原创「澄镜小灵」（水镜光点风，纯 Canvas + Spring 物理弹性）
-    if (appearance == CompanionAppearance.WATER_MIRROR) {
-        val context = androidx.compose.ui.platform.LocalContext.current
-        val isOnline = remember(isPlaying, inVault, listening, thinking) {
-            com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.isNetworkAvailable(context)
-        }
-        val isQuietHours = remember(isPlaying, inVault) {
-            MirrorSpiritStateResolver.isQuietHour(java.time.LocalTime.now().hour)
-        }
-        val mood = MirrorSpiritStateResolver.resolve(
-            inVault = inVault,
-            listening = listening,
-            thinking = thinking,
-            happyPulse = happyPulse,
-            offlineOrQuiet = !isOnline || isQuietHours,
-            playing = isPlaying,
-        )
-        // 待机静置 3 秒后轻降透明度不挡视线，播放/交互时恢复清晰
-        var idleDimmed by remember { mutableStateOf(false) }
-        LaunchedEffect(mood) {
-            if (mood == MirrorSpiritMood.IDLE) {
-                kotlinx.coroutines.delay(3_000L)
-                idleDimmed = true
-            } else {
-                idleDimmed = false
-            }
-        }
-        val spiritAlpha by animateFloatAsState(
-            targetValue = if (idleDimmed) 0.78f else 1f,
-            animationSpec = tween(420),
-            label = "spirit_idle_alpha",
-        )
-        MirrorSpiritOrb(
-            mood = mood,
-            size = 54.dp,
-            glowTint = glowBase,
-            audioLevel = audioLevel,
-            enableDragSquish = true,
-            onClick = {
-                idleDimmed = false
-                onClick()
-            },
-            modifier = modifier.alpha(spiritAlpha),
-        )
-        return
-    }
-
-    // 可选外观：极简光带（4 根竖条）
-    val inf = rememberInfiniteTransition(label = "dock_orb_breath")
-    val glowAlpha by inf.animateFloat(
-        initialValue = 0.18f,
-        targetValue = 0.42f,
-        animationSpec = infiniteRepeatable(tween(1700, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "dock_glow_alpha",
-    )
-    val pausedAlpha by inf.animateFloat(
-        initialValue = 0.72f,
-        targetValue = 0.92f,
-        animationSpec = infiniteRepeatable(tween(2200, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-        label = "dock_paused_alpha",
-    )
-    val bar0 by inf.animateFloat(6f, 19f, infiniteRepeatable(tween(480, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "db0")
-    val bar1 by inf.animateFloat(20f, 7f, infiniteRepeatable(tween(620, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "db1")
-    val bar2 by inf.animateFloat(7f, 20f, infiniteRepeatable(tween(540, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "db2")
-    val bar3 by inf.animateFloat(18f, 6f, infiniteRepeatable(tween(700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "db3")
-
-    val h0 by animateDpAsState(if (isPlaying) bar0.dp else 8.dp, tween(220), label = "dh0")
-    val h1 by animateDpAsState(if (isPlaying) bar1.dp else 18.dp, tween(220), label = "dh1")
-    val h2 by animateDpAsState(if (isPlaying) bar2.dp else 11.dp, tween(220), label = "dh2")
-    val h3 by animateDpAsState(if (isPlaying) bar3.dp else 15.dp, tween(220), label = "dh3")
-
-    val orbBg = if (p.isDark) Color(0xECECEEF2) else Color(0xEB1A1C20)
-    val barColor = if (p.isDark) Color(0xFF14161A) else Color(0xFFF6F5F1)
-    val borderColor = if (p.isDark) Color(0x40FFFFFF) else Color(0x28FFFFFF)
-
     Box(
         modifier = modifier
             .size(56.dp)
-            .alpha(if (isPlaying) 1f else pausedAlpha),
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(colors = listOf(glowBase.copy(alpha = glowAlpha), Color.Transparent)),
-                    shape = CircleShape,
-                ),
+        SiftkeepMascot(
+            state = mascotState,
+            size = 56.dp,
+            voiceLevel = audioLevel,
+            enableTouchLook = false,
+            compact = true,
         )
-        Box(
-            Modifier
-                .size(50.dp)
-                .clip(CircleShape)
-                .background(orbBg)
-                .border(0.6.dp, borderColor, CircleShape)
-                .clickable(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                listOf(h0, h1, h2, h3).forEach { barH ->
-                    Box(
-                        Modifier
-                            .width(2.8.dp)
-                            .height(barH)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(barColor),
-                    )
-                }
-            }
-        }
     }
 }
 

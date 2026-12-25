@@ -163,8 +163,29 @@ fun AiAssistantOverlay(
 
     var listening by remember { mutableStateOf(false) }
     var voiceLevel by remember { mutableFloatStateOf(0.2f) }
+    var mascotPulse by remember { mutableStateOf<com.bx.xiutanmu.ui.components.MascotState?>(null) }
     val voiceHelper = remember(context) { NativeVoiceHelper(context) }
     val ttsState by voiceHelper.ttsState.collectAsStateWithLifecycle()
+    val mascotState = when {
+        listening -> com.bx.xiutanmu.ui.components.MascotState.LISTENING
+        busy -> com.bx.xiutanmu.ui.components.MascotState.THINKING
+        ttsState == NativeVoiceHelper.TtsState.SPEAKING && ttsEnabled -> com.bx.xiutanmu.ui.components.MascotState.SPEAKING
+        mascotPulse != null -> mascotPulse!!
+        else -> com.bx.xiutanmu.ui.components.MascotState.IDLE
+    }
+    LaunchedEffect(mascotPulse) {
+        when (mascotPulse) {
+            com.bx.xiutanmu.ui.components.MascotState.SUCCESS -> {
+                kotlinx.coroutines.delay(1_600L)
+                mascotPulse = null
+            }
+            com.bx.xiutanmu.ui.components.MascotState.ERROR -> {
+                kotlinx.coroutines.delay(2_100L)
+                mascotPulse = null
+            }
+            else -> Unit
+        }
+    }
     val pageVisibleRef = remember { java.util.concurrent.atomic.AtomicBoolean(true) }
     val ttsEnabledRef = remember { java.util.concurrent.atomic.AtomicBoolean(ttsEnabled) }
     LaunchedEffect(ttsEnabled) {
@@ -394,6 +415,7 @@ fun AiAssistantOverlay(
                         withContext(Dispatchers.Main) {
                             messages += replyMsg
                             showContinueBtn = runRes.reachedStepLimit
+                            mascotPulse = com.bx.xiutanmu.ui.components.MascotState.SUCCESS
                         }
                         if (ttsEnabledRef.get() && pageVisibleRef.get()) {
                             val job = scope.launch {
@@ -434,6 +456,7 @@ fun AiAssistantOverlay(
                             withContext(Dispatchers.IO) { container.aiChatStore.save(snap) }
                             withContext(Dispatchers.Main) {
                                 messages += errMsg
+                                mascotPulse = com.bx.xiutanmu.ui.components.MascotState.ERROR
                             }
                         }
                     },
@@ -510,24 +533,23 @@ fun AiAssistantOverlay(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CircleIconButton(R.drawable.ic_back, stringResource(R.string.action_close), onClick = onClose)
+            CircleIconButton(R.drawable.ic_back, stringResource(R.string.action_close)) {
+                mascotPulse = null
+                listening = false
+                voiceHelper.stopAndCancelAll()
+                onClose()
+            }
             Spacer(Modifier.width(8.dp))
             val inVault by container.inVaultSession.collectAsStateWithLifecycle()
             val isOnline = remember(listening, busy) {
                 com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.isNetworkAvailable(context)
             }
-            val isQuietHours = remember(listening, busy) {
-                com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.isQuietHour(java.time.LocalTime.now().hour)
-            }
-            com.bx.xiutanmu.ui.common.MirrorSpiritOrb(
-                mood = com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.resolve(
-                    inVault = inVault,
-                    listening = listening,
-                    thinking = busy,
-                    offlineOrQuiet = !isOnline || isQuietHours,
-                ),
-                size = 34.dp,
-                audioLevel = if (listening) 0.72f else 0f,
+            com.bx.xiutanmu.ui.components.SiftkeepMascot(
+                state = mascotState,
+                size = 38.dp,
+                voiceLevel = if (listening || ttsState == NativeVoiceHelper.TtsState.SPEAKING) voiceLevel else 0f,
+                enableTouchLook = false,
+                compact = true,
             )
             val statusText = when {
                 inVault -> stringResource(R.string.aim_status_silent)
@@ -581,7 +603,10 @@ fun AiAssistantOverlay(
                     SiftkeepHaptics.tick(view)
                     val next = !ttsEnabled
                     ttsEnabledRef.set(next)
-                    if (!next) voiceHelper.stopAndCancelAll()
+                    if (!next) {
+                        mascotPulse = null
+                        voiceHelper.stopAndCancelAll()
+                    }
                     container.appScope.launch { container.settings.setAiTtsEnabled(next) }
                 }
             }
@@ -775,13 +800,16 @@ fun AiAssistantOverlay(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 28.dp),
+                                .padding(horizontal = 12.dp, vertical = 24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            com.bx.xiutanmu.ui.common.MirrorSpiritOrb(
-                                mood = com.bx.xiutanmu.ui.common.MirrorSpiritMood.IDLE,
-                                size = 46.dp,
+                            com.bx.xiutanmu.ui.components.SiftkeepMascot(
+                                state = mascotState,
+                                size = 132.dp,
+                                voiceLevel = if (listening || ttsState == NativeVoiceHelper.TtsState.SPEAKING) voiceLevel else 0f,
+                                enableTouchLook = true,
+                                compact = false,
                             )
                             Text(
                                 stringResource(R.string.aim_chat_empty_hint),

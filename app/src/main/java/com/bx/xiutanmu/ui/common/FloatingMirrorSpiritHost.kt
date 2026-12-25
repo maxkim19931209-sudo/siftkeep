@@ -64,7 +64,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.core.ai.MediaKnowledgeEngine
-import com.bx.xiutanmu.core.settings.CompanionAppearance
+import com.bx.xiutanmu.ui.components.MascotState
+import com.bx.xiutanmu.ui.components.SiftkeepMascot
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
 import kotlinx.coroutines.delay
@@ -171,7 +172,6 @@ fun FloatingMirrorSpiritHost(
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val scope = rememberCoroutineScope()
 
-    val appearance by container.settings.companionAppearance.collectAsStateWithLifecycle(initialValue = CompanionAppearance.WATER_MIRROR)
     val savedDockRight by container.settings.spiritDockRight.collectAsStateWithLifecycle(initialValue = true)
     val savedYFraction by container.settings.spiritYFraction.collectAsStateWithLifecycle(initialValue = 0.86f)
     val inVault by container.inVaultSession.collectAsStateWithLifecycle()
@@ -243,7 +243,7 @@ fun FloatingMirrorSpiritHost(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val containerW = constraints.maxWidth.toFloat()
         val containerH = constraints.maxHeight.toFloat()
-        val orbSizeDp = 52.dp
+        val orbSizeDp = 56.dp
         val orbPx = with(density) { orbSizeDp.toPx() }
         val edgeMarginPx = with(density) { FloatingOrbPhysics.EDGE_MARGIN_DP.dp.toPx() }
         val topSafePx = with(density) { 84.dp.toPx() }
@@ -392,33 +392,20 @@ fun FloatingMirrorSpiritHost(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            if (appearance == CompanionAppearance.WATER_MIRROR) {
-                MirrorSpiritOrb(
-                    mood = mood,
-                    size = orbSizeDp,
-                    audioLevel = audioLevel,
-                    animationsActive = animationsActive,
-                )
-            } else {
-                // 可选外观：极简光带（4 根竖条）
-                val orbBg = if (p.isDark) Color(0xECECEEF2) else Color(0xEB1A1C20)
-                val barColor = if (p.isDark) Color(0xFF14161A) else Color(0xFFF6F5F1)
-                val borderColor = if (p.isDark) Color(0x40FFFFFF) else Color(0x28FFFFFF)
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(orbBg)
-                        .border(0.6.dp, borderColor, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        listOf(8.dp, 17.dp, 11.dp, 14.dp).forEach { h ->
-                            Box(Modifier.width(2.8.dp).height(h).clip(RoundedCornerShape(2.dp)).background(barColor))
-                        }
-                    }
-                }
+            val mascotState = when (mood) {
+                MirrorSpiritMood.LISTENING -> MascotState.LISTENING
+                MirrorSpiritMood.THINKING -> MascotState.THINKING
+                MirrorSpiritMood.PLAYING -> MascotState.SPEAKING
+                MirrorSpiritMood.HAPPY -> MascotState.SUCCESS
+                else -> MascotState.IDLE
             }
+            SiftkeepMascot(
+                state = mascotState,
+                size = orbSizeDp,
+                voiceLevel = audioLevel,
+                enableTouchLook = false,
+                compact = true,
+            )
         }
     }
 }

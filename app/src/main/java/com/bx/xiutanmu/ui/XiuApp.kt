@@ -552,9 +552,11 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                         .padding(horizontal = 20.dp, vertical = 20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    com.bx.xiutanmu.ui.common.MirrorSpiritOrb(
-                        mood = com.bx.xiutanmu.ui.common.MirrorSpiritMood.HAPPY,
-                        size = 48.dp,
+                    com.bx.xiutanmu.ui.components.SiftkeepMascot(
+                        state = com.bx.xiutanmu.ui.components.MascotState.SUCCESS,
+                        size = 84.dp,
+                        enableTouchLook = false,
+                        compact = false,
                     )
                     androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 10.dp))
                     Text(stringResource(R.string.coreui_welcome_title), color = p.ink, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)

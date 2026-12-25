@@ -87,7 +87,6 @@ import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import com.bx.xiutanmu.core.resolver.AuthorWorkItem
 import com.bx.xiutanmu.core.resolver.ResolvedLink
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
-import com.bx.xiutanmu.core.settings.AppIconManager
 import com.bx.xiutanmu.core.settings.AppLanguage
 import com.bx.xiutanmu.core.settings.NasProtocol
 import com.bx.xiutanmu.core.settings.SearchEngine
@@ -176,9 +175,6 @@ fun MineScreen(
     val vlmBaseUrl by container.settings.vlmBaseUrl.collectAsStateWithLifecycle(initialValue = "https://open.bigmodel.cn/api/paas/v4")
     val vlmModel by container.settings.vlmModel.collectAsStateWithLifecycle(initialValue = "glm-4v-flash")
     val hapticsEnabled by container.settings.hapticsEnabled.collectAsStateWithLifecycle(initialValue = true)
-    val companionAppearance by container.settings.companionAppearance.collectAsStateWithLifecycle(
-        initialValue = com.bx.xiutanmu.core.settings.CompanionAppearance.WATER_MIRROR,
-    )
     val firstLaunchAt by container.settings.firstLaunchAt.collectAsStateWithLifecycle(initialValue = 0L)
     val totalMutedCount by container.settings.totalMutedCount.collectAsStateWithLifecycle(initialValue = 0L)
     val lastWebDavSyncSummary by container.settings.lastWebDavSyncSummary.collectAsStateWithLifecycle(initialValue = "")
@@ -804,57 +800,6 @@ fun MineScreen(
                             }
                         }
                         Spacer(Modifier.height(6.dp))
-                        // 澄镜小灵外观切换：水镜灵态（默认） / 极简光带（4 根竖条），附实时迷你预览
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            com.bx.xiutanmu.ui.common.MirrorSpiritOrb(
-                                mood = if (companionAppearance == com.bx.xiutanmu.core.settings.CompanionAppearance.WATER_MIRROR) {
-                                    com.bx.xiutanmu.ui.common.MirrorSpiritMood.IDLE
-                                } else {
-                                    com.bx.xiutanmu.ui.common.MirrorSpiritMood.OFFLINE_QUIET
-                                },
-                                size = 34.dp,
-                            )
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.fin_set_companion_title), color = p.ink, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                                Text(stringResource(R.string.fin_set_companion_desc), color = p.inkSecondary, fontSize = 10.5.sp)
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth().clip(CircleShape).background(p.surfaceMuted).padding(3.dp)) {
-                            com.bx.xiutanmu.core.settings.CompanionAppearance.entries.forEach { mode ->
-                                val active = mode == companionAppearance
-                                Box(
-                                    Modifier
-                                        .weight(1f)
-                                        .height(32.dp)
-                                        .clip(CircleShape)
-                                        .background(if (active) p.ink else p.surfaceMuted)
-                                        .clickable {
-                                            SiftkeepHaptics.tick(view)
-                                            container.appScope.launch { container.settings.setCompanionAppearance(mode) }
-                                        },
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        stringResource(
-                                            if (mode == com.bx.xiutanmu.core.settings.CompanionAppearance.WATER_MIRROR) {
-                                                R.string.fin_set_orb_mirror
-                                            } else {
-                                                R.string.fin_set_orb_bars
-                                            },
-                                        ),
-                                        color = if (active) p.onInk else p.inkSecondary,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(4.dp))
                         // 4 个搜索引擎压回单行紧凑排列，英文下显示 Baidu
                         Row(
                             Modifier.fillMaxWidth(),

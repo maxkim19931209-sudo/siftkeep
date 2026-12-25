@@ -95,6 +95,13 @@ class SiftkeepToolExecutor(
                 site = args.optString("site").trim(),
                 keyword = args.optString("keyword").trim(),
             )
+            "open_author_profile" -> openAuthorProfile(
+                authorName = args.optString("author_name").ifBlank { args.optString("name").ifBlank { args.optString("keyword") } }.trim(),
+                fallbackSwitchUserTab = args.optBoolean("fallback_switch_user_tab", true),
+            )
+            "click_element_by_text" -> clickElementByText(
+                text = args.optString("text").ifBlank { args.optString("target") }.trim(),
+            )
             "preview_latest_video" -> previewLatestVideo(
                 pageUrl = args.optString("page_url").ifBlank { args.optString("pageUrl") }.trim(),
             )
@@ -256,6 +263,365 @@ class SiftkeepToolExecutor(
             .put("url", url)
             .put("note", "已打开公开搜索页，请用户点进目标页面后再识别或保存")
             .toString()
+    }
+
+    /**
+     * 在当前 SPA 搜索页（如抖音/B站搜索页）自动定位并真实点击目标作者卡片进入作者主页：
+     * - 兼容 `<a href="/user/...">`、`space.bilibili.com/...` 以及无 href 的 SPA 头像/昵称/用户卡片容器；
+     * - 派发 pointerdown -> mousedown -> mouseup -> click 事件序列，兼容新窗口/同标签跳转；
+     * - 跳转后轮询等待 URL 变更或作品列表渲染 + `document.readyState === 'complete'` 并额外等待 1.8s（总超时 12s）；
+     * - 若首次未跳转，自动尝试切换“用户”Tab 后按作者名重新定位重试一次；仅当真实检测到验证码/滑块时才提示用户处理。
+     */
+    private suspend fun openAuthorProfile(authorName: String, fallbackSwitchUserTab: Boolean = true): String {
+        val cleanName = authorName.trim()
+        if (cleanName.isEmpty()) {
+            return JSONObject().put("ok", false).put("error", "请提供目标作者昵称或关键词").toString()
+        }
+        val initialUrl = controller.state.value.url
+        if (!initialUrl.startsWith("http")) {
+            return JSONObject().put("ok", false).put("error", "当前浏览器尚未打开搜索页或站点页面").toString()
+        }
+
+        // 先检查是否真实存在验证码/滑块拦截
+        if (detectCaptchaOrLoginWall()) {
+            return JSONObject()
+                .put("ok", false)
+                .put("captcha_detected", true)
+                .put("error", "当前页面出现验证码或登录验证弹窗，请在浏览器中完成验证后再继续。")
+                .toString()
+        }
+
+        // 优先检查已提取的 creators 缓存中是否有精确/模糊命中的公开主页直链
+        val cachedCreator = lastExtractedCreators.firstOrNull { c ->
+            c.name.contains(cleanName, ignoreCase = true) || cleanName.contains(c.name, ignoreCase = true)
+        }
+        if (cachedCreator != null && cachedCreator.profileUrl.startsWith("http")) {
+            val targetUrl = AuthorFeedFetcher.normalizeAuthorUrl(cachedCreator.profileUrl)
+            withContext(Dispatchers.Main) {
+                if (AuthorFeedFetcher.isDouyinUserPage(targetUrl) || AuthorFeedFetcher.isBilibiliSpacePage(targetUrl)) {
+                    val host = runCatching { URI(targetUrl).host.orEmpty() }.getOrDefault("")
+                    if (host.isNotEmpty()) controller.setDesktopUaForHost(host, true)
+                }
+                controller.load(targetUrl)
+            }
+            val ready = waitForProfilePageReady(initialUrl, targetUrl, timeoutMs = 12_000L)
+            if (ready.captchaDetected) {
+                return JSONObject()
+                    .put("ok", false)
+                    .put("captcha_detected", true)
+                    .put("error", "进入主页时触发验证码或登录验证，请在浏览器中完成验证后再继续。")
+                    .toString()
+            }
+            runCatching { extractPageLinks(12) }
+            return JSONObject()
+                .put("ok", true)
+                .put("method", "cached_creator_url")
+                .put("author_name", cachedCreator.name)
+                .put("current_url", sanitizeUrlForAi(ready.finalUrl))
+                .put("videos_found", lastExtractedVideos.size)
+                .toString()
+        }
+
+        // 在当前 WebView DOM 中执行智能定位与真实事件序列点击（最多 2 轮：第 2 轮自动切「用户」Tab 重试）
+        for (attempt in 0..1) {
+            if (attempt == 1) {
+                if (!fallbackSwitchUserTab) break
+                val switched = clickUserTabInPage()
+                if (!switched) break
+                delay(1_800L)
+            }
+            val clickRes = dispatchAuthorCardClick(cleanName)
+            if (clickRes.captchaDetected) {
+                return JSONObject()
+                    .put("ok", false)
+                    .put("captcha_detected", true)
+                    .put("error", "当前页面触发验证码或登录验证，请在浏览器中完成后再继续。")
+                    .toString()
+            }
+            if (clickRes.directHref.startsWith("http")) {
+                val targetUrl = AuthorFeedFetcher.normalizeAuthorUrl(clickRes.directHref)
+                withContext(Dispatchers.Main) {
+                    if (AuthorFeedFetcher.isDouyinUserPage(targetUrl) || AuthorFeedFetcher.isBilibiliSpacePage(targetUrl)) {
+                        val host = runCatching { URI(targetUrl).host.orEmpty() }.getOrDefault("")
+                        if (host.isNotEmpty()) controller.setDesktopUaForHost(host, true)
+                    }
+                    controller.load(targetUrl)
+                }
+            }
+            if (clickRes.clicked || clickRes.directHref.startsWith("http")) {
+                val ready = waitForProfilePageReady(initialUrl, clickRes.directHref.ifBlank { null }, timeoutMs = 12_000L)
+                if (ready.captchaDetected) {
+                    return JSONObject()
+                        .put("ok", false)
+                        .put("captcha_detected", true)
+                        .put("error", "进入作者主页时出现验证码或登录验证，请在浏览器中完成验证后再继续。")
+                        .toString()
+                }
+                if (ready.navigatedToProfile || ready.urlChanged) {
+                    runCatching { extractPageLinks(12) }
+                    return JSONObject()
+                        .put("ok", true)
+                        .put("method", if (attempt == 0) "dom_click" else "user_tab_retry_click")
+                        .put("author_name", cleanName)
+                        .put("current_url", sanitizeUrlForAi(ready.finalUrl))
+                        .put("videos_found", lastExtractedVideos.size)
+                        .toString()
+                }
+            }
+        }
+
+        return JSONObject()
+            .put("ok", false)
+            .put("captcha_detected", detectCaptchaOrLoginWall())
+            .put("current_url", sanitizeUrlForAi(controller.state.value.url))
+            .put("error", "未能在当前搜索页自动定位到「$cleanName」的主页入口，可尝试重新搜索该作者或切换桌面视图。")
+            .toString()
+    }
+
+    /** 在当前 WebView 中按可见文案定位元素并派发真实点击事件序列，等待页面就绪 */
+    private suspend fun clickElementByText(text: String): String {
+        val target = text.trim()
+        if (target.isEmpty()) {
+            return JSONObject().put("ok", false).put("error", "请提供要点击的文本内容").toString()
+        }
+        val initialUrl = controller.state.value.url
+        val res = dispatchAuthorCardClick(target)
+        if (res.captchaDetected) {
+            return JSONObject()
+                .put("ok", false)
+                .put("captcha_detected", true)
+                .put("error", "当前页面存在验证码或登录验证，请在浏览器中完成验证。")
+                .toString()
+        }
+        if (res.directHref.startsWith("http")) {
+            withContext(Dispatchers.Main) { controller.load(res.directHref) }
+        }
+        if (!res.clicked && res.directHref.isBlank()) {
+            return JSONObject().put("ok", false).put("error", "当前页面未找到包含「$target」的可点击元素").toString()
+        }
+        val ready = waitForProfilePageReady(initialUrl, res.directHref.ifBlank { null }, timeoutMs = 12_000L)
+        if (ready.navigatedToProfile || ready.urlChanged) {
+            runCatching { extractPageLinks(12) }
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("clicked_text", target)
+            .put("url_changed", ready.urlChanged)
+            .put("current_url", sanitizeUrlForAi(ready.finalUrl))
+            .toString()
+    }
+
+    private data class DomClickResult(
+        val clicked: Boolean = false,
+        val directHref: String = "",
+        val captchaDetected: Boolean = false,
+    )
+
+    private data class PageReadyResult(
+        val navigatedToProfile: Boolean,
+        val urlChanged: Boolean,
+        val finalUrl: String,
+        val captchaDetected: Boolean = false,
+    )
+
+    private suspend fun evalJsObject(js: String, timeoutMs: Long = 2_500L): JSONObject? {
+        val raw = withContext(Dispatchers.Main) {
+            withTimeoutOrNull(timeoutMs) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    controller.webView.evaluateJavascript(js) { res ->
+                        if (cont.isActive) cont.resume(res)
+                    }
+                }
+            }
+        } ?: return null
+        return runCatching {
+            when (val unwrapped = org.json.JSONTokener(raw).nextValue()) {
+                is JSONObject -> unwrapped
+                is String -> JSONObject(unwrapped)
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    private suspend fun detectCaptchaOrLoginWall(): Boolean {
+        val js = """
+            (function(){
+              try {
+                var t = (document.body && document.body.innerText || '').slice(0, 3000);
+                var hasCaptcha = !!document.querySelector('[class*="captcha"],[id*="captcha"],[class*="secsdk"],iframe[src*="captcha"],iframe[src*="verify"]')
+                  || /请完成安全验证|拖动滑块|安全验证|旋转图片|验证码/.test(t);
+                return JSON.stringify({captcha: !!hasCaptcha});
+              } catch(e) { return JSON.stringify({captcha:false}); }
+            })()
+        """.trimIndent()
+        return evalJsObject(js)?.optBoolean("captcha", false) == true
+    }
+
+    private suspend fun clickUserTabInPage(): Boolean {
+        val js = """
+            (function(){
+              try {
+                var nodes = Array.from(document.querySelectorAll('span,a,button,div[role="tab"],li'));
+                for (var i = 0; i < nodes.length; i++) {
+                  var el = nodes[i];
+                  var txt = (el.innerText || '').trim();
+                  if (txt === '用户' || txt === 'UP主' || txt === '作者') {
+                    var rect = el.getBoundingClientRect();
+                    if (rect.width > 12 && rect.height > 12 && rect.top >= 0 && rect.top < 360) {
+                      ['pointerdown','mousedown','mouseup','click'].forEach(function(ev){
+                        try { el.dispatchEvent(new MouseEvent(ev, {bubbles:true,cancelable:true,view:window})); } catch(_){}
+                      });
+                      try { el.click(); } catch(_){}
+                      return JSON.stringify({ok:true});
+                    }
+                  }
+                }
+                return JSON.stringify({ok:false});
+              } catch(e) { return JSON.stringify({ok:false}); }
+            })()
+        """.trimIndent()
+        return evalJsObject(js)?.optBoolean("ok", false) == true
+    }
+
+    private suspend fun dispatchAuthorCardClick(authorName: String): DomClickResult {
+        val quoted = JSONObject.quote(authorName)
+        val js = """
+            (function(){
+              try {
+                var kw = $quoted.toLowerCase().trim();
+                var bodyTxt = (document.body && document.body.innerText || '').slice(0, 3000);
+                var captcha = !!document.querySelector('[class*="captcha"],[id*="captcha"],[class*="secsdk"],iframe[src*="captcha"]')
+                  || /请完成安全验证|拖动滑块|旋转图片/.test(bodyTxt);
+                if (captcha) return JSON.stringify({clicked:false,href:'',captcha:true});
+
+                // 临时劫持 window.open，避免新窗口导致 WebView 丢失跳转
+                if (!window.__skOrigOpen) {
+                  window.__skOrigOpen = window.open;
+                  window.open = function(u){ if (u && typeof u === 'string') { location.href = u; } return window; };
+                }
+
+                // 1) 优先匹配带明确作者主页链接的 <a>（/user/ 或 space.bilibili.com）
+                var links = Array.from(document.querySelectorAll('a[href]'));
+                var bestLink = null;
+                for (var i = 0; i < links.length; i++) {
+                  var a = links[i];
+                  var href = a.href || '';
+                  if (!(/\/user\/|space\.bilibili\.com\/\d+|youtube\.com\/@/i.test(href))) continue;
+                  var ctx = ((a.innerText || '') + ' ' + ((a.closest('li,article,section,div') || a).innerText || '')).toLowerCase();
+                  if (ctx.indexOf(kw) >= 0) {
+                    bestLink = a;
+                    break;
+                  }
+                }
+                if (bestLink) {
+                  bestLink.removeAttribute('target');
+                  ['pointerdown','mousedown','mouseup','click'].forEach(function(ev){
+                    try { bestLink.dispatchEvent(new MouseEvent(ev, {bubbles:true,cancelable:true,view:window})); } catch(_){}
+                  });
+                  try { bestLink.click(); } catch(_){}
+                  return JSON.stringify({clicked:true,href:bestLink.href || '',captcha:false});
+                }
+
+                // 2) SPA 无 href 作者卡片/昵称/头像容器：优先匹配最短包含目标昵称的可见节点
+                var candidates = Array.from(document.querySelectorAll('a,button,span,p,h1,h2,h3,div'));
+                var picked = null;
+                var pickedScore = 999999;
+                for (var j = 0; j < candidates.length; j++) {
+                  var el = candidates[j];
+                  var t = (el.innerText || '').trim();
+                  if (!t || t.length > 80) continue;
+                  var low = t.toLowerCase();
+                  if (low.indexOf(kw) < 0) continue;
+                  var rect = el.getBoundingClientRect();
+                  if (rect.width < 10 || rect.height < 10 || rect.top < 40 || rect.top > window.innerHeight * 1.4) continue;
+                  // 跳过搜索输入框自身
+                  if (el.tagName === 'INPUT' || el.closest('input,form[role="search"]')) continue;
+                  var score = t.length + (low === kw ? 0 : 20);
+                  if (score < pickedScore) {
+                    pickedScore = score;
+                    picked = el;
+                  }
+                }
+                if (picked) {
+                  var clickable = picked.closest('a,button,[role="link"],[role="button"]') || picked;
+                  if (clickable.tagName === 'A') clickable.removeAttribute('target');
+                  clickable.scrollIntoView({block:'center',behavior:'instant'});
+                  ['pointerdown','mousedown','mouseup','click'].forEach(function(ev){
+                    try { clickable.dispatchEvent(new MouseEvent(ev, {bubbles:true,cancelable:true,view:window})); } catch(_){}
+                  });
+                  try { clickable.click(); } catch(_){}
+                  var href2 = (clickable.href && typeof clickable.href === 'string') ? clickable.href : '';
+                  return JSON.stringify({clicked:true,href:href2,captcha:false});
+                }
+                return JSON.stringify({clicked:false,href:'',captcha:false});
+              } catch(e) {
+                return JSON.stringify({clicked:false,href:'',captcha:false});
+              }
+            })()
+        """.trimIndent()
+        val obj = evalJsObject(js) ?: return DomClickResult()
+        return DomClickResult(
+            clicked = obj.optBoolean("clicked", false),
+            directHref = obj.optString("href").trim(),
+            captchaDetected = obj.optBoolean("captcha", false),
+        )
+    }
+
+    /** 导航后轮询等待页面就绪（URL 变更至 /user/ 或视频列表出现 + readyState===complete + 1.8s 异步渲染，总超时 12s） */
+    private suspend fun waitForProfilePageReady(
+        initialUrl: String,
+        expectedUrl: String?,
+        timeoutMs: Long = 12_000L,
+    ): PageReadyResult {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var lastUrl = initialUrl
+        var reachedProfile = false
+        var urlChanged = false
+        while (System.currentTimeMillis() < deadline) {
+            val stateObj = evalJsObject(
+                """
+                (function(){
+                  try {
+                    var href = location.href || '';
+                    var ready = document.readyState === 'complete';
+                    var vCount = document.querySelectorAll('a[href*="/video/"],a[href*="/note/"],a[href*="bilibili.com/video/"],video').length;
+                    var t = (document.body && document.body.innerText || '').slice(0, 2000);
+                    var captcha = !!document.querySelector('[class*="captcha"],[id*="captcha"],[class*="secsdk"]')
+                      || /请完成安全验证|拖动滑块/.test(t);
+                    return JSON.stringify({href:href,ready:ready,vCount:vCount,captcha:!!captcha});
+                  } catch(e) { return JSON.stringify({href:'',ready:false,vCount:0,captcha:false}); }
+                })()
+                """.trimIndent(),
+                timeoutMs = 1_500L,
+            )
+            if (stateObj != null) {
+                if (stateObj.optBoolean("captcha", false)) {
+                    return PageReadyResult(false, urlChanged, stateObj.optString("href", lastUrl), captchaDetected = true)
+                }
+                val href = stateObj.optString("href").ifBlank { controller.state.value.url }
+                lastUrl = href
+                urlChanged = href.isNotBlank() && !href.equals(initialUrl, ignoreCase = true)
+                val isProfileUrl = href.contains("/user/", true) ||
+                    href.contains("space.bilibili.com/", true) ||
+                    href.contains("youtube.com/@", true) ||
+                    (!expectedUrl.isNullOrBlank() && href.contains(expectedUrl.substringBefore('?'), true))
+                val ready = stateObj.optBoolean("ready", false)
+                val vCount = stateObj.optInt("vCount", 0)
+                if ((isProfileUrl || (urlChanged && vCount >= 1)) && ready) {
+                    reachedProfile = isProfileUrl || vCount >= 1
+                    // 额外等待 1.8s 让 SPA 异步作品列表渲染稳定
+                    delay(1_800L)
+                    break
+                }
+            }
+            delay(400L)
+        }
+        return PageReadyResult(
+            navigatedToProfile = reachedProfile,
+            urlChanged = urlChanged,
+            finalUrl = lastUrl.ifBlank { controller.state.value.url },
+            captchaDetected = false,
+        )
     }
 
     /** 按规范化 URL 或视频 ID 匹配最近一次页面提取到的公开视频缓存 */
@@ -736,6 +1102,7 @@ class SiftkeepToolExecutor(
                 }
                 if (samePageSniffed != null) {
                     val directName = TitleCleaner.toFileName(title ?: samePageSniffed.fileName, ext, "siftkeep.$ext")
+                    val sessionUa = withContext(Dispatchers.Main) { controller.currentUserAgent() }
                     container.downloads.enqueue(
                         DownloadRequest(
                             url = samePageSniffed.url,
@@ -745,7 +1112,7 @@ class SiftkeepToolExecutor(
                             referer = currentPage,
                             isHls = samePageSniffed.isHls,
                             coverUrl = samePageSniffed.coverUrl,
-                            headers = container.webHeaders.forUrl(samePageSniffed.url, currentPage),
+                            headers = container.webHeaders.forUrl(samePageSniffed.url, currentPage, sessionUa),
                         ),
                     )
                     delay(150L)
@@ -2121,6 +2488,25 @@ class SiftkeepToolExecutor(
                         .put("site", prop("string", "站点标识：bilibili / douyin / youtube / xiaohongshu / bing / baidu / google"))
                         .put("keyword", prop("string", "必填：搜索关键词或作者/UP主名")),
                     listOf("site", "keyword"),
+                ),
+            )
+            put(
+                toolDef(
+                    "open_author_profile",
+                    "在当前搜索结果页（如抖音/B站搜索页）自动匹配目标作者卡片并派发真实点击进入作者主页，自动等待页面渲染就绪；仅遇真实滑块验证码时才提示用户处理",
+                    JSONObject()
+                        .put("author_name", prop("string", "必填：目标作者昵称或关键词"))
+                        .put("fallback_switch_user_tab", prop("boolean", "可选：首次点击未跳转时是否自动切换「用户」Tab 后重试，默认 true")),
+                    listOf("author_name"),
+                ),
+            )
+            put(
+                toolDef(
+                    "click_element_by_text",
+                    "在内置浏览器当前页面按可见文本查找并真实点击对应卡片/标签，等待 SPA 页面跳转与渲染完成",
+                    JSONObject()
+                        .put("text", prop("string", "必填：要点击的可见文本")),
+                    listOf("text"),
                 ),
             )
             put(

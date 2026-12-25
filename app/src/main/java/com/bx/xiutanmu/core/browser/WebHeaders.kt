@@ -20,8 +20,13 @@ class WebHeaders(private val context: Context) {
             .getOrDefault("Mozilla/5.0 (Linux; Android) Xiutanmu")
             .also { cachedUa = it }
 
-    fun forUrl(@Suppress("UNUSED_PARAMETER") url: String, referer: String?): Map<String, String> = buildMap {
-        put("User-Agent", userAgent())
+    fun forUrl(
+        @Suppress("UNUSED_PARAMETER") url: String,
+        referer: String?,
+        userAgentOverride: String? = null,
+    ): Map<String, String> = buildMap {
+        val ua = userAgentOverride?.takeIf { it.isNotBlank() } ?: userAgent()
+        put("User-Agent", ua)
         if (!referer.isNullOrBlank() && referer.startsWith("http")) put("Referer", referer)
     }
 }

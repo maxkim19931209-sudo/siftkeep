@@ -301,23 +301,32 @@ object MediaKnowledgeEngine {
             extractAudioTrackToTempFile(context, Uri.parse(uriStr), tempAudio)
 
             val durationSec = (item.durationMs / 1000L).coerceAtLeast(0L)
-            // 按 75 秒（60–90s 区间）切片串行转写，避免开头静音或较长录音被 ASR 截断为短废稿
-            val needSegment = durationSec > 60L || tempAudio.length() > 1_500_000L
+            // 按 28 秒分段、相邻保留 1 秒重叠（104 秒音频精确切 4 段），避免远场/轻声段落被跳过或截断
+            val needSegment = durationSec > 32L || tempAudio.length() > 800_000L
             var segCount = 1
             var httpSuccessCount = 0
             var firstNetError: Throwable? = null
             val segDiagDetails = mutableListOf<String>()
 
             val transcript = if (needSegment) {
-                onProgress("正在按 75 秒保守切片转码音频…")
-                val chunks = YtDlpBridge.segmentAudioToLightMp3(context, tempAudio, segDir, SEGMENT_SECONDS).getOrElse { err ->
+                onProgress("正在按 28 秒（1 秒重叠）温和增强切片…")
+                val ranges = YtDlpBridge.computeSegmentRanges(durationSec, SEGMENT_SECONDS, SEGMENT_OVERLAP_SECONDS)
+                val chunks = YtDlpBridge.segmentAudioToLightMp3(
+                    context = context,
+                    inputFile = tempAudio,
+                    outDir = segDir,
+                    segmentSeconds = SEGMENT_SECONDS,
+                    overlapSeconds = SEGMENT_OVERLAP_SECONDS,
+                    totalDurationSec = durationSec,
+                ).getOrElse { err ->
                     throw IOException("音频分段预处理失败：${err.message.orEmpty()}", err)
                 }
                 segCount = chunks.size
-                val merged = StringBuilder()
+                val segResults = mutableListOf<Pair<Int, String>>()
                 chunks.forEachIndexed { idx, chunkFile ->
-                    if (chunkFile.length() < 4096L) return@forEachIndexed
+                    if (chunkFile.length() < 2048L) return@forEachIndexed
                     onProgress("转写分段 ${idx + 1}/${chunks.size}…")
+                    val segStartedAt = System.currentTimeMillis()
                     var chunkText: String? = null
                     var lastErr: Throwable? = null
                     repeat(2) { attempt ->
@@ -335,21 +344,28 @@ object MediaKnowledgeEngine {
                             if (chunkText == null && attempt == 0) kotlinx.coroutines.delay(1_200L)
                         }
                     }
+                    val segElapsedMs = System.currentTimeMillis() - segStartedAt
                     if (chunkText == null && lastErr != null && firstNetError == null) {
                         firstNetError = lastErr
                     }
                     val okText = chunkText?.trim().orEmpty()
                     val kb = (chunkFile.length() / 1024L).coerceAtLeast(1L)
-                    val segSec = if (idx < chunks.lastIndex) SEGMENT_SECONDS.toLong() else (durationSec - idx * SEGMENT_SECONDS).coerceAtLeast(1L)
+                    val startOffsetSec = ranges.getOrNull(idx)?.first ?: (idx * SEGMENT_STEP_SECONDS)
+                    val segSec = ranges.getOrNull(idx)?.second?.toLong() ?: SEGMENT_SECONDS.toLong()
                     val rawPreview = okText.replace(Regex("""[\r\n]+"""), " ").take(60)
-                    segDiagDetails += "SEG${idx + 1}=${kb}KB/${segSec}s/RAW=\"$rawPreview\""
+                    segDiagDetails += "SEG${idx + 1}[${startOffsetSec}s+${segSec}s]=${kb}KB/${segElapsedMs}ms/RAW=\"$rawPreview\""
                     if (okText.isNotEmpty()) {
-                        val shifted = shiftTranscriptTimestamps(okText, idx * SEGMENT_SECONDS)
-                        if (merged.isNotEmpty()) merged.append('\n')
-                        merged.append(shifted)
+                        segResults += startOffsetSec to okText
                     }
                 }
-                merged.toString()
+                if (segDiagDetails.isNotEmpty()) {
+                    com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError(
+                        "asr_segments",
+                        item.fileName,
+                        segDiagDetails.joinToString(" | ").take(480),
+                    )
+                }
+                mergeOverlappingTranscriptChunks(segResults)
             } else {
                 val lightMp3 = YtDlpBridge.transcodeToLightMp3(context, tempAudio, tempMp3).getOrNull()
                 onProgress("正在语音转写…")
@@ -397,7 +413,66 @@ object MediaKnowledgeEngine {
         }
     }
 
-    private const val SEGMENT_SECONDS = 75
+    private const val SEGMENT_SECONDS = 28
+    private const val SEGMENT_OVERLAP_SECONDS = 1
+    private const val SEGMENT_STEP_SECONDS = SEGMENT_SECONDS - SEGMENT_OVERLAP_SECONDS
+
+    /**
+     * 合并带 1 秒重叠区的分段逐字稿：
+     * 1) 按段起始秒偏移时间戳并保证时间戳严格不倒退；
+     * 2) 去除相邻段首尾 2–12 字的重叠重复短语（纯 Kotlin 可单测）。
+     */
+    internal fun mergeOverlappingTranscriptChunks(chunks: List<Pair<Int, String>>): String {
+        if (chunks.isEmpty()) return ""
+        val stampRegex = Regex("""^\[(\d{1,2}):(\d{2})(?::(\d{2}))?]\s*""")
+        val lines = mutableListOf<String>()
+        var lastTimestampSec = -1
+        var prevPlainTail = ""
+        for ((offsetSec, raw) in chunks) {
+            val shifted = shiftTranscriptTimestamps(raw, offsetSec)
+            shifted.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { lineIdx, line ->
+                val m = stampRegex.find(line)
+                var stampSec = if (m != null) {
+                    val a = m.groupValues[1].toIntOrNull() ?: 0
+                    val b = m.groupValues[2].toIntOrNull() ?: 0
+                    val c = m.groupValues[3].toIntOrNull()
+                    if (c != null) a * 3600 + b * 60 + c else a * 60 + b
+                } else {
+                    offsetSec
+                }
+                if (stampSec < lastTimestampSec) stampSec = lastTimestampSec
+                lastTimestampSec = stampSec
+                var body = if (m != null) line.substring(m.range.last + 1).trim() else line
+                if (lineIdx == 0 && prevPlainTail.isNotEmpty() && body.length >= 2) {
+                    body = stripOverlapPrefix(prevPlainTail, body)
+                }
+                if (body.isNotEmpty()) {
+                    val stamp = if (stampSec >= 3600) {
+                        "[%d:%02d:%02d]".format(stampSec / 3600, (stampSec % 3600) / 60, stampSec % 60)
+                    } else {
+                        "[%02d:%02d]".format(stampSec / 60, stampSec % 60)
+                    }
+                    lines += "$stamp $body"
+                    prevPlainTail = body.takeLast(18)
+                }
+            }
+        }
+        return lines.joinToString("\n")
+    }
+
+    /** 去除相邻分段 1 秒重叠区导致的 2–12 字重复前缀 */
+    private fun stripOverlapPrefix(prevTail: String, currentBody: String): String {
+        val cleanPrev = prevTail.trimEnd('。', '，', '！', '？', '、', ',', '.', '!', '?', ' ')
+        val cleanCur = currentBody.trimStart('。', '，', '！', '？', '、', ',', '.', '!', '?', ' ')
+        val maxLen = minOf(12, cleanPrev.length, cleanCur.length)
+        for (len in maxLen downTo 2) {
+            val suffix = cleanPrev.takeLast(len)
+            if (cleanCur.startsWith(suffix)) {
+                return cleanCur.substring(len).trimStart('。', '，', '！', '？', '、', ',', '.', '!', '?', ' ')
+            }
+        }
+        return currentBody
+    }
 
     /**
      * 质量守卫：若音视频总时长 > 15 秒但转写出的有效字符（去除时间戳、标点与空白）< 5 字，

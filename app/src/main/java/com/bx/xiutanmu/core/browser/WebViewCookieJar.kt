@@ -16,9 +16,29 @@ import okhttp3.HttpUrl
 class WebViewCookieJar : CookieJar {
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
-        val raw = runCatching { CookieManager.getInstance().getCookie(url.toString()) }.getOrNull()
-        if (raw.isNullOrBlank()) return emptyList()
-        return parse(url, raw)
+        val cm = runCatching { CookieManager.getInstance() }.getOrNull() ?: return emptyList()
+        val host = url.host.lowercase()
+        val lookupUrls = buildList {
+            add(url.toString())
+            add("https://$host/")
+            if (host == "douyin.com" || host.endsWith(".douyin.com") ||
+                host == "iesdouyin.com" || host.endsWith(".iesdouyin.com")
+            ) {
+                add("https://www.douyin.com/")
+                add("https://douyin.com/")
+                add("https://v.douyin.com/")
+            } else if (host == "bilibili.com" || host.endsWith(".bilibili.com")) {
+                add("https://www.bilibili.com/")
+            }
+        }.distinct()
+        val merged = LinkedHashMap<String, Cookie>()
+        lookupUrls.forEach { target ->
+            val raw = runCatching { cm.getCookie(target) }.getOrNull()
+            if (!raw.isNullOrBlank()) {
+                parse(url, raw).forEach { ck -> merged[ck.name] = ck }
+            }
+        }
+        return merged.values.toList()
     }
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) = Unit

@@ -37,7 +37,8 @@ class Siftkeep062Test {
         val names = (0 until defs.length()).map { defs.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
         // 双层安全边界：放开内置浏览器公开网页受控工具 + 库内资料与只读体检，严禁后台批量爬取（batch_download）
         val expected = setOf(
-            "open_site_search", "preview_latest_video", "preview_video", "enqueue_media_url", "extract_page_article",
+            "open_site_search", "open_author_profile", "click_element_by_text",
+            "preview_latest_video", "preview_video", "enqueue_media_url", "extract_page_article",
             "open_url", "reload_current_page", "extract_page_links", "inspect_current_page",
             "parse_url", "download_url",
             "get_download_queue", "control_download",

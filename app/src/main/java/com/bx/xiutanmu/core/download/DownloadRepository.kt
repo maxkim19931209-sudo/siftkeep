@@ -212,6 +212,7 @@ class DownloadRepository(
             val job = scope.launch(Dispatchers.IO) {
                 val workDir = File(context.cacheDir, "ytdlp_job_$id")
                 try {
+                    runCatching { android.webkit.CookieManager.getInstance().flush() }
                     val ytdlpRes = YtDlpBridge.downloadMediaToFile(
                         context = context,
                         url = pageUrl,
@@ -236,7 +237,7 @@ class DownloadRepository(
                                     referer = pageUrl,
                                     isHls = directUrl.contains(".m3u8", true),
                                     coverUrl = coverUrl,
-                                    headers = webHeaders.forUrl(directUrl, pageUrl),
+                                    headers = webHeaders.forUrl(directUrl, pageUrl, userAgent),
                                 )
                                 runTask(id, directReq)
                                 return@launch
@@ -293,7 +294,8 @@ class DownloadRepository(
                 } catch (e: Throwable) {
                     val reason = e.message ?: e.javaClass.simpleName
                     DiagnosticsLog.recordRuntimeError("download_ytdlp", pageUrl, reason)
-                    updateRecord(id) { it.copy(status = DownloadStatus.FAILED, error = reason) }
+                    val friendly = com.bx.xiutanmu.core.diagnostics.ErrorFormatter.toUserMessage(reason, isEnglish = false)
+                    updateRecord(id) { it.copy(status = DownloadStatus.FAILED, error = friendly) }
                 } finally {
                     workDir.deleteRecursively()
                 }
@@ -469,8 +471,12 @@ class DownloadRepository(
                 if (isRejectedFakeMediaContentType(probe.contentType, req.kind)) {
                     part.delete()
                     rangeMeta.delete()
-                    DiagnosticsLog.recordRuntimeError("download_verify", req.url, "rejected content-type: ${probe.contentType}")
-                    throw IOException("服务器返回网页或非媒体响应（${probe.contentType}），已拒绝保存假文件")
+                    DiagnosticsLog.recordRuntimeError(
+                        "download_verify",
+                        req.url,
+                        "rejected content-type=${probe.contentType}, http=${probe.statusCode}, finalHost=${probe.finalHost}",
+                    )
+                    throw IOException("服务器未返回媒体文件（HTTP ${probe.statusCode} · ${probe.contentType} · ${probe.finalHost}）")
                 }
                 var verifiedDurationMs = 0L
                 var finalPartFile = part
@@ -607,6 +613,9 @@ class DownloadRepository(
             }
             throw e
         } catch (e: Throwable) {
+            val rawReason = e.message ?: e.javaClass.simpleName
+            DiagnosticsLog.recordRuntimeError("download_http", req.url, rawReason)
+            val friendly = com.bx.xiutanmu.core.diagnostics.ErrorFormatter.toUserMessage(rawReason, isEnglish = false)
             // 失败时保留临时文件，允许用户直接点继续/重试
             updateRecord(id) {
                 it.copy(
@@ -614,7 +623,7 @@ class DownloadRepository(
                     downloadedBytes = downloaded.get(),
                     totalSegments = totalSegs.get().takeIf { n -> n > 0 } ?: it.totalSegments,
                     completedSegments = completedSegs.get().takeIf { n -> n > 0 } ?: it.completedSegments,
-                    error = e.message ?: e.javaClass.simpleName,
+                    error = friendly,
                 )
             }
         } finally {
@@ -623,20 +632,28 @@ class DownloadRepository(
         }
     }
 
-    private data class Probe(val total: Long, val rangeSupported: Boolean, val contentType: String?)
+    private data class Probe(
+        val total: Long,
+        val rangeSupported: Boolean,
+        val contentType: String?,
+        val statusCode: Int = 200,
+        val finalHost: String = "",
+    )
 
-    /** 用 `Range: bytes=0-0` 探测总长度与分段支持 */
+    /** 用 `Range: bytes=0-0` 探测总长度、分段支持及跟随重定向后的终点域名与响应类型 */
     private fun probe(req: DownloadRequest): Probe {
+        runCatching { android.webkit.CookieManager.getInstance().flush() }
         val request = baseRequest(req).header("Range", "bytes=0-0").build()
         http.newCall(request).execute().use { resp ->
             val type = resp.header("Content-Type")
+            val finalHost = resp.request.url.host
             return when {
                 resp.code == 206 -> {
                     val total = resp.header("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1L
-                    Probe(total, total > 0, type)
+                    Probe(total, total > 0, type, resp.code, finalHost)
                 }
-                resp.isSuccessful -> Probe(resp.body?.contentLength() ?: -1L, false, type)
-                else -> throw IOException("HTTP ${resp.code}")
+                resp.isSuccessful -> Probe(resp.body?.contentLength() ?: -1L, false, type, resp.code, finalHost)
+                else -> throw IOException("HTTP ${resp.code} ($finalHost)")
             }
         }
     }

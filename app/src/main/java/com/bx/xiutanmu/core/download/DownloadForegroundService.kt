@@ -181,10 +181,11 @@ class DownloadForegroundService : Service() {
                     openIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
+                val friendlyError = if (success) null else com.bx.xiutanmu.core.diagnostics.ErrorFormatter.toUserMessage(error, isEnglish = false)
                 val n = NotificationCompat.Builder(context, RESULT_CHANNEL_ID)
                     .setSmallIcon(R.drawable.ic_aperture)
                     .setContentTitle(if (success) "已存入库" else "下载失败")
-                    .setContentText(if (success) fileName else "$fileName · ${error ?: "请重试"}")
+                    .setContentText(if (success) fileName else "$fileName · ${friendlyError ?: "请重试"}")
                     .setAutoCancel(true)
                     .setContentIntent(pi)
                     .build()

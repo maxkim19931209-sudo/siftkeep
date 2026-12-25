@@ -161,6 +161,7 @@ fun AiAssistantOverlay(
     var listening by remember { mutableStateOf(false) }
     var voiceLevel by remember { mutableFloatStateOf(0.2f) }
     val voiceHelper = remember(context) { NativeVoiceHelper(context) }
+    val ttsState by voiceHelper.ttsState.collectAsStateWithLifecycle()
 
     val showScrollToBottom by remember {
         derivedStateOf {
@@ -510,6 +511,14 @@ fun AiAssistantOverlay(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (ttsState != NativeVoiceHelper.TtsState.IDLE) {
+                val ttsLabel = if (ttsState == NativeVoiceHelper.TtsState.SYNTHESIZING) "合成中… · 停" else "朗读中 · 停"
+                PillButton(ttsLabel, filled = true) {
+                    SiftkeepHaptics.tick(view)
+                    voiceHelper.stopSpeaking()
+                }
+                Spacer(Modifier.width(4.dp))
+            }
             Box(Modifier.alpha(if (ttsEnabled) 1f else 0.38f)) {
                 CircleIconButton(
                     icon = R.drawable.ic_volume,
@@ -517,9 +526,13 @@ fun AiAssistantOverlay(
                     filledBackground = ttsEnabled,
                 ) {
                     SiftkeepHaptics.tick(view)
-                    val next = !ttsEnabled
-                    if (!next) voiceHelper.stopSpeaking()
-                    container.appScope.launch { container.settings.setAiTtsEnabled(next) }
+                    if (ttsState != NativeVoiceHelper.TtsState.IDLE) {
+                        voiceHelper.stopSpeaking()
+                    } else {
+                        val next = !ttsEnabled
+                        if (!next) voiceHelper.stopSpeaking()
+                        container.appScope.launch { container.settings.setAiTtsEnabled(next) }
+                    }
                 }
             }
             if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
@@ -1349,6 +1362,8 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
         }
         "control_download" -> if (failed) (if (isEn) "failed" else "操作失败") else (if (isEn) "updated" else "已更新任务")
         "open_site_search" -> if (failed) (if (isEn) "search failed" else "打开搜索页失败") else (if (isEn) "search page opened" else "已打开搜索结果页")
+        "open_author_profile" -> if (failed) (if (isEn) "profile open failed" else "未能自动进入主页") else (if (isEn) "creator profile opened" else "已自动进入作者主页")
+        "click_element_by_text" -> if (failed) (if (isEn) "click failed" else "未找到可点击元素") else (if (isEn) "element clicked" else "已点击页面元素")
         "preview_latest_video" -> if (failed) (if (isEn) "preview unavailable" else "未找到公开视频") else (if (isEn) "latest video found" else "已找到最新一条，待确认")
         "preview_video" -> if (failed) (if (isEn) "preview unavailable" else "未找到匹配视频") else (if (isEn) "video metadata ready" else "已获取真实标题与时长，待确认")
         "extract_page_article" -> if (failed) (if (isEn) "article extract failed" else "正文提取失败") else (if (isEn) "article extracted" else "已提取网页正文")

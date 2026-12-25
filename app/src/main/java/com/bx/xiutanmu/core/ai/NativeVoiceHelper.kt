@@ -9,8 +9,17 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -18,6 +27,9 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resume
 
 /**
  * 原生语音识别（SpeechRecognizer）与情感/系统语音播报封装（零第三方 SDK）：
@@ -27,11 +39,20 @@ import java.util.Locale
  */
 class NativeVoiceHelper(private val context: Context) {
 
+    /** 语音朗读实时状态（供 UI 展示「合成中 / 朗读中」并支持随时打断） */
+    enum class TtsState { IDLE, SYNTHESIZING, SPEAKING }
+
+    private val _ttsState = MutableStateFlow(TtsState.IDLE)
+    val ttsState: StateFlow<TtsState> = _ttsState.asStateFlow()
+
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var apiAudioPlayer: MediaPlayer? = null
     private var apiTempFile: File? = null
+    private val playbackToken = AtomicLong(0L)
+    private val activeCalls = CopyOnWriteArrayList<Call>()
+    private val activeTempFiles = CopyOnWriteArrayList<File>()
 
     @Volatile
     private var sessionActive = false
@@ -192,11 +213,24 @@ class NativeVoiceHelper(private val context: Context) {
         val startedAt = System.currentTimeMillis()
         val isFish = isFishAudioUrl(baseUrl)
         val provider = if (isFish) "Fish Audio" else "云端语音"
-        try {
-            val cleanKey = AiKeyStore.normalizeApiKey(apiKey)
+        val chunks = splitForFastFirstAudio(cleanText)
+        if (chunks.isEmpty()) {
+            return@withContext TtsPlaybackResult(false, provider, 0L, "文本为空")
+        }
+        withContext(Dispatchers.Main) { stopSpeaking() }
+        val myToken = playbackToken.incrementAndGet()
+        _ttsState.value = TtsState.SYNTHESIZING
+
+        val cleanKey = AiKeyStore.normalizeApiKey(apiKey)
+        val ttsClient = http.newBuilder()
+            .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+
+        fun synthesizeChunk(text: String): Result<ByteArray> = runCatching {
+            if (playbackToken.get() != myToken) throw IllegalStateException("CANCELED")
             val req = if (isFish) {
                 val endpoint = normalizeFishAudioUrl(baseUrl)
-                val payload = buildFishAudioPayload(cleanText.take(600), voice.trim())
+                val payload = buildFishAudioPayload(text, voice.trim())
                 Request.Builder()
                     .url(endpoint)
                     .header("Authorization", "Bearer $cleanKey")
@@ -209,7 +243,7 @@ class NativeVoiceHelper(private val context: Context) {
                 val payload = JSONObject()
                     .put("model", model.trim().ifBlank { "tts-1" })
                     .put("voice", voice.trim().ifBlank { "alloy" })
-                    .put("input", cleanText.take(600))
+                    .put("input", text)
                     .put("response_format", "mp3")
                 Request.Builder()
                     .url(endpoint)
@@ -218,28 +252,92 @@ class NativeVoiceHelper(private val context: Context) {
                     .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .build()
             }
-            // Fish Audio / 云端 TTS 读超时放宽至 25s；严禁打印任何请求头或 Key
-            val ttsClient = http.newBuilder()
-                .readTimeout(25, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
-            val bytes = ttsClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    val rawSnippet = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
-                    val cleanSnippet = sanitizeTtsError(rawSnippet, apiKey)
-                    val msg = if (cleanSnippet.isNotBlank()) "HTTP ${resp.code}：$cleanSnippet" else "HTTP ${resp.code}"
-                    return@withContext TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, msg)
-                }
-                resp.body?.bytes()
-            }
-            if (bytes == null || bytes.size < 256) {
-                return@withContext TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, "空音频流")
-            }
-            val tmp = File(context.cacheDir, "tts_${System.currentTimeMillis()}.mp3")
-            tmp.writeBytes(bytes)
+            val call = ttsClient.newCall(req)
+            activeCalls.add(call)
             try {
-                withContext(Dispatchers.Main) {
-                    stopSpeaking()
-                    apiTempFile = tmp
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        val rawSnippet = runCatching { resp.body?.string().orEmpty() }.getOrDefault("")
+                        val cleanSnippet = sanitizeTtsError(rawSnippet, apiKey)
+                        val msg = if (cleanSnippet.isNotBlank()) "HTTP ${resp.code}：$cleanSnippet" else "HTTP ${resp.code}"
+                        throw IllegalStateException(msg)
+                    }
+                    val bytes = resp.body?.bytes()
+                    if (bytes == null || bytes.size < 256) throw IllegalStateException("空音频流")
+                    bytes
+                }
+            } finally {
+                activeCalls.remove(call)
+            }
+        }
+
+        try {
+            var firstAudioLatencyMs = 0L
+            coroutineScope {
+                // 首句（25–45 字）优先请求抢播，播放同时并发预取下一句
+                var currentDeferred: Deferred<Result<ByteArray>> = async(Dispatchers.IO) { synthesizeChunk(chunks[0]) }
+                for (i in chunks.indices) {
+                    if (playbackToken.get() != myToken) break
+                    val audioRes = currentDeferred.await()
+                    if (playbackToken.get() != myToken) break
+                    if (audioRes.isFailure) {
+                        val err = audioRes.exceptionOrNull()
+                        if (i == 0) {
+                            if (playbackToken.get() == myToken) _ttsState.value = TtsState.IDLE
+                            val summary = if (err is IllegalStateException && !err.message.isNullOrBlank() && err.message != "CANCELED") {
+                                err.message!!
+                            } else {
+                                mapTtsThrowable(err ?: IllegalStateException("请求失败"), apiKey)
+                            }
+                            return@coroutineScope TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, summary)
+                        }
+                        // 后续分句失败时温和结束，不覆盖已成功播报的首句
+                        break
+                    }
+                    // 立即并发预取下一句，消除句间等待
+                    val nextDeferred: Deferred<Result<ByteArray>>? = if (i + 1 < chunks.size && playbackToken.get() == myToken) {
+                        async(Dispatchers.IO) { synthesizeChunk(chunks[i + 1]) }
+                    } else {
+                        null
+                    }
+                    val tmp = File(context.cacheDir, "tts_${myToken}_$i.mp3")
+                    tmp.writeBytes(audioRes.getOrThrow())
+                    activeTempFiles.add(tmp)
+                    if (i == 0) {
+                        firstAudioLatencyMs = System.currentTimeMillis() - startedAt
+                    }
+                    val playedOk = playAudioFileBlocking(tmp, myToken)
+                    runCatching { tmp.delete() }
+                    activeTempFiles.remove(tmp)
+                    if (!playedOk || playbackToken.get() != myToken) {
+                        nextDeferred?.cancel()
+                        break
+                    }
+                    if (nextDeferred != null) {
+                        currentDeferred = nextDeferred
+                    }
+                }
+                if (playbackToken.get() == myToken) {
+                    _ttsState.value = TtsState.IDLE
+                }
+                TtsPlaybackResult(true, provider, firstAudioLatencyMs.takeIf { it > 0L } ?: (System.currentTimeMillis() - startedAt), null)
+            }
+        } catch (t: Throwable) {
+            if (playbackToken.get() == myToken) _ttsState.value = TtsState.IDLE
+            val summary = mapTtsThrowable(t, apiKey)
+            TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, summary)
+        }
+    }
+
+    /** 播放单个临时音频文件直至播放结束或被打断 */
+    private suspend fun playAudioFileBlocking(file: File, expectedToken: Long): Boolean {
+        if (playbackToken.get() != expectedToken) return false
+        return withContext(Dispatchers.Main) {
+            if (playbackToken.get() != expectedToken) return@withContext false
+            suspendCancellableCoroutine<Boolean> { cont ->
+                try {
+                    stopApiAudioOnly()
+                    apiTempFile = file
                     val mp = MediaPlayer().apply {
                         setAudioAttributes(
                             AudioAttributes.Builder()
@@ -247,81 +345,126 @@ class NativeVoiceHelper(private val context: Context) {
                                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                                 .build(),
                         )
-                        setDataSource(tmp.absolutePath)
-                        setOnCompletionListener {
-                            runCatching { it.release() }
-                            if (apiAudioPlayer === it) apiAudioPlayer = null
-                            runCatching { tmp.delete() }
+                        setDataSource(file.absolutePath)
+                        setOnCompletionListener { player ->
+                            runCatching { player.release() }
+                            if (apiAudioPlayer === player) apiAudioPlayer = null
+                            if (cont.isActive) cont.resume(true)
                         }
-                        setOnErrorListener { p, _, _ ->
-                            runCatching { p.release() }
-                            if (apiAudioPlayer === p) apiAudioPlayer = null
-                            runCatching { tmp.delete() }
+                        setOnErrorListener { player, _, _ ->
+                            runCatching { player.release() }
+                            if (apiAudioPlayer === player) apiAudioPlayer = null
+                            if (cont.isActive) cont.resume(false)
                             true
                         }
                         prepare()
+                        if (playbackToken.get() != expectedToken) {
+                            release()
+                            if (cont.isActive) cont.resume(false)
+                            return@apply
+                        }
+                        _ttsState.value = TtsState.SPEAKING
                         start()
                     }
                     apiAudioPlayer = mp
+                    cont.invokeOnCancellation {
+                        runCatching {
+                            if (apiAudioPlayer === mp) {
+                                mp.stop()
+                                mp.release()
+                                apiAudioPlayer = null
+                            }
+                        }
+                    }
+                } catch (_: Throwable) {
+                    if (cont.isActive) cont.resume(false)
                 }
-            } catch (_: Throwable) {
-                runCatching { tmp.delete() }
-                return@withContext TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, "解码失败")
             }
-            TtsPlaybackResult(true, provider, System.currentTimeMillis() - startedAt, null)
-        } catch (t: Throwable) {
-            val summary = mapTtsThrowable(t, apiKey)
-            TtsPlaybackResult(false, provider, System.currentTimeMillis() - startedAt, summary)
         }
     }
 
-    /** 清洗后按自然标点短句队列朗读（默认语速 0.96f、音调 1.02f，句间停顿 180ms） */
+    /** 清洗后按自然标点短句队列朗读（默认语速 0.96f、音调 1.02f，句间停顿 180ms；0 MB 系统兜底） */
     fun speakShortReply(raw: String) {
         val clean = ttsSanitizer(raw) ?: return
         val chunks = splitIntoNaturalSentences(clean)
         if (chunks.isEmpty()) return
-        stopApiAudio()
+        stopSpeaking()
+        val myToken = playbackToken.incrementAndGet()
+        _ttsState.value = TtsState.SYNTHESIZING
         if (tts == null) {
             tts = TextToSpeech(context.applicationContext) { status ->
                 ttsReady = status == TextToSpeech.SUCCESS
-                if (ttsReady) {
-                    enqueueSystemChunks(chunks)
+                if (ttsReady && playbackToken.get() == myToken) {
+                    enqueueSystemChunks(chunks, myToken)
+                } else if (playbackToken.get() == myToken) {
+                    _ttsState.value = TtsState.IDLE
                 }
             }
         } else if (ttsReady) {
-            enqueueSystemChunks(chunks)
+            enqueueSystemChunks(chunks, myToken)
+        } else {
+            _ttsState.value = TtsState.IDLE
         }
     }
 
-    private fun enqueueSystemChunks(chunks: List<String>) {
+    private fun enqueueSystemChunks(chunks: List<String>, myToken: Long) {
         val engine = tts ?: return
+        val lastUtteranceId = "siftkeep_ai_${myToken}_${chunks.lastIndex}"
         runCatching {
+            engine.setOnUtteranceProgressListener(
+                object : UtteranceProgressListener() {
+                    override fun onStart(utteranceId: String?) {
+                        if (playbackToken.get() == myToken) _ttsState.value = TtsState.SPEAKING
+                    }
+
+                    override fun onDone(utteranceId: String?) {
+                        if (utteranceId == lastUtteranceId && playbackToken.get() == myToken) {
+                            _ttsState.value = TtsState.IDLE
+                        }
+                    }
+
+                    @Deprecated("Deprecated in Java")
+                    override fun onError(utteranceId: String?) {
+                        if (playbackToken.get() == myToken) _ttsState.value = TtsState.IDLE
+                    }
+                },
+            )
             engine.language = Locale.getDefault()
             engine.setSpeechRate(SYSTEM_SPEECH_RATE)
             engine.setPitch(SYSTEM_PITCH)
             chunks.forEachIndexed { idx, sentence ->
                 val mode = if (idx == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-                engine.speak(sentence, mode, null, "siftkeep_ai_$idx")
+                engine.speak(sentence, mode, null, "siftkeep_ai_${myToken}_$idx")
                 if (idx < chunks.lastIndex) {
-                    engine.playSilentUtterance(INTER_SENTENCE_PAUSE_MS, TextToSpeech.QUEUE_ADD, "siftkeep_pause_$idx")
+                    engine.playSilentUtterance(INTER_SENTENCE_PAUSE_MS, TextToSpeech.QUEUE_ADD, "siftkeep_pause_${myToken}_$idx")
                 }
             }
         }
     }
 
-    private fun stopApiAudio() {
+    private fun stopApiAudioOnly() {
         runCatching {
             apiAudioPlayer?.stop()
             apiAudioPlayer?.release()
         }
         apiAudioPlayer = null
+    }
+
+    private fun stopApiAudio() {
+        stopApiAudioOnly()
+        activeCalls.forEach { runCatching { it.cancel() } }
+        activeCalls.clear()
         runCatching { apiTempFile?.delete() }
         apiTempFile = null
+        activeTempFiles.forEach { runCatching { it.delete() } }
+        activeTempFiles.clear()
     }
 
     fun stopSpeaking() {
+        playbackToken.incrementAndGet()
         stopApiAudio()
         runCatching { tts?.stop() }
+        _ttsState.value = TtsState.IDLE
     }
 
     fun release() {
@@ -408,6 +551,76 @@ class NativeVoiceHelper(private val context: Context) {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .take(8)
+        }
+
+        /**
+         * 云端 TTS 首句抢播切分器（纯 Kotlin 可单测）：
+         * - 首句严格控制在 25–45 字以内优先合成开播（首音降至数秒内）；
+         * - 后续短句适当聚合至 55–85 字并由后台并发预取，兼顾连贯与低延迟。
+         */
+        fun splitForFastFirstAudio(clean: String): List<String> {
+            val raw = clean.trim()
+            if (raw.isEmpty()) return emptyList()
+            val sentences = raw.split(Regex("""(?<=[。！？!?；;\n])"""))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            if (sentences.isEmpty()) return listOf(raw.take(45))
+
+            val chunks = mutableListOf<String>()
+            val queue = ArrayDeque(sentences)
+
+            // 构造首句：控制在 25–45 字以内，优先在句末标点或逗号处断句
+            val firstBuf = StringBuilder()
+            while (queue.isNotEmpty()) {
+                val next = queue.first()
+                if (firstBuf.isEmpty()) {
+                    if (next.length <= 45) {
+                        firstBuf.append(queue.removeFirst())
+                        if (firstBuf.length >= 25) break
+                    } else {
+                        // 单句超 45 字：优先在 20..45 区间的逗号/顿号/冒号处切分
+                        val cutIdx = (45 downTo 20).firstOrNull { idx ->
+                            idx < next.length && next[idx] in charArrayOf('，', '、', ',', '：', ':')
+                        }?.plus(1) ?: 42
+                        firstBuf.append(next.substring(0, cutIdx).trim())
+                        val rest = next.substring(cutIdx).trim()
+                        queue.removeFirst()
+                        if (rest.isNotEmpty()) queue.addFirst(rest)
+                        break
+                    }
+                } else if (firstBuf.length + next.length <= 45) {
+                    firstBuf.append(queue.removeFirst())
+                    if (firstBuf.length >= 25) break
+                } else {
+                    break
+                }
+            }
+            if (firstBuf.isNotEmpty()) chunks += firstBuf.toString()
+
+            // 后续句子合并为 55–85 字的中短块，配合并发预取实现零停顿接播
+            val buf = StringBuilder()
+            while (queue.isNotEmpty()) {
+                val s = queue.removeFirst()
+                if (buf.isNotEmpty() && buf.length + s.length > 85) {
+                    chunks += buf.toString()
+                    buf.clear()
+                }
+                if (s.length > 100) {
+                    if (buf.isNotEmpty()) {
+                        chunks += buf.toString()
+                        buf.clear()
+                    }
+                    s.chunked(80).forEach { chunks += it }
+                } else {
+                    buf.append(s)
+                    if (buf.length >= 55) {
+                        chunks += buf.toString()
+                        buf.clear()
+                    }
+                }
+            }
+            if (buf.isNotEmpty()) chunks += buf.toString()
+            return chunks.take(12)
         }
 
         /** 脱敏 TTS 响应体错误片段（剥离 HTML 标签、疑似 Key/Token，并截断至 60 字符） */

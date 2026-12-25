@@ -248,6 +248,7 @@ object YtDlpBridge {
                 addOption("--no-warnings")
                 addOption("--write-info-json")
                 addOption("--user-agent", effectiveUa)
+                addOption("--referer", referer)
                 addOption("--add-header", "Referer:$referer")
                 addOption("-o", File(workDir, "media.%(ext)s").absolutePath)
                 if (audioOnly) {
@@ -298,13 +299,45 @@ object YtDlpBridge {
         DiagnosticsLog.recordRuntimeError("yt-dlp", url, e.message ?: e.javaClass.simpleName)
     }
 
+    /** 温和人声增强滤镜：高通 80Hz 去低频底噪 + 轻度动态增益，严禁使用激进 silenceremove */
+    internal const val GENTLE_VOICE_AF = "highpass=f=80,dynaudnorm=f=150:g=15"
+
     /**
-     * 使用内置 ffmpeg 将任意本地音视频转码为轻量单声道 MP3（用于 MiMo ASR `input_audio` 等接口）。
-     * 默认 16kHz / 单声道 / 32kbps，若输出仍超 [maxBytes] 自动降码率至 16kbps 重压一次。
+     * 计算带重叠区的音频切片范围（返回 `List<Pair<startSec, lengthSec>>`，纯 Kotlin 可单测）。
+     * 示例：104 秒音频，段长 28s、重叠 1s（步长 27s）→ 4 段：[0,28], [27,28], [54,28], [81,23]。
      */
+    fun computeSegmentRanges(
+        totalDurationSec: Long,
+        segmentSeconds: Int = 28,
+        overlapSeconds: Int = 1,
+    ): List<Pair<Int, Int>> {
+        val segLen = segmentSeconds.coerceIn(20, 60)
+        val overlap = overlapSeconds.coerceIn(0, (segLen / 4).coerceAtLeast(0))
+        val step = (segLen - overlap).coerceAtLeast(1)
+        if (totalDurationSec <= 0L) return emptyList()
+        val total = totalDurationSec.toInt().coerceAtLeast(1)
+        if (total <= segLen) return listOf(0 to total)
+        val result = mutableListOf<Pair<Int, Int>>()
+        var start = 0
+        while (start < total) {
+            val remaining = total - start
+            val len = minOf(segLen, remaining)
+            // 若尾段不足 3 秒且已有前段，合并入前段避免碎片噪音
+            if (result.isNotEmpty() && remaining <= overlap + 2) {
+                val (prevStart, prevLen) = result.removeAt(result.lastIndex)
+                result += prevStart to (total - prevStart)
+                break
+            }
+            result += start to len
+            if (start + len >= total) break
+            start += step
+        }
+        return result
+    }
+
     /**
-     * 使用内置 FFmpeg 将音视频转为最保守稳定的 16kHz 单声道 MP3（体积 <= 10 MB），
-     * 去除过激 silenceremove/dynaudnorm 滤镜，避免轻声人声被误裁成静音。
+     * 使用内置 FFmpeg 将音视频转为 16kHz 单声道 64kbps MP3（体积 <= 10 MB），
+     * 启用温和人声增强（highpass + dynaudnorm），严禁使用 silenceremove。
      */
     fun transcodeToLightMp3(
         context: Context,
@@ -315,17 +348,29 @@ object YtDlpBridge {
         ensureInit(context)
         val ok = runFfmpeg(
             context,
-            listOf("-y", "-i", inputFile.absolutePath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-f", "mp3", outputMp3.absolutePath),
+            listOf(
+                "-y", "-i", inputFile.absolutePath,
+                "-vn", "-ac", "1", "-ar", "16000",
+                "-af", GENTLE_VOICE_AF,
+                "-b:a", "64k", "-f", "mp3",
+                outputMp3.absolutePath,
+            ),
         )
         if (ok.isFailure || !outputMp3.exists() || outputMp3.length() <= 1024L) {
             throw IllegalStateException("FFmpeg 转码轻量 MP3 失败：${ok.exceptionOrNull()?.message.orEmpty()}")
         }
         if (outputMp3.length() > maxBytes) {
-            val ok24 = runFfmpeg(
+            val ok32 = runFfmpeg(
                 context,
-                listOf("-y", "-i", inputFile.absolutePath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "24k", "-f", "mp3", outputMp3.absolutePath),
+                listOf(
+                    "-y", "-i", inputFile.absolutePath,
+                    "-vn", "-ac", "1", "-ar", "16000",
+                    "-af", GENTLE_VOICE_AF,
+                    "-b:a", "32k", "-f", "mp3",
+                    outputMp3.absolutePath,
+                ),
             )
-            if (ok24.isFailure || !outputMp3.exists() || outputMp3.length() > maxBytes) {
+            if (ok32.isFailure || !outputMp3.exists() || outputMp3.length() > maxBytes) {
                 throw IllegalStateException("音频压缩后仍超过 10 MB，请缩短视频时长或改用标准文件上传型 ASR")
             }
         }
@@ -333,20 +378,63 @@ object YtDlpBridge {
     }
 
     /**
-     * 使用内置 FFmpeg 将音频保守编码为 16kHz 单声道 48kbps MP3 并按 [segmentSeconds] 秒自动切片，
-     * 不加过激静音裁剪滤镜，确保每一段人声完整无损。
+     * 使用内置 FFmpeg 将音频转为 16kHz 单声道 64kbps MP3 并按 25–30 秒分段切片（相邻段保留 1 秒重叠），
+     * 启用温和人声增强，避免远场/轻声段落被云端接口跳过或静音截断。
      */
     fun segmentAudioToLightMp3(
         context: Context,
         inputFile: File,
         outDir: File,
-        segmentSeconds: Int = 75,
+        segmentSeconds: Int = 28,
+        overlapSeconds: Int = 1,
+        totalDurationSec: Long = 0L,
     ): Result<List<File>> = runCatching {
         ensureInit(context)
         outDir.mkdirs()
         outDir.listFiles()?.forEach { it.delete() }
+        val resolvedDurationSec = if (totalDurationSec > 0L) {
+            totalDurationSec
+        } else {
+            runCatching {
+                val mmr = android.media.MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(inputFile.absolutePath)
+                    (mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000L
+                } finally {
+                    runCatching { mmr.release() }
+                }
+            }.getOrDefault(0L)
+        }
+        val ranges = computeSegmentRanges(resolvedDurationSec, segmentSeconds, overlapSeconds)
+        if (ranges.isNotEmpty()) {
+            val produced = mutableListOf<File>()
+            ranges.forEachIndexed { idx, (startSec, lenSec) ->
+                val outFile = File(outDir, "chunk_%03d.mp3".format(idx))
+                val res = runFfmpeg(
+                    context,
+                    listOf(
+                        "-y",
+                        "-ss", startSec.toString(),
+                        "-t", lenSec.toString(),
+                        "-i", inputFile.absolutePath,
+                        "-vn",
+                        "-ac", "1",
+                        "-ar", "16000",
+                        "-af", GENTLE_VOICE_AF,
+                        "-b:a", "64k",
+                        "-f", "mp3",
+                        outFile.absolutePath,
+                    ),
+                )
+                if (res.isSuccess && outFile.exists() && outFile.length() > 1024L) {
+                    produced += outFile
+                }
+            }
+            if (produced.isNotEmpty()) return@runCatching produced
+        }
+        // 兜底：若无法读取总时长，回退 FFmpeg segment 切片
         val pattern = File(outDir, "chunk_%03d.mp3").absolutePath
-        val segStr = segmentSeconds.coerceIn(45, 240).toString()
+        val segStr = segmentSeconds.coerceIn(20, 60).toString()
         val res = runFfmpeg(
             context,
             listOf(
@@ -355,7 +443,8 @@ object YtDlpBridge {
                 "-vn",
                 "-ac", "1",
                 "-ar", "16000",
-                "-b:a", "48k",
+                "-af", GENTLE_VOICE_AF,
+                "-b:a", "64k",
                 "-f", "segment",
                 "-segment_time", segStr,
                 "-reset_timestamps", "1",
@@ -584,6 +673,7 @@ object YtDlpBridge {
             ) {
                 add("https://www.douyin.com/")
                 add("https://douyin.com/")
+                add("https://v.douyin.com/")
                 add("https://www.iesdouyin.com/")
             } else if (host == "bilibili.com" || host.endsWith(".bilibili.com")) {
                 add("https://www.bilibili.com/")

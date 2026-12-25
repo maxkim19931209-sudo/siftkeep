@@ -98,4 +98,65 @@ class Siftkeep071Test {
         assertNotNull(NasPusher.validateEndpointPolicy("http://100.63.255.254:5005/folder"))
         assertNotNull(NasPusher.validateEndpointPolicy("http://100.128.0.1:5005/folder"))
     }
+
+    @Test
+    fun mapsDouyinFreshCookiesAndHtmlErrorsToFriendlyChinese() {
+        val freshErr = ErrorFormatter.toUserMessage(
+            "ERROR: [Douyin] 7722751093252643835: Fresh cookies (not necessarily logged in) are needed",
+            isEnglish = false,
+        )
+        assertEquals("需要重新登录对应站点后再试", freshErr)
+        assertFalse(freshErr.contains("ERROR", ignoreCase = true))
+
+        val htmlErr = ErrorFormatter.toUserMessage(
+            "服务器未返回媒体文件（HTTP 200 · text/html · www.douyin.com）",
+            isEnglish = false,
+        )
+        assertTrue(htmlErr.contains("服务器未返回媒体文件"))
+    }
+
+    @Test
+    fun computesFourOverlappingSegmentsFor104SecAudioAndMergesOverlap() {
+        val ranges = com.bx.xiutanmu.core.resolver.YtDlpBridge.computeSegmentRanges(
+            totalDurationSec = 104L,
+            segmentSeconds = 28,
+            overlapSeconds = 1,
+        )
+        assertEquals(4, ranges.size)
+        assertEquals(0 to 28, ranges[0])
+        assertEquals(27 to 28, ranges[1])
+        assertEquals(54 to 28, ranges[2])
+        assertEquals(81 to 23, ranges[3])
+
+        val merged = MediaKnowledgeEngine.mergeOverlappingTranscriptChunks(
+            listOf(
+                0 to "[00:00] 今天我们聊聊时间管理的核心方法",
+                27 to "[00:00] 核心方法其实非常简单，第一步是先记录",
+                54 to "[00:00] 先记录每天真正花掉的两小时",
+            ),
+        )
+        assertTrue(merged.contains("[00:00] 今天我们聊聊时间管理的核心方法"))
+        assertTrue(merged.contains("[00:27] 其实非常简单，第一步是先记录"))
+        assertTrue(merged.contains("[00:54] 每天真正花掉的两小时"))
+    }
+
+    @Test
+    fun splitsLongReplyForFastFirstAudioUnder45Chars() {
+        val longReply = "你好，我已经帮你把这段视频整理好了，核心观点非常清晰。第一点是建立稳定的日常节奏，每天固定二十分钟做复盘和沉淀，这样能够大幅减少信息焦虑。" +
+            "第二点是把零散灵感立刻收进本地媒体库，用标签和播单串联起来，以后随时可以检索和回听。第三点是坚持小步迭代，不用一次追求完美，先跑通最小闭环最重要。"
+        val chunks = com.bx.xiutanmu.core.ai.NativeVoiceHelper.splitForFastFirstAudio(longReply)
+        assertTrue(chunks.size >= 2)
+        assertTrue("首句应控制在 45 字以内以抢播，实际=${chunks.first().length}", chunks.first().length in 10..45)
+        assertEquals(longReply.replace(" ", ""), chunks.joinToString("").replace(" ", ""))
+    }
+
+    @Test
+    fun exposesOpenAuthorProfileAndClickElementTools() {
+        val defs = com.bx.xiutanmu.core.ai.SiftkeepToolExecutor.toolDefinitionsJson()
+        val names = (0 until defs.length()).map {
+            defs.getJSONObject(it).getJSONObject("function").getString("name")
+        }
+        assertTrue("open_author_profile" in names)
+        assertTrue("click_element_by_text" in names)
+    }
 }

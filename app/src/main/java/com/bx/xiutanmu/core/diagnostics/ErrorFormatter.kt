@@ -95,14 +95,20 @@ object ErrorFormatter {
                 if (isEnglish) "This link is not directly supported yet. Try opening in Browser."
                 else "该链接暂不支持直接解析，可在浏览器打开并保存"
 
+            lower.contains("text/html") || lower.contains("非媒体") || lower.contains("网页响应") ||
+                lower.contains("假文件") || lower.contains("缺少视频画面轨") || lower.contains("缺少有效音视频轨") ->
+                if (isEnglish) "Server did not return a playable media file. Retry or open in Browser."
+                else "服务器未返回媒体文件，可重试或在浏览器中打开"
+
             lower.contains("drm") || lower.contains("encrypted") || lower.contains("加密") ->
                 if (isEnglish) "Protected or encrypted stream cannot be downloaded." else "含加密或版权保护标记，不支持下载"
 
             lower.contains("http 5") || lower.contains("500") || lower.contains("502") || lower.contains("503") ->
                 if (isEnglish) "Remote server is busy. Please retry." else "目标站点服务繁忙，可稍后重试"
 
-            // 若原始文本含 JSON 大括号或异常类名堆栈，则兜底转译，绝不吐给用户
-            text.startsWith("{") || text.contains("Exception:") || text.contains("Error:") || text.length > 80 ->
+            // 若原始文本含 JSON 大括号、yt-dlp ERROR 前缀或异常类名堆栈，则兜底转译，绝不吐给用户
+            text.startsWith("{") || lower.startsWith("error:") || lower.contains("error: [") ||
+                text.contains("Exception:") || text.contains("Error:") || text.length > 80 ->
                 if (isEnglish) "Request failed. Please retry or open in Browser." else "处理失败，可一键重试或在浏览器中打开"
 
             else -> text

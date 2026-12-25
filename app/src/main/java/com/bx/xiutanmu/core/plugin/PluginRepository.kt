@@ -34,6 +34,8 @@ data class PluginSpec(
     val id: String,
     val name: String,
     val category: PluginCategory,
+    /** LIGHT（轻量推荐日常必装）| ADVANCED（进阶大模型按需选装）| BUILTIN | CLOUD */
+    val group: String = "LIGHT",
     val tier: String,
     val minRamGb: Int,
     val sizeMb: Int,
@@ -44,6 +46,12 @@ data class PluginSpec(
     val license: String,
     val builtin: Boolean,
     val ready: Boolean = true,
+)
+
+/** plugins/ 目录下未在当前清单登记或未完成的可见占用条目，确保每一 MB 都透明可删 */
+data class OrphanPluginEntry(
+    val id: String,
+    val sizeBytes: Long,
 )
 
 /** 本机硬件自检结果 */
@@ -99,6 +107,9 @@ class PluginRepository(
 
     private val _orphanCacheBytes = MutableStateFlow(0L)
     val orphanCacheBytes: StateFlow<Long> = _orphanCacheBytes.asStateFlow()
+
+    private val _orphanEntries = MutableStateFlow<List<OrphanPluginEntry>>(emptyList())
+    val orphanEntries: StateFlow<List<OrphanPluginEntry>> = _orphanEntries.asStateFlow()
 
     private val _downloadProgress = MutableStateFlow<Map<String, Int>>(emptyMap())
     val downloadProgress: StateFlow<Map<String, Int>> = _downloadProgress.asStateFlow()
@@ -220,6 +231,23 @@ class PluginRepository(
         ok
     }
 
+    /** 清理 plugins/ 目录下单个旧版/孤儿目录或未完成文件，返回释放字节数 */
+    suspend fun deleteOrphanEntry(entryId: String): Long = withContext(Dispatchers.IO) {
+        val target = File(pluginsRoot, entryId)
+        val bytes = if (target.isDirectory) {
+            target.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        } else if (target.isFile) {
+            target.length()
+        } else {
+            0L
+        }
+        val ok = runCatching {
+            if (target.isDirectory) target.deleteRecursively() else target.delete()
+        }.getOrDefault(false)
+        refreshStorageState()
+        if (ok) bytes else 0L
+    }
+
     /** 清理 plugins/ 目录下旧版未登记孤儿模型目录与未完成 .part 残留文件，返回释放字节数 */
     suspend fun clearOrphanPluginCache(): Long = withContext(Dispatchers.IO) {
         val knownIds = _specs.value.map { it.id }.toSet()
@@ -233,6 +261,7 @@ class PluginRepository(
         val stats = computePluginStorageStats(pluginsRoot, knownIds)
         _usedPluginBytes.value = stats.installedBytes
         _orphanCacheBytes.value = stats.orphanCacheBytes
+        _orphanEntries.value = scanOrphanEntries(pluginsRoot, knownIds)
     }
 
     private fun loadEnabledHands(): Set<String> {
@@ -308,6 +337,30 @@ class PluginRepository(
             return PluginStorageStats(installedBytes = installedBytes, orphanCacheBytes = orphanBytes)
         }
 
+        /** 纯 Kotlin 可单测：列出 plugins/ 目录下所有未登记或未完成条目（确保磁盘占用 100% 透明可卸载） */
+        fun scanOrphanEntries(pluginsRoot: File, knownIds: Set<String>): List<OrphanPluginEntry> {
+            if (!pluginsRoot.exists()) return emptyList()
+            val result = mutableListOf<OrphanPluginEntry>()
+            pluginsRoot.listFiles().orEmpty().forEach { entry ->
+                if (entry.isFile) {
+                    if (entry.name != "enabled_hands.json" && entry.length() > 0L) {
+                        result += OrphanPluginEntry(id = entry.name, sizeBytes = entry.length())
+                    }
+                    return@forEach
+                }
+                if (!entry.isDirectory) return@forEach
+                val isRegisteredInstalled = (knownIds.isEmpty() || entry.name in knownIds) &&
+                    File(entry, "installed.sha256").exists()
+                if (!isRegisteredInstalled) {
+                    val dirBytes = entry.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                    if (dirBytes > 0L) {
+                        result += OrphanPluginEntry(id = entry.name, sizeBytes = dirBytes)
+                    }
+                }
+            }
+            return result.sortedByDescending { it.sizeBytes }
+        }
+
         /** 纯 Kotlin 可单测：清理旧版未登记目录与 .part 临时残留，返回释放字节数 */
         fun deleteOrphanFiles(pluginsRoot: File, knownIds: Set<String>): Long {
             if (!pluginsRoot.exists()) return 0L
@@ -359,6 +412,7 @@ class PluginRepository(
                             id = id,
                             name = o.optString("name", id),
                             category = PluginCategory.fromCode(o.optString("category")),
+                            group = o.optString("group", "LIGHT"),
                             tier = o.optString("tier", "BUILTIN"),
                             minRamGb = o.optInt("minRamGb", 2),
                             sizeMb = o.optInt("sizeMb", 0),

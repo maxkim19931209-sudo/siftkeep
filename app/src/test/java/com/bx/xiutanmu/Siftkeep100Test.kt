@@ -85,19 +85,23 @@ class Siftkeep100Test {
         val cloud = specs.filter { it.category == PluginCategory.CLOUD }
 
         assertEquals(5, hands.size)
-        assertEquals(6, localAi.size)
+        assertEquals(12, localAi.size)
         assertTrue(cloud.any { it.id == "cloud_gemini_native" })
 
-        val expectedIds = setOf(
+        val lightIds = localAi.filter { it.group == "LIGHT" }.map { it.id }.toSet()
+        val advancedIds = localAi.filter { it.group == "ADVANCED" }.map { it.id }.toSet()
+        val expectedLightIds = setOf(
             "silero-vad", "rapidocr-zh-lite", "sherpa-onnx-asr-zh",
             "bge-small-zh-embedding", "sherpa-onnx-tts-zh", "zh-text-normalizer",
         )
-        assertEquals(expectedIds, localAi.map { it.id }.toSet())
+        assertEquals(expectedLightIds, lightIds)
+        assertTrue(advancedIds.containsAll(setOf("local_whisper_tiny", "local_llm_3b_q4", "local_vlm_2b_flagship", "local_llm_7b_flagship", "local_llm_14b_ultra")))
+        val expectedIds = lightIds + advancedIds
 
-        // 动态剩余空间判定：71.7 GB 可用时任意插件全部放行（无 1.0 GB 固定上限）
+        // 动态剩余空间判定：71.7 GB 可用时任意插件（含 8.2 GB 进阶大模型）全部放行（无 1.0 GB 固定上限）
         val free71GbMb = 71_700L
         assertTrue(localAi.all { PluginRepository.checkDynamicStorage(free71GbMb, it.sizeMb).allowed })
-        assertTrue(PluginRepository.checkDynamicStorage(free71GbMb, 2048).allowed)
+        assertTrue(PluginRepository.checkDynamicStorage(free71GbMb, 8200).allowed)
 
         // 可用空间 < 插件包大小 × 2 + 500 MB 时精准拦截并计算差额
         val tightCheck = PluginRepository.checkDynamicStorage(freeStorageMb = 600L, pluginSizeMb = 180)
@@ -106,7 +110,7 @@ class Siftkeep100Test {
         assertEquals(260L, tightCheck.deficitMb)
         assertTrue(tightCheck.errorMessage().contains("260 MB"))
 
-        // 统计拆分：未安装插件时占用为 0 MB，旧版孤儿目录与 .part 归入残留且可一键清理
+        // 统计拆分：未安装插件时占用为 0 MB，旧版孤儿目录逐条可见且可一键清理
         val tempRoot = java.nio.file.Files.createTempDirectory("siftkeep_plugin_test").toFile()
         try {
             val orphanDir = File(tempRoot, "legacy-huge-llm").apply { mkdirs() }
@@ -117,11 +121,16 @@ class Siftkeep100Test {
             assertEquals(0L, statsBefore.installedBytes)
             assertEquals(5120L, statsBefore.orphanCacheBytes)
 
+            val orphans = PluginRepository.scanOrphanEntries(tempRoot, expectedIds)
+            assertEquals(2, orphans.size)
+            assertEquals("legacy-huge-llm", orphans[0].id)
+
             val freed = PluginRepository.deleteOrphanFiles(tempRoot, expectedIds)
             assertEquals(5120L, freed)
             val statsAfter = PluginRepository.computePluginStorageStats(tempRoot, expectedIds)
             assertEquals(0L, statsAfter.installedBytes)
             assertEquals(0L, statsAfter.orphanCacheBytes)
+            assertTrue(PluginRepository.scanOrphanEntries(tempRoot, expectedIds).isEmpty())
         } finally {
             tempRoot.deleteRecursively()
         }
@@ -133,7 +142,7 @@ class Siftkeep100Test {
         assertEquals(12, PluginRepository.effectiveTierGbForRawRam(11.1))
         assertEquals(16, PluginRepository.effectiveTierGbForRawRam(14.8))
         assertEquals(6, PluginRepository.effectiveTierGbForRawRam(7.2))
-        assertTrue(localAi.all { it.ready && it.downloadUrl.startsWith("https://") })
+        assertTrue(localAi.filter { it.ready }.all { it.downloadUrl.startsWith("https://") })
 
         val fakeHash = "a".repeat(64)
         assertTrue(PluginRepository.verifySha256(fakeHash, fakeHash.uppercase()))

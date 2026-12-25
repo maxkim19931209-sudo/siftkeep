@@ -87,6 +87,7 @@ fun PluginCenterOverlay(
     val downloadProgress by container.plugins.downloadProgress.collectAsStateWithLifecycle()
     val usedBytes by container.plugins.usedPluginBytes.collectAsStateWithLifecycle()
     val orphanBytes by container.plugins.orphanCacheBytes.collectAsStateWithLifecycle()
+    val orphanEntries by container.plugins.orphanEntries.collectAsStateWithLifecycle()
     var hardware by remember { mutableStateOf(container.plugins.inspectHardware()) }
 
     var activeCat by remember { mutableStateOf(PluginCategory.HANDS) }
@@ -213,12 +214,76 @@ fun PluginCenterOverlay(
             Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.glassBorder))
 
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                val lightLocalAi = remember(filtered, activeCat) {
+                    if (activeCat == PluginCategory.LOCAL_AI) filtered.filter { it.group.equals("LIGHT", true) } else emptyList()
+                }
+                val advancedLocalAi = remember(filtered, activeCat) {
+                    if (activeCat == PluginCategory.LOCAL_AI) filtered.filter { !it.group.equals("LIGHT", true) } else emptyList()
+                }
+                val orderedItems = remember(filtered, activeCat, lightLocalAi, advancedLocalAi) {
+                    if (activeCat == PluginCategory.LOCAL_AI) lightLocalAi + advancedLocalAi else filtered
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(filtered, key = { it.id }) { spec ->
+                    // 只要 plugins/ 下存在未登记/旧版已下载目录，必须逐条透明展示并允许一键删除释放空间
+                    if (activeCat == PluginCategory.LOCAL_AI && orphanEntries.isNotEmpty()) {
+                        item(key = "header_orphans") {
+                            Text(
+                                "已下载的旧版 / 未完成插件文件（透明可删）",
+                                color = p.inkSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+                            )
+                        }
+                        items(orphanEntries, key = { "orphan_${it.id}" }) { orphan ->
+                            val sizeMb = ((orphan.sizeBytes + 524_288L) / (1024L * 1024L)).toInt().coerceAtLeast(1)
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 1.dp)
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(orphan.id, color = p.ink, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("占用约 $sizeMb MB · 未登记目录或中断下载残留", color = p.inkSecondary, fontSize = 11.5.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                PillButton("卸载清理") {
+                                    scope.launch {
+                                        val freed = container.plugins.deleteOrphanEntry(orphan.id)
+                                        hardware = container.plugins.inspectHardware()
+                                        val mb = ((freed + 524_288L) / (1024L * 1024L)).toInt().coerceAtLeast(1)
+                                        context.toast("已清理 ${orphan.id}，释放约 $mb MB")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    items(orderedItems, key = { it.id }) { spec ->
+                        if (activeCat == PluginCategory.LOCAL_AI && spec.id == lightLocalAi.firstOrNull()?.id) {
+                            Text(
+                                "轻量推荐（日常必装）",
+                                color = p.inkSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
+                            )
+                        }
+                        if (activeCat == PluginCategory.LOCAL_AI && spec.id == advancedLocalAi.firstOrNull()?.id) {
+                            Text(
+                                "进阶大模型（按本机内存与剩余空间选装）",
+                                color = p.inkSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 8.dp, bottom = 6.dp),
+                            )
+                        }
                         val overloaded = !spec.builtin && spec.minRamGb > hardware.effectiveTierGb
                         val notReady = !spec.builtin && !spec.ready
                         val installed = spec.id in installedIds

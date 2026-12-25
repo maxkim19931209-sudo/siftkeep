@@ -382,7 +382,7 @@ fun AiAssistantOverlay(
                             showContinueBtn = runRes.reachedStepLimit
                         }
                         if (ttsEnabledRef.get() && pageVisibleRef.get()) {
-                            val job = container.appScope.launch {
+                            val job = scope.launch {
                                 voiceHelper.speakReply(
                                     raw = runRes.reply,
                                     http = container.http,
@@ -514,7 +514,7 @@ fun AiAssistantOverlay(
                 listening -> "倾听中"
                 busy -> "思考中"
                 !isOnline -> "离线"
-                !aiEnabled || !container.aiKeyStore.hasApiKey() -> "未配置"
+                !aiEnabled || !container.aiKeyStore.hasApiKey() -> "本地模式"
                 else -> "就绪"
             }
             Spacer(Modifier.width(8.dp))

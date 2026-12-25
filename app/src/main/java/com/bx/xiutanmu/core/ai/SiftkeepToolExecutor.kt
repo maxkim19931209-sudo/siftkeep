@@ -261,7 +261,7 @@ class SiftkeepToolExecutor(
             .put("site", normalizedSite)
             .put("keyword", kw)
             .put("url", url)
-            .put("note", "已打开公开搜索页，请用户点进目标页面后再识别或保存")
+            .put("note", "已打开公开搜索页，可直接调用 open_author_profile 自动进入作者主页或调用 extract_page_links 识别当前页")
             .toString()
     }
 
@@ -2057,8 +2057,13 @@ class SiftkeepToolExecutor(
         var unknownDuration = 0
         var brokenIndex = 0
         done.forEach { rec ->
-            if (rec.durationMs <= 0L) unknownDuration++
-            if (!java.io.File(thumbDir, "${rec.id}.jpg").exists()) missingCover++
+            val kindUpper = rec.kind.uppercase()
+            val isVideo = kindUpper == "VIDEO" || rec.mimeType.startsWith("video/")
+            val isAudio = kindUpper == "AUDIO" || rec.mimeType.startsWith("audio/")
+            val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
+            // 仅对音视频统计未知时长，仅对视频与 PDF 统计缺封面，不误报短笔记/文档/图片/纯音频
+            if ((isVideo || isAudio) && rec.durationMs <= 0L) unknownDuration++
+            if ((isVideo || isPdf) && !java.io.File(thumbDir, "${rec.id}.jpg").exists()) missingCover++
             val u = rec.contentUri
             if (u.isNullOrBlank() || !ExternalShare.fileExists(context, Uri.parse(u))) brokenIndex++
         }

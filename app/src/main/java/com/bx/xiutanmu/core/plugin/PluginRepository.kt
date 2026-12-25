@@ -658,15 +658,16 @@ class PluginRepository(
             "$host/…/$file"
         }.getOrDefault("remote/file")
 
-        /** 纯 Kotlin 可单测：校验 SHA-256（空串严禁静默放行；verify_on_download 需为合法 64 位十六进制摘要；其余严格比对） */
+        /** 纯 Kotlin 可单测：校验 SHA-256（仅 builtin 放行；空串与 verify_on_download 占位符严禁静默放行，其余严格比对 64 位十六进制摘要） */
         fun verifySha256(expected: String, actual: String): Boolean {
             val exp = expected.trim().lowercase()
             val act = actual.trim().lowercase()
             val isValidHex64 = act.length == 64 && act.all { it in '0'..'9' || it in 'a'..'f' }
             if (!isValidHex64) return false
-            if (exp.isEmpty()) return false
-            if (exp == "verify_on_download" || exp == "builtin") return true
-            return exp == act
+            if (exp == "builtin") return true
+            if (exp.isEmpty() || exp == "verify_on_download") return false
+            val expValidHex64 = exp.length == 64 && exp.all { it in '0'..'9' || it in 'a'..'f' }
+            return expValidHex64 && exp == act
         }
     }
 }

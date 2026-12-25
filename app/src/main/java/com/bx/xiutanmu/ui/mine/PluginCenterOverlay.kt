@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
 /**
  * 零服务器成本插件中心（v1.0）：
  * - 硬件自检（RAM + 可用存储）自动推荐档位，超负荷项灰显但允许高级用户手动知情确认；
- * - 三大分类：确定性「双手」工具（内置零 Token）/ 端侧离线 AI（直连官方源或国内镜像 + SHA-256 校验）/ 云端生态（BYOK + Gemini 全模态扩展位）。
+ * - 三大分类：内置工具（零 Token）/ 离线模型（直连官方源或国内镜像 + SHA-256 校验）/ 云端服务（BYOK 扩展位）。
  */
 @Composable
 fun PluginCenterOverlay(

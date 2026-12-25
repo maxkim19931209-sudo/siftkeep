@@ -1,11 +1,11 @@
-# 嗅探目 R8 规则
+# 澄镜 · Siftkeep R8 规则
 # OkHttp / Room / Compose / DataStore 均自带 consumer 规则，此处仅保留项目自身需要的最小规则。
 
 # 保留行号与注解便于崩溃定位及 WebView JS Bridge 反射调用
 -keepattributes SourceFile,LineNumberTable,*Annotation*
 -renamesourcefileattribute SourceFile
 
-# 保留所有 WebView @JavascriptInterface 回调方法（防 Release 混淆导致嗅探/封面/页面提取失效）
+# 保留所有 WebView @JavascriptInterface 回调方法（防 Release 混淆导致媒体识别/封面/页面提取失效）
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }

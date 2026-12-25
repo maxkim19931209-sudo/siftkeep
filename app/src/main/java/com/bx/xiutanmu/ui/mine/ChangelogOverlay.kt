@@ -55,7 +55,7 @@ internal val SIFTKEEP_CHANGELOG: List<ReleaseNotes> = listOf(
         items = listOf(
             ChangeItem(ChangeKind.NEW, "跨媒体深加工：视频离线抽关键帧对齐转写生成带图步骤卡（高清长图 / Markdown 教程）"),
             ChangeItem(ChangeKind.NEW, "跨库素材二次创作：支持 2–5 条素材按综述 / 研究报告 / 结构化大纲 / CSV 台账生成并带时间戳引用"),
-            ChangeItem(ChangeKind.NEW, "零服务器成本插件中心：硬件 RAM 自检分级、5 大内置双手工具、端侧离线 AI 直连下载与 SHA-256 校验、Gemini 原生全模态扩展位"),
+            ChangeItem(ChangeKind.NEW, "零服务器成本插件中心：硬件 RAM 自检分级、5 大内置工具、离线模型直连下载与 SHA-256 校验、云端服务扩展位"),
             ChangeItem(ChangeKind.IMPROVE, "统一 GPL-3.0 许可证与开源发版终检，新增中英文 README 与自动分包 Release 工作流"),
         ),
     ),

@@ -123,7 +123,7 @@
       "minRamGb": 6,
       "sizeMb": 180,
       "description": "SenseVoice-small int8 量化离线语音转写包（推理引擎接入中，模型包可提前预下载），完成后断网即可输出带 [mm:ss] 时间戳逐字稿。",
-      "downloadUrl": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
+      "downloadUrl": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx",
       "mirrorUrl": "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx",
       "sha256": "verify_on_download",
       "license": "Apache-2.0",

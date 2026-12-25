@@ -297,7 +297,7 @@ object MediaKnowledgeEngine {
         val tempMp3 = File(context.cacheDir, "asr_$ts.mp3")
         val segDir = File(context.cacheDir, "asr_seg_$ts")
         try {
-            onProgress("抽取音频并做音量归一化与去静音预处理…")
+            onProgress("抽取音频并做温和人声增强预处理…")
             extractAudioTrackToTempFile(context, Uri.parse(uriStr), tempAudio)
 
             val durationSec = (item.durationMs / 1000L).coerceAtLeast(0L)

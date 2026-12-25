@@ -152,7 +152,8 @@ class Siftkeep100Test {
         val fakeHash = "a".repeat(64)
         assertTrue(PluginRepository.verifySha256(fakeHash, fakeHash.uppercase()))
         assertFalse(PluginRepository.verifySha256(fakeHash, "b".repeat(64)))
-        assertTrue(PluginRepository.verifySha256("verify_on_download", fakeHash))
+        assertFalse(PluginRepository.verifySha256("verify_on_download", fakeHash))
+        assertTrue(PluginRepository.verifySha256("builtin", fakeHash))
     }
 
     @Test
@@ -534,12 +535,13 @@ class Siftkeep100Test {
 
     @Test
     fun codeReviewHardeningAssertionsPass() {
-        // 1. PluginRepository.verifySha256 严禁静默放行空期望值或非 64 位十六进制摘要
+        // 1. PluginRepository.verifySha256 严禁静默放行空期望值、verify_on_download 占位符或非 64 位十六进制摘要
         val validHex = "a".repeat(64)
         assertFalse(PluginRepository.verifySha256("", validHex))
         assertFalse(PluginRepository.verifySha256("   ", validHex))
         assertFalse(PluginRepository.verifySha256("verify_on_download", "z".repeat(64)))
-        assertTrue(PluginRepository.verifySha256("verify_on_download", validHex))
+        assertFalse(PluginRepository.verifySha256("verify_on_download", validHex))
+        assertTrue(PluginRepository.verifySha256("builtin", validHex))
 
         // 2. MediaKnowledgeEngine 断网异常识别（UnknownHostException / ConnectException）
         assertTrue(MediaKnowledgeEngine.isOfflineNetworkError(java.net.UnknownHostException("no dns")))

@@ -542,6 +542,8 @@ class Siftkeep100Test {
         assertFalse(PluginRepository.verifySha256("verify_on_download", "z".repeat(64)))
         assertFalse(PluginRepository.verifySha256("verify_on_download", validHex))
         assertTrue(PluginRepository.verifySha256("builtin", validHex))
+        val pluginsRaw = java.io.File("src/main/assets/plugins.json").readText(Charsets.UTF_8)
+        assertFalse("plugins.json 不得残留 verify_on_download 占位符", pluginsRaw.contains("verify_on_download"))
 
         // 2. MediaKnowledgeEngine 断网异常识别（UnknownHostException / ConnectException）
         assertTrue(MediaKnowledgeEngine.isOfflineNetworkError(java.net.UnknownHostException("no dns")))

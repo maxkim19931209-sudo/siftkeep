@@ -201,11 +201,18 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
         }
     }
 
-    // 处理来自分享 / 外部打开的链接
+    // 处理来自分享 / 外部打开的链接（抖音/B站主页与搜索页自动切桌面 UA，避免被强制重定向至移动端简版页）
     LaunchedEffect(pending) {
-        pending?.let {
+        pending?.let { raw ->
+            val normalized = AuthorFeedFetcher.normalizeAuthorUrl(raw)
+            if (normalized.contains("douyin.com", true)) {
+                controller.setDesktopUaForHost("douyin.com", true)
+                controller.setDesktopUaForHost("so.douyin.com", true)
+            } else if (AuthorFeedFetcher.isBilibiliSpacePage(normalized)) {
+                controller.setDesktopUaForHost("bilibili.com", true)
+            }
             tab = XiuTab.Browse
-            controller.load(it)
+            controller.load(normalized)
             container.pendingLink.value = null
         }
     }

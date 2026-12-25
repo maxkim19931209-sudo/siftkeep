@@ -85,6 +85,7 @@ fun PluginCenterOverlay(
     val enabledHands by container.plugins.enabledHands.collectAsStateWithLifecycle()
     val installedIds by container.plugins.installedIds.collectAsStateWithLifecycle()
     val downloadProgress by container.plugins.downloadProgress.collectAsStateWithLifecycle()
+    val downloadStates by container.plugins.downloadStates.collectAsStateWithLifecycle()
     val usedBytes by container.plugins.usedPluginBytes.collectAsStateWithLifecycle()
     val orphanBytes by container.plugins.orphanCacheBytes.collectAsStateWithLifecycle()
     val orphanEntries by container.plugins.orphanEntries.collectAsStateWithLifecycle()
@@ -420,25 +421,57 @@ fun PluginCenterOverlay(
                                 }
                             }
                             PluginCategory.LOCAL_AI -> {
-                                if (pct != null) {
+                                val dlState = downloadStates[spec.id]
+                                if (dlState != null || pct != null) {
+                                    val showPct = dlState?.percent ?: pct ?: 1
                                     LinearProgressIndicator(
-                                        progress = { pct / 100f },
+                                        progress = { showPct / 100f },
                                         modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                                         color = p.ink,
                                         trackColor = p.surfaceMuted,
                                     )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text("正在下载并校验 SHA-256… $pct%", color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        val downMb = (dlState?.downloadedBytes ?: 0L) / (1024.0 * 1024.0)
+                                        val totMb = if ((dlState?.totalBytes ?: -1L) > 0L) {
+                                            dlState!!.totalBytes / (1024.0 * 1024.0)
+                                        } else {
+                                            spec.sizeMb.toDouble()
+                                        }
+                                        val speedText = when {
+                                            dlState?.reconnecting == true -> "正在重连…"
+                                            (dlState?.speedBytesPerSec ?: 0L) >= 1_048_576L -> "%.1f MB/s".format(dlState!!.speedBytesPerSec / 1_048_576.0)
+                                            (dlState?.speedBytesPerSec ?: 0L) > 0L -> "%d KB/s".format(dlState!!.speedBytesPerSec / 1024L)
+                                            else -> "连接中…"
+                                        }
+                                        Text(
+                                            "$showPct% · %.1f / %.0f MB · $speedText".format(downMb, totMb),
+                                            color = p.inkSecondary,
+                                            fontSize = 11.sp,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        PillButton("取消并清理") {
+                                            scope.launch {
+                                                container.plugins.cancelAndCleanDownload(spec.id)
+                                                hardware = container.plugins.inspectHardware()
+                                                context.toast("已取消 ${spec.name} 并清理临时文件")
+                                            }
+                                        }
+                                    }
                                 } else {
                                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            "约 ${spec.sizeMb} MB · ${spec.license}",
+                                            if (spec.builtin) "已内置 · 免下载 · ${spec.license}" else "约 ${spec.sizeMb} MB · ${spec.license}",
                                             color = p.inkMuted,
                                             fontSize = 11.sp,
                                             style = TextStyle(fontFeatureSettings = "tnum"),
                                             modifier = Modifier.weight(1f),
                                         )
-                                        if (installed) {
+                                        if (spec.builtin) {
+                                            Text("零等待可用", color = p.inkSecondary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                        } else if (installed) {
                                             PillButton("卸载释放空间") {
                                                 scope.launch {
                                                     container.plugins.uninstallPlugin(spec.id)
@@ -453,12 +486,10 @@ fun PluginCenterOverlay(
                                                 if (overloaded) {
                                                     confirmOverloadPlugin = spec
                                                 } else {
-                                                    scope.launch {
-                                                        container.plugins.installPlugin(spec, useMirror).fold(
-                                                            onSuccess = {
-                                                                hardware = container.plugins.inspectHardware()
-                                                                context.toast("${spec.name} 下载并校验通过")
-                                                            },
+                                                    container.plugins.startDownload(spec, useMirror) { res ->
+                                                        hardware = container.plugins.inspectHardware()
+                                                        res.fold(
+                                                            onSuccess = { context.toast("${spec.name} 下载并校验通过") },
                                                             onFailure = { context.toast("下载失败：${it.message}") },
                                                         )
                                                     }
@@ -502,12 +533,10 @@ fun PluginCenterOverlay(
                 PillButton("确认继续", filled = true, modifier = Modifier.weight(1f)) {
                     val target = spec
                     confirmOverloadPlugin = null
-                    scope.launch {
-                        container.plugins.installPlugin(target, useMirror).fold(
-                            onSuccess = {
-                                hardware = container.plugins.inspectHardware()
-                                context.toast("${target.name} 下载并校验通过")
-                            },
+                    container.plugins.startDownload(target, useMirror) { res ->
+                        hardware = container.plugins.inspectHardware()
+                        res.fold(
+                            onSuccess = { context.toast("${target.name} 下载并校验通过") },
                             onFailure = { context.toast("下载失败：${it.message}") },
                         )
                     }

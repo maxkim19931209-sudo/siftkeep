@@ -3,7 +3,7 @@
     <string name="app_name">Siftkeep</string>
     <string name="nav_browse">浏览</string>
     <string name="nav_library">库</string>
-    <string name="nav_mine">我的</string>
+    <string name="nav_mine">澄镜</string>
 
     <string name="theme_system">跟随系统</string>
     <string name="theme_chalk">素白</string>
@@ -112,7 +112,7 @@
     <string name="mine_stat_history">历史</string>
     <string name="mine_history">观看历史</string>
     <string name="mine_favorites">我的收藏</string>
-    <string name="mine_author_batch">整理与管理</string>
+    <string name="mine_author_batch">主页与合集浏览</string>
     <string name="mine_ai_command">澄镜对话</string>
     <string name="mine_self_check">库文件自检</string>
     <string name="mine_bookmarks_json">书签 JSON 导入导出</string>

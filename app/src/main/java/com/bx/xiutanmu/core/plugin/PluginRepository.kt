@@ -3,12 +3,19 @@ package com.bx.xiutanmu.core.plugin
 import android.app.ActivityManager
 import android.content.Context
 import android.os.StatFs
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -16,18 +23,30 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
-/** 插件三大分类 */
+/** 插件三大分类（去内部术语：内置工具 / 离线模型 / 云端服务） */
 enum class PluginCategory(val code: String, val label: String) {
-    HANDS("HANDS", "双手工具"),
-    LOCAL_AI("LOCAL_AI", "端侧离线 AI"),
-    CLOUD("CLOUD", "云端生态");
+    HANDS("HANDS", "内置工具"),
+    LOCAL_AI("LOCAL_AI", "离线模型"),
+    CLOUD("CLOUD", "云端服务");
 
     companion object {
         fun fromCode(code: String): PluginCategory =
             entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: HANDS
     }
 }
+
+/** 实时下载进度状态（百分比 + 已下/总大小 + 速度 + 重连提示） */
+data class PluginDownloadState(
+    val percent: Int = 0,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = -1L,
+    val speedBytesPerSec: Long = 0L,
+    val reconnecting: Boolean = false,
+)
 
 /** 静态插件清单条目（零开发者服务器依赖） */
 data class PluginSpec(
@@ -89,9 +108,12 @@ data class PluginStorageStats(
 class PluginRepository(
     private val context: Context,
     private val http: OkHttpClient,
+    private val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     private val pluginsRoot: File by lazy { File(context.filesDir, "plugins").apply { mkdirs() } }
     private val stateFile: File by lazy { File(pluginsRoot, "enabled_hands.json") }
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeCalls = ConcurrentHashMap<String, Call>()
 
     private val _specs = MutableStateFlow<List<PluginSpec>>(emptyList())
     val specs: StateFlow<List<PluginSpec>> = _specs.asStateFlow()
@@ -113,6 +135,9 @@ class PluginRepository(
 
     private val _downloadProgress = MutableStateFlow<Map<String, Int>>(emptyMap())
     val downloadProgress: StateFlow<Map<String, Int>> = _downloadProgress.asStateFlow()
+
+    private val _downloadStates = MutableStateFlow<Map<String, PluginDownloadState>>(emptyMap())
+    val downloadStates: StateFlow<Map<String, PluginDownloadState>> = _downloadStates.asStateFlow()
 
     suspend fun loadCatalog() = withContext(Dispatchers.IO) {
         val raw = runCatching {
@@ -151,84 +176,251 @@ class PluginRepository(
         stateFile.writeText(arr.toString())
     }
 
-    /** 按需直连官方源或国内镜像下载端侧模型（按实时可用存储动态判定，无固定总配额上限，支持断点续传与流式 SHA-256 校验） */
+    /** 在 Application 级 Scope 中启动下载，离开页面或锁屏不中断 */
+    fun startDownload(
+        spec: PluginSpec,
+        useMirror: Boolean,
+        onFinished: (Result<File>) -> Unit = {},
+    ) {
+        if (activeJobs[spec.id]?.isActive == true) return
+        val job = appScope.launch(Dispatchers.IO) {
+            val res = installPlugin(spec, useMirror)
+            withContext(Dispatchers.Main) { onFinished(res) }
+        }
+        activeJobs[spec.id] = job
+        job.invokeOnCompletion { activeJobs.remove(spec.id) }
+    }
+
+    /** 取消正在进行的下载并立即删除对应 .part 临时文件，刷新空间占用 */
+    suspend fun cancelAndCleanDownload(pluginId: String): Long = withContext(Dispatchers.IO) {
+        activeCalls.remove(pluginId)?.cancel()
+        activeJobs.remove(pluginId)?.cancel()
+        _downloadProgress.update { it - pluginId }
+        _downloadStates.update { it - pluginId }
+        val dir = File(pluginsRoot, pluginId)
+        var freed = 0L
+        if (dir.exists()) {
+            dir.walkTopDown()
+                .filter { it.isFile && it.name.endsWith(".part", ignoreCase = true) }
+                .forEach { part ->
+                    val len = part.length()
+                    if (part.delete()) freed += len
+                }
+            if (!File(dir, "installed.sha256").exists() && dir.listFiles().isNullOrEmpty()) {
+                dir.delete()
+            }
+        }
+        refreshStorageState()
+        freed
+    }
+
+    /**
+     * 按需直连国内镜像或官方源下载离线模型：
+     * - OkHttp 显式开启 followRedirects / followSslRedirects，connectTimeout=15s、readTimeout=30s；
+     * - 15 秒无字节增长看门狗自动重连（最多 2 次 Range 断点续传）；仅 HTTP 206 追加，HTTP 200 清空旧 .part 重写；
+     * - 镜像失败自动回退官方源；错误透出脱敏 URL + HTTP 状态码/异常或 SHA-256 前 8 位。
+     */
     suspend fun installPlugin(spec: PluginSpec, useMirror: Boolean): Result<File> = withContext(Dispatchers.IO) {
-        val url = (if (useMirror && spec.mirrorUrl.isNotBlank()) spec.mirrorUrl else spec.downloadUrl).trim()
-        if (url.isEmpty()) return@withContext Result.failure(IllegalArgumentException("该插件无需下载"))
-        // 仅按实时手机可用存储动态判定：需 >= 插件包大小 × 2 + 500 MB 安全余量，不设固定 1 GB 上限
+        val primaryUrl = (if (useMirror && spec.mirrorUrl.isNotBlank()) spec.mirrorUrl else spec.downloadUrl).trim()
+        val fallbackUrl = spec.downloadUrl.trim().takeIf { it.isNotEmpty() && it != primaryUrl }
+        if (primaryUrl.isEmpty()) return@withContext Result.failure(IllegalArgumentException("该插件无需下载"))
+
         val freeMb = runCatching { StatFs(context.filesDir.absolutePath).availableBytes / (1024L * 1024L) }.getOrDefault(0L)
         val storageCheck = checkDynamicStorage(freeStorageMb = freeMb, pluginSizeMb = spec.sizeMb)
         if (!storageCheck.allowed) {
             return@withContext Result.failure(IllegalStateException(storageCheck.errorMessage()))
         }
 
-        val dir = File(pluginsRoot, spec.id).apply { mkdirs() }
-        val fileName = url.substringAfterLast('/').substringBefore('?').ifBlank { "${spec.id}.bin" }
-        val tmpFile = File(dir, "$fileName.part")
-        val targetFile = File(dir, fileName)
+        val candidateUrls = listOfNotNull(primaryUrl, fallbackUrl)
+        var lastError: Throwable? = null
+
         _downloadProgress.update { it + (spec.id to 1) }
+        _downloadStates.update { it + (spec.id to PluginDownloadState(percent = 1)) }
+
         try {
-            val resumeFrom = if (tmpFile.exists() && tmpFile.length() > 0L) tmpFile.length() else 0L
-            val reqBuilder = Request.Builder().url(url).get()
-            if (resumeFrom > 0L) reqBuilder.header("Range", "bytes=$resumeFrom-")
-            val dlClient = http.newBuilder()
-                .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
-            dlClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if (!resp.isSuccessful) throw IllegalStateException("源站返回 HTTP ${resp.code}")
-                val body = resp.body ?: throw IllegalStateException("响应体为空")
-                val appendMode = resp.code == 206 && resumeFrom > 0L
-                val total = if (appendMode && body.contentLength() > 0L) resumeFrom + body.contentLength() else body.contentLength()
-                var written = if (appendMode) resumeFrom else 0L
-                val buf = ByteArray(64 * 1024)
-                body.byteStream().use { inp ->
-                    FileOutputStream(tmpFile, appendMode).use { out ->
-                        while (true) {
-                            val n = inp.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            written += n
-                            if (total > 0L) {
-                                val pct = ((written * 100L) / total).toInt().coerceIn(1, 99)
-                                _downloadProgress.update { it + (spec.id to pct) }
-                            }
-                        }
+            for ((urlIdx, url) in candidateUrls.withIndex()) {
+                val safeUrlLabel = sanitizeUrlForDiagnostic(url)
+                val dir = File(pluginsRoot, spec.id).apply { mkdirs() }
+                val fileName = url.substringAfterLast('/').substringBefore('?').ifBlank { "${spec.id}.bin" }
+                val tmpFile = File(dir, "$fileName.part")
+                val targetFile = File(dir, fileName)
+
+                val attemptResult = runCatching {
+                    downloadWithWatchdogAndResume(spec.id, url, safeUrlLabel, tmpFile)
+                    val actualSha = computeFileSha256(tmpFile)
+                    if (!verifySha256(spec.sha256, actualSha)) {
+                        tmpFile.delete()
+                        val expShort = spec.sha256.trim().take(8).ifBlank { "(empty)" }
+                        val actShort = actualSha.take(8)
+                        throw SecurityException("SHA-256 不匹配（期望 $expShort…，实际 $actShort…）[$safeUrlLabel]")
+                    }
+                    if (targetFile.exists()) targetFile.delete()
+                    val moved = tmpFile.renameTo(targetFile) || runCatching {
+                        tmpFile.copyTo(targetFile, overwrite = true)
+                        tmpFile.delete()
+                        targetFile.exists() && targetFile.length() > 0L
+                    }.getOrDefault(false)
+                    if (!moved || !targetFile.exists() || targetFile.length() <= 0L) {
+                        targetFile.delete()
+                        throw java.io.IOException("模型文件落盘移动失败 [$safeUrlLabel]")
+                    }
+                    File(dir, "installed.sha256").writeText(actualSha)
+                    refreshStorageState()
+                    targetFile
+                }
+
+                if (attemptResult.isSuccess) {
+                    return@withContext attemptResult
+                }
+                lastError = attemptResult.exceptionOrNull()
+                if (lastError is kotlinx.coroutines.CancellationException) throw lastError
+                // 镜像源失败时清理旧源 .part 后自动回退官方源
+                if (urlIdx < candidateUrls.lastIndex) {
+                    tmpFile.delete()
+                    _downloadStates.update { cur ->
+                        cur + (spec.id to (cur[spec.id] ?: PluginDownloadState()).copy(reconnecting = true))
                     }
                 }
             }
-            val digest = MessageDigest.getInstance("SHA-256")
-            tmpFile.inputStream().use { inp ->
-                val buf = ByteArray(64 * 1024)
-                while (true) {
-                    val n = inp.read(buf)
-                    if (n < 0) break
-                    digest.update(buf, 0, n)
-                }
-            }
-            val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
-            if (!verifySha256(spec.sha256, actualSha)) {
-                tmpFile.delete()
-                throw SecurityException("SHA-256 校验不通过，已自动删除损坏文件")
-            }
-            if (targetFile.exists()) targetFile.delete()
-            val moved = tmpFile.renameTo(targetFile) || runCatching {
-                tmpFile.copyTo(targetFile, overwrite = true)
-                tmpFile.delete()
-                targetFile.exists() && targetFile.length() > 0L
-            }.getOrDefault(false)
-            if (!moved || !targetFile.exists() || targetFile.length() <= 0L) {
-                targetFile.delete()
-                throw java.io.IOException("模型文件落盘移动失败，请检查存储空间后重试")
-            }
-            File(dir, "installed.sha256").writeText(actualSha)
             refreshStorageState()
-            Result.success(targetFile)
+            Result.failure(lastError ?: IllegalStateException("下载失败"))
         } catch (t: Throwable) {
             refreshStorageState()
             Result.failure(t)
         } finally {
+            activeCalls.remove(spec.id)
             _downloadProgress.update { it - spec.id }
+            _downloadStates.update { it - spec.id }
         }
+    }
+
+    private suspend fun downloadWithWatchdogAndResume(
+        pluginId: String,
+        url: String,
+        safeUrlLabel: String,
+        tmpFile: File,
+    ) {
+        val dlClient = http.newBuilder()
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .build()
+
+        var attempt = 0
+        val maxAttempts = 3 // 首次 + 最多 2 次 Range 断点续传重连
+        while (attempt < maxAttempts) {
+            attempt++
+            val resumeFrom = if (tmpFile.exists() && tmpFile.length() > 0L) tmpFile.length() else 0L
+            val reqBuilder = Request.Builder().url(url).get()
+            if (resumeFrom > 0L) reqBuilder.header("Range", "bytes=$resumeFrom-")
+            val call = dlClient.newCall(reqBuilder.build())
+            activeCalls[pluginId] = call
+
+            val lastByteAt = AtomicLong(System.currentTimeMillis())
+            val watchdogJob = appScope.launch(Dispatchers.IO) {
+                while (isActive) {
+                    delay(2_000L)
+                    val stalledMs = System.currentTimeMillis() - lastByteAt.get()
+                    if (stalledMs >= 15_000L) {
+                        call.cancel()
+                        break
+                    } else if (stalledMs >= 5_000L) {
+                        _downloadStates.update { cur ->
+                            val st = cur[pluginId] ?: PluginDownloadState()
+                            cur + (pluginId to st.copy(reconnecting = true, speedBytesPerSec = 0L))
+                        }
+                    }
+                }
+            }
+
+            try {
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("HTTP ${resp.code} [$safeUrlLabel]")
+                    }
+                    val body = resp.body ?: throw IllegalStateException("响应体为空 [$safeUrlLabel]")
+                    // 仅在 HTTP 206 时追加写入 .part；HTTP 200 必须清空旧 .part 重写
+                    val appendMode = resp.code == 206 && resumeFrom > 0L
+                    if (!appendMode && tmpFile.exists()) {
+                        tmpFile.delete()
+                    }
+                    val total = if (appendMode && body.contentLength() > 0L) {
+                        resumeFrom + body.contentLength()
+                    } else {
+                        body.contentLength()
+                    }
+                    var written = if (appendMode) resumeFrom else 0L
+                    var speedWindowStart = System.currentTimeMillis()
+                    var speedWindowBytes = 0L
+                    var speedBps = 0L
+                    val buf = ByteArray(64 * 1024)
+
+                    body.byteStream().use { inp ->
+                        FileOutputStream(tmpFile, appendMode).use { out ->
+                            while (true) {
+                                val n = inp.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                written += n
+                                speedWindowBytes += n
+                                val now = System.currentTimeMillis()
+                                lastByteAt.set(now)
+                                val elapsed = now - speedWindowStart
+                                if (elapsed >= 600L) {
+                                    speedBps = (speedWindowBytes * 1000L) / elapsed.coerceAtLeast(1L)
+                                    speedWindowStart = now
+                                    speedWindowBytes = 0L
+                                    val pct = if (total > 0L) ((written * 100L) / total).toInt().coerceIn(1, 99) else 1
+                                    _downloadProgress.update { it + (pluginId to pct) }
+                                    _downloadStates.update {
+                                        it + (
+                                            pluginId to PluginDownloadState(
+                                                percent = pct,
+                                                downloadedBytes = written,
+                                                totalBytes = total,
+                                                speedBytesPerSec = speedBps,
+                                                reconnecting = false,
+                                            )
+                                            )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                return // 下载成功完成
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                val isHttp4xx = t.message?.startsWith("HTTP 4") == true
+                if (isHttp4xx || attempt >= maxAttempts) {
+                    val reason = t.message?.takeIf { it.contains(safeUrlLabel) }
+                        ?: "${t.javaClass.simpleName}: ${t.message.orEmpty().take(80)} [$safeUrlLabel]"
+                    throw java.io.IOException(reason, t)
+                }
+                _downloadStates.update { cur ->
+                    val st = cur[pluginId] ?: PluginDownloadState()
+                    cur + (pluginId to st.copy(reconnecting = true, speedBytesPerSec = 0L))
+                }
+                delay(1_200L)
+            } finally {
+                watchdogJob.cancel()
+                activeCalls.remove(pluginId, call)
+            }
+        }
+    }
+
+    private fun computeFileSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { inp ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = inp.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     /** 一键卸载离线插件并彻底清理私有目录磁盘占用 */
@@ -455,8 +647,16 @@ class PluginRepository(
             ramGb >= 16 -> "16–24 GB 顶配旗舰档（可全量运行离线大模型）"
             ramGb >= 12 -> "12 GB+ 旗舰档（推荐视觉 VLM 与 4B–7B 大脑）"
             ramGb >= 6 -> "6–8 GB 中等机档（推荐离线 OCR / Whisper / TTS）"
-            else -> "轻量档（推荐内置双手工具 + 云端 BYOK）"
+            else -> "轻量档（推荐内置工具 + 云端 BYOK）"
         }
+
+        /** 纯 Kotlin 可单测：脱敏诊断 URL（仅保留 host 与末段文件名，绝不暴露查询参数/凭据） */
+        fun sanitizeUrlForDiagnostic(url: String): String = runCatching {
+            val u = java.net.URI(url.trim())
+            val host = u.host.orEmpty()
+            val file = u.path.orEmpty().substringAfterLast('/').ifBlank { "file" }
+            "$host/…/$file"
+        }.getOrDefault("remote/file")
 
         /** 纯 Kotlin 可单测：校验 SHA-256（空串严禁静默放行；verify_on_download 需为合法 64 位十六进制摘要；其余严格比对） */
         fun verifySha256(expected: String, actual: String): Boolean {

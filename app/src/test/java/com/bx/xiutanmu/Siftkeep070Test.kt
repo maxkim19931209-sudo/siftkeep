@@ -47,6 +47,6 @@ class Siftkeep070Test {
         for (word in forbidden) {
             assertFalse("合规文案不应包含：$word", allText.contains(word))
         }
-        assertEquals(5, ComplianceNotices.FULL_CLAUSES.size)
+        assertEquals(8, ComplianceNotices.FULL_CLAUSES.size)
     }
 }

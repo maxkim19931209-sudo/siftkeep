@@ -306,9 +306,10 @@ object MediaKnowledgeEngine {
             var segCount = 1
             var httpSuccessCount = 0
             var firstNetError: Throwable? = null
+            val segDiagDetails = mutableListOf<String>()
 
             val transcript = if (needSegment) {
-                onProgress("正在按 75 秒切片预处理音频…")
+                onProgress("正在按 75 秒保守切片转码音频…")
                 val chunks = YtDlpBridge.segmentAudioToLightMp3(context, tempAudio, segDir, SEGMENT_SECONDS).getOrElse { err ->
                     throw IOException("音频分段预处理失败：${err.message.orEmpty()}", err)
                 }
@@ -338,6 +339,10 @@ object MediaKnowledgeEngine {
                         firstNetError = lastErr
                     }
                     val okText = chunkText?.trim().orEmpty()
+                    val kb = (chunkFile.length() / 1024L).coerceAtLeast(1L)
+                    val segSec = if (idx < chunks.lastIndex) SEGMENT_SECONDS.toLong() else (durationSec - idx * SEGMENT_SECONDS).coerceAtLeast(1L)
+                    val rawPreview = okText.replace(Regex("""[\r\n]+"""), " ").take(60)
+                    segDiagDetails += "SEG${idx + 1}=${kb}KB/${segSec}s/RAW=\"$rawPreview\""
                     if (okText.isNotEmpty()) {
                         val shifted = shiftTranscriptTimestamps(okText, idx * SEGMENT_SECONDS)
                         if (merged.isNotEmpty()) merged.append('\n')
@@ -349,13 +354,17 @@ object MediaKnowledgeEngine {
                 val lightMp3 = YtDlpBridge.transcodeToLightMp3(context, tempAudio, tempMp3).getOrNull()
                 onProgress("正在语音转写…")
                 try {
+                    val targetFile = lightMp3 ?: tempAudio
                     val out = if (isMiMo) {
                         val mp3File = lightMp3 ?: throw IOException("导出轻量 MP3 失败，请重试")
                         callMiMoChatAsr(container, asrBaseUrl, asrModel, asrKey, mp3File, format = "mp3")
                     } else {
-                        callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, lightMp3 ?: tempAudio)
+                        callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, targetFile)
                     }
                     httpSuccessCount = 1
+                    val kb = (targetFile.length() / 1024L).coerceAtLeast(1L)
+                    val rawPreview = out.replace(Regex("""[\r\n]+"""), " ").take(60)
+                    segDiagDetails += "SEG1=${kb}KB/${durationSec}s/RAW=\"$rawPreview\""
                     out
                 } catch (e: Throwable) {
                     firstNetError = e
@@ -374,7 +383,9 @@ object MediaKnowledgeEngine {
                 throw KnowledgeConfigException("语音转写请求失败：$cleanErr", reasonCode = code)
             }
             if (transcript.isBlank() || isLowQualityTranscript(transcript, durationSec)) {
-                val code = "$REASON_EMPTY_SPEECH · SEGMENT_COUNT=$segCount"
+                val detailSuffix = segDiagDetails.joinToString(" | ")
+                val code = "$REASON_EMPTY_SPEECH · SEGMENT_COUNT=$segCount" +
+                    if (detailSuffix.isNotBlank()) " · $detailSuffix" else ""
                 com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError("asr", "speech", code)
                 throw KnowledgeConfigException("未识别到有效人声，请检查录音音量或重试", reasonCode = code)
             }
@@ -550,16 +561,22 @@ object MediaKnowledgeEngine {
         } else {
             "data:$mime;base64,$audioBase64"
         }
-        val contentParts = JSONArray().put(
-            JSONObject()
-                .put("type", "input_audio")
-                .put(
-                    "input_audio",
-                    JSONObject()
-                        .put("data", dataUri)
-                        .put("format", format),
-                ),
-        )
+        val contentParts = JSONArray()
+            .put(
+                JSONObject()
+                    .put("type", "text")
+                    .put("text", "请完整逐字转录这段音频中的全部语音内容，直接输出原话文本，不要省略也不要总结。"),
+            )
+            .put(
+                JSONObject()
+                    .put("type", "input_audio")
+                    .put(
+                        "input_audio",
+                        JSONObject()
+                            .put("data", dataUri)
+                            .put("format", format),
+                    ),
+            )
         return JSONObject()
             .put("model", model.ifBlank { "mimo-v2.5-asr" })
             .put(

@@ -292,8 +292,8 @@ object YtDlpBridge {
      * 默认 16kHz / 单声道 / 32kbps，若输出仍超 [maxBytes] 自动降码率至 16kbps 重压一次。
      */
     /**
-     * 使用内置 ffmpeg 将音视频转为轻量 16kHz 单声道 MP3（体积 <= 10 MB），
-     * 优先做轻度动态音量归一化并裁掉开头纯长静音，滤镜不可用时自动降级基础转码。
+     * 使用内置 FFmpeg 将音视频转为最保守稳定的 16kHz 单声道 MP3（体积 <= 10 MB），
+     * 去除过激 silenceremove/dynaudnorm 滤镜，避免轻声人声被误裁成静音。
      */
     fun transcodeToLightMp3(
         context: Context,
@@ -302,26 +302,19 @@ object YtDlpBridge {
         maxBytes: Long = 10L * 1024L * 1024L,
     ): Result<File> = runCatching {
         ensureInit(context)
-        val filterGraph = "silenceremove=start_periods=1:start_duration=0.3:start_threshold=-45dB,dynaudnorm=f=150:g=15"
-        val withFilter = runFfmpeg(
+        val ok = runFfmpeg(
             context,
-            listOf("-y", "-i", inputFile.absolutePath, "-vn", "-af", filterGraph, "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "mp3", outputMp3.absolutePath),
+            listOf("-y", "-i", inputFile.absolutePath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-f", "mp3", outputMp3.absolutePath),
         )
-        if (withFilter.isFailure || !outputMp3.exists() || outputMp3.length() <= 1024L) {
-            val ok32 = runFfmpeg(
-                context,
-                listOf("-y", "-i", inputFile.absolutePath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "mp3", outputMp3.absolutePath),
-            )
-            if (ok32.isFailure || !outputMp3.exists() || outputMp3.length() <= 1024L) {
-                throw IllegalStateException("ffmpeg 转码轻量 MP3 失败：${ok32.exceptionOrNull()?.message.orEmpty()}")
-            }
+        if (ok.isFailure || !outputMp3.exists() || outputMp3.length() <= 1024L) {
+            throw IllegalStateException("FFmpeg 转码轻量 MP3 失败：${ok.exceptionOrNull()?.message.orEmpty()}")
         }
         if (outputMp3.length() > maxBytes) {
-            val ok16 = runFfmpeg(
+            val ok24 = runFfmpeg(
                 context,
-                listOf("-y", "-i", inputFile.absolutePath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "16k", "-f", "mp3", outputMp3.absolutePath),
+                listOf("-y", "-i", inputFile.absolutePath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "24k", "-f", "mp3", outputMp3.absolutePath),
             )
-            if (ok16.isFailure || !outputMp3.exists() || outputMp3.length() > maxBytes) {
+            if (ok24.isFailure || !outputMp3.exists() || outputMp3.length() > maxBytes) {
                 throw IllegalStateException("音频压缩后仍超过 10 MB，请缩短视频时长或改用标准文件上传型 ASR")
             }
         }
@@ -329,8 +322,8 @@ object YtDlpBridge {
     }
 
     /**
-     * 使用内置 ffmpeg 将音频转为 16kHz 单声道 32kbps MP3（轻度音量归一化 + 裁掉开头纯长静音），
-     * 并按 [segmentSeconds] 秒（默认 75s）自动切片，彻底避免长静音或超体积导致的短废稿与 HTTP 400。
+     * 使用内置 FFmpeg 将音频保守编码为 16kHz 单声道 48kbps MP3 并按 [segmentSeconds] 秒自动切片，
+     * 不加过激静音裁剪滤镜，确保每一段人声完整无损。
      */
     fun segmentAudioToLightMp3(
         context: Context,
@@ -343,51 +336,27 @@ object YtDlpBridge {
         outDir.listFiles()?.forEach { it.delete() }
         val pattern = File(outDir, "chunk_%03d.mp3").absolutePath
         val segStr = segmentSeconds.coerceIn(45, 240).toString()
-        val filterGraph = "silenceremove=start_periods=1:start_duration=0.3:start_threshold=-45dB,dynaudnorm=f=150:g=15"
-        val resWithFilter = runFfmpeg(
+        val res = runFfmpeg(
             context,
             listOf(
                 "-y",
                 "-i", inputFile.absolutePath,
                 "-vn",
-                "-af", filterGraph,
                 "-ac", "1",
                 "-ar", "16000",
-                "-b:a", "32k",
+                "-b:a", "48k",
                 "-f", "segment",
                 "-segment_time", segStr,
                 "-reset_timestamps", "1",
                 pattern,
             ),
         )
-        var chunks = outDir.listFiles()
+        val chunks = outDir.listFiles()
             ?.filter { it.isFile && it.name.endsWith(".mp3", true) && it.length() > 1024L }
             ?.sortedBy { it.name }
             .orEmpty()
-        if (resWithFilter.isFailure || chunks.isEmpty()) {
-            outDir.listFiles()?.forEach { it.delete() }
-            val fallbackRes = runFfmpeg(
-                context,
-                listOf(
-                    "-y",
-                    "-i", inputFile.absolutePath,
-                    "-vn",
-                    "-ac", "1",
-                    "-ar", "16000",
-                    "-b:a", "32k",
-                    "-f", "segment",
-                    "-segment_time", segStr,
-                    "-reset_timestamps", "1",
-                    pattern,
-                ),
-            )
-            chunks = outDir.listFiles()
-                ?.filter { it.isFile && it.name.endsWith(".mp3", true) && it.length() > 1024L }
-                ?.sortedBy { it.name }
-                .orEmpty()
-            if (fallbackRes.isFailure || chunks.isEmpty()) {
-                throw IllegalStateException("ffmpeg 分段转码轻量 MP3 失败：${fallbackRes.exceptionOrNull()?.message.orEmpty()}")
-            }
+        if (res.isFailure || chunks.isEmpty()) {
+            throw IllegalStateException("FFmpeg 分段转码轻量 MP3 失败：${res.exceptionOrNull()?.message.orEmpty()}")
         }
         chunks
     }

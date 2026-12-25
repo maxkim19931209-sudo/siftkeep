@@ -3,7 +3,7 @@
     <string name="app_name">Siftkeep</string>
     <string name="nav_browse">Browse</string>
     <string name="nav_library">Library</string>
-    <string name="nav_mine">Me</string>
+    <string name="nav_mine">Siftkeep</string>
 
     <string name="theme_system">System</string>
     <string name="theme_chalk">Chalk</string>
@@ -112,7 +112,7 @@
     <string name="mine_stat_history">History</string>
     <string name="mine_history">Watch History</string>
     <string name="mine_favorites">Favorites</string>
-    <string name="mine_author_batch">Organize &amp; Manage</string>
+    <string name="mine_author_batch">Page &amp; Collections</string>
     <string name="mine_ai_command">Siftkeep Chat</string>
     <string name="mine_self_check">Library Check</string>
     <string name="mine_bookmarks_json">Bookmarks JSON</string>

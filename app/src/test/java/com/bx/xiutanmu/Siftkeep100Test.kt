@@ -142,7 +142,12 @@ class Siftkeep100Test {
         assertEquals(12, PluginRepository.effectiveTierGbForRawRam(11.1))
         assertEquals(16, PluginRepository.effectiveTierGbForRawRam(14.8))
         assertEquals(6, PluginRepository.effectiveTierGbForRawRam(7.2))
-        assertTrue(localAi.filter { it.ready }.all { it.downloadUrl.startsWith("https://") })
+        assertTrue(localAi.filter { it.ready && !it.builtin }.all { it.downloadUrl.startsWith("https://") })
+        assertEquals("内置工具", PluginCategory.HANDS.label)
+        assertEquals("离线模型", PluginCategory.LOCAL_AI.label)
+        assertEquals("云端服务", PluginCategory.CLOUD.label)
+        assertTrue(PluginRepository.sanitizeUrlForDiagnostic("https://hf-mirror.com/csukuangfj/vad/resolve/main/silero_vad.onnx?token=abc").endsWith("silero_vad.onnx"))
+        assertEquals(8, com.bx.xiutanmu.ui.mine.ComplianceNotices.FULL_CLAUSES.size)
 
         val fakeHash = "a".repeat(64)
         assertTrue(PluginRepository.verifySha256(fakeHash, fakeHash.uppercase()))

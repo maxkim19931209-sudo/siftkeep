@@ -181,6 +181,7 @@ fun MineScreen(
     val totalMutedCount by container.settings.totalMutedCount.collectAsStateWithLifecycle(initialValue = 0L)
     val lastWebDavSyncSummary by container.settings.lastWebDavSyncSummary.collectAsStateWithLifecycle(initialValue = "")
     val usedPluginBytes by container.plugins.usedPluginBytes.collectAsStateWithLifecycle()
+    val orphanPluginBytes by container.plugins.orphanCacheBytes.collectAsStateWithLifecycle()
     val clipAutoPreview by container.clipboardSettings.autoPreview.collectAsStateWithLifecycle(initialValue = false)
 
     val allowedHosts by container.adBlocker.allowedHosts.collectAsStateWithLifecycle()
@@ -443,19 +444,20 @@ fun MineScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = maxOf(bottomReserve + 18.dp, 104.dp)),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 顶部标题与一行轻量副标题（自然日守护天数 + 累计静音次数合并）
+            // 顶部直接展示大标题「守护第 X 天」+ 单行副标题「已静音 N 次弹窗与跳转」（去掉占行的「我的」）
             item {
                 Column(Modifier.padding(horizontal = 4.dp)) {
                     Text(
-                        stringResource(R.string.mine_title),
+                        text = "守护第 $guardDays 天",
                         color = p.ink,
                         fontSize = 26.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-0.4).sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(5.dp))
                     Text(
-                        text = "${stringResource(R.string.mine_guard_prefix)} $guardDays ${stringResource(R.string.mine_guard_suffix)} · ${stringResource(R.string.mine_muted_summary, totalMutedCount)}",
+                        text = "已静音 $totalMutedCount 次弹窗与跳转",
                         color = p.inkSecondary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Normal,
@@ -466,7 +468,7 @@ fun MineScreen(
                 }
             }
 
-            // 顶部 3 个可点击实时状态瓷砖（AI 连通与今日用量 / WebDAV 归档状态 / 插件空间）
+            // 顶部 3 个可点击实时状态瓷砖（AI 连通与今日用量 / WebDAV 归档状态 / 插件空间含残留提示）
             item {
                 val aiReady = aiEnabled && container.aiKeyStore.hasApiKey()
                 val aiPrimaryText = if (aiReady) {
@@ -489,9 +491,10 @@ fun MineScreen(
                 val webDavSub = if (webDavConfigured) "WebDAV" else "去配置"
 
                 val usedMb = usedPluginBytes / (1024L * 1024L)
-                val freeStorageGb = remember(usedPluginBytes) { container.plugins.inspectHardware().freeStorageGb }
+                val orphanMb = ((orphanPluginBytes + 524_288L) / (1024L * 1024L)).toInt()
+                val freeStorageGb = remember(usedPluginBytes, orphanPluginBytes) { container.plugins.inspectHardware().freeStorageGb }
                 val pluginPrimary = "${usedMb} MB"
-                val pluginSub = "可用 %.1f GB".format(freeStorageGb)
+                val pluginSub = if (orphanPluginBytes > 0L) "含残留 ${orphanMb.coerceAtLeast(1)} MB" else "可用 %.1f GB".format(freeStorageGb)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -598,17 +601,16 @@ fun MineScreen(
                     MineIconRow(R.drawable.ic_sparkles, stringResource(R.string.mine_ai_command), aiStatusLabel) { showAiAssistant = true }
                     MineIconRow(R.drawable.ic_book, "AI 记忆", "${aiMemoryList.size} 条") { showAiMemory = true }
                     MineIconRow(R.drawable.ic_shield, "本地加密保险箱", "AES-256 · 防截屏") { showVault = true }
-                    MineIconRow(R.drawable.ic_grid, "插件中心", "双手工具 / 端侧 AI") { showPluginCenter = true }
+                    MineIconRow(R.drawable.ic_grid, "插件中心", "内置工具 / 离线模型") { showPluginCenter = true }
                 }
             }
 
-            // 组二：记录与数据（3 项短卡）
+            // 组二：记录与数据（移除重复的「观看历史」独立行，已并入澄镜足迹）
             item {
                 MineGroupCard("记录与数据") {
                     if (BuildConfig.IS_FULL) {
                         MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
                     }
-                    MineIconRow(R.drawable.ic_history, stringResource(R.string.mine_history), "${history.size}") { showHistory = true }
                     MineIconRow(R.drawable.ic_download, "导出 / 恢复本地备份", "排除 Key/Cookie") { showBackupSheet = true }
                     MineIconRow(R.drawable.ic_download, "书签导入导出", "") { showBookmarkSheet = true }
                 }

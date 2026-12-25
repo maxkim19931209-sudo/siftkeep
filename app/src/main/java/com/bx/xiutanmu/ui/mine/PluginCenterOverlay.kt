@@ -116,7 +116,10 @@ fun PluginCenterOverlay(
                 }
             }
 
-            // 本机硬件自检卡片
+            // 本机硬件自检与 1.0 GB 插件空间配额卡片
+            val usedBytes by container.plugins.usedPluginBytes.collectAsStateWithLifecycle()
+            val usedMb = (usedBytes / (1024L * 1024L)).toInt()
+            val quotaProgress = (usedMb.toFloat() / com.bx.xiutanmu.core.plugin.PluginRepository.MAX_PLUGIN_QUOTA_MB).coerceIn(0f, 1f)
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -135,6 +138,24 @@ fun PluginCenterOverlay(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(hardware.recommendedTierLabel, color = p.inkMuted, fontSize = 11.5.sp)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("离线插件配额", color = p.inkSecondary, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
+                    Text(
+                        "已用 $usedMb MB / 1.0 GB",
+                        color = p.ink,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+                Spacer(Modifier.height(5.dp))
+                LinearProgressIndicator(
+                    progress = { quotaProgress },
+                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                    color = p.ink,
+                    trackColor = p.surfaceMuted,
+                )
             }
 
             Spacer(Modifier.height(10.dp))

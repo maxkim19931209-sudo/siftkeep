@@ -184,6 +184,7 @@ fun LibraryScreen(
     var noteBodyDraft by remember { mutableStateOf("") }
     var viewingNoteItem by remember { mutableStateOf<DownloadEntity?>(null) }
     var viewingPdfItem by remember { mutableStateOf<DownloadEntity?>(null) }
+    var viewingDocxItem by remember { mutableStateOf<DownloadEntity?>(null) }
 
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var manualMultiSelect by remember { mutableStateOf(false) }
@@ -670,6 +671,8 @@ fun LibraryScreen(
                                     viewingNoteItem = rec
                                 } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
                                     withExistingFile(rec) { viewingPdfItem = rec }
+                                } else if (rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)) {
+                                    withExistingFile(rec) { viewingDocxItem = rec }
                                 } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/")) {
                                     withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
                                 } else {
@@ -699,6 +702,8 @@ fun LibraryScreen(
                                     viewingNoteItem = rec
                                 } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
                                     withExistingFile(rec) { viewingPdfItem = rec }
+                                } else if (rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)) {
+                                    withExistingFile(rec) { viewingDocxItem = rec }
                                 } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/")) {
                                     withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
                                 } else {
@@ -744,12 +749,13 @@ fun LibraryScreen(
                 }
             } else {
                 val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
+                val isDocx = rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)
                 SheetAction("预览 / 打开文件") {
                     actionItem = null
-                    if (isPdf) {
-                        withExistingFile(rec) { viewingPdfItem = rec }
-                    } else {
-                        withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
+                    when {
+                        isPdf -> withExistingFile(rec) { viewingPdfItem = rec }
+                        isDocx -> withExistingFile(rec) { viewingDocxItem = rec }
+                        else -> withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
                     }
                 }
             }
@@ -1281,6 +1287,8 @@ fun LibraryScreen(
                     title = rec.fileName,
                     contentUri = uri,
                     isVault = false,
+                    container = container,
+                    item = rec,
                     onAiSummarize = {
                         viewingPdfItem = null
                         container.pendingAiPrompt.value =
@@ -1295,6 +1303,33 @@ fun LibraryScreen(
             }
         } else {
             viewingPdfItem = null
+        }
+    }
+
+    viewingDocxItem?.let { rec ->
+        val uri = rec.contentUri?.let { Uri.parse(it) }
+        if (uri != null) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { viewingDocxItem = null },
+                properties = androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
+            ) {
+                DocxReaderOverlay(
+                    title = rec.fileName,
+                    contentUri = uri,
+                    isVault = false,
+                    container = container,
+                    onOpenExternal = {
+                        viewingDocxItem = null
+                        ExternalShare.openFile(context, uri, rec.mimeType)
+                    },
+                    onClose = { viewingDocxItem = null },
+                )
+            }
+        } else {
+            viewingDocxItem = null
         }
     }
 

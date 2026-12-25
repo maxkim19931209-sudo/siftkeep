@@ -291,6 +291,10 @@ object YtDlpBridge {
      * 使用内置 ffmpeg 将任意本地音视频转码为轻量单声道 MP3（用于 MiMo ASR `input_audio` 等接口）。
      * 默认 16kHz / 单声道 / 32kbps，若输出仍超 [maxBytes] 自动降码率至 16kbps 重压一次。
      */
+    /**
+     * 使用内置 ffmpeg 将音视频转为轻量 16kHz 单声道 MP3（体积 <= 10 MB），
+     * 优先做轻度动态音量归一化并裁掉开头纯长静音，滤镜不可用时自动降级基础转码。
+     */
     fun transcodeToLightMp3(
         context: Context,
         inputFile: File,
@@ -298,12 +302,19 @@ object YtDlpBridge {
         maxBytes: Long = 10L * 1024L * 1024L,
     ): Result<File> = runCatching {
         ensureInit(context)
-        val ok32 = runFfmpeg(
+        val filterGraph = "silenceremove=start_periods=1:start_duration=0.3:start_threshold=-45dB,dynaudnorm=f=150:g=15"
+        val withFilter = runFfmpeg(
             context,
-            listOf("-y", "-i", inputFile.absolutePath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "mp3", outputMp3.absolutePath),
+            listOf("-y", "-i", inputFile.absolutePath, "-vn", "-af", filterGraph, "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "mp3", outputMp3.absolutePath),
         )
-        if (ok32.isFailure || !outputMp3.exists() || outputMp3.length() <= 1024L) {
-            throw IllegalStateException("ffmpeg 转码轻量 MP3 失败：${ok32.exceptionOrNull()?.message.orEmpty()}")
+        if (withFilter.isFailure || !outputMp3.exists() || outputMp3.length() <= 1024L) {
+            val ok32 = runFfmpeg(
+                context,
+                listOf("-y", "-i", inputFile.absolutePath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "32k", "-f", "mp3", outputMp3.absolutePath),
+            )
+            if (ok32.isFailure || !outputMp3.exists() || outputMp3.length() <= 1024L) {
+                throw IllegalStateException("ffmpeg 转码轻量 MP3 失败：${ok32.exceptionOrNull()?.message.orEmpty()}")
+            }
         }
         if (outputMp3.length() > maxBytes) {
             val ok16 = runFfmpeg(
@@ -318,40 +329,65 @@ object YtDlpBridge {
     }
 
     /**
-     * 使用内置 ffmpeg 将长音频强制压缩为单声道 16kHz 32kbps MP3 并按 [segmentSeconds] 秒自动切片
-     * （`-f segment -segment_time 240 -reset_timestamps 1`），彻底避免长视频转写触发 HTTP 400。
+     * 使用内置 ffmpeg 将音频转为 16kHz 单声道 32kbps MP3（轻度音量归一化 + 裁掉开头纯长静音），
+     * 并按 [segmentSeconds] 秒（默认 75s）自动切片，彻底避免长静音或超体积导致的短废稿与 HTTP 400。
      */
     fun segmentAudioToLightMp3(
         context: Context,
         inputFile: File,
         outDir: File,
-        segmentSeconds: Int = 240,
+        segmentSeconds: Int = 75,
     ): Result<List<File>> = runCatching {
         ensureInit(context)
         outDir.mkdirs()
         outDir.listFiles()?.forEach { it.delete() }
         val pattern = File(outDir, "chunk_%03d.mp3").absolutePath
-        val res = runFfmpeg(
+        val segStr = segmentSeconds.coerceIn(45, 240).toString()
+        val filterGraph = "silenceremove=start_periods=1:start_duration=0.3:start_threshold=-45dB,dynaudnorm=f=150:g=15"
+        val resWithFilter = runFfmpeg(
             context,
             listOf(
                 "-y",
                 "-i", inputFile.absolutePath,
                 "-vn",
+                "-af", filterGraph,
                 "-ac", "1",
                 "-ar", "16000",
                 "-b:a", "32k",
                 "-f", "segment",
-                "-segment_time", segmentSeconds.coerceIn(60, 300).toString(),
+                "-segment_time", segStr,
                 "-reset_timestamps", "1",
                 pattern,
             ),
         )
-        val chunks = outDir.listFiles()
+        var chunks = outDir.listFiles()
             ?.filter { it.isFile && it.name.endsWith(".mp3", true) && it.length() > 1024L }
             ?.sortedBy { it.name }
             .orEmpty()
-        if (res.isFailure || chunks.isEmpty()) {
-            throw IllegalStateException("ffmpeg 分段转码轻量 MP3 失败：${res.exceptionOrNull()?.message.orEmpty()}")
+        if (resWithFilter.isFailure || chunks.isEmpty()) {
+            outDir.listFiles()?.forEach { it.delete() }
+            val fallbackRes = runFfmpeg(
+                context,
+                listOf(
+                    "-y",
+                    "-i", inputFile.absolutePath,
+                    "-vn",
+                    "-ac", "1",
+                    "-ar", "16000",
+                    "-b:a", "32k",
+                    "-f", "segment",
+                    "-segment_time", segStr,
+                    "-reset_timestamps", "1",
+                    pattern,
+                ),
+            )
+            chunks = outDir.listFiles()
+                ?.filter { it.isFile && it.name.endsWith(".mp3", true) && it.length() > 1024L }
+                ?.sortedBy { it.name }
+                .orEmpty()
+            if (fallbackRes.isFailure || chunks.isEmpty()) {
+                throw IllegalStateException("ffmpeg 分段转码轻量 MP3 失败：${fallbackRes.exceptionOrNull()?.message.orEmpty()}")
+            }
         }
         chunks
     }

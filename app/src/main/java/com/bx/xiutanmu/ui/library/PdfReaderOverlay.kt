@@ -63,6 +63,7 @@ import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.theme.Xiu
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -81,6 +82,8 @@ fun PdfReaderOverlay(
     contentUri: Uri? = null,
     sourceFile: File? = null,
     isVault: Boolean = false,
+    container: com.bx.xiutanmu.AppContainer? = null,
+    item: com.bx.xiutanmu.core.database.DownloadEntity? = null,
     onAiSummarize: (() -> Unit)? = null,
     onOpenExternal: (() -> Unit)? = null,
     onClose: () -> Unit,
@@ -112,6 +115,12 @@ fun PdfReaderOverlay(
     // 缩放与平移手势状态（支持双指缩放与双击 1x ↔ 2.2x）
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
+
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var showDistillSheet by remember { mutableStateOf(false) }
+    var extractedPdfText by remember { mutableStateOf<String?>(null) }
+    var extractedIsScanned by remember { mutableStateOf(false) }
+    var extractingText by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     val currentPage by remember(pageCount) {
@@ -214,9 +223,27 @@ fun PdfReaderOverlay(
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
-            if (!isVault && onAiSummarize != null) {
+            if (!isVault && (container != null && item != null || onAiSummarize != null)) {
                 Spacer(Modifier.width(6.dp))
-                PillButton("AI 总结", filled = true) { onAiSummarize() }
+                PillButton(if (extractingText) "提取中…" else "AI 提炼", filled = true, enabled = !extractingText) {
+                    if (container != null && item != null) {
+                        if (extractedPdfText != null) {
+                            showDistillSheet = true
+                        } else {
+                            extractingText = true
+                            scope.launch {
+                                val read = com.bx.xiutanmu.core.ai.LibraryDocumentReader.readDocument(context, item, pageStart = 1, pageEnd = 20)
+                                extractingText = false
+                                extractedIsScanned = read.isScannedPdf
+                                // 统一将 [第 N 页] 规范为 [PN] 页码锚点便于跳转与复制
+                                extractedPdfText = read.text.replace(Regex("""\[第\s*(\d+)\s*页]"""), "[P$1]")
+                                showDistillSheet = true
+                            }
+                        }
+                    } else {
+                        onAiSummarize?.invoke()
+                    }
+                }
             }
             if (!isVault && onOpenExternal != null) {
                 Spacer(Modifier.width(6.dp))
@@ -302,6 +329,34 @@ fun PdfReaderOverlay(
                 }
             }
         }
+    }
+
+    if (showDistillSheet && !isVault && container != null) {
+        val fullText = extractedPdfText.orEmpty()
+        val curPageTag = "[P$currentPage]"
+        val curPageText = remember(fullText, currentPage) {
+            val startIdx = fullText.indexOf(curPageTag)
+            if (startIdx < 0) ""
+            else {
+                val nextIdx = fullText.indexOf("[P${currentPage + 1}]", startIdx + curPageTag.length)
+                if (nextIdx > startIdx) fullText.substring(startIdx, nextIdx).trim()
+                else fullText.substring(startIdx).trim()
+            }
+        }
+        DocumentDistillSheet(
+            title = title,
+            sourceText = fullText,
+            currentSectionText = curPageText,
+            currentSectionLabel = "当前页",
+            isScannedPdf = extractedIsScanned,
+            container = container,
+            onJumpAnchor = { page1Based ->
+                scope.launch {
+                    listState.animateScrollToItem((page1Based - 1).coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
+                }
+            },
+            onDismiss = { showDistillSheet = false },
+        )
     }
 }
 

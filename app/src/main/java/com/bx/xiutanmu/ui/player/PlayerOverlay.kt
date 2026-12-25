@@ -130,11 +130,15 @@ fun PlayerOverlay(
         }
     }
     var distillStyle by remember { mutableStateOf(com.bx.xiutanmu.core.ai.DistillStyle.STUDY) }
+    // 0 = 逐字稿，1 = 学习要点，2 = 会议纪要，3 = 灵感速记
+    var summaryTab by remember(item.id) { mutableStateOf(0) }
     var summaryLoading by remember { mutableStateOf(false) }
     var summaryProgress by remember(item.id) { mutableStateOf("") }
+    var cachedTranscript by remember(item.id) { mutableStateOf<String?>(null) }
     var knowledgeResult by remember(item.id) { mutableStateOf<com.bx.xiutanmu.core.ai.MediaKnowledgeSummary?>(null) }
     var summaryError by remember(item.id) { mutableStateOf<String?>(null) }
     var summaryNeedsSettings by remember(item.id) { mutableStateOf(false) }
+    var summaryNeedsPlugins by remember(item.id) { mutableStateOf(false) }
     var visionMode by remember { mutableStateOf("current") }
     var visionQuestion by remember { mutableStateOf("") }
     var visionLoading by remember { mutableStateOf(false) }
@@ -144,6 +148,37 @@ fun PlayerOverlay(
     var coverBitmap by remember(item.id, state.coverUrl) { mutableStateOf<Bitmap?>(null) }
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
+    fun loadTranscriptOnly(forceRefresh: Boolean = false) {
+        showSummarySheet = true
+        if (!forceRefresh && !cachedTranscript.isNullOrBlank()) return
+        if (summaryLoading) return
+        summaryLoading = true
+        summaryProgress = "正在预处理并提取逐字稿…"
+        summaryError = null
+        summaryNeedsSettings = false
+        summaryNeedsPlugins = false
+        scope.launch {
+            val res = com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.getOrExtractTranscriptOnly(
+                context = context,
+                container = container,
+                item = item,
+                forceRefresh = forceRefresh,
+                onProgress = { msg -> scope.launch { summaryProgress = msg } },
+            )
+            summaryLoading = false
+            summaryProgress = ""
+            res.fold(
+                onSuccess = { (tr, _) -> cachedTranscript = tr },
+                onFailure = { err ->
+                    val cfg = err as? com.bx.xiutanmu.core.ai.KnowledgeConfigException
+                    summaryNeedsSettings = cfg != null && (cfg.needsAsr || cfg.needsLlm || cfg.needsVlm)
+                    summaryNeedsPlugins = cfg?.needsPluginCenter == true
+                    summaryError = err.message?.takeIf { it.isNotBlank() } ?: ErrorFormatter.toUserMessage(err)
+                },
+            )
+        }
+    }
+
     fun loadSubtitleSummary(forceRefresh: Boolean = false, style: com.bx.xiutanmu.core.ai.DistillStyle = distillStyle) {
         showSummarySheet = true
         if (!forceRefresh && knowledgeResult != null) return
@@ -152,6 +187,7 @@ fun PlayerOverlay(
         summaryProgress = "正在准备音视频文稿…"
         summaryError = null
         summaryNeedsSettings = false
+        summaryNeedsPlugins = false
         scope.launch {
             val res = com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.getOrDistill(
                 context = context,
@@ -162,13 +198,20 @@ fun PlayerOverlay(
                 onProgress = { msg ->
                     scope.launch { summaryProgress = msg }
                 },
+                // 切换提炼风格绝不重复调 ASR，严格复用同一份缓存逐字稿
+                forceReExtractTranscript = false,
             )
             summaryLoading = false
             summaryProgress = ""
             res.fold(
-                onSuccess = { knowledgeResult = it },
+                onSuccess = {
+                    knowledgeResult = it
+                    if (it.transcript.isNotBlank()) cachedTranscript = it.transcript
+                },
                 onFailure = { err ->
-                    summaryNeedsSettings = err is com.bx.xiutanmu.core.ai.KnowledgeConfigException
+                    val cfg = err as? com.bx.xiutanmu.core.ai.KnowledgeConfigException
+                    summaryNeedsSettings = cfg != null && (cfg.needsAsr || cfg.needsLlm || cfg.needsVlm)
+                    summaryNeedsPlugins = cfg?.needsPluginCenter == true
                     summaryError = err.message?.takeIf { it.isNotBlank() } ?: ErrorFormatter.toUserMessage(err)
                 },
             )
@@ -690,11 +733,24 @@ fun PlayerOverlay(
         val sheetP = com.bx.xiutanmu.ui.theme.Xiu.palette
         val sourceUrl = item.referer?.takeIf { it.startsWith("http") } ?: item.url.takeIf { it.startsWith("http") }
         XiuBottomSheet(onDismiss = { showSummarySheet = false }, title = "AI 提炼与章节") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                com.bx.xiutanmu.core.ai.DistillStyle.entries.forEach { st ->
-                    PillButton(st.label, filled = distillStyle == st, modifier = Modifier.weight(1f)) {
-                        distillStyle = st
-                        if (knowledgeResult != null) loadSubtitleSummary(forceRefresh = true, style = st)
+            val tabLabels = listOf(
+                "逐字稿",
+                com.bx.xiutanmu.core.ai.DistillStyle.STUDY.label,
+                com.bx.xiutanmu.core.ai.DistillStyle.MEETING.label,
+                com.bx.xiutanmu.core.ai.DistillStyle.IDEA.label,
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                tabLabels.forEachIndexed { idx, label ->
+                    PillButton(label, filled = summaryTab == idx, modifier = Modifier.weight(1f)) {
+                        SiftkeepHaptics.tick(view)
+                        summaryTab = idx
+                        if (idx == 0) {
+                            loadTranscriptOnly(forceRefresh = false)
+                        } else {
+                            val st = com.bx.xiutanmu.core.ai.DistillStyle.entries[idx - 1]
+                            distillStyle = st
+                            loadSubtitleSummary(forceRefresh = knowledgeResult != null && distillStyle != st, style = st)
+                        }
                     }
                 }
             }
@@ -715,14 +771,20 @@ fun PlayerOverlay(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (summaryNeedsSettings) {
+                        if (summaryNeedsPlugins) {
+                            PillButton("去插件中心下载", filled = true) {
+                                showSummarySheet = false
+                                container.pendingOpenSettings.value = true
+                            }
+                        } else if (summaryNeedsSettings) {
                             PillButton("去配置设置", filled = true) {
                                 showSummarySheet = false
                                 container.pendingOpenSettings.value = true
                             }
                         }
-                        PillButton("重试", filled = !summaryNeedsSettings) {
-                            loadSubtitleSummary(forceRefresh = true)
+                        PillButton("重试", filled = !summaryNeedsSettings && !summaryNeedsPlugins) {
+                            if (summaryTab == 0) loadTranscriptOnly(forceRefresh = true)
+                            else loadSubtitleSummary(forceRefresh = true)
                         }
                         if (sourceUrl != null) {
                             PillButton("用浏览器打开") {
@@ -733,8 +795,60 @@ fun PlayerOverlay(
                         }
                     }
                 }
+                summaryTab == 0 -> {
+                    val tr = cachedTranscript ?: knowledgeResult?.transcript.orEmpty()
+                    if (tr.isBlank()) {
+                        PillButton("开始提取逐字稿", filled = true) { loadTranscriptOnly(forceRefresh = false) }
+                    } else {
+                        androidx.compose.foundation.text.selection.SelectionContainer {
+                            Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                                tr.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+                                    val stampMatch = Regex("""\[(\d{1,2}):(\d{2})(?::(\d{2}))?]""").find(line)
+                                    val jumpSec = stampMatch?.let { m ->
+                                        val a = m.groupValues[1].toIntOrNull() ?: 0
+                                        val b = m.groupValues[2].toIntOrNull() ?: 0
+                                        val c = m.groupValues[3].toIntOrNull()
+                                        if (c != null) a * 3600 + b * 60 + c else a * 60 + b
+                                    }
+                                    Text(
+                                        text = line.trim(),
+                                        color = sheetP.ink,
+                                        fontSize = 13.sp,
+                                        lineHeight = 20.sp,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .then(
+                                                if (jumpSec != null) {
+                                                    Modifier.clickable {
+                                                        SiftkeepHaptics.tick(view)
+                                                        player.seekTo(jumpSec * 1000L)
+                                                        showSummarySheet = false
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .padding(vertical = 4.dp, horizontal = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton("重新转写") { loadTranscriptOnly(forceRefresh = true) }
+                            Spacer(Modifier.weight(1f))
+                            PillButton("复制全文", filled = true) {
+                                SiftkeepHaptics.tick(view)
+                                clipboard.setText(androidx.compose.ui.text.AnnotatedString(tr))
+                                context.toast("已复制完整逐字稿（保留时间戳）")
+                            }
+                        }
+                    }
+                }
                 knowledgeResult != null -> {
                     val sr = knowledgeResult!!
+                    androidx.compose.foundation.text.selection.SelectionContainer {
                     Column(Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                         if (sr.oneLiner.isNotBlank()) {
                             Text("一句话结论", color = sheetP.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
@@ -783,6 +897,7 @@ fun PlayerOverlay(
                                 }
                             }
                         }
+                    }
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

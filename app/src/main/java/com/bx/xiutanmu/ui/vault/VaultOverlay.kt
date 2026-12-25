@@ -803,6 +803,14 @@ private fun VaultSecurePreview(
                         onClose = onClose,
                     )
                 }
+                item.title.endsWith(".docx", ignoreCase = true) || item.mimeType.contains("wordprocessingml", ignoreCase = true) -> {
+                    com.bx.xiutanmu.ui.library.DocxReaderOverlay(
+                        title = item.title,
+                        sourceFile = file,
+                        isVault = true,
+                        onClose = onClose,
+                    )
+                }
                 item.kind == "VIDEO" || item.kind == "AUDIO" -> {
                     if (item.kind == "VIDEO") {
                         val fitW: androidx.compose.ui.unit.Dp

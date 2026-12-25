@@ -77,6 +77,9 @@ class PluginRepository(
     private val _installedIds = MutableStateFlow<Set<String>>(emptySet())
     val installedIds: StateFlow<Set<String>> = _installedIds.asStateFlow()
 
+    private val _usedPluginBytes = MutableStateFlow(0L)
+    val usedPluginBytes: StateFlow<Long> = _usedPluginBytes.asStateFlow()
+
     private val _downloadProgress = MutableStateFlow<Map<String, Int>>(emptyMap())
     val downloadProgress: StateFlow<Map<String, Int>> = _downloadProgress.asStateFlow()
 
@@ -87,6 +90,7 @@ class PluginRepository(
         _specs.value = parseManifestJson(raw)
         _enabledHands.value = loadEnabledHands()
         _installedIds.value = scanInstalledLocalPlugins()
+        _usedPluginBytes.value = computeUsedPluginBytes()
     }
 
     fun inspectHardware(): HardwareProfile {
@@ -116,34 +120,47 @@ class PluginRepository(
         stateFile.writeText(arr.toString())
     }
 
-    /** 按需直连官方源或国内镜像下载端侧模型并流式校验 SHA-256 */
+    /** 按需直连官方源或国内镜像下载端侧模型（支持 1.0 GB 硬配额校验、断点续传与流式 SHA-256 校验） */
     suspend fun installPlugin(spec: PluginSpec, useMirror: Boolean): Result<File> = withContext(Dispatchers.IO) {
         val url = (if (useMirror && spec.mirrorUrl.isNotBlank()) spec.mirrorUrl else spec.downloadUrl).trim()
         if (url.isEmpty()) return@withContext Result.failure(IllegalArgumentException("该插件无需下载"))
+        // 1.0 GB (1024 MB) 硬配额校验
+        val usedMb = computeUsedPluginBytes() / (1024L * 1024L)
+        if (!canFitQuota(usedMb, spec.sizeMb)) {
+            return@withContext Result.failure(
+                IllegalStateException("已达 1.0 GB 插件空间上限（已用 ${usedMb} MB），请先卸载不常用插件再下载"),
+            )
+        }
+        val freeMb = runCatching { StatFs(context.filesDir.absolutePath).availableBytes / (1024L * 1024L) }.getOrDefault(2048L)
+        if (freeMb < spec.sizeMb + 64L) {
+            return@withContext Result.failure(IllegalStateException("设备剩余存储空间不足（需至少 ${spec.sizeMb + 64} MB）"))
+        }
+
         val dir = File(pluginsRoot, spec.id).apply { mkdirs() }
         val fileName = url.substringAfterLast('/').substringBefore('?').ifBlank { "${spec.id}.bin" }
         val tmpFile = File(dir, "$fileName.part")
         val targetFile = File(dir, fileName)
         _downloadProgress.update { it + (spec.id to 1) }
         try {
-            val req = Request.Builder().url(url).get().build()
+            val resumeFrom = if (tmpFile.exists() && tmpFile.length() > 0L) tmpFile.length() else 0L
+            val reqBuilder = Request.Builder().url(url).get()
+            if (resumeFrom > 0L) reqBuilder.header("Range", "bytes=$resumeFrom-")
             val dlClient = http.newBuilder()
                 .readTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
                 .build()
-            val digest = MessageDigest.getInstance("SHA-256")
-            dlClient.newCall(req).execute().use { resp ->
+            dlClient.newCall(reqBuilder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) throw IllegalStateException("源站返回 HTTP ${resp.code}")
                 val body = resp.body ?: throw IllegalStateException("响应体为空")
-                val total = body.contentLength()
-                var written = 0L
+                val appendMode = resp.code == 206 && resumeFrom > 0L
+                val total = if (appendMode && body.contentLength() > 0L) resumeFrom + body.contentLength() else body.contentLength()
+                var written = if (appendMode) resumeFrom else 0L
                 val buf = ByteArray(64 * 1024)
                 body.byteStream().use { inp ->
-                    FileOutputStream(tmpFile).use { out ->
+                    FileOutputStream(tmpFile, appendMode).use { out ->
                         while (true) {
                             val n = inp.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
-                            digest.update(buf, 0, n)
                             written += n
                             if (total > 0L) {
                                 val pct = ((written * 100L) / total).toInt().coerceIn(1, 99)
@@ -151,6 +168,15 @@ class PluginRepository(
                             }
                         }
                     }
+                }
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+            tmpFile.inputStream().use { inp ->
+                val buf = ByteArray(64 * 1024)
+                while (true) {
+                    val n = inp.read(buf)
+                    if (n < 0) break
+                    digest.update(buf, 0, n)
                 }
             }
             val actualSha = digest.digest().joinToString("") { "%02x".format(it) }
@@ -162,9 +188,9 @@ class PluginRepository(
             tmpFile.renameTo(targetFile)
             File(dir, "installed.sha256").writeText(actualSha)
             _installedIds.value = scanInstalledLocalPlugins()
+            _usedPluginBytes.value = computeUsedPluginBytes()
             Result.success(targetFile)
         } catch (t: Throwable) {
-            runCatching { tmpFile.delete() }
             Result.failure(t)
         } finally {
             _downloadProgress.update { it - spec.id }
@@ -176,8 +202,15 @@ class PluginRepository(
         val dir = File(pluginsRoot, pluginId)
         val ok = runCatching { dir.deleteRecursively() }.getOrDefault(false)
         _installedIds.value = scanInstalledLocalPlugins()
+        _usedPluginBytes.value = computeUsedPluginBytes()
         ok
     }
+
+    private fun computeUsedPluginBytes(): Long =
+        pluginsRoot.listFiles()
+            ?.filter { it.isDirectory }
+            ?.sumOf { dir -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+            ?: 0L
 
     private fun loadEnabledHands(): Set<String> {
         if (!stateFile.exists()) return DEFAULT_ENABLED_HANDS
@@ -199,6 +232,11 @@ class PluginRepository(
     }
 
     companion object {
+        const val MAX_PLUGIN_QUOTA_MB = 1024
+
+        fun canFitQuota(usedMb: Long, addMb: Int, quotaMb: Int = MAX_PLUGIN_QUOTA_MB): Boolean =
+            usedMb + addMb.coerceAtLeast(0) <= quotaMb
+
         val DEFAULT_ENABLED_HANDS = setOf(
             "hands_playlist_dj",
             "hands_ffmpeg_editor",

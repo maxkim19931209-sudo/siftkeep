@@ -16,6 +16,8 @@ import com.bx.xiutanmu.core.plugin.PluginCategory
 import com.bx.xiutanmu.core.plugin.PluginRepository
 import com.bx.xiutanmu.core.resolver.AuthorWorkItem
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
+import com.bx.xiutanmu.ui.library.DocxBlock
+import com.bx.xiutanmu.ui.library.DocxXmlParser
 import com.bx.xiutanmu.ui.mine.parseSimpleMarkdown
 import com.bx.xiutanmu.ui.mine.sanitizeArchiveError
 import org.junit.Assert.assertEquals
@@ -81,21 +83,28 @@ class Siftkeep100Test {
         val cloud = specs.filter { it.category == PluginCategory.CLOUD }
 
         assertEquals(5, hands.size)
-        assertTrue(localAi.size >= 8)
+        assertEquals(6, localAi.size)
         assertTrue(cloud.any { it.id == "cloud_gemini_native" })
+
+        val expectedIds = setOf(
+            "silero-vad", "rapidocr-zh-lite", "sherpa-onnx-asr-zh",
+            "bge-small-zh-embedding", "sherpa-onnx-tts-zh", "zh-text-normalizer",
+        )
+        assertEquals(expectedIds, localAi.map { it.id }.toSet())
+        // 6 个黄金轻插件全装总占用严格 < 1.0 GB (1024 MB)
+        val totalLightMb = localAi.sumOf { it.sizeMb }
+        assertTrue("总占用应 < 1024 MB，实际 $totalLightMb MB", totalLightMb < PluginRepository.MAX_PLUGIN_QUOTA_MB)
+        assertTrue(PluginRepository.canFitQuota(usedMb = 440L, addMb = 180))
+        assertFalse(PluginRepository.canFitQuota(usedMb = 900L, addMb = 180))
 
         assertTrue(PluginRepository.tierLabelForRam(8).contains("6–8 GB"))
         assertTrue(PluginRepository.tierLabelForRam(12).contains("12 GB+"))
         assertTrue(PluginRepository.tierLabelForRam(16).contains("16–24 GB"))
-        // Android 12GB 旗舰实测上报 10.8–11.2 GB 必须识别为 12 GB+ 旗舰档
         assertEquals(12, PluginRepository.effectiveTierGbForRawRam(10.8))
         assertEquals(12, PluginRepository.effectiveTierGbForRawRam(11.1))
         assertEquals(16, PluginRepository.effectiveTierGbForRawRam(14.8))
         assertEquals(6, PluginRepository.effectiveTierGbForRawRam(7.2))
-        // 确认 OCR 与 Embedding 均为 ready 且使用实测可用链接
-        assertTrue(localAi.first { it.id == "local_ocr_v4" }.ready)
-        assertTrue(localAi.first { it.id == "local_embed_bge" }.ready)
-        assertFalse(localAi.first { it.id == "local_llm_14b_ultra" }.ready)
+        assertTrue(localAi.all { it.ready && it.downloadUrl.startsWith("https://") })
 
         val fakeHash = "a".repeat(64)
         assertTrue(PluginRepository.verifySha256(fakeHash, fakeHash.uppercase()))
@@ -249,5 +258,29 @@ class Siftkeep100Test {
         assertTrue(BrowserController.SILENT_SHIELD_OBSERVER_JS.contains("overflow"))
         assertTrue(BrowserController.SILENT_SHIELD_OBSERVER_JS.contains("input[type=\"password\"]"))
         assertTrue(BrowserController.SILENT_SHIELD_OBSERVER_JS.contains("video"))
+    }
+
+    @Test
+    fun transcriptQualityGuardAndDocxStructuredParserWork() {
+        // 1:44 (104s) 录音只转出 "[00:00] 嗯" 必须被质量守卫拦截
+        assertTrue(MediaKnowledgeEngine.isLowQualityTranscript("[00:00] 嗯", 104L))
+        assertTrue(MediaKnowledgeEngine.isLowQualityTranscript("   [00:00] 啊，嗯。 ", 60L))
+        assertFalse(MediaKnowledgeEngine.isLowQualityTranscript("[00:05] 今天我们来复盘整个项目的核心架构设计。", 104L))
+
+        val docxXml = """
+            <w:document><w:body>
+              <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>第一章 概览</w:t></w:r></w:p>
+              <w:p><w:r><w:t>这是正文段落内容。</w:t></w:r></w:p>
+              <w:tbl><w:tr><w:tc><w:p><w:r><w:t>项目</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>状态</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+            </w:body></w:document>
+        """.trimIndent()
+        val blocks = DocxXmlParser.parseDocumentXml(docxXml)
+        assertEquals(3, blocks.size)
+        assertTrue(blocks[0] is DocxBlock.Heading)
+        assertTrue(blocks[1] is DocxBlock.Paragraph)
+        assertTrue(blocks[2] is DocxBlock.Table)
+        val anchored = DocxXmlParser.toAnchoredPlainText(blocks)
+        assertTrue(anchored.contains("[§1]"))
+        assertTrue(anchored.contains("项目 | 状态"))
     }
 }

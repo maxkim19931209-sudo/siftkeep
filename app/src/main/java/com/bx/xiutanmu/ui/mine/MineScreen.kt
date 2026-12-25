@@ -1453,6 +1453,7 @@ fun MineScreen(
                                                     model = ttsModelInput,
                                                     voice = ttsVoiceInput,
                                                     apiKey = keyToUse,
+                                                    fallbackApiKey = if (isMiMoTts) container.aiKeyStore.loadAsrApiKey() else null,
                                                     usageTracker = container.aiUsage,
                                                     onFallbackToLocal = { reason ->
                                                         context.toast(context.getString(R.string.fin_set_tts_fallback_toast, reason))

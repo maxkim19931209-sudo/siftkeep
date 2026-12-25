@@ -40,7 +40,7 @@ class MiMoTtsTest {
     }
 
     @Test
-    fun `buildMiMoTtsPayload constructs style user message and target assistant message`() {
+    fun `buildMiMoTtsPayload constructs target assistant message with mp3 audio`() {
         val payload = NativeVoiceHelper.buildMiMoTtsPayload(
             cleanText = "你好，欢迎回来。",
             model = "mimo-v2.5-tts",
@@ -49,12 +49,11 @@ class MiMoTtsTest {
         )
         assertEquals("mimo-v2.5-tts", payload.getString("model"))
         val msgs = payload.getJSONArray("messages")
-        assertEquals(2, msgs.length())
-        assertEquals("user", msgs.getJSONObject(0).getString("role"))
-        assertEquals("assistant", msgs.getJSONObject(1).getString("role"))
-        assertEquals("你好，欢迎回来。", msgs.getJSONObject(1).getString("content"))
+        assertEquals(1, msgs.length())
+        assertEquals("assistant", msgs.getJSONObject(0).getString("role"))
+        assertEquals("你好，欢迎回来。", msgs.getJSONObject(0).getString("content"))
         val audio = payload.getJSONObject("audio")
-        assertEquals("wav", audio.getString("format"))
+        assertEquals("mp3", audio.getString("format"))
         assertEquals("mimo_default", audio.getString("voice"))
         assertFalse(payload.optBoolean("stream", false))
 

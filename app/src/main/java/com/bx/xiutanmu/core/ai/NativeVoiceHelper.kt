@@ -200,6 +200,7 @@ class NativeVoiceHelper(private val context: Context) {
         model: String = "tts-1",
         voice: String = "alloy",
         apiKey: String? = null,
+        fallbackApiKey: String? = null,
         usageTracker: AiUsageTracker? = null,
         onFallbackToLocal: ((String) -> Unit)? = null,
     ): TtsPlaybackResult {
@@ -210,6 +211,7 @@ class NativeVoiceHelper(private val context: Context) {
             return TtsPlaybackResult(false, "本地语音", 0L, null)
         }
         val trimmedKey = AiKeyStore.normalizeApiKey(apiKey)
+        val trimmedFallbackKey = AiKeyStore.normalizeApiKey(fallbackApiKey)
         val isMiMo = isMiMoTts(model, baseUrl)
         val provider = when {
             isMiMo -> "MiMo TTS"
@@ -225,7 +227,8 @@ class NativeVoiceHelper(private val context: Context) {
                 }
                 return TtsPlaybackResult(false, provider, 0L, err)
             }
-            if (trimmedKey.isEmpty()) {
+            val primaryKey = trimmedKey.ifEmpty { trimmedFallbackKey }
+            if (primaryKey.isEmpty()) {
                 val err = "未填写 API Key"
                 if (canPlayForGeneration(initialGen)) {
                     withContext(Dispatchers.Main) { onFallbackToLocal?.invoke(err) }
@@ -233,7 +236,18 @@ class NativeVoiceHelper(private val context: Context) {
                 }
                 return TtsPlaybackResult(false, provider, 0L, err)
             }
-            val (myGen, result) = trySpeakViaCustomApi(http, baseUrl, model, voice, trimmedKey, clean)
+            var (myGen, result) = trySpeakViaCustomApi(http, baseUrl, model, voice, primaryKey, clean)
+            // 若为 MiMo TTS 且因 TTS 栏残留旧别家 Key 报 401，自动用 ASR Key 重试一次
+            if (!result.usedCloud && isMiMo &&
+                result.errorSummary?.contains("401") == true &&
+                trimmedFallbackKey.isNotEmpty() &&
+                trimmedFallbackKey != primaryKey &&
+                canPlayForGeneration(myGen)
+            ) {
+                val retry = trySpeakViaCustomApi(http, baseUrl, model, voice, trimmedFallbackKey, clean)
+                myGen = retry.first
+                result = retry.second
+            }
             // 若已被 stopAndCancelAll() 打断或用户已关声音/退页面，严禁回落系统 TTS 或弹提示
             if (!canPlayForGeneration(myGen)) {
                 return TtsPlaybackResult(false, provider, result.elapsedMs, null)
@@ -285,7 +299,7 @@ class NativeVoiceHelper(private val context: Context) {
             isFish -> "Fish Audio"
             else -> "云端语音"
         }
-        val audioExt = if (isMiMo) "wav" else "mp3"
+        val audioExt = "mp3"
         val chunks = splitForFastFirstAudio(cleanText)
         if (chunks.isEmpty()) {
             return@withContext playGeneration.get() to TtsPlaybackResult(false, provider, 0L, "文本为空")
@@ -699,7 +713,7 @@ class NativeVoiceHelper(private val context: Context) {
             model: String = DEFAULT_MIMO_TTS_MODEL,
             voice: String = DEFAULT_MIMO_TTS_VOICE,
             stream: Boolean = false,
-            stylePrompt: String = DEFAULT_MIMO_TTS_STYLE,
+            stylePrompt: String = "",
         ): JSONObject {
             val messages = JSONArray()
             val trimmedStyle = stylePrompt.trim()
@@ -713,7 +727,7 @@ class NativeVoiceHelper(private val context: Context) {
                 .put(
                     "audio",
                     JSONObject()
-                        .put("format", if (stream) "pcm16" else "wav")
+                        .put("format", if (stream) "pcm16" else "mp3")
                         .put("voice", normalizeMiMoVoice(voice)),
                 )
             if (stream) {

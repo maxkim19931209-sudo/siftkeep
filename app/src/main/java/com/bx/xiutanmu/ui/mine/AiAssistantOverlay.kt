@@ -410,6 +410,7 @@ fun AiAssistantOverlay(
                                     model = ttsModel,
                                     voice = ttsVoice,
                                     apiKey = effectiveTtsKey,
+                                    fallbackApiKey = if (isMiMoTts) container.aiKeyStore.loadAsrApiKey() else null,
                                     usageTracker = container.aiUsage,
                                     onFallbackToLocal = { reason ->
                                         if (ttsEnabledRef.get() && pageVisibleRef.get()) {

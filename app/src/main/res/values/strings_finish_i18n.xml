@@ -161,7 +161,7 @@
     <string name="fin_mine_task_history">Queue &amp; history</string>
     <string name="fin_mine_group_data">Records &amp; Data</string>
     <string name="fin_mine_tasks_title">Download Tasks</string>
-    <string name="fin_mine_backup_title">Export / Restore Local Backup</string>
+    <string name="fin_mine_backup_title">Local Backup</string>
     <string name="fin_mine_backup_sub">Excludes Keys/Cookies</string>
     <string name="fin_mine_bookmarks_title">Import / Export Bookmarks</string>
     <string name="fin_mine_audit_title">Storage Audit</string>

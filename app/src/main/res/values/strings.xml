@@ -211,7 +211,7 @@
     <string name="feedback_hint">Diagnostics below are sanitized (no cookies, tokens, or local paths). Editable before copying:</string>
     <string name="feedback_copy">Copy Diagnostics</string>
     <string name="feedback_email">Email</string>
-    <string name="feedback_github_hint">You may also attach this sanitized text in GitHub Issues</string>
+    <string name="feedback_github_hint">You can also paste this in GitHub Issues</string>
 
     <!-- Author Batch -->
     <string name="author_url_hint">Paste creator / playlist / short link</string>
@@ -316,7 +316,7 @@
     <string name="mine_latest_version_toast">Already on the latest version (%1$s)</string>
     <string name="mine_about_brand">About Siftkeep</string>
     <string name="about_brand_display">Siftkeep</string>
-    <string name="about_privacy_full">Zero analytics · No ads · No DRM bypass · Safe remove</string>
+    <string name="about_privacy_full">Zero analytics · No ads · No DRM bypass · Safe removal</string>
     <string name="about_repo_support">Repository / Source</string>
     <string name="about_repo_placeholder">GitHub Open Source</string>
     <string name="changelog_badge_new">NEW</string>

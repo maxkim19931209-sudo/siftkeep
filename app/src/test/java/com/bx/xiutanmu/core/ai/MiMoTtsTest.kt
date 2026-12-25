@@ -83,14 +83,53 @@ class MiMoTtsTest {
     }
 
     @Test
-    fun `formatHttpTtsError maps 402 to friendly Chinese balance message`() {
+    fun `formatHttpTtsError maps 402 to friendly bilingual balance message`() {
         assertEquals(
             "API 余额不足",
-            NativeVoiceHelper.formatHttpTtsError(402, """{"message":"Insufficient balance"}"""),
+            NativeVoiceHelper.formatHttpTtsError(402, """{"message":"Insufficient balance"}""", isEn = false),
+        )
+        assertEquals(
+            "Insufficient API credit",
+            NativeVoiceHelper.formatHttpTtsError(402, """{"message":"Insufficient balance"}""", isEn = true),
         )
         assertEquals(
             "API Key 无效或已过期 (401)",
-            NativeVoiceHelper.formatHttpTtsError(401, "Invalid Token"),
+            NativeVoiceHelper.formatHttpTtsError(401, "Invalid Token", isEn = false),
         )
+    }
+
+    @Test
+    fun `diagnostics report switches language and captures HTTP status code`() {
+        com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError(
+            source = "tts",
+            urlOrHost = "fish",
+            detail = "HTTP 402: Insufficient balance",
+        )
+        val snap = com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.snapshot()
+        assertTrue(snap.any { it.source == "tts" && it.httpStatus == 402 })
+
+        val enReport = com.bx.xiutanmu.core.diagnostics.DiagnosticsReport.build(
+            appVersion = "1.0.0",
+            androidRelease = "17",
+            sdkInt = 37,
+            entries = snap,
+            english = true,
+        )
+        assertTrue(enReport.contains("Siftkeep Diagnostics (sanitized)"))
+        assertTrue(enReport.contains("App Version: 1.0.0"))
+        assertTrue(enReport.contains("Recent Errors:"))
+        assertTrue(enReport.contains("<redacted host>"))
+        assertTrue(enReport.contains("HTTP 402"))
+
+        val zhReport = com.bx.xiutanmu.core.diagnostics.DiagnosticsReport.build(
+            appVersion = "1.0.0",
+            androidRelease = "17",
+            sdkInt = 37,
+            entries = snap,
+            english = false,
+        )
+        assertTrue(zhReport.contains("澄镜 · Siftkeep 诊断信息（已脱敏）"))
+        assertTrue(zhReport.contains("<已脱敏站点>"))
+        assertTrue(zhReport.contains("HTTP 402"))
     }
 }

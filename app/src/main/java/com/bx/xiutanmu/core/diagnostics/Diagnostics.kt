@@ -41,7 +41,9 @@ object DiagnosticsLog {
             .trim()
             .take(120)
             .ifEmpty { null }
-        addEntry(DiagEntry(source, host, httpStatus, detail = cleanDetail))
+        val resolvedStatus = httpStatus
+            ?: cleanDetail?.let { DiagnosticsReport.extractHttpCode(it) }
+        addEntry(DiagEntry(source, host, resolvedStatus, detail = cleanDetail))
     }
 
     private fun addEntry(entry: DiagEntry) {
@@ -64,6 +66,9 @@ object DiagnosticsReport {
     private val HTTP_CODE = Regex("""\bHTTP\s+(\d{3})\b""")
     private val IPV4 = Regex("""^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$""")
 
+    internal fun extractHttpCode(text: String): Int? =
+        HTTP_CODE.find(text)?.groupValues?.get(1)?.toIntOrNull()
+
     fun build(
         appVersion: String,
         androidRelease: String,
@@ -71,20 +76,44 @@ object DiagnosticsReport {
         entries: List<DiagEntry>,
         maxEntries: Int = 10,
         includeHost: Boolean = false,
+        english: Boolean = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
     ): String = buildString {
-        appendLine("澄镜 · Siftkeep 诊断信息（已脱敏）")
-        appendLine("应用版本：$appVersion")
-        appendLine("Android：$androidRelease（API $sdkInt）")
+        if (english) {
+            appendLine("Siftkeep Diagnostics (sanitized)")
+            appendLine("App Version: $appVersion")
+            appendLine("Android: $androidRelease (API $sdkInt)")
+        } else {
+            appendLine("澄镜 · Siftkeep 诊断信息（已脱敏）")
+            appendLine("应用版本：$appVersion")
+            appendLine("Android：$androidRelease（API $sdkInt）")
+        }
         val recent = entries.sortedByDescending { it.time }.take(maxEntries)
         if (recent.isEmpty()) {
-            append("最近错误：无")
+            append(if (english) "Recent Errors: None" else "最近错误：无")
         } else {
-            appendLine("最近错误：")
+            appendLine(if (english) "Recent Errors:" else "最近错误：")
             val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.US)
             recent.forEachIndexed { i, e ->
-                val status = e.httpStatus?.let { "HTTP $it" } ?: "无 HTTP 状态"
-                val hostPart = if (includeHost) " · ${e.host}" else " · <已脱敏站点>"
-                append("- ${fmt.format(Date(e.time))} · ${e.source}$hostPart · $status")
+                val status = e.httpStatus?.let { "HTTP $it" }
+                    ?: if (english) "No HTTP status" else "无 HTTP 状态"
+                val src = if (english) {
+                    when (e.source) {
+                        "网页" -> "Web"
+                        "下载" -> "Download"
+                        else -> e.source
+                    }
+                } else {
+                    e.source
+                }
+                val hostDisplay = if (english && e.host == "内网地址") "<private>" else e.host
+                val hostPart = if (includeHost) {
+                    " · $hostDisplay"
+                } else if (english) {
+                    " · <redacted host>"
+                } else {
+                    " · <已脱敏站点>"
+                }
+                append("- ${fmt.format(Date(e.time))} · $src$hostPart · $status")
                 if (i != recent.lastIndex) appendLine()
             }
         }

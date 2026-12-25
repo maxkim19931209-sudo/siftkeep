@@ -42,7 +42,7 @@
     <string name="aim_need_ai_key_reply">This request requires an AI connection. Tap Settings in the top-right to add an API Key anytime.</string>
     <string name="aim_image_tag">[Image]</string>
     <string name="aim_image_tag_with_text">[Image] %1$s</string>
-    <string name="aim_cloud_tts_fallback">Cloud voice failed (%1$s), switched to local TTS</string>
+    <string name="aim_cloud_tts_fallback">%1$s, fell back to device TTS</string>
     <string name="aim_mic_permission_denied">Microphone permission denied</string>
     <string name="aim_status_silent">Silent</string>
     <string name="aim_status_listening">Listening</string>

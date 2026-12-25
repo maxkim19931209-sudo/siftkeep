@@ -2056,109 +2056,119 @@ fun MineScreen(
     if (showAbout) {
         var complianceExpanded by remember { mutableStateOf(false) }
         XiuBottomSheet(onDismiss = { showAbout = false }, title = null) {
-            Spacer(Modifier.height(6.dp))
-            Column(
-                Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_brand_logo),
-                    contentDescription = "Siftkeep",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)),
-                )
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    stringResource(R.string.about_brand_display),
-                    color = p.ink,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Version ${SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)}",
-                    color = p.inkSecondary,
-                    fontSize = 12.sp,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
-                )
-            }
-            Spacer(Modifier.height(18.dp))
-            // 基础信息独立卡片（宽松间距）
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 2.dp)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(bottom = 24.dp),
             ) {
-                Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                    Text(stringResource(R.string.about_privacy), color = p.inkSecondary, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                Column(
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_brand_logo),
+                        contentDescription = "Siftkeep",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(72.dp).clip(RoundedCornerShape(20.dp)),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        stringResource(R.string.about_brand_display),
+                        color = p.ink,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        stringResource(R.string.about_privacy_full),
-                        color = p.ink,
+                        "Version ${SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)}",
+                        color = p.inkSecondary,
                         fontSize = 12.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
                 }
-                HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
-                AboutInfoRow(stringResource(R.string.about_license), "GPL-3.0")
-                HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
-                AboutInfoRow(stringResource(R.string.about_engine), "yt-dlp · FFmpeg")
-                HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
-                AboutInfoRow(stringResource(R.string.about_repo_support), stringResource(R.string.about_repo_placeholder))
-            }
-            Spacer(Modifier.height(10.dp))
-            // 合规声明与责任边界：默认折叠，展开后加大行高与段落间距
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 2.dp)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-            ) {
-                Row(
+                Spacer(Modifier.height(18.dp))
+                // 基础信息独立卡片（宽松间距）
+                Column(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { complianceExpanded = !complianceExpanded }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 2.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
-                    Text(
-                        stringResource(if (complianceExpanded) R.string.fin_mine_compliance_open else R.string.fin_mine_compliance_closed),
-                        color = p.ink,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        stringResource(if (complianceExpanded) R.string.fin_collapse else R.string.fin_expand),
-                        color = p.inkSecondary,
-                        fontSize = 11.5.sp,
-                    )
-                }
-                if (complianceExpanded) {
-                    Spacer(Modifier.height(10.dp))
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Text(stringResource(R.string.about_privacy), color = p.inkSecondary, fontSize = 12.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            stringResource(R.string.about_privacy_full),
+                            color = p.ink,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                        )
+                    }
                     HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
-                    Spacer(Modifier.height(10.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ComplianceNotices.localizedShortSummary().lines().forEach { line ->
-                            Text(
-                                line,
-                                color = p.inkSecondary,
-                                fontSize = 12.sp,
-                                lineHeight = 19.sp,
-                            )
+                    AboutInfoRow(stringResource(R.string.about_license), "GPL-3.0")
+                    HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                    AboutInfoRow(stringResource(R.string.about_engine), "yt-dlp · FFmpeg")
+                    HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                    AboutInfoRow(stringResource(R.string.about_repo_support), stringResource(R.string.about_repo_placeholder))
+                    if (BuildConfig.FEEDBACK_EMAIL.isNotBlank()) {
+                        HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                        AboutInfoRow(stringResource(R.string.feedback_email), BuildConfig.FEEDBACK_EMAIL)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                // 合规声明与责任边界：默认折叠，展开后完整滚动至第 1–8 条
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 2.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { complianceExpanded = !complianceExpanded }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(if (complianceExpanded) R.string.fin_mine_compliance_open else R.string.fin_mine_compliance_closed),
+                            color = p.ink,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            stringResource(if (complianceExpanded) R.string.fin_collapse else R.string.fin_expand),
+                            color = p.inkSecondary,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                    if (complianceExpanded) {
+                        Spacer(Modifier.height(10.dp))
+                        HorizontalDivider(color = p.hairline.copy(alpha = 0.6f), thickness = 0.5.dp)
+                        Spacer(Modifier.height(10.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ComplianceNotices.localizedShortSummary().lines().forEach { line ->
+                                Text(
+                                    line,
+                                    color = p.inkSecondary,
+                                    fontSize = 12.sp,
+                                    lineHeight = 19.sp,
+                                )
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.height(16.dp))
+                PillButton(
+                    text = stringResource(R.string.action_close),
+                    filled = true,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { showAbout = false }
             }
-            Spacer(Modifier.height(16.dp))
-            PillButton(
-                text = stringResource(R.string.action_close),
-                filled = true,
-                modifier = Modifier.fillMaxWidth(),
-            ) { showAbout = false }
         }
     }
 

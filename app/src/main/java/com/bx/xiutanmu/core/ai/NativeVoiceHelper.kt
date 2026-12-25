@@ -357,13 +357,14 @@ class NativeVoiceHelper(private val context: Context) {
                         val cleanSnippet = sanitizeTtsError(rawSnippet, apiKey)
                         _ttsState.value = TtsState.IDLE
                         com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError(
-                            "tts",
-                            when {
+                            source = "tts",
+                            urlOrHost = when {
                                 isMiMo -> "mimo"
                                 isFish -> "fish"
                                 else -> "openai"
                             },
-                            "HTTP ${resp.code}: $cleanSnippet",
+                            detail = "HTTP ${resp.code}: $cleanSnippet",
+                            httpStatus = resp.code,
                         )
                         throw IllegalStateException(formatHttpTtsError(resp.code, cleanSnippet))
                     }
@@ -751,14 +752,29 @@ class NativeVoiceHelper(private val context: Context) {
             return sb.toString().ifBlank { null }
         }
 
-        /** 将云端 TTS 非 2xx HTTP 状态码映射为简洁友好中文提示（绝不截断暴露原始 JSON） */
-        internal fun formatHttpTtsError(code: Int, cleanSnippet: String): String = when (code) {
-            402 -> "API 余额不足"
-            401 -> "API Key 无效或已过期 (401)"
-            403 -> "接口无访问权限 (403)"
-            404 -> "接口地址或模型不存在 (404)"
-            429 -> "请求过于频繁或额度受限 (429)"
-            else -> if (cleanSnippet.isNotBlank()) "HTTP $code：$cleanSnippet" else "HTTP $code"
+        /** 将云端 TTS 非 2xx HTTP 状态码映射为简洁友好双语提示（绝不截断暴露原始 JSON） */
+        internal fun formatHttpTtsError(
+            code: Int,
+            cleanSnippet: String,
+            isEn: Boolean = AiLocale.isEnglish(),
+        ): String = if (isEn) {
+            when (code) {
+                402 -> "Insufficient API credit"
+                401 -> "Invalid or expired API Key (401)"
+                403 -> "Access denied (403)"
+                404 -> "Endpoint or model not found (404)"
+                429 -> "Rate limit or quota exceeded (429)"
+                else -> if (cleanSnippet.isNotBlank()) "HTTP $code: $cleanSnippet" else "HTTP $code"
+            }
+        } else {
+            when (code) {
+                402 -> "API 余额不足"
+                401 -> "API Key 无效或已过期 (401)"
+                403 -> "接口无访问权限 (403)"
+                404 -> "接口地址或模型不存在 (404)"
+                429 -> "请求过于频繁或额度受限 (429)"
+                else -> if (cleanSnippet.isNotBlank()) "HTTP $code：$cleanSnippet" else "HTTP $code"
+            }
         }
 
         internal fun isFishAudioUrl(baseUrl: String): Boolean =

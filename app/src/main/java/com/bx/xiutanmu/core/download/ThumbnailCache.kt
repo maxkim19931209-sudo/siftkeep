@@ -24,7 +24,7 @@ class ThumbnailCache(
     /** 升级缓存目录至 thumbs_v2，自动淘汰旧版缓存的汽水音乐通用 Logo */
     private val diskDir: File by lazy { File(context.cacheDir, "thumbs_v2").apply { mkdirs() } }
 
-    suspend fun load(id: Long, contentUri: String, isAudio: Boolean): Bitmap? {
+    suspend fun load(id: Long, contentUri: String, isAudio: Boolean, isPdf: Boolean = false): Bitmap? {
         memCache.get(id)?.let { return it }
         return withContext(Dispatchers.IO) {
             val file = File(diskDir, "$id.jpg")
@@ -34,6 +34,9 @@ class ThumbnailCache(
                     memCache.put(id, bmp)
                     return@withContext bmp
                 }
+            }
+            if (isPdf) {
+                return@withContext renderPdfFirstPage(id, contentUri, file)
             }
             val retriever = MediaMetadataRetriever()
             try {
@@ -92,6 +95,57 @@ class ThumbnailCache(
             if (scaled !== raw) raw.recycle()
             file.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 82, it) }
             memCache.put(id, scaled)
+        }
+    }
+
+    /** 使用 Android 原生 PdfRenderer 渲染 PDF 首页为白底轻量缩略图并缓存（失败返回 null 回退纸感占位） */
+    private fun renderPdfFirstPage(id: Long, contentUri: String, cacheFile: File): Bitmap? {
+        val tempPdf = File(context.cacheDir, "pdf_thumb_${id}_${System.nanoTime()}.pdf")
+        return try {
+            context.contentResolver.openInputStream(Uri.parse(contentUri))?.use { input ->
+                tempPdf.outputStream().use { out -> input.copyTo(out) }
+            } ?: return null
+            val pfd = android.os.ParcelFileDescriptor.open(tempPdf, android.os.ParcelFileDescriptor.MODE_READ_ONLY)
+            pfd.use { fd ->
+                android.graphics.pdf.PdfRenderer(fd).use { renderer ->
+                    if (renderer.pageCount <= 0) return null
+                    renderer.openPage(0).use { page ->
+                        val ratio = TARGET_WIDTH.toFloat() / page.width.coerceAtLeast(1)
+                        val w = TARGET_WIDTH
+                        val h = (page.height * ratio).toInt().coerceIn(180, 640)
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        android.graphics.Canvas(bmp).drawColor(android.graphics.Color.WHITE)
+                        page.render(bmp, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        runCatching {
+                            cacheFile.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+                        }
+                        memCache.put(id, bmp)
+                        bmp
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { tempPdf.delete() }
+        }
+    }
+
+    /** 补写本地音视频缺失时长（durationMs <= 0）到数据库，供入库后与体检修复调用 */
+    suspend fun backfillDurationIfMissing(id: Long, contentUri: String): Long = withContext(Dispatchers.IO) {
+        if (id <= 0L || contentUri.isBlank()) return@withContext 0L
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, Uri.parse(contentUri))
+            val dur = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            if (dur > 0L) {
+                dao.updateDurationIfMissing(id, dur)
+            }
+            dur
+        } catch (_: Throwable) {
+            0L
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 

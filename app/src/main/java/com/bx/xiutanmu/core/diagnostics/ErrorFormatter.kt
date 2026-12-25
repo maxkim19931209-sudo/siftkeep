@@ -77,11 +77,13 @@ object ErrorFormatter {
             lower.contains("connectexception") || lower.contains("ssl") || lower.contains("handshake") ->
                 if (isEnglish) "Secure connection failed. Please retry." else "安全连接中断，可一键重试"
 
-            lower.contains("401") || lower.contains("403") || lower.contains("412") ||
+            lower.contains("fresh cookies") || lower.contains("cookies are needed") ||
+                lower.contains("not necessarily logged in") ||
+                lower.contains("401") || lower.contains("403") || lower.contains("412") ||
                 lower.contains("login") || lower.contains("sign in") || lower.contains("cookie") ||
                 lower.contains("captcha") || lower.contains("风控") || lower.contains("登录") ->
-                if (isEnglish) "Site requires sign-in or verification. Open in Browser to continue."
-                else "站点校验登录态或风控，建议在浏览器打开后再试"
+                if (isEnglish) "Sign-in session expired. Please sign in to the site again and retry."
+                else "需要重新登录对应站点后再试"
 
             lower.contains("429") || lower.contains("too many requests") || lower.contains("rate limit") ->
                 if (isEnglish) "Requests are temporarily rate-limited. Retry later." else "请求过于频繁，稍后再试"
@@ -91,7 +93,7 @@ object ErrorFormatter {
 
             lower.contains("unsupported url") || lower.contains("no video formats") || lower.contains("未解析出") ->
                 if (isEnglish) "This link is not directly supported yet. Try opening in Browser."
-                else "该链接暂不支持直接解析，可在浏览器打开并嗅探"
+                else "该链接暂不支持直接解析，可在浏览器打开并保存"
 
             lower.contains("drm") || lower.contains("encrypted") || lower.contains("加密") ->
                 if (isEnglish) "Protected or encrypted stream cannot be downloaded." else "含加密或版权保护标记，不支持下载"

@@ -17,7 +17,7 @@ data class DiagEntry(
 
 /**
  * 脱敏错误黑匣子（进程内 30 条环形缓冲，不落盘、不上传）。
- * 统一记录：网页 HTTP/SSL 错误、播放器解码错误、假文件校验失败、yt-dlp 解析异常与嗅探超时。
+ * 统一记录：网页 HTTP/SSL 错误、播放器解码错误、假文件校验失败、yt-dlp 解析异常与媒体识别超时。
  */
 object DiagnosticsLog {
     private const val CAPACITY = 30
@@ -70,8 +70,9 @@ object DiagnosticsReport {
         sdkInt: Int,
         entries: List<DiagEntry>,
         maxEntries: Int = 10,
+        includeHost: Boolean = false,
     ): String = buildString {
-        appendLine("嗅探目 诊断信息（已脱敏）")
+        appendLine("澄镜 · Siftkeep 诊断信息（已脱敏）")
         appendLine("应用版本：$appVersion")
         appendLine("Android：$androidRelease（API $sdkInt）")
         val recent = entries.sortedByDescending { it.time }.take(maxEntries)
@@ -82,7 +83,8 @@ object DiagnosticsReport {
             val fmt = SimpleDateFormat("MM-dd HH:mm", Locale.US)
             recent.forEachIndexed { i, e ->
                 val status = e.httpStatus?.let { "HTTP $it" } ?: "无 HTTP 状态"
-                append("- ${fmt.format(Date(e.time))} · ${e.source} · ${e.host} · $status")
+                val hostPart = if (includeHost) " · ${e.host}" else " · <已脱敏站点>"
+                append("- ${fmt.format(Date(e.time))} · ${e.source}$hostPart · $status")
                 if (i != recent.lastIndex) appendLine()
             }
         }

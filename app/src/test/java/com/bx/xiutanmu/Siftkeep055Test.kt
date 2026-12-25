@@ -93,7 +93,7 @@ class Siftkeep055Test {
             currentUrl = "https://example.com/page?token=abc",
             desktopUa = false,
             blockedArray = JSONArray().put("ads.example.com"),
-            sniffedArray = JSONArray(),
+            detectedMediaArray = JSONArray(),
             navLog = "load /storage/emulated/0/Movies/Siftkeep/a.mp4 token=xyz123",
         )
         assertFalse(diag.contains("/storage/emulated/0"))

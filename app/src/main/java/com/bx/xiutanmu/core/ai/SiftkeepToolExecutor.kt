@@ -1468,7 +1468,7 @@ class SiftkeepToolExecutor(
             currentUrl = st.url,
             desktopUa = controller.isDesktopUaActive(),
             blockedArray = blockedArr,
-            sniffedArray = sniffArr,
+            detectedMediaArray = sniffArr,
             navLog = controller.dumpRecentNavLog(),
         )
     }
@@ -1531,6 +1531,22 @@ class SiftkeepToolExecutor(
         val aiVlmConfigured = if (vlmReuse) aiLlmConfigured else container.aiKeyStore.hasVlmApiKey()
         val aiVlmModel = container.settings.vlmModel.first().ifBlank { "" }
 
+        // 体检顺手补齐缺失时长（durationMs <= 0）的本地视频与缺封面的 PDF 首页缩略图
+        done.forEach { rec ->
+            val u = rec.contentUri ?: return@forEach
+            val isMedia = rec.mimeType.startsWith("video/") || rec.mimeType.startsWith("audio/") ||
+                rec.fileName.endsWith(".mp4", true) || rec.fileName.endsWith(".m4a", true)
+            if (isMedia && rec.durationMs <= 0L) {
+                val fixedDur = container.thumbnails.backfillDurationIfMissing(rec.id, u)
+                if (fixedDur > 0L && unknownDuration > 0) unknownDuration--
+            }
+            val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
+            if (isPdf && !container.thumbnails.hasCachedCover(rec.id)) {
+                val bmp = container.thumbnails.load(rec.id, u, isAudio = false, isPdf = true)
+                if (bmp != null && missingCover > 0) missingCover--
+            }
+        }
+
         JSONObject()
             .put("ok", true)
             .put("app_version", formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL))
@@ -1541,12 +1557,12 @@ class SiftkeepToolExecutor(
             .put("custom_allow_count", container.adBlocker.allowedHosts.value.size)
             .put("custom_block_count", container.adBlocker.userBlockHosts.value.size)
             .put("free_storage_mb", freeMb)
-            .put("saf_custom_dir_configured", safConfigured)
-            .put("saf_custom_dir_writable", safWritable)
+            .put("已设置自选存储目录", safConfigured)
+            .put("自选存储目录可写", safWritable)
             .put("library_total", done.size)
             .put("library_missing_cover", missingCover)
             .put("library_unknown_duration", unknownDuration)
-            .put("library_broken_index", brokenIndex)
+            .put("索引异常", brokenIndex)
             .put("permission_record_audio", micGranted)
             .put("permission_notifications", notifGranted)
             .put("nas_configured", nasEndpoint.isNotBlank())
@@ -1826,7 +1842,7 @@ class SiftkeepToolExecutor(
             currentUrl: String,
             desktopUa: Boolean,
             blockedArray: JSONArray,
-            sniffedArray: JSONArray,
+            detectedMediaArray: JSONArray,
             navLog: String,
         ): String {
             val sanitizedLog = navLog
@@ -1839,7 +1855,7 @@ class SiftkeepToolExecutor(
                 .put("current_url", sanitizeUrlForAi(currentUrl))
                 .put("desktop_ua", desktopUa)
                 .put("blocked_domains", blockedArray)
-                .put("sniffed_items", sniffedArray)
+                .put("detected_media_items", detectedMediaArray)
                 .put("recent_nav_log", sanitizedLog)
                 .toString()
         }

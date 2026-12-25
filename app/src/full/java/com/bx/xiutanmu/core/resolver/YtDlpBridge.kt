@@ -154,8 +154,10 @@ object YtDlpBridge {
         return when {
             low.contains("vip") || low.contains("members-only") || low.contains("premium") ->
                 "该内容为受限/VIP 专属内容，不予处理"
-            low.contains("login") || low.contains("sign in") || low.contains("cookie") || low.contains("403") ->
-                "该主页需要登录或受站点风控限制，请在内置浏览器打开目标视频页后手动保存"
+            low.contains("fresh cookies") || low.contains("cookies are needed") ||
+                low.contains("not necessarily logged in") ||
+                low.contains("login") || low.contains("sign in") || low.contains("cookie") || low.contains("403") ->
+                "需要重新登录对应站点后再试"
             low.contains("unsupported url") ->
                 "当前页面不是支持的公开主页或视频列表，请先点进作者主页或具体视频页"
             raw.isBlank() -> "当前页面未找到公开视频条目"

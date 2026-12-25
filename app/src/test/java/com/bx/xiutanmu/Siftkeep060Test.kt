@@ -32,7 +32,7 @@ class Siftkeep060Test {
         assertTrue(initMsg.contains("重试"))
 
         val authMsg = ErrorFormatter.toUserMessage("HTTP 412: login required", isEnglish = false)
-        assertTrue(authMsg.contains("登录态") || authMsg.contains("风控"))
+        assertTrue(authMsg.contains("重新登录") || authMsg.contains("登录"))
 
         val jsonMsg = ErrorFormatter.toUserMessage("""{"code": -352, "message": "risk"}""", isEnglish = false)
         assertFalse(jsonMsg.contains("{"))

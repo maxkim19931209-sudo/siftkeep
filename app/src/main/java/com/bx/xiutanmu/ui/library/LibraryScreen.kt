@@ -1512,7 +1512,8 @@ private fun AssetGridCard(
     LaunchedEffect(rec.id, rec.contentUri) {
         if (isNote) return@LaunchedEffect
         val uri = rec.contentUri ?: return@LaunchedEffect
-        thumb = container.thumbnails.load(rec.id, uri, isAudio)
+        val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
+        thumb = container.thumbnails.load(rec.id, uri, isAudio, isPdf = isPdf)
     }
 
     // 滤光无框封面单元：封面本身作为独立视觉卡片，标题安静落于图下空白，去掉硬边框货架感
@@ -1688,7 +1689,8 @@ private fun AssetListRow(
     LaunchedEffect(rec.id, rec.contentUri) {
         if (isNoteOrDoc) return@LaunchedEffect
         val uri = rec.contentUri ?: return@LaunchedEffect
-        thumb = container.thumbnails.load(rec.id, uri, isAudio)
+        val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
+        thumb = container.thumbnails.load(rec.id, uri, isAudio, isPdf = isPdf)
     }
     Row(
         Modifier
@@ -1798,7 +1800,8 @@ internal fun FloatingMiniPlayerBar(
     var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(rec.id, rec.contentUri) {
         val uri = rec.contentUri ?: return@LaunchedEffect
-        thumb = container.thumbnails.load(rec.id, uri, isAudio)
+        val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
+        thumb = container.thumbnails.load(rec.id, uri, isAudio, isPdf = isPdf)
     }
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val posStr = formatDuration(positionMs / 1000.0) ?: "00:00"

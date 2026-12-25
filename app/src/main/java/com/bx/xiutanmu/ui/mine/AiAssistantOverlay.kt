@@ -804,12 +804,10 @@ fun AiAssistantOverlay(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            com.bx.xiutanmu.ui.components.SiftkeepMascot(
+                            com.bx.xiutanmu.ui.components.SiftkeepLiveMascotStage(
                                 state = mascotState,
-                                size = 132.dp,
+                                size = 136.dp,
                                 voiceLevel = if (listening || ttsState == NativeVoiceHelper.TtsState.SPEAKING) voiceLevel else 0f,
-                                enableTouchLook = true,
-                                compact = false,
                             )
                             Text(
                                 stringResource(R.string.aim_chat_empty_hint),

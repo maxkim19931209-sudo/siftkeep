@@ -526,4 +526,52 @@ class Siftkeep100Test {
         // 锁屏快进/快退步长应锁定为 15 秒
         assertEquals(15_000L, com.bx.xiutanmu.core.audio.AudioPlaybackService.SEEK_STEP_MS)
     }
+
+    @Test
+    fun codeReviewHardeningAssertionsPass() {
+        // 1. PluginRepository.verifySha256 严禁静默放行空期望值或非 64 位十六进制摘要
+        val validHex = "a".repeat(64)
+        assertFalse(PluginRepository.verifySha256("", validHex))
+        assertFalse(PluginRepository.verifySha256("   ", validHex))
+        assertFalse(PluginRepository.verifySha256("verify_on_download", "z".repeat(64)))
+        assertTrue(PluginRepository.verifySha256("verify_on_download", validHex))
+
+        // 2. MediaKnowledgeEngine 断网异常识别（UnknownHostException / ConnectException）
+        assertTrue(MediaKnowledgeEngine.isOfflineNetworkError(java.net.UnknownHostException("no dns")))
+        assertTrue(MediaKnowledgeEngine.isOfflineNetworkError(RuntimeException(java.net.ConnectException("refused"))))
+        assertFalse(MediaKnowledgeEngine.isOfflineNetworkError(IllegalStateException("http 500")))
+
+        // 3. 澄镜小灵深夜静音时段判定
+        assertTrue(com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.isQuietHour(23))
+        assertTrue(com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.isQuietHour(6))
+        assertFalse(com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.isQuietHour(10))
+
+        // 4. DailyEchoRepository 按 itemId 聚合回放：同一 itemId 改名仍合并计数，不同 itemId 重名不误合并
+        val logs = listOf(
+            com.bx.xiutanmu.core.database.DailyActivityEntity(
+                date = "2026-12-24", itemId = 10L, itemType = "audio", title = "旧标题",
+                action = "play", durationSeconds = 120, activeHour = 9, timestamp = 1000L,
+            ),
+            com.bx.xiutanmu.core.database.DailyActivityEntity(
+                date = "2026-12-24", itemId = 10L, itemType = "audio", title = "改名后新标题",
+                action = "play", durationSeconds = 120, activeHour = 10, timestamp = 2000L,
+            ),
+            com.bx.xiutanmu.core.database.DailyActivityEntity(
+                date = "2026-12-24", itemId = 20L, itemType = "audio", title = "同名录音",
+                action = "play", durationSeconds = 60, activeHour = 11, timestamp = 3000L,
+            ),
+            com.bx.xiutanmu.core.database.DailyActivityEntity(
+                date = "2026-12-24", itemId = 21L, itemType = "audio", title = "同名录音",
+                action = "play", durationSeconds = 60, activeHour = 12, timestamp = 4000L,
+            ),
+        )
+        val stats = com.bx.xiutanmu.core.echo.DailyEchoRepository.aggregateStats(
+            range = com.bx.xiutanmu.core.echo.EchoRange.YESTERDAY,
+            startDate = "2026-12-24",
+            endDate = "2026-12-24",
+            records = logs,
+        )
+        assertEquals(2, stats.topReplayedCount)
+        assertEquals("改名后新标题", stats.topReplayedTitle)
+    }
 }

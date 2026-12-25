@@ -70,6 +70,9 @@ enum class MirrorSpiritMood {
 
 /** 纯 Kotlin 状态优先级裁决器（便于单元测试覆盖全部边界） */
 object MirrorSpiritStateResolver {
+    /** 深夜静音时段（23:00–06:59） */
+    fun isQuietHour(hour: Int): Boolean = hour >= 23 || hour < 7
+
     fun resolve(
         inVault: Boolean = false,
         listening: Boolean = false,

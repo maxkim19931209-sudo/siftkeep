@@ -211,7 +211,15 @@ class PluginRepository(
                 throw SecurityException("SHA-256 校验不通过，已自动删除损坏文件")
             }
             if (targetFile.exists()) targetFile.delete()
-            tmpFile.renameTo(targetFile)
+            val moved = tmpFile.renameTo(targetFile) || runCatching {
+                tmpFile.copyTo(targetFile, overwrite = true)
+                tmpFile.delete()
+                targetFile.exists() && targetFile.length() > 0L
+            }.getOrDefault(false)
+            if (!moved || !targetFile.exists() || targetFile.length() <= 0L) {
+                targetFile.delete()
+                throw java.io.IOException("模型文件落盘移动失败，请检查存储空间后重试")
+            }
             File(dir, "installed.sha256").writeText(actualSha)
             refreshStorageState()
             Result.success(targetFile)
@@ -450,13 +458,15 @@ class PluginRepository(
             else -> "轻量档（推荐内置双手工具 + 云端 BYOK）"
         }
 
-        /** 纯 Kotlin 可单测：校验 SHA-256（64 位十六进制严格比对；占位符仅校非空） */
+        /** 纯 Kotlin 可单测：校验 SHA-256（空串严禁静默放行；verify_on_download 需为合法 64 位十六进制摘要；其余严格比对） */
         fun verifySha256(expected: String, actual: String): Boolean {
             val exp = expected.trim().lowercase()
-            if (exp.isEmpty() || exp == "verify_on_download" || exp == "builtin") {
-                return actual.length == 64
-            }
-            return exp == actual.trim().lowercase()
+            val act = actual.trim().lowercase()
+            val isValidHex64 = act.length == 64 && act.all { it in '0'..'9' || it in 'a'..'f' }
+            if (!isValidHex64) return false
+            if (exp.isEmpty()) return false
+            if (exp == "verify_on_download" || exp == "builtin") return true
+            return exp == act
         }
     }
 }

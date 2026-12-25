@@ -275,21 +275,7 @@ object MediaKnowledgeEngine {
         // 第 2 优先：先判网络环境与离线语音插件状态，再执行转写，严禁断网/缺插件误报无人声
         val online = isNetworkAvailable(context)
         if (!online) {
-            val hasOfflineAsr = "sherpa-onnx-asr-zh" in container.plugins.installedIds.value
-            if (!hasOfflineAsr) {
-                com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError("asr", "offline", REASON_OFFLINE_NO_PLUGIN)
-                throw KnowledgeConfigException(
-                    "当前离线，尚未下载离线语音插件。可前往插件中心下载「Sherpa-ONNX 离线中文语音转写」后重试。",
-                    needsPluginCenter = true,
-                    reasonCode = REASON_OFFLINE_NO_PLUGIN,
-                )
-            }
-            com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError("asr", "local", "$REASON_LOCAL_ASR_ERROR: runtime_pending")
-            throw KnowledgeConfigException(
-                "离线语音模型包已就绪，但本地 sherpa-onnx 原生推理运行时加载未完成；恢复网络后可自动走云端转写。",
-                needsPluginCenter = false,
-                reasonCode = REASON_LOCAL_ASR_ERROR,
-            )
+            throwOfflineAsrGuidance(container)
         }
 
         val asrKey = container.aiKeyStore.loadAsrApiKey()
@@ -377,8 +363,11 @@ object MediaKnowledgeEngine {
                 }
             }
 
-            // 严格区分网络/接口失败与有效人声为空
+            // 严格区分离线断网（含连着无外网 Wi-Fi 抛 UnknownHostException/ConnectException）、普通接口错误与有效人声为空
             if (httpSuccessCount == 0 && firstNetError != null) {
+                if (isOfflineNetworkError(firstNetError)) {
+                    throwOfflineAsrGuidance(container)
+                }
                 val cleanErr = firstNetError?.message?.take(120) ?: "转写请求失败"
                 val code = "$REASON_NETWORK_ERROR · SEGMENT_COUNT=$segCount"
                 com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError("asr", asrBaseUrl, "$code: $cleanErr")
@@ -410,12 +399,44 @@ object MediaKnowledgeEngine {
         return durationSec > 15L && effective.length < 5
     }
 
-    /** 检测当前是否具备基础网络连通性 */
+    /** 统一离线 ASR 引导分支（同时服务于离线预检与 UnknownHostException/ConnectException 兜底） */
+    private fun throwOfflineAsrGuidance(container: AppContainer): Nothing {
+        val hasOfflineAsr = "sherpa-onnx-asr-zh" in container.plugins.installedIds.value
+        if (!hasOfflineAsr) {
+            com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError("asr", "offline", REASON_OFFLINE_NO_PLUGIN)
+            throw KnowledgeConfigException(
+                "当前离线，尚未下载离线语音插件。可前往插件中心查看「Sherpa-ONNX 离线中文语音转写（推理引擎接入中）」。",
+                needsPluginCenter = true,
+                reasonCode = REASON_OFFLINE_NO_PLUGIN,
+            )
+        }
+        com.bx.xiutanmu.core.diagnostics.DiagnosticsLog.recordRuntimeError("asr", "local", "$REASON_LOCAL_ASR_ERROR: runtime_pending")
+        throw KnowledgeConfigException(
+            "离线语音模型包已就绪（本地 sherpa-onnx 原生推理引擎接入中）；恢复外网连接后可自动走云端转写。",
+            needsPluginCenter = false,
+            reasonCode = REASON_LOCAL_ASR_ERROR,
+        )
+    }
+
+    /** 判断异常链中是否属于断网/无外网连通异常（UnknownHostException / ConnectException） */
+    internal fun isOfflineNetworkError(error: Throwable?): Boolean {
+        var cur = error
+        var depth = 0
+        while (cur != null && depth < 6) {
+            if (cur is java.net.UnknownHostException || cur is java.net.ConnectException) return true
+            cur = cur.cause
+            depth++
+        }
+        return false
+    }
+
+    /** 检测当前是否具备有效外网连通性（同时要求 INTERNET 与 VALIDATED，避免无外网 Wi-Fi 误判在线） */
     internal fun isNetworkAvailable(context: Context): Boolean = runCatching {
         val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
         val net = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(net) ?: return false
-        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }.getOrDefault(true)
 
     /** 将分段转写文本中的 `[MM:SS]` 时间戳整体累加偏移秒数（无时间戳时在段首补 `[MM:SS]`，纯 Kotlin 可单测） */

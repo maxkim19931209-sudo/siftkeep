@@ -285,7 +285,9 @@ class DailyEchoRepository(
             var noteCount = 0
             var aiActionCount = 0
             var mutedCount = 0
+            // 优先按 itemId（> 0L）聚合回放计数并保留最新标题，避免重名文件误合并或改名后断开；仅 itemId == 0L 回退到 title
             val replayCounter = mutableMapOf<String, Int>()
+            val replayTitleByKey = mutableMapOf<String, String>()
             val activeDates = mutableSetOf<String>()
             var latestTs = 0L
 
@@ -306,12 +308,21 @@ class DailyEchoRepository(
                 if (rec.action in setOf("transcribe", "summary")) {
                     aiActionCount++
                 }
-                if (rec.title.isNotBlank() && rec.action in setOf("play", "read")) {
-                    replayCounter[rec.title] = (replayCounter[rec.title] ?: 0) + 1
+                if (rec.action in setOf("play", "read")) {
+                    val key = when {
+                        rec.itemId > 0L -> "id:${rec.itemId}"
+                        rec.title.isNotBlank() -> "title:${rec.title}"
+                        else -> null
+                    }
+                    if (key != null) {
+                        replayCounter[key] = (replayCounter[key] ?: 0) + 1
+                        if (rec.title.isNotBlank()) replayTitleByKey[key] = rec.title
+                    }
                 }
             }
 
             val topEntry = replayCounter.maxByOrNull { it.value }
+            val topTitle = topEntry?.let { replayTitleByKey[it.key] }
             val latestTimeStr = if (latestTs > 0L) {
                 val zdt: ZonedDateTime = Instant.ofEpochMilli(latestTs).atZone(zoneId)
                 "%02d:%02d".format(zdt.hour, zdt.minute)
@@ -332,7 +343,7 @@ class DailyEchoRepository(
                 noteCount = noteCount,
                 aiActionCount = aiActionCount,
                 mutedPopupsCount = mutedCount,
-                topReplayedTitle = topEntry?.key,
+                topReplayedTitle = topTitle,
                 topReplayedCount = topEntry?.value ?: 0,
                 latestActiveTime = latestTimeStr,
                 activeDaysCount = activeDates.size,

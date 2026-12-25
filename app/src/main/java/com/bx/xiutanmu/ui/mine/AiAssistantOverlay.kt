@@ -440,10 +440,19 @@ fun AiAssistantOverlay(
         ) {
             CircleIconButton(R.drawable.ic_back, stringResource(R.string.action_close), onClick = onClose)
             Spacer(Modifier.width(8.dp))
+            val inVault by container.inVaultSession.collectAsStateWithLifecycle()
+            val isOnline = remember(listening, busy) {
+                com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.isNetworkAvailable(context)
+            }
+            val isQuietHours = remember(listening, busy) {
+                com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.isQuietHour(java.time.LocalTime.now().hour)
+            }
             com.bx.xiutanmu.ui.common.MirrorSpiritOrb(
                 mood = com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.resolve(
+                    inVault = inVault,
                     listening = listening,
                     thinking = busy,
+                    offlineOrQuiet = !isOnline || isQuietHours,
                 ),
                 size = 34.dp,
                 audioLevel = if (listening) 0.72f else 0f,

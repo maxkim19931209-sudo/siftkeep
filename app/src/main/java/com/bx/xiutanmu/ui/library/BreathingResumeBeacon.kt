@@ -99,11 +99,19 @@ internal fun DockedGlowOrb(
 
     // 默认外观：原创「澄镜小灵」（水镜光点风，纯 Canvas + Spring 物理弹性）
     if (appearance == CompanionAppearance.WATER_MIRROR) {
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val isOnline = remember(isPlaying, inVault, listening, thinking) {
+            com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.isNetworkAvailable(context)
+        }
+        val isQuietHours = remember(isPlaying, inVault) {
+            MirrorSpiritStateResolver.isQuietHour(java.time.LocalTime.now().hour)
+        }
         val mood = MirrorSpiritStateResolver.resolve(
             inVault = inVault,
             listening = listening,
             thinking = thinking,
             happyPulse = happyPulse,
+            offlineOrQuiet = !isOnline || isQuietHours,
             playing = isPlaying,
         )
         // 待机静置 3 秒后轻降透明度不挡视线，播放/交互时恢复清晰

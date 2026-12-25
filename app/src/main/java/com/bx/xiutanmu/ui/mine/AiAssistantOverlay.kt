@@ -271,13 +271,13 @@ fun AiAssistantOverlay(
                 return
             }
         }
-        // 未命中本地确定性指令时，若无 Key 或未启用 AI，温和引导而非红字报错
+        // 未命中本地确定性指令时，若无 Key 或未启用 AI，温柔引导去接 AI（不吐一长串命令词）
         if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
             input = ""
             messages += AiChatMessage(role = "user", content = trimmed)
             messages += AiChatMessage(
                 role = "assistant",
-                content = "这句需要连 AI 才能回答，你可以先去「设置」填个 API Key，或直接用本地零流量指令：搜 关键词、存笔记：内容、快进 15 秒、睡眠定时 30 分钟、清理残留、昨日回响。",
+                content = "这句需要接上 AI 才能回答，随时可点右上角去「设置」填个 API Key。",
             )
             persistMessages()
             return

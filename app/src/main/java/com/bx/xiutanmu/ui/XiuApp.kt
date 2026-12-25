@@ -83,6 +83,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val pendingAiPrompt by container.pendingAiPrompt.collectAsStateWithLifecycle()
     val pendingOpenSettings by container.pendingOpenSettings.collectAsStateWithLifecycle()
     val pendingOpenPlugins by container.pendingOpenPlugins.collectAsStateWithLifecycle()
+    val pendingOpenEcho by container.pendingOpenEcho.collectAsStateWithLifecycle()
     val playerState by container.player.state.collectAsStateWithLifecycle()
     val allRecords by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
     var dismissedMiniId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -101,6 +102,7 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val showBottomDock = !inSecondaryPage && !showProcess && !playerFullScreen
     val showMiniBar = showBottomDock && miniItem != null && (tab == XiuTab.Library || activeMiniItem != null)
     var showCompanionChat by remember { mutableStateOf(false) }
+    var showLocalQuickPanel by remember { mutableStateOf(false) }
     val proactiveTracker = remember { com.bx.xiutanmu.ui.common.ProactiveBubbleTracker() }
     var activeProactiveBubble by remember { mutableStateOf<com.bx.xiutanmu.ui.common.ProactiveBubble?>(null) }
     val inVault by container.inVaultSession.collectAsStateWithLifecycle()
@@ -212,8 +214,8 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             showCompanionChat = true
         }
     }
-    LaunchedEffect(pendingOpenSettings, pendingOpenPlugins) {
-        if (pendingOpenSettings || pendingOpenPlugins) {
+    LaunchedEffect(pendingOpenSettings, pendingOpenPlugins, pendingOpenEcho) {
+        if (pendingOpenSettings || pendingOpenPlugins || pendingOpenEcho) {
             container.player.close()
             showProcess = false
             tab = XiuTab.Mine
@@ -354,9 +356,33 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             },
             onTapOrb = {
                 activeProactiveBubble = null
-                showCompanionChat = true
+                val hasAiKey = aiEnabled && container.aiKeyStore.hasApiKey()
+                if (hasAiKey) {
+                    showCompanionChat = true
+                } else {
+                    showLocalQuickPanel = true
+                }
             },
         )
+
+        // 未配置 API Key 时，点击小灵直接呼出「零 AI 盲点即用快捷面板」
+        if (showLocalQuickPanel) {
+            com.bx.xiutanmu.ui.common.LocalQuickPanelSheet(
+                container = container,
+                controller = controller,
+                isBrowseTabActive = tab == XiuTab.Browse,
+                onOpenEcho = { container.pendingOpenEcho.value = true },
+                onJumpLibrarySearch = { tab = XiuTab.Library },
+                onOpenPluginClean = { container.pendingOpenPlugins.value = true },
+                onOpenAiSettings = { container.pendingOpenSettings.value = true },
+                onOpenProcessDetect = {
+                    processInitialTab = 0
+                    showProcess = true
+                },
+                onSwitchToBrowse = { tab = XiuTab.Browse },
+                onDismiss = { showLocalQuickPanel = false },
+            )
+        }
 
         // 原地冷雾毛玻璃 Muse 式连续对话浮层（与「我的 → 澄镜对话」共享唯一 AiChatStore，不跳走丢上下文）
         AnimatedVisibility(

@@ -167,6 +167,9 @@ class AppContainer(context: Context) {
     /** 跨页联动：一键跳转到「插件中心」（如断网下载离线语音/OCR 插件） */
     val pendingOpenPlugins = MutableStateFlow(false)
 
+    /** 跨页联动：一键跳转到「澄镜足迹 / 昨日回响」 */
+    val pendingOpenEcho = MutableStateFlow(false)
+
     /** 澄镜小灵全局状态信号（保险箱静默 / 任务完成微闪 / 倾听 / 思考） */
     val inVaultSession = MutableStateFlow(false)
     val spiritListening = MutableStateFlow(false)

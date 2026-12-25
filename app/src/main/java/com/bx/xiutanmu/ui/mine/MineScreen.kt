@@ -275,6 +275,7 @@ fun MineScreen(
     val pendingAiPrompt by container.pendingAiPrompt.collectAsStateWithLifecycle()
     val pendingOpenSettings by container.pendingOpenSettings.collectAsStateWithLifecycle()
     val pendingOpenPlugins by container.pendingOpenPlugins.collectAsStateWithLifecycle()
+    val pendingOpenEcho by container.pendingOpenEcho.collectAsStateWithLifecycle()
     LaunchedEffect(pendingAiPrompt) {
         if (!pendingAiPrompt.isNullOrBlank()) showAiAssistant = true
     }
@@ -288,6 +289,12 @@ fun MineScreen(
         if (pendingOpenPlugins) {
             showPluginCenter = true
             container.pendingOpenPlugins.value = false
+        }
+    }
+    LaunchedEffect(pendingOpenEcho) {
+        if (pendingOpenEcho) {
+            showDailyEcho = true
+            container.pendingOpenEcho.value = false
         }
     }
 

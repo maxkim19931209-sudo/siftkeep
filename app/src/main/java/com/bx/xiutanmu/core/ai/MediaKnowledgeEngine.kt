@@ -65,7 +65,7 @@ class KnowledgeConfigException(
 object MediaKnowledgeEngine {
 
     /**
-     * 获取或生成结构化提炼结果（优先命中本地缓存）。
+     * 获取或生成结构化提炼结果（优先命中本地缓存；支持长视频 240s 自动切片转写与实时进度回调）。
      */
     suspend fun getOrDistill(
         context: Context,
@@ -73,6 +73,7 @@ object MediaKnowledgeEngine {
         item: DownloadEntity,
         forceRefresh: Boolean = false,
         style: DistillStyle = DistillStyle.STUDY,
+        onProgress: (String) -> Unit = {},
     ): Result<MediaKnowledgeSummary> = withContext(Dispatchers.IO) {
         runCatching {
             val dao = container.database.mediaKnowledgeDao()
@@ -87,7 +88,7 @@ object MediaKnowledgeEngine {
             val (transcript, sourceType) = if (!forceRefresh && cached != null && cached.transcript.isNotBlank()) {
                 cached.transcript to cached.sourceType
             } else {
-                extractTranscriptThreeStage(context, container, item).also { (tr, src) ->
+                extractTranscriptThreeStage(context, container, item, onProgress).also { (tr, src) ->
                     if (item.id > 0L) {
                         dao.upsert(
                             MediaKnowledgeEntity(
@@ -102,7 +103,7 @@ object MediaKnowledgeEngine {
                 }
             }
 
-            // 阶段 2：调用 LLM 提炼结构化知识
+            // 阶段 2：调用 LLM 提炼结构化知识（超长逐字稿先分段摘要再汇总）
             val aiEnabled = container.settings.aiEnabled.first()
             if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
                 throw KnowledgeConfigException(
@@ -112,11 +113,41 @@ object MediaKnowledgeEngine {
             }
             val aiBaseUrl = container.settings.aiBaseUrl.first()
             val aiModel = container.settings.aiModel.first()
+            val condensedTranscript = if (transcript.length > 4_800) {
+                val parts = transcript.chunked(4_200).take(6)
+                val partials = mutableListOf<String>()
+                parts.forEachIndexed { idx, part ->
+                    onProgress("汇总长文稿 ${idx + 1}/${parts.size}…")
+                    val sub = container.aiClient.distillKnowledgeJson(
+                        baseUrl = aiBaseUrl,
+                        model = aiModel,
+                        title = "${item.fileName}（第 ${idx + 1}/${parts.size} 段）",
+                        transcript = part,
+                        styleHint = style.label,
+                    ).getOrNull()
+                    val parsedSub = sub?.let { parseSummaryJson(it, part, sourceType) }
+                    if (parsedSub != null) {
+                        partials += buildString {
+                            append("【第 ").append(idx + 1).append(" 段】").append(parsedSub.oneLiner).append('\n')
+                            parsedSub.bullets.forEach { append("- ").append(it).append('\n') }
+                            parsedSub.chapters.forEach { ch ->
+                                append("[%02d:%02d] ".format(ch.timeSec / 60, ch.timeSec % 60)).append(ch.label).append('\n')
+                            }
+                        }
+                    } else {
+                        partials += part.take(900)
+                    }
+                }
+                partials.joinToString("\n")
+            } else {
+                transcript
+            }
+            onProgress("生成结构化要点与章节…")
             val summaryJson = container.aiClient.distillKnowledgeJson(
                 baseUrl = aiBaseUrl,
                 model = aiModel,
                 title = item.fileName,
-                transcript = transcript,
+                transcript = condensedTranscript,
                 styleHint = "${style.label}（${style.promptHint}）",
             ).getOrThrow()
 
@@ -144,20 +175,29 @@ object MediaKnowledgeEngine {
                             body = "$transcript\n$summaryJson",
                         ),
                     )
+                    com.bx.xiutanmu.core.database.LibraryFtsIndex.upsert(
+                        container.database,
+                        item.id,
+                        item.fileName,
+                        item.tag,
+                        "$transcript\n$summaryJson",
+                    )
                 }
             }
             parsed
         }
     }
 
-    /** 三段式文稿提取：1. 外挂字幕 -> 2. 抽音频 + ASR -> 3. 明确引导原因 */
+    /** 三段式文稿提取：1. 外挂字幕 -> 2. FFmpeg 轻量压缩 + >240s 自动切片串行 ASR -> 3. 明确引导原因 */
     private suspend fun extractTranscriptThreeStage(
         context: Context,
         container: AppContainer,
         item: DownloadEntity,
+        onProgress: (String) -> Unit = {},
     ): Pair<String, String> {
         // 第 1 优先：读取平台外挂字幕轨
         if (item.url.startsWith("http", ignoreCase = true)) {
+            onProgress("检查平台字幕轨…")
             val direct = YtDlpBridge.resolveDirectMedia(context, item.url, audioOnly = false).getOrNull()
             val trackUrl = direct?.subtitleTrackUrl
             if (!trackUrl.isNullOrBlank()) {
@@ -180,18 +220,62 @@ object MediaKnowledgeEngine {
             ?: throw IOException("本地媒体文件尚未保存，请先保存至「库」后再语音转写。")
         val asrBaseUrl = container.settings.asrBaseUrl.first()
         val asrModel = container.settings.asrModel.first()
+        val isMiMo = isMiMoAsrEndpoint(asrBaseUrl, asrModel)
 
-        val tempAudio = File(context.cacheDir, "asr_${System.currentTimeMillis()}.m4a")
-        val tempMp3 = File(context.cacheDir, "asr_${System.currentTimeMillis()}.mp3")
+        val ts = System.currentTimeMillis()
+        val tempAudio = File(context.cacheDir, "asr_$ts.m4a")
+        val tempMp3 = File(context.cacheDir, "asr_$ts.mp3")
+        val segDir = File(context.cacheDir, "asr_seg_$ts")
         try {
+            onProgress("抽取并压缩轻量音频…")
             extractAudioTrackToTempFile(context, Uri.parse(uriStr), tempAudio)
-            val transcript = if (isMiMoAsrEndpoint(asrBaseUrl, asrModel)) {
-                val mp3File = YtDlpBridge.transcodeToLightMp3(context, tempAudio, tempMp3).getOrElse { err ->
-                    throw IOException("导出轻量 MP3 失败：${err.message.orEmpty()}", err)
+
+            val durationSec = (item.durationMs / 1000L).coerceAtLeast(0L)
+            val needSegment = durationSec > SEGMENT_SECONDS || tempAudio.length() > 4L * 1024L * 1024L
+
+            val transcript = if (needSegment) {
+                onProgress("音频较长，正在按 4 分钟切片…")
+                val chunks = YtDlpBridge.segmentAudioToLightMp3(context, tempAudio, segDir, SEGMENT_SECONDS).getOrElse { err ->
+                    throw IOException("长音频切片失败：${err.message.orEmpty()}", err)
                 }
-                callMiMoChatAsr(container, asrBaseUrl, asrModel, asrKey, mp3File, format = "mp3")
+                val merged = StringBuilder()
+                chunks.forEachIndexed { idx, chunkFile ->
+                    onProgress("转写分段 ${idx + 1}/${chunks.size}…")
+                    var chunkText: String? = null
+                    var lastErr: Throwable? = null
+                    repeat(2) { attempt ->
+                        if (chunkText == null) {
+                            runCatching {
+                                if (isMiMo) {
+                                    callMiMoChatAsr(container, asrBaseUrl, asrModel, asrKey, chunkFile, format = "mp3")
+                                } else {
+                                    callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, chunkFile)
+                                }
+                            }.onSuccess { chunkText = it }
+                                .onFailure { lastErr = it }
+                            if (chunkText == null && attempt == 0) kotlinx.coroutines.delay(1_200L)
+                        }
+                    }
+                    val okText = chunkText?.trim().orEmpty()
+                    if (okText.isEmpty()) {
+                        val rawMsg = lastErr?.message?.take(120) ?: "转写返回为空"
+                        throw IOException("第 ${idx + 1}/${chunks.size} 段转写失败：$rawMsg")
+                    }
+                    val shifted = shiftTranscriptTimestamps(okText, idx * SEGMENT_SECONDS)
+                    if (merged.isNotEmpty()) merged.append('\n')
+                    merged.append(shifted)
+                }
+                merged.toString()
             } else {
-                callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, tempAudio)
+                // 短音频也优先强制转 16kHz 32kbps 轻量 MP3，防止大体积 / 非常规编码触发 HTTP 400
+                val lightMp3 = YtDlpBridge.transcodeToLightMp3(context, tempAudio, tempMp3).getOrNull()
+                onProgress("正在语音转写…")
+                if (isMiMo) {
+                    val mp3File = lightMp3 ?: throw IOException("导出轻量 MP3 失败，请重试")
+                    callMiMoChatAsr(container, asrBaseUrl, asrModel, asrKey, mp3File, format = "mp3")
+                } else {
+                    callAsrTranscription(container, asrBaseUrl, asrModel, asrKey, lightMp3 ?: tempAudio)
+                }
             }
             if (transcript.isBlank()) {
                 throw IOException("语音转写未识别到有效人声内容")
@@ -200,6 +284,34 @@ object MediaKnowledgeEngine {
         } finally {
             tempAudio.delete()
             tempMp3.delete()
+            segDir.deleteRecursively()
+        }
+    }
+
+    private const val SEGMENT_SECONDS = 240
+
+    /** 将分段转写文本中的 `[MM:SS]` 时间戳整体累加偏移秒数（无时间戳时在段首补 `[MM:SS]`，纯 Kotlin 可单测） */
+    internal fun shiftTranscriptTimestamps(raw: String, offsetSec: Int): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val regex = Regex("""\[(\d{1,2}):(\d{2})(?::(\d{2}))?]""")
+        if (!regex.containsMatchIn(trimmed)) {
+            val mm = offsetSec / 60
+            val ss = offsetSec % 60
+            return "[%02d:%02d] %s".format(mm, ss, trimmed)
+        }
+        if (offsetSec <= 0) return trimmed
+        return regex.replace(trimmed) { m ->
+            val a = m.groupValues[1].toIntOrNull() ?: 0
+            val b = m.groupValues[2].toIntOrNull() ?: 0
+            val c = m.groupValues[3].toIntOrNull()
+            val baseSec = if (c != null) a * 3600 + b * 60 + c else a * 60 + b
+            val total = baseSec + offsetSec
+            if (total >= 3600) {
+                "[%d:%02d:%02d]".format(total / 3600, (total % 3600) / 60, total % 60)
+            } else {
+                "[%02d:%02d]".format(total / 60, total % 60)
+            }
         }
     }
 

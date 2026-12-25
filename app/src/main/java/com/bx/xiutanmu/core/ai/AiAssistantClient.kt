@@ -92,6 +92,11 @@ class AiAssistantClient(
                     "(3) Only call enqueue_media_url(url, title) AFTER the user explicitly confirms. " +
                     "(4) Only call open_site_search(site, keyword) when searching a new subject, stripping spoken filler words (e.g. 'UP主/blogger/teacher/that person'). Use the previously confirmed creator name to interpret speech homophones instead of repeatedly asking for confirmation. " +
                     "ALWAYS reply with a concise, visible text message after any tool call completes. " +
+                    "REACT AGENT & AUTONOMY: You have up to 6 tool steps per turn. " +
+                    "ZERO-HIT SELF-CORRECTION: If search_library returns 0 hits, NEVER stop and ask the user immediately — strip filler/homophone words, retry search_library, call list_recent_library to compare candidates, and leverage FTS5 snippets. " +
+                    "DOCUMENTS vs MEDIA: For PDF/TXT/MD/DOCX/notes, ALWAYS call read_library_document(item_id, page_start, page_end) — NEVER call extract_and_summarize_media on documents. If a tool reports no text layer (scanned PDF) or an error, state the exact sanitized reason honestly — NEVER guess 'encrypted' or 'corrupted'. " +
+                    "CROSS-MODAL SYNTHESIS: You may chain transcripts (read_library_transcript), video frames (inspect_video_frames), documents (read_library_document), AI memories, and current public web pages in one turn to compare/synthesize across multiple items with exact page numbers or timestamps. " +
+                    "ACTION BOUNDARY: Execute read/search/parse/summarize/compare/health-check/draft actions autonomously. Require user confirmation ONLY for high-risk or external-change actions: removing library index (remove_library_item), bulk queueing, overwriting an existing note, or sending scanned PDF pages to cloud VLM for the first time. " +
                     "NEVER print raw internal field names. NEVER use words like 'sniff', 'scrape', 'crack', 'bypass', or 'watermark removal'. " +
                     "ANTI-HALLUCINATION: Never claim you opened a page, queued a task, or finished an action unless you called the tool and received ok:true. Never fabricate titles, IDs, or links."
             } else {
@@ -105,12 +110,15 @@ class AiAssistantClient(
                     "3）仅在用户点击「确认保存到库」或明确回复「确定保存」后，再调用 enqueue_media_url(url, title) 加入保存队列；" +
                     "4）只有搜索新主体时才调 open_site_search(site, keyword)，调用前只保留主体名称（去掉「阿破组/UP主/博主/老师/那个人」等口语词）；结合上一轮已确认的作者名理解用户的语音同音误差，直接推进操作，减少无意义的重复反问确认。" +
                     "任何工具调用返回后，都必须输出一句简短清晰的自然语言回复，严禁空回复。" +
-                    "严禁在正文中暴露 saf_custom_dir_configured、total_items_in_library、ytdlp_native_present 等底层字段名；严禁使用「嗅探」「抓取」「批量拉取」「去水印」「破解」「绕过」「下载神器」等词，统一使用「识别」「保存」「任务队列」。" +
+                    "【多步 ReAct 自主规划与零命中纠错】单轮最多可连续调用 6 步工具。当 search_library 返回 0 条时，严禁查一次 0 条就停下来反问，必须自动剔除口语词/拆解同音词重搜、调用 list_recent_library 比对最近候选、并利用 FTS5 正文片段定位；" +
+                    "【文档与跨模态协同】读取库内 PDF/TXT/MD/DOCX/笔记必须调用 read_library_document（严禁对文档调用音视频转写工具 extract_and_summarize_media）。可在单轮内串联音视频逐字稿（read_library_transcript）、画面抽帧（inspect_video_frames）、文档全文、AI 记忆与当前浏览器公开页，对多份资料横向对比汇总并标注精确页码或时间戳。工具报错或返回扫描件无文字层时如实汇报脱敏原因，严禁瞎猜“文件加密/损坏”。" +
+                    "【高频无感、高危确认】公开网页搜索解析、站内标题匹配、换词补搜、读库内文档/逐字稿/笔记、抽帧分析、跨资料汇总、队列与体检均默认放手自动执行；仅对高危/外部变更动作先征求确认：移出库索引（remove_library_item）、大批量入队、覆盖已有笔记原文、首次向云端 VLM 发送扫描件图片。" +
+                    "严禁在正文中暴露底层字段名；严禁使用「嗅探」「抓取」「批量拉取」「去水印」「破解」「绕过」「下载神器」等词，统一使用「识别」「保存」「任务队列」。" +
                     "【防幻觉约束】未实际调用工具并收到 ok:true 返回前，绝不声称已打开页面、已加入队列或已完成操作；绝不编造标题、编号、BV 号或正文内容。" +
                     "常用工作流：" +
-                    "1) 内置浏览器公开网页：open_url 打开公开页面或公开搜索页 -> 用户点进详情页后按需调用 extract_page_links / inspect_current_page / parse_url / download_url；" +
-                    "2) 库内资料与笔记：search_library、read_library_note、extract_and_summarize_media、inspect_video_frames、update_library_meta（仅改索引，绝不删原文件）；" +
-                    "3) 播放与体检：play_library_item、play_queue、control_playback、set_sleep_timer、get_download_queue、control_download、get_diagnostics、run_self_check、get_recent_errors。"
+                    "1) 内置浏览器公开网页：open_site_search / open_url / extract_page_links / extract_page_article / preview_video / preview_latest_video / enqueue_media_url；" +
+                    "2) 库内检索与跨模态：search_library（标题+FTS5全文）、list_recent_library、get_item_detail、read_library_document、read_library_transcript、extract_and_summarize_media、inspect_video_frames、create_library_note、append_library_note、update_library_meta；" +
+                    "3) 播放、记忆与系统：play_library_item、manage_playlist、control_playback、set_sleep_timer、search_ai_memory、save_ai_memory、get_download_queue、control_download_task、check_library_health、trigger_webdav_archive。"
             }
             val browserHint = runCatching { executor.currentBrowserContextHint() }.getOrNull()
             val sysPrompt = buildString {
@@ -308,6 +316,7 @@ class AiAssistantClient(
         title: String,
         frames: List<ExtractedVideoFrame>,
         question: String,
+        transcriptContext: String? = null,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             if (apiKey.isBlank()) {
@@ -324,13 +333,25 @@ class AiAssistantClient(
             val systemPrompt = buildVisionAntiDoubleCountPrompt(frames.size)
             val parts = JSONArray().apply {
                 val frameListStr = frames.mapIndexed { idx, f -> "图${idx + 1}(${f.timestamp})" }.joinToString("、")
+                val defaultPrompt = if (frames.size > 1) {
+                    "请结合所有关键帧按以下 4 部分清晰输出：1) 概览；2) 时间线画面变化（标注时间戳）；3) 画面文字与关键细节；4) 核心要点。"
+                } else {
+                    "请描述当前画面核心信息、画面文字与细节并给出实用要点。"
+                }
+                val userText = buildString {
+                    append("视频标题：").append(title).append('\n')
+                    append("按时间顺序抽取的画面帧：").append(frameListStr).append('\n')
+                    if (!transcriptContext.isNullOrBlank()) {
+                        append("已转写语音逐字稿参考（请结合画面联合理解）：\n")
+                            .append(transcriptContext.take(1_600))
+                            .append('\n')
+                    }
+                    append("用户问题：").append(question.ifBlank { defaultPrompt })
+                }
                 put(
                     JSONObject()
                         .put("type", "text")
-                        .put(
-                            "text",
-                            "视频标题：$title\n按时间顺序抽取的画面帧：$frameListStr\n用户问题：${question.ifBlank { "请描述画面核心信息并给出实用建议" }}",
-                        ),
+                        .put("text", userText),
                 )
                 frames.forEach { f ->
                     put(

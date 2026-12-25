@@ -104,7 +104,9 @@ class SiftkeepToolExecutor(
             "enqueue_media_url" -> enqueueMediaUrl(
                 url = args.optString("url").trim(),
                 title = args.optString("title").trim().ifBlank { null },
+                tags = args.optString("tags").trim().ifBlank { null },
             )
+            "extract_page_article" -> extractPageArticle(args.optString("url").trim())
             "open_url" -> openUrl(
                 url = args.optString("url").trim(),
                 desktopUa = if (args.has("desktop_ua")) args.optBoolean("desktop_ua") else null,
@@ -125,8 +127,8 @@ class SiftkeepToolExecutor(
                 .put("error", "不支持后台批量下载，请逐条确认或在浏览页手动勾选保存。")
                 .toString()
             "get_download_queue" -> getDownloadQueue()
-            "control_download" -> controlDownload(
-                taskId = args.optLong("task_id", -1L),
+            "control_download", "control_download_task" -> controlDownload(
+                taskId = args.optLong("task_id", args.optLong("taskId", -1L)),
                 action = args.optString("action").trim().lowercase(),
             )
             "search_library" -> searchLibrary(
@@ -136,11 +138,52 @@ class SiftkeepToolExecutor(
                 favorite = if (args.has("favorite")) args.optBoolean("favorite") else null,
                 limit = args.optInt("limit", 15).coerceIn(1, 30),
             )
+            "list_recent_library" -> listRecentLibrary(args.optInt("limit", 15).coerceIn(1, 30))
+            "get_item_detail" -> getItemDetail(args.optLong("item_id", args.optLong("itemId", -1L)))
+            "read_library_transcript" -> readLibraryTranscript(args.optLong("item_id", args.optLong("itemId", -1L)))
+            "read_library_document" -> readLibraryDocument(
+                itemId = args.optLong("item_id", args.optLong("itemId", -1L)),
+                pageStart = args.optInt("page_start", args.optInt("pageStart", 1)).coerceAtLeast(1),
+                pageEnd = args.optInt("page_end", args.optInt("pageEnd", 5)).coerceAtLeast(1),
+                useVisionOcr = args.optBoolean("use_vision_ocr", false),
+            )
             "read_library_note" -> readLibraryNote(
                 itemId = args.optLong("item_id", -1L).takeIf { it > 0L },
                 query = args.optString("query").trim().ifBlank { null },
             )
-            "update_library_meta" -> updateLibraryMeta(args)
+            "update_library_meta", "update_library_item" -> updateLibraryMeta(args)
+            "create_library_note" -> createLibraryNote(
+                title = args.optString("title").trim(),
+                markdownContent = args.optString("markdown_content").ifBlank { args.optString("content") }.trim(),
+                tags = args.optString("tags").ifBlank { args.optString("tag") }.trim(),
+            )
+            "append_library_note" -> appendLibraryNote(
+                itemId = args.optLong("item_id", args.optLong("itemId", -1L)),
+                content = args.optString("content").trim(),
+            )
+            "manage_playlist" -> managePlaylist(
+                action = args.optString("action").trim().lowercase(),
+                name = args.optString("name").trim(),
+                playlistId = args.optLong("playlist_id", args.optLong("playlistId", -1L)),
+                itemId = args.optLong("item_id", args.optLong("itemId", -1L)),
+            )
+            "remove_library_item" -> removeLibraryItem(
+                itemId = args.optLong("item_id", args.optLong("itemId", -1L)),
+                confirmed = args.optBoolean("confirmed", false),
+            )
+            "check_library_health" -> runSelfCheck()
+            "search_ai_memory" -> searchAiMemory(args.optString("query").trim())
+            "save_ai_memory" -> saveAiMemory(
+                category = args.optString("category").trim().ifBlank { "偏好" },
+                title = args.optString("title").trim(),
+                content = args.optString("content").trim(),
+            )
+            "ffmpeg_extract_audio" -> ffmpegExtractAudio(args.optLong("item_id", args.optLong("itemId", -1L)))
+            "ffmpeg_capture_keyframes" -> ffmpegCaptureKeyframes(
+                itemId = args.optLong("item_id", args.optLong("itemId", -1L)),
+                count = args.optInt("count", 4).coerceIn(1, 8),
+            )
+            "trigger_webdav_archive" -> triggerWebDavArchive()
             "play_library_item" -> playLibraryItem(
                 itemId = args.optLong("item_id", -1L),
                 query = args.optString("query").trim().ifBlank { null },
@@ -334,9 +377,66 @@ class SiftkeepToolExecutor(
     }
 
     /** 仅在用户明确确认后，将单条公开视频加入现有本地保存队列（若标题为空或裸 BV 号则交由 yt-dlp 真实标题覆盖） */
-    private suspend fun enqueueMediaUrl(url: String, title: String?): String {
+    private suspend fun enqueueMediaUrl(url: String, title: String?, tags: String? = null): String {
         val effectiveTitle = title?.takeIf { !YtDlpBridge.isBareVideoIdTitle(it) }
-        return downloadUrl(rawUrl = url, title = effectiveTitle, audioOnly = false)
+        val res = downloadUrl(rawUrl = url, title = effectiveTitle, audioOnly = false)
+        if (!tags.isNullOrBlank()) {
+            val taskId = runCatching { JSONObject(res).optLong("task_id", -1L) }.getOrDefault(-1L)
+            if (taskId > 0L) {
+                runCatching { container.downloads.setTag(listOf(taskId), tags.take(60)) }
+            }
+        }
+        return res
+    }
+
+    /** 提取当前内置浏览器（或指定公开 URL）的长文正文（去导航/页脚/广告杂边，供阅读或存为 Markdown 笔记） */
+    private suspend fun extractPageArticle(targetUrl: String): String {
+        if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) {
+            val cur = controller.state.value.url
+            if (!cur.equals(targetUrl, ignoreCase = true)) {
+                withContext(Dispatchers.Main) { controller.load(targetUrl) }
+                delay(1_200L)
+            }
+        }
+        val currentUrl = controller.state.value.url
+        if (currentUrl.isBlank()) {
+            return JSONObject().put("ok", false).put("error", "当前浏览器尚未打开网页").toString()
+        }
+        val rawJson = withContext(Dispatchers.Main) {
+            withTimeoutOrNull(2_500L) {
+                suspendCancellableCoroutine<String?> { cont ->
+                    controller.webView.evaluateJavascript(EXTRACT_ARTICLE_JS) { raw ->
+                        if (cont.isActive) cont.resume(raw)
+                    }
+                }
+            }
+        }
+        val parsed = rawJson?.let { raw ->
+            runCatching {
+                val unwrapped = org.json.JSONTokener(raw).nextValue()
+                when (unwrapped) {
+                    is JSONObject -> unwrapped
+                    is String -> JSONObject(unwrapped)
+                    else -> null
+                }
+            }.getOrNull()
+        }
+        val title = parsed?.optString("title").orEmpty().ifBlank { controller.state.value.title }
+        val body = parsed?.optString("text").orEmpty().trim()
+        if (body.length < 30) {
+            return JSONObject()
+                .put("ok", false)
+                .put("url", sanitizeUrlForAi(currentUrl))
+                .put("error", "当前页面未检测到可读正文（可能仍在加载或为纯视频页）")
+                .toString()
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("url", sanitizeUrlForAi(currentUrl))
+            .put("title", title.take(120))
+            .put("char_count", body.length)
+            .put("content", body.take(8_000))
+            .toString()
     }
 
     private suspend fun openUrl(url: String, desktopUa: Boolean?, switchToBrowser: Boolean): String {
@@ -677,44 +777,507 @@ class SiftkeepToolExecutor(
     ): String = withContext(Dispatchers.IO) {
         val all = container.downloads.records.first()
         val completed = all.filter { it.status == DownloadStatus.DONE }
-        val filtered = completed.filter { item ->
+        val baseFiltered = completed.filter { item ->
             val matchType = when (mediaType?.lowercase()) {
                 "audio", "音频" -> item.mimeType.startsWith("audio/") || item.fileName.endsWith(".m4a", true) || item.fileName.endsWith(".mp3", true)
                 "video", "视频" -> item.mimeType.startsWith("video/") || item.fileName.endsWith(".mp4", true) || item.fileName.endsWith(".ts", true)
-                "note", "doc", "document", "笔记", "文档" -> item.kind == "NOTE" || item.kind == "DOCUMENT" || item.mimeType.startsWith("text/") || item.mimeType == "application/pdf"
+                "note", "doc", "document", "pdf", "笔记", "文档" -> LibraryDocumentReader.isReadableDocument(item)
                 "image", "图片" -> item.kind == "IMAGE" || item.mimeType.startsWith("image/")
                 else -> true
             }
             val matchTag = tag.isNullOrBlank() || item.tag.contains(tag, ignoreCase = true)
             val matchFav = favorite == null || item.isFavorite == favorite
-            val matchKw = query.isNullOrBlank() ||
-                item.fileName.contains(query, ignoreCase = true) ||
-                item.tag.contains(query, ignoreCase = true)
-            matchType && matchTag && matchFav && matchKw
-        }.take(limit)
+            matchType && matchTag && matchFav
+        }
+        val knowledgeMap = container.database.mediaKnowledgeDao().observeAll().first().associateBy { it.downloadId }
+
+        // 轻量补建普通可读文档的 FTS5 索引（最多最近 8 份，绝不触碰保险箱）
+        baseFiltered.filter { LibraryDocumentReader.isReadableDocument(it) }.take(8).forEach { doc ->
+            runCatching { com.bx.xiutanmu.core.database.LibraryFtsIndex.indexDocumentIfApplicable(context, container.database, doc) }
+        }
+
+        val itemById = baseFiltered.associateBy { it.id }
+        val hits = if (!query.isNullOrBlank()) {
+            val primary = com.bx.xiutanmu.core.database.LibraryFtsIndex.search(
+                db = container.database,
+                items = baseFiltered,
+                knowledgeMap = knowledgeMap,
+                rawQuery = query,
+                limit = limit,
+            )
+            if (primary.isNotEmpty()) {
+                primary
+            } else {
+                val cleaned = cleanSearchKeyword(query)
+                if (cleaned.isNotBlank() && cleaned != query) {
+                    com.bx.xiutanmu.core.database.LibraryFtsIndex.search(
+                        db = container.database,
+                        items = baseFiltered,
+                        knowledgeMap = knowledgeMap,
+                        rawQuery = cleaned,
+                        limit = limit,
+                    )
+                } else {
+                    emptyList()
+                }
+            }
+        } else {
+            baseFiltered.take(limit).map {
+                com.bx.xiutanmu.core.database.LibraryFtsHit(
+                    downloadId = it.id,
+                    title = it.fileName,
+                    tag = it.tag,
+                    snippet = it.fileName,
+                    location = null,
+                    score = 1,
+                )
+            }
+        }
 
         val arr = JSONArray()
-        filtered.forEach { item ->
+        hits.forEach { hit ->
+            val item = itemById[hit.downloadId] ?: return@forEach
             val hasCover = container.thumbnails.hasCachedCover(item.id)
             arr.put(
                 JSONObject()
                     .put("item_id", item.id)
                     .put("file_name", item.fileName)
+                    .put("kind", item.kind)
                     .put("mime_type", item.mimeType)
                     .put("size_bytes", item.totalBytes.takeIf { it > 0 } ?: item.downloadedBytes)
                     .put("duration_ms", item.durationMs)
                     .put("favorite", item.isFavorite)
                     .put("tag", item.tag)
-                    .put("hasCover", hasCover)
-                    .put("cover_status", if (hasCover) "cached" else "missing"),
+                    .put("is_document", LibraryDocumentReader.isReadableDocument(item))
+                    .put("has_transcript", knowledgeMap[item.id]?.transcript?.isNotBlank() == true)
+                    .put("snippet", hit.snippet.take(180))
+                    .apply { if (!hit.location.isNullOrBlank()) put("location", hit.location) }
+                    .put("hasCover", hasCover),
             )
+        }
+        val recentFallback = if (arr.length() == 0) {
+            JSONArray().apply {
+                baseFiltered.take(8).forEach { item ->
+                    put(
+                        JSONObject()
+                            .put("item_id", item.id)
+                            .put("file_name", item.fileName)
+                            .put("kind", item.kind)
+                            .put("tag", item.tag)
+                            .put("is_document", LibraryDocumentReader.isReadableDocument(item)),
+                    )
+                }
+            }
+        } else {
+            null
         }
         JSONObject()
             .put("ok", true)
             .put("filter_type", mediaType ?: "all")
-            .put("matched", filtered.size)
+            .put("matched", arr.length())
             .put("total_items_in_library", completed.size)
             .put("items", arr)
+            .apply {
+                if (recentFallback != null) {
+                    put("recent_candidates", recentFallback)
+                    put("hint", "未直接命中，已附上最近库内候选，请结合相近标题自动调用 read_library_document 或 read_library_transcript。")
+                }
+            }
+            .toString()
+    }
+
+    /** 列出最近入库的普通媒体/文档/笔记（严格排除保险箱） */
+    private suspend fun listRecentLibrary(limit: Int): String = withContext(Dispatchers.IO) {
+        val completed = container.downloads.records.first().filter { it.status == DownloadStatus.DONE }.take(limit)
+        val knowledgeMap = container.database.mediaKnowledgeDao().observeAll().first().associateBy { it.downloadId }
+        val arr = JSONArray()
+        completed.forEach { item ->
+            arr.put(
+                JSONObject()
+                    .put("item_id", item.id)
+                    .put("file_name", item.fileName)
+                    .put("kind", item.kind)
+                    .put("mime_type", item.mimeType)
+                    .put("tag", item.tag)
+                    .put("favorite", item.isFavorite)
+                    .put("duration_sec", item.durationMs / 1000L)
+                    .put("has_transcript", knowledgeMap[item.id]?.transcript?.isNotBlank() == true)
+                    .put("is_document", LibraryDocumentReader.isReadableDocument(item)),
+            )
+        }
+        JSONObject().put("ok", true).put("count", arr.length()).put("items", arr).toString()
+    }
+
+    /** 查看单条库记录的脱敏元数据详情 */
+    private suspend fun getItemDetail(itemId: Long): String = withContext(Dispatchers.IO) {
+        val item = container.downloads.records.first().firstOrNull { it.id == itemId && it.status == DownloadStatus.DONE }
+            ?: return@withContext JSONObject().put("ok", false).put("error", "未找到库内条目 #$itemId").toString()
+        val knowledge = container.database.mediaKnowledgeDao().getByDownloadId(itemId)
+        JSONObject()
+            .put("ok", true)
+            .put("item_id", item.id)
+            .put("file_name", item.fileName)
+            .put("kind", item.kind)
+            .put("mime_type", item.mimeType)
+            .put("tag", item.tag)
+            .put("favorite", item.isFavorite)
+            .put("size_bytes", item.totalBytes.coerceAtLeast(item.downloadedBytes))
+            .put("duration_sec", item.durationMs / 1000L)
+            .put("is_document", LibraryDocumentReader.isReadableDocument(item))
+            .put("has_transcript", knowledge?.transcript?.isNotBlank() == true)
+            .put("has_summary", knowledge?.summaryJson?.isNotBlank() == true)
+            .toString()
+    }
+
+    /** 直接读取已缓存的音视频逐字稿与摘要（带时间戳） */
+    private suspend fun readLibraryTranscript(itemId: Long): String = withContext(Dispatchers.IO) {
+        val item = container.downloads.records.first().firstOrNull { it.id == itemId && it.status == DownloadStatus.DONE }
+            ?: return@withContext JSONObject().put("ok", false).put("error", "未找到库内条目 #$itemId").toString()
+        if (LibraryDocumentReader.isReadableDocument(item)) {
+            return@withContext JSONObject()
+                .put("ok", false)
+                .put("error", "该条目是文档/笔记，请改用 read_library_document 读取正文。")
+                .toString()
+        }
+        val knowledge = container.database.mediaKnowledgeDao().getByDownloadId(itemId)
+        if (knowledge == null || knowledge.transcript.isBlank()) {
+            return@withContext JSONObject()
+                .put("ok", false)
+                .put("item_id", item.id)
+                .put("file_name", item.fileName)
+                .put("error", "该音视频暂无已缓存逐字稿，可调用 extract_and_summarize_media 进行转写提炼。")
+                .toString()
+        }
+        JSONObject()
+            .put("ok", true)
+            .put("item_id", item.id)
+            .put("file_name", item.fileName)
+            .put("source_type", knowledge.sourceType)
+            .put("transcript", knowledge.transcript.take(12_000))
+            .put("summary_json", knowledge.summaryJson.take(3_000))
+            .toString()
+    }
+
+    /** 读取库内全格式文档（PDF/TXT/MD/笔记/DOCX），扫描件支持在用户授权后调用云端 VLM 逐页识图 */
+    private suspend fun readLibraryDocument(
+        itemId: Long,
+        pageStart: Int,
+        pageEnd: Int,
+        useVisionOcr: Boolean,
+    ): String = withContext(Dispatchers.IO) {
+        val item = container.downloads.records.first().firstOrNull { it.id == itemId && it.status == DownloadStatus.DONE }
+            ?: return@withContext JSONObject().put("ok", false).put("error", "未找到库内文档 #$itemId").toString()
+        val res = LibraryDocumentReader.readDocument(context, item, pageStart, pageEnd)
+        if (res.ok && !res.isScannedPdf && res.text.isNotBlank()) {
+            runCatching {
+                com.bx.xiutanmu.core.database.LibraryFtsIndex.upsert(
+                    container.database,
+                    item.id,
+                    item.fileName,
+                    item.tag,
+                    res.text,
+                )
+            }
+            return@withContext JSONObject()
+                .put("ok", true)
+                .put("item_id", item.id)
+                .put("title", item.fileName)
+                .put("format", res.format)
+                .put("total_pages", res.totalPages)
+                .put("page_start", res.pageStart)
+                .put("page_end", res.pageEnd)
+                .put("content", res.text)
+                .toString()
+        }
+        if (res.isScannedPdf) {
+            if (useVisionOcr && item.contentUri != null) {
+                val reuseLlm = container.settings.vlmReuseLlm.first()
+                val vlmBase = if (reuseLlm) container.settings.aiBaseUrl.first() else container.settings.vlmBaseUrl.first()
+                val vlmModel = container.settings.vlmModel.first()
+                val vlmKey = if (reuseLlm) container.aiKeyStore.loadApiKey().orEmpty() else container.aiKeyStore.loadVlmApiKey().orEmpty()
+                if (vlmKey.isNotBlank() && vlmModel.isNotBlank()) {
+                    val framesRes = LibraryDocumentReader.renderPdfPagesForVision(
+                        context = context,
+                        uri = android.net.Uri.parse(item.contentUri),
+                        startPage = pageStart,
+                        maxPages = (pageEnd - pageStart + 1).coerceIn(1, 3),
+                    )
+                    if (framesRes.isSuccess) {
+                        val frames = framesRes.getOrThrow()
+                        val ocrAns = container.aiClient.askVisionFrames(
+                            baseUrl = vlmBase,
+                            model = vlmModel,
+                            apiKey = vlmKey,
+                            title = item.fileName,
+                            frames = frames,
+                            question = "请逐页准确提取图片中的文字内容并按「[第 N 页]」标注整理核心要点。",
+                        )
+                        if (ocrAns.isSuccess) {
+                            val ocrText = ocrAns.getOrThrow()
+                            runCatching {
+                                com.bx.xiutanmu.core.database.LibraryFtsIndex.upsert(
+                                    container.database,
+                                    item.id,
+                                    item.fileName,
+                                    item.tag,
+                                    ocrText,
+                                )
+                            }
+                            return@withContext JSONObject()
+                                .put("ok", true)
+                                .put("item_id", item.id)
+                                .put("title", item.fileName)
+                                .put("format", "pdf_scanned_vlm")
+                                .put("total_pages", res.totalPages)
+                                .put("page_start", pageStart)
+                                .put("page_end", (pageStart + frames.size - 1).coerceAtMost(res.totalPages))
+                                .put("content", ocrText)
+                                .toString()
+                        }
+                    }
+                }
+            }
+            return@withContext JSONObject()
+                .put("ok", false)
+                .put("item_id", item.id)
+                .put("title", item.fileName)
+                .put("total_pages", res.totalPages)
+                .put("is_scanned_pdf", true)
+                .put("error", "该 PDF 无文字层（扫描件），请先外部 OCR 或等待离线 OCR 插件支持")
+                .toString()
+        }
+        JSONObject()
+            .put("ok", false)
+            .put("item_id", item.id)
+            .put("title", item.fileName)
+            .put("error", res.error ?: "未能读取文档正文")
+            .toString()
+    }
+
+    /** 新建本地库 Markdown 笔记并同步写入 FTS5 */
+    private suspend fun createLibraryNote(title: String, markdownContent: String, tags: String): String =
+        withContext(Dispatchers.IO) {
+            if (markdownContent.isBlank()) {
+                return@withContext JSONObject().put("ok", false).put("error", "笔记内容不能为空").toString()
+            }
+            val safeTitle = title.ifBlank { "AI 整理笔记" }
+            val saved = container.downloads.saveQuickNote(
+                title = safeTitle,
+                body = markdownContent,
+                tag = tags.ifBlank { "笔记" },
+            )
+            val createdId = saved.id
+            if (createdId <= 0L) {
+                return@withContext JSONObject().put("ok", false).put("error", "创建笔记失败").toString()
+            }
+            runCatching {
+                com.bx.xiutanmu.core.database.LibraryFtsIndex.upsert(
+                    container.database,
+                    createdId,
+                    safeTitle,
+                    tags.ifBlank { "笔记" },
+                    markdownContent,
+                )
+            }
+            JSONObject().put("ok", true).put("item_id", createdId).put("title", safeTitle).toString()
+        }
+
+    /** 向已有笔记末尾追加内容（绝不覆盖原文），并刷新 FTS5 */
+    private suspend fun appendLibraryNote(itemId: Long, content: String): String = withContext(Dispatchers.IO) {
+        if (content.isBlank()) return@withContext JSONObject().put("ok", false).put("error", "追加内容不能为空").toString()
+        val item = container.downloads.records.first().firstOrNull { it.id == itemId && it.status == DownloadStatus.DONE }
+            ?: return@withContext JSONObject().put("ok", false).put("error", "未找到笔记 #$itemId").toString()
+        val uriStr = item.contentUri
+            ?: return@withContext JSONObject().put("ok", false).put("error", "该笔记无有效文件链接").toString()
+        val uri = android.net.Uri.parse(uriStr)
+        val existing = runCatching {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        }.getOrNull().orEmpty()
+        val updated = if (existing.isBlank()) content else "$existing\n\n$content"
+        val wrote = runCatching {
+            context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { it.write(updated) }
+            true
+        }.getOrDefault(false)
+        if (!wrote) {
+            return@withContext JSONObject().put("ok", false).put("error", "无法写入该笔记文件，请改用 create_library_note 新建").toString()
+        }
+        runCatching {
+            com.bx.xiutanmu.core.database.LibraryFtsIndex.upsert(
+                container.database,
+                item.id,
+                item.fileName,
+                item.tag,
+                updated,
+            )
+        }
+        JSONObject().put("ok", true).put("item_id", item.id).put("title", item.fileName).toString()
+    }
+
+    /** 播单管理：list / create / add_item */
+    private suspend fun managePlaylist(action: String, name: String, playlistId: Long, itemId: Long): String =
+        withContext(Dispatchers.IO) {
+            val dao = container.database.playlistDao()
+            when (action) {
+                "list" -> {
+                    val lists = dao.observePlaylists().first()
+                    val arr = JSONArray()
+                    lists.forEach { pl -> arr.put(JSONObject().put("playlist_id", pl.id).put("name", pl.name)) }
+                    JSONObject().put("ok", true).put("playlists", arr).toString()
+                }
+                "create" -> {
+                    if (name.isBlank()) return@withContext JSONObject().put("ok", false).put("error", "请提供播单名称").toString()
+                    val now = System.currentTimeMillis()
+                    val id = dao.insertPlaylist(com.bx.xiutanmu.core.database.PlaylistEntity(name = name, createdAt = now, updatedAt = now))
+                    JSONObject().put("ok", true).put("playlist_id", id).put("name", name).toString()
+                }
+                "add_item" -> {
+                    if (playlistId <= 0L || itemId <= 0L) {
+                        return@withContext JSONObject().put("ok", false).put("error", "需要有效的 playlist_id 与 item_id").toString()
+                    }
+                    val existing = dao.getItems(playlistId).map { it.downloadId }
+                    if (itemId !in existing) {
+                        dao.insertItem(
+                            com.bx.xiutanmu.core.database.PlaylistItemEntity(
+                                playlistId = playlistId,
+                                downloadId = itemId,
+                                position = existing.size,
+                                addedAt = System.currentTimeMillis(),
+                            ),
+                        )
+                    }
+                    JSONObject().put("ok", true).put("playlist_id", playlistId).put("item_id", itemId).toString()
+                }
+                else -> JSONObject().put("ok", false).put("error", "不支持的播单操作：$action").toString()
+            }
+        }
+
+    /** 移出库索引（高危动作需用户明确确认，绝不删除相册或磁盘原文件） */
+    private suspend fun removeLibraryItem(itemId: Long, confirmed: Boolean): String = withContext(Dispatchers.IO) {
+        val item = container.downloads.records.first().firstOrNull { it.id == itemId }
+            ?: return@withContext JSONObject().put("ok", false).put("error", "未找到库内条目 #$itemId").toString()
+        if (!confirmed) {
+            return@withContext JSONObject()
+                .put("ok", false)
+                .put("requires_confirmation", true)
+                .put("item_id", item.id)
+                .put("title", item.fileName)
+                .put("message", "移出库索引需要用户明确确认（仅删应用内索引，不删相册原文件）。请先向用户确认后再传 confirmed=true。")
+                .toString()
+        }
+        container.downloads.deleteRecord(item.id)
+        com.bx.xiutanmu.core.database.LibraryFtsIndex.delete(container.database, item.id)
+        JSONObject().put("ok", true).put("removed_item_id", item.id).put("title", item.fileName).toString()
+    }
+
+    /** 检索本地 AI 记忆（严格排除保险箱与凭证） */
+    private suspend fun searchAiMemory(query: String): String = withContext(Dispatchers.IO) {
+        val all = container.aiMemories.memories.first()
+        val matched = if (query.isBlank()) all else all.filter {
+            it.title.contains(query, true) || it.content.contains(query, true) || it.category.contains(query, true)
+        }
+        val arr = JSONArray()
+        matched.take(20).forEach { m ->
+            arr.put(
+                JSONObject()
+                    .put("id", m.id)
+                    .put("category", m.category)
+                    .put("title", m.title)
+                    .put("content", m.content)
+                    .put("enabled", m.enabled),
+            )
+        }
+        JSONObject().put("ok", true).put("count", arr.length()).put("memories", arr).toString()
+    }
+
+    /** 保存本地 AI 记忆（自动拦截疑似 Key/密码/保险箱内容） */
+    private suspend fun saveAiMemory(category: String, title: String, content: String): String =
+        withContext(Dispatchers.IO) {
+            if (content.isBlank()) return@withContext JSONObject().put("ok", false).put("error", "记忆内容不能为空").toString()
+            val low = content.lowercase()
+            if (low.contains("sk-") || low.contains("bearer ") || low.contains("password") || low.contains("保险箱")) {
+                return@withContext JSONObject().put("ok", false).put("error", "出于安全隔离原则，禁止将密钥、密码或保险箱内容写入 AI 记忆").toString()
+            }
+            val cat = MemoryCategory.fromCode(category)
+            val res = container.aiMemories.upsert(category = cat, title = title.ifBlank { content.take(18) }, content = content)
+            res.fold(
+                onSuccess = { id -> JSONObject().put("ok", true).put("memory_id", id).toString() },
+                onFailure = { err -> JSONObject().put("ok", false).put("error", err.message ?: "保存记忆失败").toString() },
+            )
+        }
+
+    /** 对库内视频无损提取纯音频 .m4a */
+    private suspend fun ffmpegExtractAudio(itemId: Long): String = withContext(Dispatchers.IO) {
+        val item = container.downloads.records.first().firstOrNull { it.id == itemId && it.status == DownloadStatus.DONE }
+            ?: return@withContext JSONObject().put("ok", false).put("error", "未找到库内条目 #$itemId").toString()
+        val uriStr = item.contentUri
+            ?: return@withContext JSONObject().put("ok", false).put("error", "该条目无本地文件").toString()
+        val extracted = runCatching {
+            container.audioExtractor.extractToM4a(android.net.Uri.parse(uriStr), item.fileName)
+        }
+        extracted.fold(
+            onSuccess = { out -> JSONObject().put("ok", true).put("item_id", item.id).put("output_name", out.displayPath.substringAfterLast('/')).toString() },
+            onFailure = { err -> JSONObject().put("ok", false).put("error", err.message ?: "提取音频失败").toString() },
+        )
+    }
+
+    /** 抽取库内视频关键帧时间点 */
+    private suspend fun ffmpegCaptureKeyframes(itemId: Long, count: Int): String = withContext(Dispatchers.IO) {
+        val item = container.downloads.records.first().firstOrNull { it.id == itemId && it.status == DownloadStatus.DONE }
+            ?: return@withContext JSONObject().put("ok", false).put("error", "未找到库内视频 #$itemId").toString()
+        val uriStr = item.contentUri
+            ?: return@withContext JSONObject().put("ok", false).put("error", "该视频无本地文件").toString()
+        val framesRes = VideoFrameExtractor.extractKeyFrames(context, android.net.Uri.parse(uriStr), item.durationMs)
+        framesRes.fold(
+            onSuccess = { frames ->
+                val limited = frames.take(count)
+                JSONObject()
+                    .put("ok", true)
+                    .put("item_id", item.id)
+                    .put("frame_count", limited.size)
+                    .put("timestamps", JSONArray(limited.map { it.timestamp }))
+                    .toString()
+            },
+            onFailure = { err -> JSONObject().put("ok", false).put("error", err.message ?: "抽帧失败").toString() },
+        )
+    }
+
+    /** 触发 WebDAV 增量归档（串行上传、HTTP 423 自动退避重试、严格跳过保险箱、透传真实脱敏状态） */
+    private suspend fun triggerWebDavArchive(): String = withContext(Dispatchers.IO) {
+        val proto = container.settings.nasProtocol.first()
+        val ep = container.settings.nasEndpoint.first()
+        val user = container.settings.nasWebDavUsername.first()
+        val wifiOnly = container.settings.nasWifiOnly.first()
+        if (proto != com.bx.xiutanmu.core.settings.NasProtocol.WEBDAV || ep.isBlank()) {
+            return@withContext JSONObject().put("ok", false).put("error", "尚未配置 WebDAV，请先在「设置 → 5. NAS 与远程推送」填写 WebDAV 信息").toString()
+        }
+        val latest = container.downloads.records.first()
+            .filter { it.status == DownloadStatus.DONE && it.contentUri != null }
+            .take(3)
+        if (latest.isEmpty()) {
+            return@withContext JSONObject().put("ok", true).put("uploaded", 0).put("total", 0).put("note", "库内暂无可归档文件（保险箱已自动硬隔离跳过）").toString()
+        }
+        var ok = 0
+        var firstFailure: String? = null
+        for (rec in latest) {
+            val r = container.nasPusher.pushLocalFile(
+                protocol = com.bx.xiutanmu.core.settings.NasProtocol.WEBDAV,
+                endpoint = ep,
+                fileUri = android.net.Uri.parse(rec.contentUri!!),
+                fileName = rec.fileName,
+                mimeType = rec.mimeType,
+                sourceUrl = rec.url,
+                wifiOnly = wifiOnly,
+                webDavUsername = user,
+            )
+            if (r.isSuccess) ok++ else if (firstFailure == null) {
+                firstFailure = com.bx.xiutanmu.ui.mine.sanitizeArchiveError(r.exceptionOrNull()?.message.orEmpty())
+            }
+        }
+        JSONObject()
+            .put("ok", ok > 0 || firstFailure == null)
+            .put("uploaded", ok)
+            .put("total", latest.size)
+            .apply { if (firstFailure != null) put("error", firstFailure) }
             .toString()
     }
 
@@ -1080,6 +1643,15 @@ class SiftkeepToolExecutor(
             .put("ok", false)
             .put("error", "未找到对应媒体条目，请先打开视频或提供关键词")
             .toString()
+
+        if (LibraryDocumentReader.isReadableDocument(target)) {
+            return@withContext JSONObject()
+                .put("ok", false)
+                .put("item_id", target.id)
+                .put("title", target.fileName)
+                .put("error", "该条目是文档/PDF/笔记，严禁调用音视频转写工具，请改用 read_library_document(item_id=${target.id}) 读取正文。")
+                .toString()
+        }
 
         MediaKnowledgeEngine.getOrDistill(context, container, target, forceRefresh = false).fold(
             onSuccess = { sum ->
@@ -1575,7 +2147,143 @@ class SiftkeepToolExecutor(
                     listOf("item_id"),
                 ),
             )
+            put(
+                toolDef(
+                    "extract_page_article",
+                    "提取内置浏览器当前（或指定公开 URL）网页长文正文（去广告杂边），可供总结或存为 Markdown 笔记",
+                    JSONObject().put("url", prop("string", "可选：公开网页 URL，留空读当前页")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "list_recent_library",
+                    "列出最近入库的普通媒体/文档/笔记（严格排除保险箱），在搜索零命中时必调此工具比对候选",
+                    JSONObject().put("limit", prop("integer", "返回条数，默认 15")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "get_item_detail",
+                    "查看单条库内条目的类型、标签、大小、时长、是否可读文档与是否已转写",
+                    JSONObject().put("item_id", prop("integer", "库条目 item_id")),
+                    listOf("item_id"),
+                ),
+            )
+            put(
+                toolDef(
+                    "read_library_transcript",
+                    "直接读取库内音视频已缓存的带时间戳逐字稿与摘要",
+                    JSONObject().put("item_id", prop("integer", "库条目 item_id")),
+                    listOf("item_id"),
+                ),
+            )
+            put(
+                toolDef(
+                    "read_library_document",
+                    "读取库内 PDF/TXT/MD/DOCX/笔记正文（按页返回并注明总页数）；严禁对文档调用音视频转写工具",
+                    JSONObject()
+                        .put("item_id", prop("integer", "文档条目 item_id"))
+                        .put("page_start", prop("integer", "起始页码，默认 1"))
+                        .put("page_end", prop("integer", "结束页码，默认 5"))
+                        .put("use_vision_ocr", prop("boolean", "仅当 PDF 为扫描件且用户明确授权云端识图时传 true")),
+                    listOf("item_id"),
+                ),
+            )
+            put(
+                toolDef(
+                    "create_library_note",
+                    "将整理好的要点、对比报告或长文保存为库内 Markdown 笔记并建立全文索引",
+                    JSONObject()
+                        .put("title", prop("string", "笔记标题"))
+                        .put("markdown_content", prop("string", "Markdown 正文"))
+                        .put("tags", prop("string", "可选：标签")),
+                    listOf("title", "markdown_content"),
+                ),
+            )
+            put(
+                toolDef(
+                    "append_library_note",
+                    "向库内已有笔记末尾追加内容（绝不覆盖原文）",
+                    JSONObject()
+                        .put("item_id", prop("integer", "笔记 item_id"))
+                        .put("content", prop("string", "要追加的内容")),
+                    listOf("item_id", "content"),
+                ),
+            )
+            put(
+                toolDef(
+                    "manage_playlist",
+                    "管理本地播单（list 列出 / create 新建 / add_item 加入条目）",
+                    JSONObject()
+                        .put("action", prop("string", "list | create | add_item"))
+                        .put("name", prop("string", "新建播单名称"))
+                        .put("playlist_id", prop("integer", "播单 ID"))
+                        .put("item_id", prop("integer", "媒体 item_id")),
+                    listOf("action"),
+                ),
+            )
+            put(
+                toolDef(
+                    "remove_library_item",
+                    "高危：移出库索引（绝不删相册原文件），必须先向用户确认后再传 confirmed=true",
+                    JSONObject()
+                        .put("item_id", prop("integer", "库条目 item_id"))
+                        .put("confirmed", prop("boolean", "用户已明确确认时传 true")),
+                    listOf("item_id"),
+                ),
+            )
+            put(toolDef("check_library_health", "只读诊断本地库健康状况（失效索引、缺封面、配置与权限状态）", JSONObject(), emptyList()))
+            put(
+                toolDef(
+                    "search_ai_memory",
+                    "检索本地 AI 长期记忆（偏好/规则/纠错）",
+                    JSONObject().put("query", prop("string", "可选：关键词")),
+                    emptyList(),
+                ),
+            )
+            put(
+                toolDef(
+                    "save_ai_memory",
+                    "记录用户的长期偏好或纠错规则到本地 AI 记忆（严禁存密钥/密码/保险箱信息）",
+                    JSONObject()
+                        .put("category", prop("string", "偏好 | 规则 | 纠错"))
+                        .put("title", prop("string", "简短标题"))
+                        .put("content", prop("string", "记忆内容")),
+                    listOf("content"),
+                ),
+            )
+            put(
+                toolDef(
+                    "ffmpeg_extract_audio",
+                    "无损提取库内视频的纯音频为 .m4a",
+                    JSONObject().put("item_id", prop("integer", "视频 item_id")),
+                    listOf("item_id"),
+                ),
+            )
+            put(
+                toolDef(
+                    "ffmpeg_capture_keyframes",
+                    "抽取库内视频均匀关键帧并返回时间戳列表",
+                    JSONObject()
+                        .put("item_id", prop("integer", "视频 item_id"))
+                        .put("count", prop("integer", "抽帧数 1-8，默认 4")),
+                    listOf("item_id"),
+                ),
+            )
+            put(toolDef("trigger_webdav_archive", "执行 WebDAV 增量归档（串行防 423、自动跳过保险箱）", JSONObject(), emptyList()))
         }
+
+        private const val EXTRACT_ARTICLE_JS = """
+            (function(){try{
+              var root=document.querySelector('article,main,[role="main"],.article-content,.post-content,#content')||document.body;
+              var clone=root.cloneNode(true);
+              clone.querySelectorAll('script,style,nav,header,footer,aside,iframe,form,.ad,.ads,[class*="advert"],[class*="banner"]').forEach(function(n){n.remove();});
+              var txt=(clone.innerText||'').replace(/\n{3,}/g,'\n\n').trim();
+              return JSON.stringify({title:document.title||'',text:txt.slice(0,9000)});
+            }catch(e){return JSON.stringify({title:'',text:''});}})();
+        """
 
         private const val INSPECT_PAGE_JS = """
             (function(){try{

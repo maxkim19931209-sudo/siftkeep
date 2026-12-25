@@ -316,6 +316,45 @@ object YtDlpBridge {
     }
 
     /**
+     * 使用内置 ffmpeg 将长音频强制压缩为单声道 16kHz 32kbps MP3 并按 [segmentSeconds] 秒自动切片
+     * （`-f segment -segment_time 240 -reset_timestamps 1`），彻底避免长视频转写触发 HTTP 400。
+     */
+    fun segmentAudioToLightMp3(
+        context: Context,
+        inputFile: File,
+        outDir: File,
+        segmentSeconds: Int = 240,
+    ): Result<List<File>> = runCatching {
+        ensureInit(context)
+        outDir.mkdirs()
+        outDir.listFiles()?.forEach { it.delete() }
+        val pattern = File(outDir, "chunk_%03d.mp3").absolutePath
+        val res = runFfmpeg(
+            context,
+            listOf(
+                "-y",
+                "-i", inputFile.absolutePath,
+                "-vn",
+                "-ac", "1",
+                "-ar", "16000",
+                "-b:a", "32k",
+                "-f", "segment",
+                "-segment_time", segmentSeconds.coerceIn(60, 300).toString(),
+                "-reset_timestamps", "1",
+                pattern,
+            ),
+        )
+        val chunks = outDir.listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".mp3", true) && it.length() > 1024L }
+            ?.sortedBy { it.name }
+            .orEmpty()
+        if (res.isFailure || chunks.isEmpty()) {
+            throw IllegalStateException("ffmpeg 分段转码轻量 MP3 失败：${res.exceptionOrNull()?.message.orEmpty()}")
+        }
+        chunks
+    }
+
+    /**
      * 使用内置 ffmpeg 无损合并分离的视频轨与音频轨为标准兼容 MP4（修复 DASH 音画分离）。
      */
     fun muxVideoAndAudio(

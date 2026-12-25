@@ -207,6 +207,7 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
     implementation(libs.datastore.preferences)
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
     "fullImplementation"(libs.youtubedl.library)
     "fullImplementation"(libs.youtubedl.ffmpeg)
 

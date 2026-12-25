@@ -124,6 +124,7 @@ class BrowserController(
     private var lastScanUptimeMs = 0L
     private var lastNavKey: String? = null
     private var lastNavUptimeMs = 0L
+    private var lastUserLoadUptimeMs = 0L
     private val navLogWindow = ArrayDeque<Pair<Long, String>>()
 
     /** 返回最近 10 秒的脱敏导航日志，供 AI 助手诊断工具使用 */
@@ -375,6 +376,7 @@ class BrowserController(
         updatePageMeta(normalized)
         applyUaForHost(currentPageHost)
         syncActiveTab(url = normalized)
+        lastUserLoadUptimeMs = SystemClock.uptimeMillis()
         _state.update { it.copy(active = true, url = normalized, progress = 0, tabCount = _tabs.value.size, findActive = false, findMatches = 0, findIndex = 0) }
         webView.loadUrl(normalized)
         // 若 WebView 刚从后台切回前台导致首帧吞掉 loadUrl，150ms 后检测到仍停在旧页则补发一次
@@ -487,13 +489,18 @@ class BrowserController(
         adBlocker.onIntercepted()
     }
 
-    /** 注入纯声明式 CSS 隐藏规则 + 抖音节流 MutationObserver 唤端条巡检 */
+    /** 注入纯声明式 CSS 隐藏规则 + 静音护盾启发式 DOM 遮罩清理 + 抖音节流 MutationObserver */
     private fun injectCosmeticCss(view: WebView) {
-        val css = adBlocker.cosmeticCssFor(currentPageHost) ?: return
-        val js = "(function(){try{if(!document.getElementById('xiu-cosmetic')){" +
-            "var s=document.createElement('style');s.id='xiu-cosmetic';s.textContent=" + JSONObject.quote(css) + ";" +
-            "(document.head||document.documentElement).appendChild(s);}}catch(e){}})();"
-        view.evaluateJavascript(js, null)
+        val css = adBlocker.cosmeticCssFor(currentPageHost)
+        if (css != null) {
+            val js = "(function(){try{if(!document.getElementById('xiu-cosmetic')){" +
+                "var s=document.createElement('style');s.id='xiu-cosmetic';s.textContent=" + JSONObject.quote(css) + ";" +
+                "(document.head||document.documentElement).appendChild(s);}}catch(e){}})();"
+            view.evaluateJavascript(js, null)
+        }
+        if (adBlocker.blockOverlay.value && !adBlocker.isHostAllowed(currentPageHost)) {
+            view.evaluateJavascript(SILENT_SHIELD_OBSERVER_JS, null)
+        }
         if (AdBlocker.isDouyinHost(currentPageHost) && adBlocker.douyinClean.value) {
             view.evaluateJavascript(DOUYIN_OBSERVER_JS, null)
         }
@@ -617,6 +624,23 @@ class BrowserController(
                 logNav("override", true, rawUrl, "block_ssrf_redirect")
                 noteIntercepted()
                 return true
+            }
+            // 静音护盾：无真实点击手势（hasGesture=false）且非服务端 302 重定向的跨域名自动跳转，默认拦截并计数
+            if (request.isForMainFrame && !request.hasGesture() && !request.isRedirect &&
+                adBlocker.shouldBlockAppJump(currentPageHost)
+            ) {
+                val now = SystemClock.uptimeMillis()
+                val curRoot = currentPageHost?.let { MediaSniffer.rootDomainOf("https://$it/") }
+                val tgtRoot = targetHost?.let { MediaSniffer.rootDomainOf("https://$it/") }
+                val isAuthHost = targetHost != null &&
+                    (targetHost.contains("passport") || targetHost.contains("login") || targetHost.contains("oauth") || targetHost.contains("accounts"))
+                if (!curRoot.isNullOrBlank() && !tgtRoot.isNullOrBlank() && curRoot != tgtRoot &&
+                    !isAuthHost && now - lastUserLoadUptimeMs > 2_500L
+                ) {
+                    logNav("override", true, rawUrl, "block_no_gesture_cross_domain")
+                    noteIntercepted()
+                    return true
+                }
             }
             // 2 秒内对同一 URL（忽略锚点/重复唤端参数）连续主框架跳转直接熔断，防止死循环刷新
             if (request.isForMainFrame) {
@@ -770,6 +794,64 @@ class BrowserController(
             if (url.isNullOrBlank()) return null
             return url.substringBefore('#').substringBefore('?').trimEnd('/').lowercase()
         }
+
+        /**
+         * 静音护盾通用启发式 DOM 遮罩清理（节流 MutationObserver）：
+         * - 隐藏 position:fixed/sticky 且 z-index>=999 的全屏推广遮罩、贴底横幅与贴边小浮窗；
+         * - 严格避开播放器、导航栏、主搜索框与正常登录窗（含 password/tel/email/form）；
+         * - 清理遮罩后自动恢复 html/body 的 overflow:auto，防页面锁死无法上下滑动。
+         */
+        internal const val SILENT_SHIELD_OBSERVER_JS = """
+            (function(){try{
+            if(window.__xiuShieldObs)return;window.__xiuShieldObs=1;
+            var promoKw=/打开App|下载App|打开看看|立即下载|App内打开|广告|推广|领红包|去App|Open in App|Download App|继续浏览请下载/i;
+            var timer=null;
+            function isProtected(el){
+              if(!el)return true;
+              if(el.querySelector('video,audio,form,input[type="password"],input[type="tel"],input[type="email"],input[type="search"],.xgplayer,.bpx-player-container,[role="navigation"],nav'))return true;
+              var tag=(el.tagName||'').toLowerCase();
+              if(tag==='nav'||tag==='header'||tag==='video'||tag==='main')return true;
+              return false;
+            }
+            function unlockScroll(){
+              var html=document.documentElement,body=document.body;
+              if(html&&window.getComputedStyle(html).overflow==='hidden')html.style.setProperty('overflow','auto','important');
+              if(body&&window.getComputedStyle(body).overflow==='hidden')body.style.setProperty('overflow','auto','important');
+              if(body&&window.getComputedStyle(body).position==='fixed'&&!document.querySelector('input[type="password"]')){
+                body.style.setProperty('position','static','important');
+              }
+            }
+            function sweep(){
+              var vw=window.innerWidth||360,vh=window.innerHeight||640;
+              var hidAny=false;
+              var nodes=document.querySelectorAll('div,section,aside,a');
+              for(var i=0;i<nodes.length;i++){
+                var el=nodes[i];
+                if(!el||el.dataset.xiuShieldHid)continue;
+                var st=window.getComputedStyle(el);
+                if(st.display==='none'||st.visibility==='hidden')continue;
+                if(st.position!=='fixed'&&st.position!=='sticky')continue;
+                var z=parseInt(st.zIndex,10)||0;
+                if(z<999)continue;
+                if(isProtected(el))continue;
+                var r=el.getBoundingClientRect();
+                var txt=((el.innerText||'')+' '+(el.getAttribute('aria-label')||'')).trim();
+                var isFullscreenMask=(r.width>=vw*0.65&&r.height>=vh*0.65);
+                var isBottomBanner=(r.bottom>=vh-24&&r.height>=36&&r.height<=140&&promoKw.test(txt));
+                var isSideFloat=(r.width<=140&&r.height<=140&&(r.right>=vw-16||r.left<=16)&&promoKw.test(txt));
+                if((isFullscreenMask&&(txt.length===0||promoKw.test(txt)))||isBottomBanner||isSideFloat){
+                  el.style.setProperty('display','none','important');
+                  el.dataset.xiuShieldHid='1';
+                  hidAny=true;
+                }
+              }
+              if(hidAny)unlockScroll();
+            }
+            sweep();
+            var ob=new MutationObserver(function(){if(timer)return;timer=setTimeout(function(){timer=null;sweep();},450);});
+            ob.observe(document.documentElement||document.body,{childList:true,subtree:true});
+            }catch(e){}})();
+        """
 
         /**
          * 抖音（iesdouyin / douyin / m.douyin / webcast.amemv.com / live.douyin.com）节流 MutationObserver：

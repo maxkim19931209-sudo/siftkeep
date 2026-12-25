@@ -131,22 +131,25 @@ fun PlayerOverlay(
     }
     var distillStyle by remember { mutableStateOf(com.bx.xiutanmu.core.ai.DistillStyle.STUDY) }
     var summaryLoading by remember { mutableStateOf(false) }
+    var summaryProgress by remember(item.id) { mutableStateOf("") }
     var knowledgeResult by remember(item.id) { mutableStateOf<com.bx.xiutanmu.core.ai.MediaKnowledgeSummary?>(null) }
     var summaryError by remember(item.id) { mutableStateOf<String?>(null) }
     var summaryNeedsSettings by remember(item.id) { mutableStateOf(false) }
     var visionMode by remember { mutableStateOf("current") }
     var visionQuestion by remember { mutableStateOf("") }
     var visionLoading by remember { mutableStateOf(false) }
-    var visionAnswer by remember(item.id) { mutableStateOf<String?>(null) }
+    var visionAnswer by remember(item.id) { mutableStateOf<String?>(VisionAnswerCache.get(context, item.id)) }
     var visionError by remember(item.id) { mutableStateOf<String?>(null) }
     var visionNeedsSettings by remember(item.id) { mutableStateOf(false) }
     var coverBitmap by remember(item.id, state.coverUrl) { mutableStateOf<Bitmap?>(null) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
 
     fun loadSubtitleSummary(forceRefresh: Boolean = false, style: com.bx.xiutanmu.core.ai.DistillStyle = distillStyle) {
         showSummarySheet = true
         if (!forceRefresh && knowledgeResult != null) return
         if (summaryLoading) return
         summaryLoading = true
+        summaryProgress = "正在准备音视频文稿…"
         summaryError = null
         summaryNeedsSettings = false
         scope.launch {
@@ -156,8 +159,12 @@ fun PlayerOverlay(
                 item = item,
                 forceRefresh = forceRefresh,
                 style = style,
+                onProgress = { msg ->
+                    scope.launch { summaryProgress = msg }
+                },
             )
             summaryLoading = false
+            summaryProgress = ""
             res.fold(
                 onSuccess = { knowledgeResult = it },
                 onFailure = { err ->
@@ -192,6 +199,10 @@ fun PlayerOverlay(
                             com.bx.xiutanmu.core.ai.VideoFrameExtractor.extractCurrentFrame(context, uri, state.positionMs).getOrThrow(),
                         )
                     }
+                    // 若已有逐字稿（已转写），自动融合逐字稿上下文联合理解
+                    val cachedTranscript = runCatching {
+                        container.database.mediaKnowledgeDao().getByDownloadId(item.id)?.transcript
+                    }.getOrNull()
                     container.aiClient.askVisionFrames(
                         baseUrl = vBase,
                         model = vModel,
@@ -199,12 +210,16 @@ fun PlayerOverlay(
                         title = item.fileName,
                         frames = frames,
                         question = visionQuestion,
+                        transcriptContext = cachedTranscript,
                     ).getOrThrow()
                 }
             }
             visionLoading = false
             res.fold(
-                onSuccess = { visionAnswer = it },
+                onSuccess = { ans ->
+                    visionAnswer = ans
+                    VisionAnswerCache.put(context, item.id, ans)
+                },
                 onFailure = { err ->
                     visionNeedsSettings = err is com.bx.xiutanmu.core.ai.KnowledgeConfigException
                     visionError = err.message?.takeIf { it.isNotBlank() } ?: ErrorFormatter.toUserMessage(err)
@@ -686,7 +701,11 @@ fun PlayerOverlay(
             Spacer(Modifier.height(10.dp))
             when {
                 summaryLoading -> {
-                    Text("正在提取字幕 / 语音转写并提炼要点…", color = sheetP.inkSecondary, fontSize = 13.sp)
+                    Text(
+                        summaryProgress.ifBlank { "正在提取字幕 / 语音转写并提炼要点…" },
+                        color = sheetP.inkSecondary,
+                        fontSize = 13.sp,
+                    )
                     Spacer(Modifier.height(12.dp))
                 }
                 summaryError != null -> {
@@ -767,14 +786,32 @@ fun PlayerOverlay(
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillButton("一键重新提炼") { loadSubtitleSummary(forceRefresh = true) }
-                        if (sourceUrl != null) {
-                            PillButton("用浏览器打开") {
-                                showSummarySheet = false
-                                container.pendingLink.value = sourceUrl
-                                onClose()
-                            }
+                        PillButton("复制") {
+                            SiftkeepHaptics.tick(view)
+                            val copyText = buildString {
+                                append(item.fileName).append("\n\n")
+                                if (sr.oneLiner.isNotBlank()) append("结论：").append(sr.oneLiner).append("\n\n")
+                                if (sr.bullets.isNotEmpty()) {
+                                    append("核心要点：\n")
+                                    sr.bullets.forEach { append("• ").append(it).append('\n') }
+                                    append('\n')
+                                }
+                                if (sr.actions.isNotEmpty()) {
+                                    append("可执行步骤：\n")
+                                    sr.actions.forEachIndexed { i, a -> append("${i + 1}. $a\n") }
+                                    append('\n')
+                                }
+                                if (sr.chapters.isNotEmpty()) {
+                                    append("章节时间戳：\n")
+                                    sr.chapters.forEach { ch ->
+                                        append("[%02d:%02d] %s\n".format(ch.timeSec / 60, ch.timeSec % 60, ch.label))
+                                    }
+                                }
+                            }.trim()
+                            clipboard.setText(androidx.compose.ui.text.AnnotatedString(copyText))
+                            context.toast("已复制提炼结果")
                         }
+                        PillButton("重新提炼") { loadSubtitleSummary(forceRefresh = true) }
                         Spacer(Modifier.weight(1f))
                         PillButton("去 AI 追问", filled = true) {
                             showSummarySheet = false
@@ -794,21 +831,25 @@ fun PlayerOverlay(
 
     if (showVisionSheet && !inPip) {
         val sheetP = com.bx.xiutanmu.ui.theme.Xiu.palette
-        XiuBottomSheet(onDismiss = { showVisionSheet = false }, title = "看视频画面问答") {
+        // 「分析中…」锁定防误触关闭
+        XiuBottomSheet(
+            onDismiss = { if (!visionLoading) showVisionSheet = false },
+            title = "看视频画面问答",
+        ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("看当前画面", filled = visionMode == "current", modifier = Modifier.weight(1f)) {
+                PillButton("看当前画面", filled = visionMode == "current", enabled = !visionLoading, modifier = Modifier.weight(1f)) {
                     visionMode = "current"
                 }
-                PillButton("分析整段视频", filled = visionMode == "full", modifier = Modifier.weight(1f)) {
+                PillButton("分析整段视频", filled = visionMode == "full", enabled = !visionLoading, modifier = Modifier.weight(1f)) {
                     visionMode = "full"
                 }
             }
             Spacer(Modifier.height(8.dp))
             Text(
                 if (visionMode == "current") {
-                    "截取当前画面 1 张高清帧提问（适合 PPT / 报错 / 细节参数）。"
+                    "截取当前画面 1 张高清帧提问（适合 PPT、文字识别与局部细节）。"
                 } else {
-                    "按时间均匀抽帧分析（适合毛坯房装修建议、找细节或统计数量；跨帧去重，遇遮挡模糊请以原视频为准）。"
+                    "按时间均匀抽帧分析（适合梳理步骤、识别画面文字与细节；跨帧去重，以原视频为准）。"
                 },
                 color = sheetP.inkSecondary,
                 fontSize = 11.sp,
@@ -817,8 +858,8 @@ fun PlayerOverlay(
             Spacer(Modifier.height(8.dp))
             XiuTextField(
                 value = visionQuestion,
-                onValueChange = { visionQuestion = it },
-                label = "输入想问的问题（如：这个毛坯房怎么装修 / 画面里有几只猫）",
+                onValueChange = { if (!visionLoading) visionQuestion = it },
+                label = "输入想问的问题（如：总结核心步骤、提取画面文字或细节）",
             )
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -828,7 +869,7 @@ fun PlayerOverlay(
                     enabled = !visionLoading,
                     modifier = Modifier.weight(1f),
                 ) { runVisionAsk() }
-                if (visionNeedsSettings) {
+                if (visionNeedsSettings && !visionLoading) {
                     PillButton("去配置视觉模型") {
                         showVisionSheet = false
                         container.pendingOpenSettings.value = true
@@ -840,16 +881,27 @@ fun PlayerOverlay(
                 Text(err, color = sheetP.ink, fontSize = 12.5.sp, lineHeight = 18.sp)
             }
             visionAnswer?.let { ans ->
+                val renderedVision = remember(ans) { com.bx.xiutanmu.ui.mine.parseSimpleMarkdown(ans) }
                 Spacer(Modifier.height(12.dp))
                 Column(Modifier.fillMaxWidth().heightIn(max = 260.dp).verticalScroll(rememberScrollState())) {
-                    Text(ans, color = sheetP.ink, fontSize = 13.sp, lineHeight = 20.sp)
+                    androidx.compose.foundation.text.selection.SelectionContainer {
+                        Text(renderedVision, color = sheetP.ink, fontSize = 13.sp, lineHeight = 20.sp)
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                ) {
+                    PillButton("复制") {
+                        SiftkeepHaptics.tick(view)
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(renderedVision.text))
+                        context.toast("已复制分析结果")
+                    }
                     PillButton("去 AI 指令追问", filled = true) {
                         showVisionSheet = false
                         container.pendingAiPrompt.value =
-                            "我刚才对视频「${item.fileName}」做了画面分析，问题：${visionQuestion.ifBlank { "画面分析" }}\n结果如下：\n$ans\n请结合以上内容继续帮我细化建议。"
+                            "我刚才对视频「${item.fileName}」做了画面分析，问题：${visionQuestion.ifBlank { "整段画面分析" }}\n结果如下：\n${renderedVision.text}\n请结合以上内容继续帮我细化建议。"
                     }
                 }
             }
@@ -1155,5 +1207,28 @@ private fun clampPipRatio(w: Int, h: Int): Rational {
         r > 2.39 -> Rational(239, 100)
         r < 1.0 / 2.39 -> Rational(100, 239)
         else -> Rational(w, h)
+    }
+}
+
+/** 按 mediaId 持久化缓存最近一次「看视频画面问答」结果，关闭弹窗或重进播放器直接恢复 */
+private object VisionAnswerCache {
+    private val mem = java.util.concurrent.ConcurrentHashMap<Long, String>()
+
+    fun get(context: android.content.Context, mediaId: Long): String? {
+        if (mediaId <= 0L) return null
+        mem[mediaId]?.let { return it }
+        return runCatching {
+            val f = java.io.File(java.io.File(context.cacheDir, "vision_cache"), "$mediaId.txt")
+            if (f.exists() && f.length() > 0L) f.readText(Charsets.UTF_8).also { mem[mediaId] = it } else null
+        }.getOrNull()
+    }
+
+    fun put(context: android.content.Context, mediaId: Long, answer: String) {
+        if (mediaId <= 0L || answer.isBlank()) return
+        mem[mediaId] = answer
+        runCatching {
+            val dir = java.io.File(context.cacheDir, "vision_cache").apply { mkdirs() }
+            java.io.File(dir, "$mediaId.txt").writeText(answer, Charsets.UTF_8)
+        }
     }
 }

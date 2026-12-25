@@ -23,3 +23,12 @@
 -dontwarn com.fasterxml.jackson.**
 -dontwarn com.bx.xiutanmu.**
 -dontwarn org.apache.commons.**
+
+# pdfbox-android（PDF 文字层提取，开源 Apache-2.0）
+-dontwarn org.bouncycastle.**
+-dontwarn com.gemalto.jp2.**
+-dontwarn javax.xml.stream.**
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }

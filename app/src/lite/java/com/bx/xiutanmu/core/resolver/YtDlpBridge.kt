@@ -69,6 +69,13 @@ object YtDlpBridge {
         maxBytes: Long = 10L * 1024L * 1024L,
     ): Result<File> = Result.failure(UnsupportedOperationException("Lite 版未内置 ffmpeg"))
 
+    fun segmentAudioToLightMp3(
+        context: Context,
+        inputFile: File,
+        outDir: File,
+        segmentSeconds: Int = 240,
+    ): Result<List<File>> = Result.failure(UnsupportedOperationException("Lite 版未内置 ffmpeg"))
+
     fun muxVideoAndAudio(
         context: Context,
         videoFile: File,

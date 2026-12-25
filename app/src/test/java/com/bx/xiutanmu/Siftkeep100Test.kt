@@ -3,15 +3,20 @@ package com.bx.xiutanmu
 import com.bx.xiutanmu.core.ai.AiAssistantClient
 import com.bx.xiutanmu.core.ai.GeminiAdapterConfig
 import com.bx.xiutanmu.core.ai.GeminiCapability
+import com.bx.xiutanmu.core.ai.LibraryDocumentReader
+import com.bx.xiutanmu.core.ai.MediaKnowledgeEngine
 import com.bx.xiutanmu.core.ai.MediaStudioEngine
 import com.bx.xiutanmu.core.ai.SiftkeepToolExecutor
 import com.bx.xiutanmu.core.ai.SynthesisMode
+import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.database.DownloadEntity
+import com.bx.xiutanmu.core.database.LibraryFtsIndex
 import com.bx.xiutanmu.core.database.MediaKnowledgeEntity
 import com.bx.xiutanmu.core.plugin.PluginCategory
 import com.bx.xiutanmu.core.plugin.PluginRepository
 import com.bx.xiutanmu.core.resolver.AuthorWorkItem
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
+import com.bx.xiutanmu.ui.mine.parseSimpleMarkdown
 import com.bx.xiutanmu.ui.mine.sanitizeArchiveError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -184,5 +189,58 @@ class Siftkeep100Test {
         val sanitized = sanitizeArchiveError("Failed to connect with Basic dXNlcjpwYXNz")
         assertFalse(sanitized.contains("dXNlcjpwYXNz"))
         assertFalse(sanitized.contains("Wi-Fi"))
+    }
+
+    @Test
+    fun libraryFtsIndexExtractsPageAndTimestampLocations() {
+        val terms = LibraryFtsIndex.tokenizeQueryTerms("架构复盘 关键步骤")
+        assertTrue(terms.contains("架构复盘"))
+        val matchQuery = LibraryFtsIndex.buildFts5MatchQuery(terms)
+        assertTrue(matchQuery.contains("OR"))
+
+        val pdfBody = "[第 1 页]\n前言说明\n\n[第 3 页]\n这里是架构复盘的核心步骤总结。"
+        val (pdfSnippet, pdfLoc) = LibraryFtsIndex.extractSnippetWithLocation(pdfBody, listOf("架构复盘"))
+        assertTrue(pdfSnippet.contains("架构复盘"))
+        assertEquals("第 3 页", pdfLoc)
+
+        val transcriptBody = "[00:10] 开场\n[04:15] 这里讲解关键步骤的落地方法。"
+        val (trSnippet, trLoc) = LibraryFtsIndex.extractSnippetWithLocation(transcriptBody, listOf("关键步骤"))
+        assertTrue(trSnippet.contains("关键步骤"))
+        assertEquals("04:15", trLoc)
+    }
+
+    @Test
+    fun libraryDocumentReaderExtractsDocxAndPaginatesPlainText() {
+        val xml = "<w:document><w:body><w:p><w:r><w:t>第一段正文</w:t></w:r></w:p><w:p><w:r><w:t>第二段要点 &amp; 结论</w:t></w:r></w:p></w:body></w:document>"
+        val plain = LibraryDocumentReader.extractPlainTextFromDocxXml(xml)
+        assertTrue(plain.contains("第一段正文"))
+        assertTrue(plain.contains("第二段要点 & 结论"))
+
+        val paged = LibraryDocumentReader.paginatePlainText("A".repeat(5200), "txt", 1, 2)
+        assertEquals(3, paged.totalPages)
+        assertTrue(paged.text.contains("[第 1 页]"))
+        assertTrue(paged.text.contains("[第 2 页]"))
+    }
+
+    @Test
+    fun longAudioTranscriptTimestampShifterAccumulatesChunkOffsets() {
+        val shifted = MediaKnowledgeEngine.shiftTranscriptTimestamps("[00:35] 第二段开始讲解\n[02:10] 总结要点", 240)
+        assertTrue(shifted.contains("[04:35]"))
+        assertTrue(shifted.contains("[06:10]"))
+
+        val noStamp = MediaKnowledgeEngine.shiftTranscriptTimestamps("没有自带时间戳的纯文本", 480)
+        assertTrue(noStamp.startsWith("[08:00]"))
+    }
+
+    @Test
+    fun simpleMarkdownRendererStripsHeadingHashesAndSilentShieldProtectsMedia() {
+        val rendered = parseSimpleMarkdown("### 核心要点\n- **重点**内容")
+        assertFalse(rendered.text.contains("###"))
+        assertFalse(rendered.text.contains("**"))
+        assertTrue(rendered.text.contains("核心要点"))
+
+        assertTrue(BrowserController.SILENT_SHIELD_OBSERVER_JS.contains("overflow"))
+        assertTrue(BrowserController.SILENT_SHIELD_OBSERVER_JS.contains("input[type=\"password\"]"))
+        assertTrue(BrowserController.SILENT_SHIELD_OBSERVER_JS.contains("video"))
     }
 }

@@ -688,30 +688,56 @@ fun AiAssistantOverlay(
                                             lineHeight = 22.sp,
                                         )
                                     }
+                                    val hasTimestamp = remember(m.content) {
+                                        Regex("""\b\d{1,2}:\d{2}(?::\d{2})?\b""").containsMatchIn(m.content)
+                                    }
+                                    val nasProto by container.settings.nasProtocol.collectAsStateWithLifecycle(initialValue = com.bx.xiutanmu.core.settings.NasProtocol.WEBHOOK)
+                                    val nasEp by container.settings.nasEndpoint.collectAsStateWithLifecycle(initialValue = "")
+                                    val webDavReady = nasProto == com.bx.xiutanmu.core.settings.NasProtocol.WEBDAV && nasEp.isNotBlank()
                                     Row(
-                                        Modifier.fillMaxWidth().padding(top = 4.dp),
-                                        horizontalArrangement = Arrangement.End,
+                                        Modifier.fillMaxWidth().padding(top = 6.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Row(
-                                            Modifier
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable {
-                                                    SiftkeepHaptics.tick(view)
-                                                    clipboard.setText(AnnotatedString(rendered.text))
-                                                    context.toast("已复制")
+                                        // 一键存为本地库 Markdown 笔记（并同步建 FTS5 索引）
+                                        SmallContextActionChip(label = "存为笔记") {
+                                            SiftkeepHaptics.confirm(view)
+                                            scope.launch {
+                                                val noteTitle = "AI 整理 · ${rendered.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(18) ?: "记录"}"
+                                                val id = withContext(Dispatchers.IO) {
+                                                    val created = container.downloads.saveQuickNote(noteTitle, m.content, "AI笔记").id
+                                                    if (created > 0L) {
+                                                        runCatching {
+                                                            com.bx.xiutanmu.core.database.LibraryFtsIndex.upsert(
+                                                                container.database,
+                                                                created,
+                                                                noteTitle,
+                                                                "AI笔记",
+                                                                m.content,
+                                                            )
+                                                        }
+                                                    }
+                                                    created
                                                 }
-                                                .padding(horizontal = 6.dp, vertical = 3.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                        ) {
-                                            com.bx.xiutanmu.ui.components.XiuIcon(
-                                                res = R.drawable.ic_copy,
-                                                size = 12.dp,
-                                                tint = p.inkMuted,
-                                                contentDescription = "复制",
-                                            )
-                                            Text("复制", color = p.inkMuted, fontSize = 11.sp)
+                                                context.toast(if (id > 0L) "已存为库内笔记" else "保存笔记失败")
+                                            }
+                                        }
+                                        SmallContextActionChip(label = "复制") {
+                                            SiftkeepHaptics.tick(view)
+                                            clipboard.setText(AnnotatedString(rendered.text))
+                                            context.toast("已复制")
+                                        }
+                                        if (hasTimestamp) {
+                                            SmallContextActionChip(label = "按时间戳追问") {
+                                                SiftkeepHaptics.tick(view)
+                                                input = "请展开讲讲上面提到的关键时间戳片段："
+                                            }
+                                        }
+                                        if (webDavReady) {
+                                            SmallContextActionChip(label = "推送到 NAS") {
+                                                SiftkeepHaptics.tick(view)
+                                                send("执行 WebDAV 增量归档")
+                                            }
                                         }
                                     }
                                 }
@@ -1174,6 +1200,21 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
         "open_site_search" -> if (failed) (if (isEn) "search failed" else "打开搜索页失败") else (if (isEn) "search page opened" else "已打开搜索结果页")
         "preview_latest_video" -> if (failed) (if (isEn) "preview unavailable" else "未找到公开视频") else (if (isEn) "latest video found" else "已找到最新一条，待确认")
         "preview_video" -> if (failed) (if (isEn) "preview unavailable" else "未找到匹配视频") else (if (isEn) "video metadata ready" else "已获取真实标题与时长，待确认")
+        "extract_page_article" -> if (failed) (if (isEn) "article extract failed" else "正文提取失败") else (if (isEn) "article extracted" else "已提取网页正文")
+        "list_recent_library" -> if (failed) (if (isEn) "list failed" else "读取列表失败") else (if (isEn) "listed recent items" else "已读取最近库内列表")
+        "get_item_detail" -> if (failed) (if (isEn) "detail failed" else "读取详情失败") else (if (isEn) "item detail loaded" else "已读取条目详情")
+        "read_library_transcript" -> if (failed) (if (isEn) "no transcript" else "暂无逐字稿") else (if (isEn) "transcript loaded" else "已读取逐字稿")
+        "read_library_document" -> if (failed) (if (isEn) "document read failed" else "文档读取受限") else (if (isEn) "document loaded" else "已读取文档正文")
+        "create_library_note" -> if (failed) (if (isEn) "note create failed" else "新建笔记失败") else (if (isEn) "note saved" else "已保存为库内笔记")
+        "append_library_note" -> if (failed) (if (isEn) "note append failed" else "追加笔记失败") else (if (isEn) "note updated" else "已追加至笔记")
+        "manage_playlist" -> if (failed) (if (isEn) "playlist action failed" else "播单操作失败") else (if (isEn) "playlist updated" else "已更新播单")
+        "remove_library_item" -> if (failed) (if (isEn) "confirmation required" else "需确认移出索引") else (if (isEn) "removed from library" else "已移出库索引")
+        "check_library_health" -> if (failed) (if (isEn) "check failed" else "体检失败") else (if (isEn) "health check done" else "库健康体检完成")
+        "search_ai_memory" -> if (failed) (if (isEn) "memory search failed" else "检索记忆失败") else (if (isEn) "memories loaded" else "已检索 AI 记忆")
+        "save_ai_memory" -> if (failed) (if (isEn) "memory save failed" else "保存记忆失败") else (if (isEn) "memory saved" else "已写入 AI 记忆")
+        "ffmpeg_extract_audio" -> if (failed) (if (isEn) "audio extract failed" else "提取音频失败") else (if (isEn) "audio extracted" else "已提取纯音频")
+        "ffmpeg_capture_keyframes" -> if (failed) (if (isEn) "keyframe capture failed" else "抽帧失败") else (if (isEn) "keyframes captured" else "已抽取关键帧")
+        "trigger_webdav_archive" -> if (failed) (if (isEn) "archive failed" else "归档遇到异常") else (if (isEn) "WebDAV archived" else "WebDAV 增量归档完成")
         "enqueue_media_url" -> if (failed) (if (isEn) "queue failed" else "入队失败") else (if (isEn) "queued to Library" else "已确认加入保存队列")
         "open_url" -> if (failed) (if (isEn) "open failed" else "打开失败") else (if (isEn) "opened" else "已打开")
         "reload_current_page" -> if (failed) (if (isEn) "reload failed" else "刷新失败") else (if (isEn) "reloaded" else "已刷新")
@@ -1192,6 +1233,7 @@ internal fun parseSimpleMarkdown(raw: String): AnnotatedString {
     val cleaned = raw
         .replace("`", "")
         .replace("——", "，")
+        .replace(Regex("""(?m)^\s*#{1,6}\s+(.+)$"""), "**$1**")
         .replace(Regex("""(?m)^\s*-\s+"""), "• ")
     return buildAnnotatedString {
         var idx = 0
@@ -1212,5 +1254,19 @@ internal fun parseSimpleMarkdown(raw: String): AnnotatedString {
             }
             idx = end + 2
         }
+    }
+}
+
+@Composable
+private fun SmallContextActionChip(label: String, onClick: () -> Unit) {
+    val p = Xiu.palette
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(p.surfaceMuted)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+    ) {
+        Text(label, color = p.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }

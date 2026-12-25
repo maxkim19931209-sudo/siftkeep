@@ -372,7 +372,7 @@ interface AiUsageLogDao {
         AiSkillEntity::class,
         AiUsageLogEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -506,9 +506,42 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // SQLite FTS5 全库正文索引（严格排除本地加密保险箱，仅索引普通库条目）
+                db.execSQL(
+                    """
+                    CREATE VIRTUAL TABLE IF NOT EXISTS `library_fts` USING fts5(
+                        downloadId UNINDEXED,
+                        title,
+                        tag,
+                        body,
+                        tokenize = 'unicode61'
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "xiutanmu.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addCallback(object : Callback() {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        super.onCreate(db)
+                        db.execSQL(
+                            """
+                            CREATE VIRTUAL TABLE IF NOT EXISTS `library_fts` USING fts5(
+                                downloadId UNINDEXED,
+                                title,
+                                tag,
+                                body,
+                                tokenize = 'unicode61'
+                            )
+                            """.trimIndent(),
+                        )
+                    }
+                })
                 .build()
     }
 }

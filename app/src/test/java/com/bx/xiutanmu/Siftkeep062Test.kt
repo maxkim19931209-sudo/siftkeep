@@ -37,15 +37,19 @@ class Siftkeep062Test {
         val names = (0 until defs.length()).map { defs.getJSONObject(it).getJSONObject("function").getString("name") }.toSet()
         // 双层安全边界：放开内置浏览器公开网页受控工具 + 库内资料与只读体检，严禁后台批量爬取（batch_download）
         val expected = setOf(
-            "open_site_search", "preview_latest_video", "preview_video", "enqueue_media_url",
+            "open_site_search", "preview_latest_video", "preview_video", "enqueue_media_url", "extract_page_article",
             "open_url", "reload_current_page", "extract_page_links", "inspect_current_page",
             "parse_url", "download_url",
             "get_download_queue", "control_download",
-            "search_library", "read_library_note", "update_library_meta", "refresh_library_cover",
+            "search_library", "list_recent_library", "get_item_detail", "read_library_transcript", "read_library_document",
+            "read_library_note", "update_library_meta", "create_library_note", "append_library_note",
+            "manage_playlist", "remove_library_item", "refresh_library_cover",
             "play_library_item", "play_queue", "control_playback", "set_sleep_timer",
             "update_app_setting", "manage_shield_rule",
-            "get_diagnostics", "run_self_check", "get_recent_errors",
+            "get_diagnostics", "run_self_check", "check_library_health", "get_recent_errors",
+            "search_ai_memory", "save_ai_memory",
             "extract_and_summarize_media", "inspect_video_frames",
+            "ffmpeg_extract_audio", "ffmpeg_capture_keyframes", "trigger_webdav_archive",
         )
         assertEquals(expected, names)
         assertFalse("batch_download" in names)

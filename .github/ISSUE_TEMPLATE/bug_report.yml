@@ -1,0 +1,38 @@
+name: Bug report
+description: Report a bug in Siftkeep
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: input
+    id: app_version
+    attributes:
+      label: App version
+      placeholder: e.g. 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Android version & device
+      placeholder: e.g. Android 15, Pixel 9
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Sanitized log excerpt (optional)
+      description: Remove API keys, private URLs, and personal data before posting.
+    validations:
+      required: false

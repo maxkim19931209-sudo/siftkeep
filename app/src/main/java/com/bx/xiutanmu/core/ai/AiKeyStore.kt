@@ -46,6 +46,26 @@ class AiKeyStore(private val context: Context) {
 
     fun hasTtsApiKey(): Boolean = ttsFile.exists() && ttsFile.length() > 8L
 
+    /**
+     * 解析当前 TTS 请求应使用的 API Key：
+     * - 优先采用用户当前输入框中刚填入的新 Key；
+     * - 当目标为小米 MiMo TTS 时，若已存 TTS Key 为空或明显是旧 Fish Audio Key（`sk-fish-`），
+     *   自动复用已保存的 MiMo ASR Key，避免从 Fish 切换至 MiMo 后因残留旧 Key 触发 401。
+     */
+    fun resolveTtsApiKey(isMiMoTts: Boolean, inputOverride: String? = null): String {
+        val typed = normalizeApiKey(inputOverride)
+        if (typed.isNotEmpty()) return typed
+        val savedTts = normalizeApiKey(loadTtsApiKey())
+        if (isMiMoTts) {
+            val isStaleFishKey = savedTts.startsWith("sk-fish-", ignoreCase = true)
+            if (savedTts.isEmpty() || isStaleFishKey) {
+                val asrKey = normalizeApiKey(loadAsrApiKey())
+                if (asrKey.isNotEmpty()) return asrKey
+            }
+        }
+        return savedTts
+    }
+
     private fun saveTo(target: File, plain: String) {
         val cleaned = normalizeApiKey(plain)
         if (cleaned.isEmpty()) {

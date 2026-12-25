@@ -1440,9 +1440,10 @@ fun MineScreen(
                                             val urlToUse = ttsUrlInput.trim().ifEmpty {
                                                 if (isMiMoTts) asrBaseUrl.trim().ifEmpty { "https://api.xiaomimimo.com/v1" } else ""
                                             }
-                                            val keyToUse = com.bx.xiutanmu.core.ai.AiKeyStore.normalizeApiKey(ttsKeyInput)
-                                                .ifEmpty { container.aiKeyStore.loadTtsApiKey().orEmpty() }
-                                                .ifEmpty { if (isMiMoTts) container.aiKeyStore.loadAsrApiKey().orEmpty() else "" }
+                                            val keyToUse = container.aiKeyStore.resolveTtsApiKey(
+                                                isMiMoTts = isMiMoTts,
+                                                inputOverride = ttsKeyInput,
+                                            )
                                             container.appScope.launch {
                                                 val res = testVoiceHelper.speakReply(
                                                     raw = context.getString(R.string.fin_set_tts_sample_text),

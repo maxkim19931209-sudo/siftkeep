@@ -401,9 +401,7 @@ fun AiAssistantOverlay(
                                 val effectiveTtsUrl = ttsBaseUrl.trim().ifEmpty {
                                     if (isMiMoTts) asrBaseUrl.trim().ifEmpty { "https://api.xiaomimimo.com/v1" } else ""
                                 }
-                                val effectiveTtsKey = container.aiKeyStore.loadTtsApiKey().orEmpty().ifEmpty {
-                                    if (isMiMoTts) container.aiKeyStore.loadAsrApiKey().orEmpty() else ""
-                                }
+                                val effectiveTtsKey = container.aiKeyStore.resolveTtsApiKey(isMiMoTts)
                                 voiceHelper.speakReply(
                                     raw = runRes.reply,
                                     http = container.http,

@@ -113,5 +113,27 @@ class AiKeyStore(private val context: Context) {
             }
             return s.trim('"', '\'').trim()
         }
+        /** 判断请求目标是否为小米 MiMo 官方接口域名（鉴权需用 `api-key: <Key>`，禁用 `Authorization: Bearer`） */
+        fun isXiaomiMiMoUrl(url: String): Boolean =
+            url.trim().lowercase(java.util.Locale.ROOT).contains("xiaomimimo.com")
+
+        /**
+         * 统一挂载 AI / ASR / TTS 鉴权请求头（严禁打印 Key 明文）：
+         * - 当目标 URL 包含 `xiaomimimo.com` 时，严格使用 `api-key: <Key>`（不加 `Bearer ` 前缀，不发送 `Authorization`）；
+         * - 其他 OpenAI 兼容服务保持标准 `Authorization: Bearer <Key>`。
+         */
+        fun applyAuthHeader(
+            builder: okhttp3.Request.Builder,
+            url: String,
+            rawApiKey: String?,
+        ): okhttp3.Request.Builder {
+            val cleanKey = normalizeApiKey(rawApiKey)
+            if (cleanKey.isEmpty()) return builder
+            return if (isXiaomiMiMoUrl(url)) {
+                builder.removeHeader("Authorization").header("api-key", cleanKey)
+            } else {
+                builder.removeHeader("api-key").header("Authorization", "Bearer $cleanKey")
+            }
+        }
     }
 }

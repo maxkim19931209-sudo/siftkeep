@@ -479,9 +479,11 @@ class AiAssistantClient(
     }
 
     private fun postJson(endpoint: String, apiKey: String, payload: JSONObject): JSONObject {
-        val req = Request.Builder()
-            .url(endpoint)
-            .header("Authorization", "Bearer $apiKey")
+        val req = AiKeyStore.applyAuthHeader(
+            Request.Builder().url(endpoint),
+            endpoint,
+            apiKey,
+        )
             .header("Content-Type", "application/json")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()

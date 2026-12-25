@@ -132,4 +132,31 @@ class MiMoTtsTest {
         assertTrue(zhReport.contains("<已脱敏站点>"))
         assertTrue(zhReport.contains("HTTP 402"))
     }
+
+    @Test
+    fun `applyAuthHeader uses api-key for xiaomimimo and Bearer for other OpenAI endpoints`() {
+        val mimoReq = AiKeyStore.applyAuthHeader(
+            okhttp3.Request.Builder().url("https://api.xiaomimimo.com/v1/chat/completions"),
+            "https://api.xiaomimimo.com/v1/chat/completions",
+            "Bearer dummy_mimo_test_key_123",
+        ).build()
+        assertEquals("dummy_mimo_test_key_123", mimoReq.header("api-key"))
+        assertEquals(null, mimoReq.header("Authorization"))
+
+        val cnMimoReq = AiKeyStore.applyAuthHeader(
+            okhttp3.Request.Builder().url("https://token-plan-cn.xiaomimimo.com/v1/chat/completions"),
+            "https://token-plan-cn.xiaomimimo.com/v1/chat/completions",
+            "dummy_cn_key",
+        ).build()
+        assertEquals("dummy_cn_key", cnMimoReq.header("api-key"))
+        assertEquals(null, cnMimoReq.header("Authorization"))
+
+        val openaiReq = AiKeyStore.applyAuthHeader(
+            okhttp3.Request.Builder().url("https://api.deepseek.com/v1/chat/completions"),
+            "https://api.deepseek.com/v1/chat/completions",
+            "dummy_ds_key",
+        ).build()
+        assertEquals("Bearer dummy_ds_key", openaiReq.header("Authorization"))
+        assertEquals(null, openaiReq.header("api-key"))
+    }
 }

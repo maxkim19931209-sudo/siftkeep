@@ -314,9 +314,11 @@ class NativeVoiceHelper(private val context: Context) {
                         voice = voice,
                         stream = false,
                     )
-                    Request.Builder()
-                        .url(endpoint)
-                        .header("Authorization", "Bearer $cleanKey")
+                    AiKeyStore.applyAuthHeader(
+                        Request.Builder().url(endpoint),
+                        endpoint,
+                        cleanKey,
+                    )
                         .header("Content-Type", "application/json")
                         .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                         .build()
@@ -324,9 +326,11 @@ class NativeVoiceHelper(private val context: Context) {
                 isFish -> {
                     val endpoint = normalizeFishAudioUrl(baseUrl)
                     val payload = buildFishAudioPayload(text, voice.trim())
-                    Request.Builder()
-                        .url(endpoint)
-                        .header("Authorization", "Bearer $cleanKey")
+                    AiKeyStore.applyAuthHeader(
+                        Request.Builder().url(endpoint),
+                        endpoint,
+                        cleanKey,
+                    )
                         .header("Content-Type", "application/json")
                         .header("model", model.trim().ifEmpty { "s3-pro" })
                         .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
@@ -339,9 +343,11 @@ class NativeVoiceHelper(private val context: Context) {
                         .put("voice", voice.trim().ifBlank { "alloy" })
                         .put("input", text)
                         .put("response_format", "mp3")
-                    Request.Builder()
-                        .url(endpoint)
-                        .header("Authorization", "Bearer $cleanKey")
+                    AiKeyStore.applyAuthHeader(
+                        Request.Builder().url(endpoint),
+                        endpoint,
+                        cleanKey,
+                    )
                         .header("Content-Type", "application/json")
                         .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                         .build()
@@ -923,6 +929,7 @@ class NativeVoiceHelper(private val context: Context) {
                 .replace(Regex("""<[^>]+>"""), " ")
                 .replace(Regex("""[\r\n\t]+"""), " ")
                 .replace(Regex("""(?i)bearer\s+[A-Za-z0-9._\-]+"""), "Bearer ***")
+                .replace(Regex("""(?i)api-key\s*[:=]\s*[A-Za-z0-9._\-]+"""), "api-key: ***")
                 .replace(Regex("""\b(sk-[A-Za-z0-9_\-]{8,}|[A-Fa-f0-9]{24,}|[A-Za-z0-9_\-]{28,})\b"""), "***")
             val trimmedKey = apiKey?.trim().orEmpty()
             if (trimmedKey.length >= 6) {

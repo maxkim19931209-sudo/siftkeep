@@ -674,9 +674,11 @@ object MediaKnowledgeEngine {
         }
         val b64 = Base64.getEncoder().encodeToString(audioBytes)
         val payload = buildMiMoAsrPayload(model, b64, format)
-        val req = Request.Builder()
-            .url(endpoint)
-            .header("Authorization", "Bearer $apiKey")
+        val req = AiKeyStore.applyAuthHeader(
+            Request.Builder().url(endpoint),
+            endpoint,
+            apiKey,
+        )
             .header("Content-Type", "application/json")
             .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .build()
@@ -729,9 +731,11 @@ object MediaKnowledgeEngine {
             .addFormDataPart("response_format", "verbose_json")
             .addFormDataPart("file", audioFile.name, audioFile.asRequestBody("audio/mp4".toMediaType()))
             .build()
-        val req = Request.Builder()
-            .url(endpoint)
-            .header("Authorization", "Bearer $apiKey")
+        val req = AiKeyStore.applyAuthHeader(
+            Request.Builder().url(endpoint),
+            endpoint,
+            apiKey,
+        )
             .post(body)
             .build()
         container.http.newCall(req).execute().use { resp ->

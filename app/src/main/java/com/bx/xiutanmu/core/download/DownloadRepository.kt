@@ -981,6 +981,35 @@ class DownloadRepository(
             imported
         }
 
+    /** 将 AI 生成的导出文档（如 `.xlsx` / `.csv`）写入系统文档目录并自动入库，支持即时分享与检索 */
+    suspend fun saveExportedDocument(
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        tag: String = "表格",
+    ): DownloadEntity = withContext(Dispatchers.IO) {
+        val tmp = File(context.cacheDir, "export_${System.nanoTime()}_${fileName.replace(Regex("""[^\w.\-\u4e00-\u9fa5]"""), "_")}")
+        try {
+            tmp.writeBytes(bytes)
+            val published = writer.publishFile(tmp, fileName, mimeType, MediaKind.FILE)
+            val entity = DownloadEntity(
+                url = "local://export/${System.currentTimeMillis()}",
+                fileName = fileName,
+                mimeType = mimeType,
+                kind = "DOCUMENT",
+                status = DownloadStatus.DONE,
+                totalBytes = bytes.size.toLong(),
+                downloadedBytes = bytes.size.toLong(),
+                contentUri = published.uri.toString(),
+                tag = tag,
+            )
+            val id = dao.insert(entity)
+            entity.copy(id = id)
+        } finally {
+            runCatching { tmp.delete() }
+        }
+    }
+
     /** 新建或更新库内「短笔记」（纯本地存储 + 自动入 FTS 全文索引） */
     suspend fun saveQuickNote(title: String, body: String, tag: String = "笔记", existingId: Long = 0L): DownloadEntity =
         withContext(Dispatchers.IO) {

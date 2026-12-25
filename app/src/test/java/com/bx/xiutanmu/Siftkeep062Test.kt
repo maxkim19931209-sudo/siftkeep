@@ -49,7 +49,7 @@ class Siftkeep062Test {
             "get_diagnostics", "run_self_check", "check_library_health", "get_recent_errors",
             "search_ai_memory", "save_ai_memory",
             "extract_and_summarize_media", "inspect_video_frames",
-            "ffmpeg_extract_audio", "ffmpeg_capture_keyframes", "trigger_webdav_archive",
+            "ffmpeg_extract_audio", "ffmpeg_capture_keyframes", "export_table_file", "trigger_webdav_archive",
         )
         assertEquals(expected, names)
         assertFalse("batch_download" in names)

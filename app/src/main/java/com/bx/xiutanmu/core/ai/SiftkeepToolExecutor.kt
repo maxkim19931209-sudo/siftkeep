@@ -183,6 +183,7 @@ class SiftkeepToolExecutor(
                 itemId = args.optLong("item_id", args.optLong("itemId", -1L)),
                 count = args.optInt("count", 4).coerceIn(1, 8),
             )
+            "export_table_file" -> exportTableFile(args)
             "trigger_webdav_archive" -> triggerWebDavArchive()
             "play_library_item" -> playLibraryItem(
                 itemId = args.optLong("item_id", -1L),
@@ -1241,6 +1242,91 @@ class SiftkeepToolExecutor(
         )
     }
 
+    /** 贴数据一键成表：生成合法 `.xlsx` 或 `.csv` 文件（支持可选公式）并自动入库供分享 */
+    private suspend fun exportTableFile(args: JSONObject): String = withContext(Dispatchers.IO) {
+        val rawName = args.optString("file_name").ifBlank { args.optString("fileName") }.trim()
+        val format = args.optString("format", "xlsx").trim().lowercase().let { if (it == "csv") "csv" else "xlsx" }
+        val headersArr = args.optJSONArray("headers")
+        val rowsArr = args.optJSONArray("rows")
+        val formulasArr = args.optJSONArray("formulas")
+
+        val headers = buildList {
+            if (headersArr != null) {
+                for (i in 0 until headersArr.length()) add(headersArr.optString(i).trim())
+            }
+        }
+        val rows = buildList {
+            if (rowsArr != null) {
+                for (r in 0 until rowsArr.length()) {
+                    val rArr = rowsArr.optJSONArray(r) ?: continue
+                    val rowVals = buildList {
+                        for (c in 0 until rArr.length()) add(rArr.optString(c))
+                    }
+                    add(rowVals)
+                }
+            }
+        }
+        if (headers.isEmpty() && rows.isEmpty()) {
+            return@withContext JSONObject().put("ok", false).put("error", "请提供至少表头或一行表格数据").toString()
+        }
+        val formulas = buildList {
+            if (formulasArr != null) {
+                for (i in 0 until formulasArr.length()) {
+                    val o = formulasArr.optJSONObject(i) ?: continue
+                    val cell = o.optString("cell").trim()
+                    val formula = o.optString("formula").trim()
+                    if (cell.isNotEmpty() && formula.isNotEmpty()) add(CellFormula(cell, formula))
+                }
+            }
+        }
+        val baseName = rawName.removeSuffix(".xlsx").removeSuffix(".csv").ifBlank { "AI整理表格" }
+        val finalName = com.bx.xiutanmu.core.sniffer.TitleCleaner.toFileName(baseName, format, "table.$format")
+        val mime = if (format == "csv") "text/csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        val bytes = if (format == "csv") {
+            SpreadsheetEngine.generateCsvBytes(headers, rows)
+        } else {
+            SpreadsheetEngine.generateXlsxBytes(headers, rows, sheetName = baseName.take(20), formulas = formulas)
+        }
+        val saved = container.downloads.saveExportedDocument(
+            fileName = finalName,
+            mimeType = mime,
+            bytes = bytes,
+            tag = "表格",
+        )
+        runCatching {
+            val idxText = buildString {
+                append(headers.joinToString(" | ")).append('\n')
+                rows.take(50).forEach { append(it.joinToString(" | ")).append('\n') }
+            }
+            com.bx.xiutanmu.core.database.LibraryFtsIndex.upsert(
+                container.database,
+                saved.id,
+                saved.fileName,
+                saved.tag,
+                idxText,
+                sourceType = format,
+            )
+        }
+        val previewRows = JSONArray().apply {
+            rows.take(6).forEach { r -> put(JSONArray(r)) }
+        }
+        val allRowsJson = JSONArray().apply {
+            rows.take(200).forEach { r -> put(JSONArray(r)) }
+        }
+        JSONObject()
+            .put("ok", true)
+            .put("item_id", saved.id)
+            .put("file_name", saved.fileName)
+            .put("format", format)
+            .put("mime_type", mime)
+            .put("content_uri", saved.contentUri.orEmpty())
+            .put("row_count", rows.size)
+            .put("headers", JSONArray(headers))
+            .put("preview_rows", previewRows)
+            .put("all_rows", allRowsJson)
+            .toString()
+    }
+
     /** 触发 WebDAV 增量归档（串行上传、HTTP 423 自动退避重试、严格跳过保险箱、透传真实脱敏状态） */
     private suspend fun triggerWebDavArchive(): String = withContext(Dispatchers.IO) {
         val proto = container.settings.nasProtocol.first()
@@ -2286,6 +2372,19 @@ class SiftkeepToolExecutor(
                         .put("item_id", prop("integer", "视频 item_id"))
                         .put("count", prop("integer", "抽帧数 1-8，默认 4")),
                     listOf("item_id"),
+                ),
+            )
+            put(
+                toolDef(
+                    "export_table_file",
+                    "将用户粘贴的文字或结构化数据一键生成合法 .xlsx 或 .csv 表格文件并自动入库，支持可选公式（如 SUM），同时在聊天中渲染预览表与一键导出/分享按钮",
+                    JSONObject()
+                        .put("file_name", prop("string", "导出文件名（不含后缀亦可）"))
+                        .put("format", prop("string", "xlsx 或 csv，默认 xlsx"))
+                        .put("headers", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")).put("description", "表头列名数组"))
+                        .put("rows", JSONObject().put("type", "array").put("items", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))).put("description", "二维行数据数组"))
+                        .put("formulas", JSONObject().put("type", "array").put("items", JSONObject().put("type", "object").put("properties", JSONObject().put("cell", prop("string", "单元格坐标如 B5")).put("formula", prop("string", "公式如 SUM(B2:B4)")))).put("description", "可选公式数组")),
+                    listOf("file_name", "headers", "rows"),
                 ),
             )
             put(toolDef("trigger_webdav_archive", "执行 WebDAV 增量归档（串行防 423、自动跳过保险箱）", JSONObject(), emptyList()))

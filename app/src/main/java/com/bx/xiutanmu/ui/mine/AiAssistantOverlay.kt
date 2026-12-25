@@ -638,6 +638,111 @@ fun AiAssistantOverlay(
                                     }
                                 }
                             }
+                            if (m.toolName == "export_table_file") {
+                                val tblObj = remember(m.content) { runCatching { JSONObject(m.content) }.getOrNull() }
+                                if (tblObj != null && tblObj.optBoolean("ok", false)) {
+                                    val tFileName = tblObj.optString("file_name")
+                                    val tFormat = tblObj.optString("format", "xlsx")
+                                    val tMime = tblObj.optString("mime_type")
+                                    val tUriStr = tblObj.optString("content_uri")
+                                    val tRowCount = tblObj.optInt("row_count", 0)
+                                    val headersList = remember(m.content) {
+                                        val arr = tblObj.optJSONArray("headers")
+                                        if (arr == null) emptyList() else (0 until arr.length()).map { arr.optString(it) }
+                                    }
+                                    val previewRows = remember(m.content) {
+                                        val arr = tblObj.optJSONArray("preview_rows")
+                                        if (arr == null) emptyList() else (0 until arr.length()).map { r ->
+                                            val rowArr = arr.optJSONArray(r)
+                                            if (rowArr == null) emptyList() else (0 until rowArr.length()).map { c -> rowArr.optString(c) }
+                                        }
+                                    }
+                                    val allRows = remember(m.content) {
+                                        val arr = tblObj.optJSONArray("all_rows") ?: tblObj.optJSONArray("preview_rows")
+                                        if (arr == null) emptyList() else (0 until arr.length()).map { r ->
+                                            val rowArr = arr.optJSONArray(r)
+                                            if (rowArr == null) emptyList() else (0 until rowArr.length()).map { c -> rowArr.optString(c) }
+                                        }
+                                    }
+                                    Column(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .xiuSurface(p, RoundedCornerShape(14.dp), elevation = 1.dp)
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                tFileName,
+                                                color = p.ink,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Text(
+                                                "$tRowCount 行 · ${tFormat.uppercase()}",
+                                                color = p.inkMuted,
+                                                fontSize = 11.sp,
+                                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                            )
+                                        }
+                                        if (headersList.isNotEmpty()) {
+                                            Text(
+                                                headersList.joinToString(" | "),
+                                                color = p.ink,
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        previewRows.take(5).forEach { r ->
+                                            Text(
+                                                r.joinToString(" | "),
+                                                color = p.inkSecondary,
+                                                fontSize = 11.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(top = 4.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            if (tUriStr.isNotBlank()) {
+                                                PillButton("分享文件", filled = true) {
+                                                    SiftkeepHaptics.tick(view)
+                                                    com.bx.xiutanmu.core.download.ExternalShare.shareFile(
+                                                        context,
+                                                        android.net.Uri.parse(tUriStr),
+                                                        tMime.ifBlank { "*/*" },
+                                                    )
+                                                }
+                                            }
+                                            val altFmt = if (tFormat == "xlsx") "csv" else "xlsx"
+                                            PillButton("导出 .$altFmt") {
+                                                SiftkeepHaptics.confirm(view)
+                                                scope.launch {
+                                                    val savedAlt = withContext(Dispatchers.IO) {
+                                                        val base = tFileName.substringBeforeLast('.')
+                                                        val altName = "$base.$altFmt"
+                                                        val altMime = if (altFmt == "csv") "text/csv" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                                        val bytes = if (altFmt == "csv") {
+                                                            com.bx.xiutanmu.core.ai.SpreadsheetEngine.generateCsvBytes(headersList, allRows)
+                                                        } else {
+                                                            com.bx.xiutanmu.core.ai.SpreadsheetEngine.generateXlsxBytes(headersList, allRows, sheetName = base.take(20))
+                                                        }
+                                                        container.downloads.saveExportedDocument(altName, altMime, bytes, tag = "表格")
+                                                    }
+                                                    context.toast("已另存为 ${savedAlt.fileName} 并入库")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         "error" -> Row(
@@ -1214,6 +1319,7 @@ internal fun summarizeToolJson(toolName: String, raw: String): String {
         "save_ai_memory" -> if (failed) (if (isEn) "memory save failed" else "保存记忆失败") else (if (isEn) "memory saved" else "已写入 AI 记忆")
         "ffmpeg_extract_audio" -> if (failed) (if (isEn) "audio extract failed" else "提取音频失败") else (if (isEn) "audio extracted" else "已提取纯音频")
         "ffmpeg_capture_keyframes" -> if (failed) (if (isEn) "keyframe capture failed" else "抽帧失败") else (if (isEn) "keyframes captured" else "已抽取关键帧")
+        "export_table_file" -> if (failed) (if (isEn) "table export failed" else "导出表格失败") else (if (isEn) "table exported to Library" else "已生成表格并入库")
         "trigger_webdav_archive" -> if (failed) (if (isEn) "archive failed" else "归档遇到异常") else (if (isEn) "WebDAV archived" else "WebDAV 增量归档完成")
         "enqueue_media_url" -> if (failed) (if (isEn) "queue failed" else "入队失败") else (if (isEn) "queued to Library" else "已确认加入保存队列")
         "open_url" -> if (failed) (if (isEn) "open failed" else "打开失败") else (if (isEn) "opened" else "已打开")

@@ -117,7 +117,7 @@ class AiAssistantClient(
                     "【防幻觉约束】未实际调用工具并收到 ok:true 返回前，绝不声称已打开页面、已加入队列或已完成操作；绝不编造标题、编号、BV 号或正文内容。" +
                     "常用工作流：" +
                     "1) 内置浏览器公开网页：open_site_search / open_url / extract_page_links / extract_page_article / preview_video / preview_latest_video / enqueue_media_url；" +
-                    "2) 库内检索与跨模态：search_library（标题+正文全文）、list_recent_library、get_item_detail、read_library_document、read_library_transcript、extract_and_summarize_media、inspect_video_frames、create_library_note、append_library_note、update_library_meta；" +
+                    "2) 库内检索与跨模态：search_library（标题+正文全文）、list_recent_library、get_item_detail、read_library_document（支持 PDF/TXT/MD/DOCX/XLSX/CSV 表结构与数值统计）、read_library_transcript、extract_and_summarize_media、inspect_video_frames、export_table_file（贴数据一键生成 .xlsx/.csv 并入库）、create_library_note、append_library_note、update_library_meta；" +
                     "3) 播放、记忆与系统：play_library_item、manage_playlist、control_playback、set_sleep_timer、search_ai_memory、save_ai_memory、get_download_queue、control_download_task、check_library_health、trigger_webdav_archive。"
             }
             val browserHint = runCatching { executor.currentBrowserContextHint() }.getOrNull()

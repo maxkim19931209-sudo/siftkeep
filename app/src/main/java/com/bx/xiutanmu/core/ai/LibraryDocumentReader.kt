@@ -46,8 +46,9 @@ object LibraryDocumentReader {
         val mime = item.mimeType.lowercase()
         val kind = item.kind.uppercase()
         return kind == "DOCUMENT" || kind == "NOTE" ||
-            ext in setOf("pdf", "txt", "md", "markdown", "docx", "csv", "json", "log") ||
-            mime.contains("pdf") || mime.startsWith("text/") || mime.contains("wordprocessingml")
+            ext in setOf("pdf", "txt", "md", "markdown", "docx", "xlsx", "csv", "tsv", "json", "log") ||
+            mime.contains("pdf") || mime.startsWith("text/") ||
+            mime.contains("wordprocessingml") || mime.contains("spreadsheetml")
     }
 
     fun isPdf(item: DownloadEntity): Boolean {
@@ -90,6 +91,8 @@ object LibraryDocumentReader {
         return@withContext when {
             isPdf(item) -> readPdfTextLayer(context, uri, pageStart, pageEnd)
             ext == "docx" || item.mimeType.contains("wordprocessingml", true) -> readDocxText(context, uri, pageStart, pageEnd)
+            ext == "xlsx" || item.mimeType.contains("spreadsheetml", true) -> readXlsxSummary(context, uri)
+            ext == "csv" || ext == "tsv" || item.mimeType.equals("text/csv", true) -> readCsvSummary(context, uri, item.fileName)
             else -> readPlainText(context, uri, ext.ifBlank { "txt" }, pageStart, pageEnd)
         }
     }
@@ -218,6 +221,42 @@ object LibraryDocumentReader {
                 tempFile.delete()
             }
         }
+    }
+
+    /** 轻量解析 `.xlsx` 工作簿（标准 ZIP + XML，零 Apache POI 依赖） */
+    private fun readXlsxSummary(context: Context, uri: Uri): DocumentReadResult = runCatching {
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: return DocumentReadResult(false, "xlsx", 0, 1, 1, "", error = "无法打开 Excel 文件")
+        val sheets = stream.use { SpreadsheetEngine.parseXlsxStream(it, maxSampleRows = 40) }
+        val formatted = SpreadsheetEngine.formatSheetsForAi(sheets, maxRowsPerSheet = 30)
+        DocumentReadResult(
+            ok = true,
+            format = "xlsx",
+            totalPages = sheets.size.coerceAtLeast(1),
+            pageStart = 1,
+            pageEnd = sheets.size.coerceAtLeast(1),
+            text = formatted.take(18_000),
+        )
+    }.getOrElse { err ->
+        DocumentReadResult(false, "xlsx", 0, 1, 1, "", error = "读取 Excel 失败：${err.message?.take(120)}")
+    }
+
+    /** 轻量流式解析 `.csv` / `.tsv`（自动兼容 UTF-8 / UTF-8 BOM / GBK 与逗号/制表符） */
+    private fun readCsvSummary(context: Context, uri: Uri, fileName: String): DocumentReadResult = runCatching {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: return DocumentReadResult(false, "csv", 0, 1, 1, "", error = "无法打开 CSV 文件")
+        val sheet = SpreadsheetEngine.parseCsvBytes(bytes, sheetName = fileName.substringBeforeLast('.'), maxSampleRows = 40)
+        val formatted = SpreadsheetEngine.formatSheetsForAi(listOf(sheet), maxRowsPerSheet = 30)
+        DocumentReadResult(
+            ok = true,
+            format = "csv",
+            totalPages = 1,
+            pageStart = 1,
+            pageEnd = 1,
+            text = formatted.take(18_000),
+        )
+    }.getOrElse { err ->
+        DocumentReadResult(false, "csv", 0, 1, 1, "", error = "读取 CSV 失败：${err.message?.take(120)}")
     }
 
     /** 读取 `.docx` 压缩包内的 `word/document.xml` 纯文本（零外部依赖） */

@@ -1,12 +1,14 @@
 package com.bx.xiutanmu
 
 import com.bx.xiutanmu.core.ai.AiAssistantClient
+import com.bx.xiutanmu.core.ai.CellFormula
 import com.bx.xiutanmu.core.ai.GeminiAdapterConfig
 import com.bx.xiutanmu.core.ai.GeminiCapability
 import com.bx.xiutanmu.core.ai.LibraryDocumentReader
 import com.bx.xiutanmu.core.ai.MediaKnowledgeEngine
 import com.bx.xiutanmu.core.ai.MediaStudioEngine
 import com.bx.xiutanmu.core.ai.SiftkeepToolExecutor
+import com.bx.xiutanmu.core.ai.SpreadsheetEngine
 import com.bx.xiutanmu.core.ai.SynthesisMode
 import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.database.DownloadEntity
@@ -282,5 +284,41 @@ class Siftkeep100Test {
         val anchored = DocxXmlParser.toAnchoredPlainText(blocks)
         assertTrue(anchored.contains("[§1]"))
         assertTrue(anchored.contains("项目 | 状态"))
+    }
+
+    @Test
+    fun spreadsheetEngineGeneratesAndParsesXlsxAndCsvRoundTrip() {
+        val headers = listOf("品项", "单价", "数量")
+        val rows = listOf(
+            listOf("苹果", "12.5", "4"),
+            listOf("香蕉", "8", "6"),
+            listOf("橙子", "15", "2"),
+        )
+        val xlsxBytes = SpreadsheetEngine.generateXlsxBytes(
+            headers = headers,
+            rows = rows,
+            sheetName = "采购清单",
+            formulas = listOf(CellFormula("B5", "SUM(B2:B4)")),
+        )
+        assertTrue(xlsxBytes.size > 200)
+        val parsedSheets = SpreadsheetEngine.parseXlsxStream(xlsxBytes.inputStream())
+        assertEquals(1, parsedSheets.size)
+        assertEquals("采购清单", parsedSheets[0].name)
+        assertEquals(headers, parsedSheets[0].headers)
+        assertEquals("苹果", parsedSheets[0].rows[0][0])
+        assertEquals("12.5", parsedSheets[0].rows[0][1])
+
+        val stats = SpreadsheetEngine.computeNumericStats(parsedSheets[0])
+        assertTrue(stats.any { it.columnName == "单价" && it.count == 3 && it.max == 15.0 })
+
+        val csvBytes = SpreadsheetEngine.generateCsvBytes(headers, rows)
+        val csvSheet = SpreadsheetEngine.parseCsvBytes(csvBytes, sheetName = "清单")
+        assertEquals(headers, csvSheet.headers)
+        assertEquals(3, csvSheet.totalRowCount)
+        assertEquals("香蕉", csvSheet.rows[1][0])
+
+        val aiText = SpreadsheetEngine.formatSheetsForAi(parsedSheets)
+        assertTrue(aiText.contains("采购清单"))
+        assertTrue(aiText.contains("数值列基础统计"))
     }
 }

@@ -795,6 +795,14 @@ private fun VaultSecurePreview(
                         Image(bmp.asImageBitmap(), contentDescription = item.title, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                     }
                 }
+                item.mimeType.contains("pdf", ignoreCase = true) || item.title.endsWith(".pdf", ignoreCase = true) -> {
+                    com.bx.xiutanmu.ui.library.PdfReaderOverlay(
+                        title = item.title,
+                        sourceFile = file,
+                        isVault = true,
+                        onClose = onClose,
+                    )
+                }
                 item.kind == "VIDEO" || item.kind == "AUDIO" -> {
                     if (item.kind == "VIDEO") {
                         val fitW: androidx.compose.ui.unit.Dp

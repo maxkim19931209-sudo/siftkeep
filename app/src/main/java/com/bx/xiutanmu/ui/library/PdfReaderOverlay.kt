@@ -1,0 +1,376 @@
+package com.bx.xiutanmu.ui.library
+
+import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
+import android.graphics.pdf.PdfRenderer
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.util.LruCache
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.bx.xiutanmu.R
+import com.bx.xiutanmu.ui.common.CircleIconButton
+import com.bx.xiutanmu.ui.common.PillButton
+import com.bx.xiutanmu.ui.theme.Xiu
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/**
+ * 内置轻量 PDF 阅读器（基于 Android 原生 `PdfRenderer`，零新增依赖体积）。
+ *
+ * - `LazyColumn` 垂直连续滚动 + 异步按需渲染可见页 + 轻量 LRU 缓存（最多缓存 6 页防 OOM）；
+ * - 支持双指缩放与双击 1x ↔ 2.2x 放大，顶部极简工具栏含页码胶囊、`AI 总结` 与 `外部打开`；
+ * - 兼容加密保险箱（`isVault = true`）：强制 `FLAG_SECURE`、隐藏外跳与 AI 入口、退出即回收 `PdfRenderer` 与临时副本。
+ */
+@Composable
+fun PdfReaderOverlay(
+    title: String,
+    contentUri: Uri? = null,
+    sourceFile: File? = null,
+    isVault: Boolean = false,
+    onAiSummarize: (() -> Unit)? = null,
+    onOpenExternal: (() -> Unit)? = null,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val p = Xiu.palette
+
+    BackHandler(onBack = onClose)
+
+    // 保险箱模式强制确保防截屏标志生效（退出时由外层 VaultOverlay 统一管理恢复）
+    if (isVault) {
+        DisposableEffect(Unit) {
+            val window = (context as? Activity)?.window
+            window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            onDispose { }
+        }
+    }
+
+    var pageCount by remember { mutableIntStateOf(0) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(true) }
+
+    val renderMutex = remember { Mutex() }
+    val pageCache = remember { object : LruCache<Int, Bitmap>(MAX_CACHED_PAGES) {} }
+    var rendererRef by remember { mutableStateOf<PdfRenderer?>(null) }
+    var pfdRef by remember { mutableStateOf<ParcelFileDescriptor?>(null) }
+    var ownedTempFile by remember { mutableStateOf<File?>(null) }
+
+    // 缩放与平移手势状态（支持双指缩放与双击 1x ↔ 2.2x）
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var panOffset by remember { mutableStateOf(Offset.Zero) }
+
+    val listState = rememberLazyListState()
+    val currentPage by remember(pageCount) {
+        derivedStateOf {
+            if (pageCount <= 0) 0
+            else (listState.firstVisibleItemIndex + 1).coerceIn(1, pageCount)
+        }
+    }
+
+    LaunchedEffect(contentUri, sourceFile) {
+        loading = true
+        loadError = null
+        val opened = withContext(Dispatchers.IO) {
+            runCatching {
+                val targetFile = when {
+                    sourceFile != null && sourceFile.exists() -> sourceFile
+                    contentUri != null -> {
+                        val dir = File(context.cacheDir, "pdf_view").apply { mkdirs() }
+                        val tmp = File(dir, "doc_${System.nanoTime()}.pdf")
+                        val stream = context.contentResolver.openInputStream(contentUri)
+                            ?: error("无法打开 PDF 文件，可能已被移动或删除")
+                        stream.use { inp -> tmp.outputStream().use { out -> inp.copyTo(out) } }
+                        ownedTempFile = tmp
+                        tmp
+                    }
+                    else -> error("未提供有效的 PDF 文件")
+                }
+                val pfd = ParcelFileDescriptor.open(targetFile, ParcelFileDescriptor.MODE_READ_ONLY)
+                val renderer = PdfRenderer(pfd)
+                Triple(pfd, renderer, renderer.pageCount)
+            }
+        }
+        loading = false
+        opened.fold(
+            onSuccess = { (pfd, renderer, count) ->
+                if (count <= 0) {
+                    runCatching { renderer.close() }
+                    runCatching { pfd.close() }
+                    loadError = "该 PDF 文件页数为 0 或格式不受支持"
+                } else {
+                    pfdRef = pfd
+                    rendererRef = renderer
+                    pageCount = count
+                }
+            },
+            onFailure = { err ->
+                loadError = "无法预览该 PDF：${err.message?.take(80) ?: err.javaClass.simpleName}"
+            },
+        )
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { rendererRef?.close() }
+            runCatching { pfdRef?.close() }
+            rendererRef = null
+            pfdRef = null
+            pageCache.evictAll()
+            runCatching { ownedTempFile?.delete() }
+            ownedTempFile = null
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(p.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        // 顶部极简工具栏：返回 + 单行省略标题 + 等宽页码胶囊 + AI 总结 / 外部打开
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircleIconButton(R.drawable.ic_back, "返回", onClick = onClose)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = title.removeSuffix(".pdf").removeSuffix(".PDF"),
+                color = p.ink,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (pageCount > 0) {
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "$currentPage / $pageCount",
+                    color = p.inkSecondary,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(p.surfaceMuted)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            if (!isVault && onAiSummarize != null) {
+                Spacer(Modifier.width(6.dp))
+                PillButton("AI 总结", filled = true) { onAiSummarize() }
+            }
+            if (!isVault && onOpenExternal != null) {
+                Spacer(Modifier.width(6.dp))
+                CircleIconButton(R.drawable.ic_share, "外部打开", onClick = onOpenExternal)
+            }
+        }
+
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            if (zoomScale > 1.1f) {
+                                zoomScale = 1f
+                                panOffset = Offset.Zero
+                            } else {
+                                zoomScale = 2.2f
+                            }
+                        },
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val next = (zoomScale * zoom).coerceIn(1f, 3.5f)
+                        zoomScale = next
+                        panOffset = if (next <= 1.02f) {
+                            Offset.Zero
+                        } else {
+                            val maxPan = (next - 1f) * 480f
+                            Offset(
+                                x = (panOffset.x + pan.x).coerceIn(-maxPan, maxPan),
+                                y = (panOffset.y + pan.y).coerceIn(-maxPan, maxPan),
+                            )
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                loading -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = p.ink, strokeWidth = 2.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Text("正在打开 PDF…", color = p.inkSecondary, fontSize = 12.5.sp)
+                }
+                loadError != null -> Column(
+                    Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(loadError!!, color = p.ink, fontSize = 13.5.sp)
+                    if (!isVault && onOpenExternal != null) {
+                        Spacer(Modifier.height(14.dp))
+                        PillButton("用外部应用打开", filled = true) { onOpenExternal() }
+                    }
+                }
+                else -> {
+                    val renderer = rendererRef
+                    if (renderer != null && pageCount > 0) {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = zoomScale
+                                    scaleY = zoomScale
+                                    translationX = panOffset.x
+                                    translationY = panOffset.y
+                                },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(count = pageCount, key = { it }) { pageIdx ->
+                                PdfPageCard(
+                                    pageIndex = pageIdx,
+                                    renderer = renderer,
+                                    renderMutex = renderMutex,
+                                    pageCache = pageCache,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfPageCard(
+    pageIndex: Int,
+    renderer: PdfRenderer,
+    renderMutex: Mutex,
+    pageCache: LruCache<Int, Bitmap>,
+) {
+    val p = Xiu.palette
+    var bmp by remember(pageIndex) { mutableStateOf(pageCache.get(pageIndex)) }
+    var aspectRatio by remember(pageIndex) { mutableFloatStateOf(0.707f) } // A4 默认比例
+
+    LaunchedEffect(pageIndex, renderer) {
+        if (bmp != null) {
+            aspectRatio = (bmp!!.width.toFloat() / bmp!!.height.coerceAtLeast(1)).coerceIn(0.4f, 2.5f)
+            return@LaunchedEffect
+        }
+        val rendered = withContext(Dispatchers.IO) {
+            renderMutex.withLock {
+                pageCache.get(pageIndex)?.let { return@withLock it }
+                runCatching {
+                    renderer.openPage(pageIndex).use { page ->
+                        val ratio = (MAX_RENDER_WIDTH.toFloat() / page.width.coerceAtLeast(1)).coerceIn(0.8f, 2.5f)
+                        val w = (page.width * ratio).toInt().coerceIn(480, MAX_RENDER_WIDTH)
+                        val h = (page.height * ratio).toInt().coerceIn(480, MAX_RENDER_HEIGHT)
+                        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        Canvas(out).drawColor(AndroidColor.WHITE)
+                        page.render(out, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        pageCache.put(pageIndex, out)
+                        out
+                    }
+                }.getOrNull()
+            }
+        }
+        if (rendered != null) {
+            aspectRatio = (rendered.width.toFloat() / rendered.height.coerceAtLeast(1)).coerceIn(0.4f, 2.5f)
+            bmp = rendered
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(aspectRatio)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White),
+        contentAlignment = Alignment.Center,
+    ) {
+        val current = bmp
+        if (current != null) {
+            Image(
+                bitmap = current.asImageBitmap(),
+                contentDescription = "第 ${pageIndex + 1} 页",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(
+                "第 ${pageIndex + 1} 页加载中…",
+                color = p.inkMuted,
+                fontSize = 12.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+        }
+    }
+}
+
+private const val MAX_CACHED_PAGES = 6
+private const val MAX_RENDER_WIDTH = 1320
+private const val MAX_RENDER_HEIGHT = 2200

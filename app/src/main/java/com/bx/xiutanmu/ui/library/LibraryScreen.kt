@@ -183,6 +183,7 @@ fun LibraryScreen(
     var noteTitleDraft by remember { mutableStateOf("") }
     var noteBodyDraft by remember { mutableStateOf("") }
     var viewingNoteItem by remember { mutableStateOf<DownloadEntity?>(null) }
+    var viewingPdfItem by remember { mutableStateOf<DownloadEntity?>(null) }
 
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var manualMultiSelect by remember { mutableStateOf(false) }
@@ -667,7 +668,9 @@ fun LibraryScreen(
                                     selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
                                 } else if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/")) {
                                     viewingNoteItem = rec
-                                } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/") || rec.mimeType == "application/pdf") {
+                                } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
+                                    withExistingFile(rec) { viewingPdfItem = rec }
+                                } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/")) {
                                     withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
                                 } else {
                                     withExistingFile(rec) { onPlayItem(rec) }
@@ -694,7 +697,9 @@ fun LibraryScreen(
                                     selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
                                 } else if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/")) {
                                     viewingNoteItem = rec
-                                } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/") || rec.mimeType == "application/pdf") {
+                                } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
+                                    withExistingFile(rec) { viewingPdfItem = rec }
+                                } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/")) {
                                     withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
                                 } else {
                                     withExistingFile(rec) { onPlayItem(rec) }
@@ -738,9 +743,14 @@ fun LibraryScreen(
                     context.toast(if (added) "已加入播放队列" else "已在当前队列中")
                 }
             } else {
+                val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
                 SheetAction("预览 / 打开文件") {
                     actionItem = null
-                    withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
+                    if (isPdf) {
+                        withExistingFile(rec) { viewingPdfItem = rec }
+                    } else {
+                        withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
+                    }
                 }
             }
             SheetAction(stringResource(if (rec.isFavorite) R.string.library_action_unfav else R.string.library_action_fav)) {
@@ -1254,6 +1264,37 @@ fun LibraryScreen(
                 }
                 PillButton("关闭", filled = true, modifier = Modifier.weight(1f)) { viewingNoteItem = null }
             }
+        }
+    }
+
+    viewingPdfItem?.let { rec ->
+        val uri = rec.contentUri?.let { Uri.parse(it) }
+        if (uri != null) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { viewingPdfItem = null },
+                properties = androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
+            ) {
+                PdfReaderOverlay(
+                    title = rec.fileName,
+                    contentUri = uri,
+                    isVault = false,
+                    onAiSummarize = {
+                        viewingPdfItem = null
+                        container.pendingAiPrompt.value =
+                            "请调用 read_library_document(item_id=${rec.id}) 读取这份 PDF「${rec.fileName}」并总结核心要点与关键页码。"
+                    },
+                    onOpenExternal = {
+                        viewingPdfItem = null
+                        ExternalShare.openFile(context, uri, rec.mimeType)
+                    },
+                    onClose = { viewingPdfItem = null },
+                )
+            }
+        } else {
+            viewingPdfItem = null
         }
     }
 

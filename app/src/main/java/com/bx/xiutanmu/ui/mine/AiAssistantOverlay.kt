@@ -536,14 +536,16 @@ fun AiAssistantOverlay(
                     maxLines = 1,
                     softWrap = false,
                 )
-                Text(
-                    "· $statusText",
-                    color = p.inkSecondary,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (ttsState == NativeVoiceHelper.TtsState.IDLE) {
+                    Text(
+                        "· $statusText",
+                        color = p.inkSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (ttsState != NativeVoiceHelper.TtsState.IDLE) {
                 val ttsLabel = if (ttsState == NativeVoiceHelper.TtsState.SYNTHESIZING) "合成中… · 停" else "朗读中 · 停"

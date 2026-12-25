@@ -1059,10 +1059,11 @@ class BrowserController(
                 addVideo(t2,u2,img2?(img2.currentSrc||img2.src||''):'');
               }
             } else {
-              // 抖音 / YouTube / 通用站点
+              // 抖音 / YouTube / 通用站点（严格过滤抖音侧边栏自己主页 /user/self）
               document.querySelectorAll('a[href*="/user/"],a[href*="/@"],a[href*="/channel/"]').forEach(function(a){
                 if(inChrome(a))return;
                 var h=a.href||'';
+                if(/\/user\/self\b/i.test(h))return;
                 if(/douyin\.com\/user\/|youtube\.com\/(@|channel\/)/i.test(h)){
                   addCreator(a.getAttribute('title')||a.innerText||'',h.split('?')[0]);
                 }

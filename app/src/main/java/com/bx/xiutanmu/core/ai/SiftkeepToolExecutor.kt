@@ -273,11 +273,10 @@ class SiftkeepToolExecutor(
                     """
                     (function(){
                       try {
+                        $VISIBLE_CAPTCHA_FN_JS
                         var ready = document.readyState === 'complete';
                         var len = (document.body && document.body.innerText || '').trim().length;
-                        var t = (document.body && document.body.innerText || '').slice(0, 2000);
-                        var captcha = !!document.querySelector('[class*="captcha"],[id*="captcha"],[class*="secsdk"]')
-                          || /请完成安全验证|拖动滑块|旋转图片/.test(t);
+                        var captcha = isVisibleCaptcha();
                         return JSON.stringify({ready:ready,len:len,captcha:!!captcha});
                       } catch(e) { return JSON.stringify({ready:false,len:0,captcha:false}); }
                     })()
@@ -347,9 +346,10 @@ class SiftkeepToolExecutor(
                 .toString()
         }
 
-        // 优先检查已提取的 creators 缓存中是否有精确/模糊命中的公开主页直链
+        // 优先检查已提取的 creators 缓存中是否有精确/模糊命中的公开主页直链（严格排除 /user/self 自己主页）
         val cachedCreator = lastExtractedCreators.firstOrNull { c ->
-            c.name.contains(cleanName, ignoreCase = true) || cleanName.contains(c.name, ignoreCase = true)
+            !c.profileUrl.contains("/user/self", ignoreCase = true) &&
+                (c.name.contains(cleanName, ignoreCase = true) || cleanName.contains(c.name, ignoreCase = true))
         }
         if (cachedCreator != null && cachedCreator.profileUrl.startsWith("http")) {
             val targetUrl = AuthorFeedFetcher.normalizeAuthorUrl(cachedCreator.profileUrl)
@@ -503,10 +503,8 @@ class SiftkeepToolExecutor(
         val js = """
             (function(){
               try {
-                var t = (document.body && document.body.innerText || '').slice(0, 3000);
-                var hasCaptcha = !!document.querySelector('[class*="captcha"],[id*="captcha"],[class*="secsdk"],iframe[src*="captcha"],iframe[src*="verify"]')
-                  || /请完成安全验证|拖动滑块|安全验证|旋转图片|验证码/.test(t);
-                return JSON.stringify({captcha: !!hasCaptcha});
+                $VISIBLE_CAPTCHA_FN_JS
+                return JSON.stringify({captcha: !!isVisibleCaptcha()});
               } catch(e) { return JSON.stringify({captcha:false}); }
             })()
         """.trimIndent()
@@ -544,11 +542,9 @@ class SiftkeepToolExecutor(
         val js = """
             (function(){
               try {
+                $VISIBLE_CAPTCHA_FN_JS
                 var kw = $quoted.toLowerCase().trim();
-                var bodyTxt = (document.body && document.body.innerText || '').slice(0, 3000);
-                var captcha = !!document.querySelector('[class*="captcha"],[id*="captcha"],[class*="secsdk"],iframe[src*="captcha"]')
-                  || /请完成安全验证|拖动滑块|旋转图片/.test(bodyTxt);
-                if (captcha) return JSON.stringify({clicked:false,href:'',captcha:true});
+                if (isVisibleCaptcha()) return JSON.stringify({clicked:false,href:'',captcha:true});
 
                 // 临时劫持 window.open，避免新窗口导致 WebView 丢失跳转
                 if (!window.__skOrigOpen) {
@@ -556,12 +552,13 @@ class SiftkeepToolExecutor(
                   window.open = function(u){ if (u && typeof u === 'string') { location.href = u; } return window; };
                 }
 
-                // 1) 优先匹配带明确作者主页链接的 <a>（/user/ 或 space.bilibili.com）
+                // 1) 优先匹配带明确作者主页链接的 <a>（/user/ 或 space.bilibili.com，严格排除 /user/self）
                 var links = Array.from(document.querySelectorAll('a[href]'));
                 var bestLink = null;
                 for (var i = 0; i < links.length; i++) {
                   var a = links[i];
                   var href = a.href || '';
+                  if (/\/user\/self\b/i.test(href)) continue;
                   if (!(/\/user\/|space\.bilibili\.com\/\d+|youtube\.com\/@/i.test(href))) continue;
                   var ctx = ((a.innerText || '') + ' ' + ((a.closest('li,article,section,div') || a).innerText || '')).toLowerCase();
                   if (ctx.indexOf(kw) >= 0) {
@@ -638,12 +635,11 @@ class SiftkeepToolExecutor(
                 """
                 (function(){
                   try {
+                    $VISIBLE_CAPTCHA_FN_JS
                     var href = location.href || '';
                     var ready = document.readyState === 'complete';
                     var vCount = document.querySelectorAll('a[href*="/video/"],a[href*="/note/"],a[href*="bilibili.com/video/"],video').length;
-                    var t = (document.body && document.body.innerText || '').slice(0, 2000);
-                    var captcha = !!document.querySelector('[class*="captcha"],[id*="captcha"],[class*="secsdk"]')
-                      || /请完成安全验证|拖动滑块/.test(t);
+                    var captcha = isVisibleCaptcha();
                     return JSON.stringify({href:href,ready:ready,vCount:vCount,captcha:!!captcha});
                   } catch(e) { return JSON.stringify({href:'',ready:false,vCount:0,captcha:false}); }
                 })()
@@ -3040,6 +3036,31 @@ class SiftkeepToolExecutor(
             )
             put(toolDef("trigger_webdav_archive", "执行 WebDAV 增量归档（串行防 423、自动跳过保险箱）", JSONObject(), emptyList()))
         }
+
+        /**
+         * 仅在验证码/滑块弹窗真实可见时返回 true，彻底避免抖音常驻隐藏 secsdk 容器触发假阳性误判。
+         */
+        private const val VISIBLE_CAPTCHA_FN_JS = """
+            function isVisibleCaptcha() {
+              try {
+                var nodes = document.querySelectorAll('[class*="captcha"],[id*="captcha"],[class*="secsdk"],[id*="secsdk"],iframe[src*="captcha"],iframe[src*="verify"],[class*="verify-bar"]');
+                for (var i = 0; i < nodes.length; i++) {
+                  var el = nodes[i];
+                  var cs = window.getComputedStyle(el);
+                  if (!cs || cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity || '1') < 0.08) continue;
+                  var r = el.getBoundingClientRect();
+                  if (r.width >= 140 && r.height >= 90 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth) {
+                    return true;
+                  }
+                }
+                var txt = (document.body && document.body.innerText || '').trim();
+                if (txt.length > 0 && txt.length < 400 && /请完成安全验证|拖动下方滑块|请拖动滑块|旋转图片完成验证/.test(txt)) {
+                  return true;
+                }
+              } catch(e) {}
+              return false;
+            }
+        """
 
         private const val EXTRACT_ARTICLE_JS = """
             (function(){try{

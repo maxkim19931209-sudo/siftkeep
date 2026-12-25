@@ -85,11 +85,14 @@ fun PluginCenterOverlay(
     val enabledHands by container.plugins.enabledHands.collectAsStateWithLifecycle()
     val installedIds by container.plugins.installedIds.collectAsStateWithLifecycle()
     val downloadProgress by container.plugins.downloadProgress.collectAsStateWithLifecycle()
-    val hardware = remember { container.plugins.inspectHardware() }
+    val usedBytes by container.plugins.usedPluginBytes.collectAsStateWithLifecycle()
+    val orphanBytes by container.plugins.orphanCacheBytes.collectAsStateWithLifecycle()
+    var hardware by remember { mutableStateOf(container.plugins.inspectHardware()) }
 
     var activeCat by remember { mutableStateOf(PluginCategory.HANDS) }
     var useMirror by remember { mutableStateOf(true) }
     var confirmOverloadPlugin by remember { mutableStateOf<PluginSpec?>(null) }
+    var showCleanOrphanConfirm by remember { mutableStateOf(false) }
     var showGeminiSheet by remember { mutableStateOf(false) }
 
     val filtered = remember(specs, activeCat) { specs.filter { it.category == activeCat } }
@@ -116,10 +119,9 @@ fun PluginCenterOverlay(
                 }
             }
 
-            // 本机硬件自检与 1.0 GB 插件空间配额卡片
-            val usedBytes by container.plugins.usedPluginBytes.collectAsStateWithLifecycle()
+            // 本机硬件自检与动态可用空间信息卡（无固定 1 GB 硬上限）
             val usedMb = (usedBytes / (1024L * 1024L)).toInt()
-            val quotaProgress = (usedMb.toFloat() / com.bx.xiutanmu.core.plugin.PluginRepository.MAX_PLUGIN_QUOTA_MB).coerceIn(0f, 1f)
+            val orphanMb = ((orphanBytes + 524_288L) / (1024L * 1024L)).toInt()
             Column(
                 Modifier
                     .fillMaxWidth()
@@ -130,7 +132,7 @@ fun PluginCenterOverlay(
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("本机硬件自检", color = p.ink, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                     Text(
-                        "${hardware.effectiveTierGb} GB 档（实测 %.1f GB）· 可用 %.1f GB".format(hardware.totalRamGb, hardware.freeStorageGb),
+                        "${hardware.effectiveTierGb} GB 档（实测 %.1f GB）".format(hardware.totalRamGb),
                         color = p.inkSecondary,
                         fontSize = 11.5.sp,
                         style = TextStyle(fontFeatureSettings = "tnum"),
@@ -138,24 +140,35 @@ fun PluginCenterOverlay(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(hardware.recommendedTierLabel, color = p.inkMuted, fontSize = 11.5.sp)
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("离线插件配额", color = p.inkSecondary, fontSize = 11.5.sp, modifier = Modifier.weight(1f))
-                    Text(
-                        "已用 $usedMb MB / 1.0 GB",
-                        color = p.ink,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                    )
-                }
-                Spacer(Modifier.height(5.dp))
-                LinearProgressIndicator(
-                    progress = { quotaProgress },
-                    modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "已装插件占用 $usedMb MB · 手机可用 %.1f GB".format(hardware.freeStorageGb),
                     color = p.ink,
-                    trackColor = p.surfaceMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
                 )
+                if (orphanBytes > 0L) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(p.surfaceMuted)
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "检测到旧版/未完成残留缓存约 ${orphanMb.coerceAtLeast(1)} MB",
+                            color = p.inkSecondary,
+                            fontSize = 11.5.sp,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        PillButton("清理残留缓存") { showCleanOrphanConfirm = true }
+                    }
+                }
             }
 
             Spacer(Modifier.height(10.dp))
@@ -215,7 +228,7 @@ fun PluginCenterOverlay(
                         Column(
                             Modifier
                                 .fillMaxWidth()
-                                .alpha(if ((overloaded || notReady) && !installed) 0.58f else 1f)
+                                .alpha(if (notReady && !installed) 0.58f else 1f)
                                 .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 1.5.dp)
                                 .padding(14.dp),
                         ) {
@@ -225,8 +238,8 @@ fun PluginCenterOverlay(
                                     Text(spec.name, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     val badge = when {
                                         spec.builtin -> "内置"
-                                        overloaded -> "需 ${spec.minRamGb}GB+"
-                                        else -> "推荐 · ${spec.minRamGb}GB+"
+                                        overloaded -> "偏重（可能发热或较慢）"
+                                        else -> "推荐"
                                     }
                                     Text(
                                         badge,
@@ -364,19 +377,23 @@ fun PluginCenterOverlay(
                                             PillButton("卸载释放空间") {
                                                 scope.launch {
                                                     container.plugins.uninstallPlugin(spec.id)
+                                                    hardware = container.plugins.inspectHardware()
                                                     context.toast("已卸载 ${spec.name} 并清理磁盘")
                                                 }
                                             }
                                         } else if (notReady) {
                                             PillButton("即将支持", enabled = false) {}
                                         } else {
-                                            PillButton(if (overloaded) "超负荷仍下载" else "按需下载", filled = !overloaded) {
+                                            PillButton("按需下载", filled = true) {
                                                 if (overloaded) {
                                                     confirmOverloadPlugin = spec
                                                 } else {
                                                     scope.launch {
                                                         container.plugins.installPlugin(spec, useMirror).fold(
-                                                            onSuccess = { context.toast("${spec.name} 下载并校验通过") },
+                                                            onSuccess = {
+                                                                hardware = container.plugins.inspectHardware()
+                                                                context.toast("${spec.name} 下载并校验通过")
+                                                            },
                                                             onFailure = { context.toast("下载失败：${it.message}") },
                                                         )
                                                     }
@@ -407,9 +424,9 @@ fun PluginCenterOverlay(
     }
 
     confirmOverloadPlugin?.let { spec ->
-        XiuBottomSheet(onDismiss = { confirmOverloadPlugin = null }, title = "高内存负载确认") {
+        XiuBottomSheet(onDismiss = { confirmOverloadPlugin = null }, title = "内存档位轻提示") {
             Text(
-                "「${spec.name}」建议至少 ${spec.minRamGb} GB RAM（当前设备为 ${hardware.effectiveTierGb} GB 档，实测 %.1f GB），体积约 ${spec.sizeMb} MB。仍要继续下载至应用私有目录吗？".format(hardware.totalRamGb),
+                "「${spec.name}」建议 ${spec.minRamGb} GB RAM 以上（当前设备为 ${hardware.effectiveTierGb} GB 档，实测 %.1f GB），运行时可能略有发热或较慢。体积约 ${spec.sizeMb} MB，是否继续下载？".format(hardware.totalRamGb),
                 color = p.inkSecondary,
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
@@ -417,14 +434,42 @@ fun PluginCenterOverlay(
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("取消", modifier = Modifier.weight(1f)) { confirmOverloadPlugin = null }
-                PillButton("知情并下载", filled = true, modifier = Modifier.weight(1f)) {
+                PillButton("确认继续", filled = true, modifier = Modifier.weight(1f)) {
                     val target = spec
                     confirmOverloadPlugin = null
                     scope.launch {
                         container.plugins.installPlugin(target, useMirror).fold(
-                            onSuccess = { context.toast("${target.name} 下载并校验通过") },
+                            onSuccess = {
+                                hardware = container.plugins.inspectHardware()
+                                context.toast("${target.name} 下载并校验通过")
+                            },
                             onFailure = { context.toast("下载失败：${it.message}") },
                         )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCleanOrphanConfirm) {
+        val orphanMb = ((orphanBytes + 524_288L) / (1024L * 1024L)).toInt().coerceAtLeast(1)
+        XiuBottomSheet(onDismiss = { showCleanOrphanConfirm = false }, title = "清理残留缓存") {
+            Text(
+                "将清理插件目录中旧版未登记模型与未完成下载的 .part 临时文件（约 $orphanMb MB），不会影响当前已安装插件与媒体库文件。确认清理吗？",
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("取消", modifier = Modifier.weight(1f)) { showCleanOrphanConfirm = false }
+                PillButton("确认清理", filled = true, modifier = Modifier.weight(1f)) {
+                    showCleanOrphanConfirm = false
+                    scope.launch {
+                        val freed = container.plugins.clearOrphanPluginCache()
+                        hardware = container.plugins.inspectHardware()
+                        val freedMb = (freed / (1024L * 1024L)).toInt()
+                        context.toast("已清理残留缓存，释放约 ${freedMb.coerceAtLeast(1)} MB")
                     }
                 }
             }

@@ -54,6 +54,23 @@ data class HardwareProfile(
     val recommendedTierLabel: String,
 )
 
+/** 动态剩余存储校验结果（零固定总配额上限） */
+data class StorageCheckResult(
+    val allowed: Boolean,
+    val requiredMb: Long,
+    val freeMb: Long,
+    val deficitMb: Long,
+) {
+    fun errorMessage(): String =
+        "手机可用空间不足：安装此插件需至少 $requiredMb MB（含解压与 500 MB 安全余量），当前仅剩 $freeMb MB，还差 $deficitMb MB"
+}
+
+/** 插件专属目录占用拆分（已装插件 vs 旧版孤儿/未完成残留） */
+data class PluginStorageStats(
+    val installedBytes: Long,
+    val orphanCacheBytes: Long,
+)
+
 /**
  * 零服务器成本插件中心仓库：
  * - 从内置静态 `assets/plugins.json` 加载清单，零中心化商店服务器；
@@ -80,6 +97,9 @@ class PluginRepository(
     private val _usedPluginBytes = MutableStateFlow(0L)
     val usedPluginBytes: StateFlow<Long> = _usedPluginBytes.asStateFlow()
 
+    private val _orphanCacheBytes = MutableStateFlow(0L)
+    val orphanCacheBytes: StateFlow<Long> = _orphanCacheBytes.asStateFlow()
+
     private val _downloadProgress = MutableStateFlow<Map<String, Int>>(emptyMap())
     val downloadProgress: StateFlow<Map<String, Int>> = _downloadProgress.asStateFlow()
 
@@ -87,10 +107,10 @@ class PluginRepository(
         val raw = runCatching {
             context.assets.open("plugins.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
         }.getOrDefault("{}")
-        _specs.value = parseManifestJson(raw)
+        val parsed = parseManifestJson(raw)
+        _specs.value = parsed
         _enabledHands.value = loadEnabledHands()
-        _installedIds.value = scanInstalledLocalPlugins()
-        _usedPluginBytes.value = computeUsedPluginBytes()
+        refreshStorageState(parsed.map { it.id }.toSet())
     }
 
     fun inspectHardware(): HardwareProfile {
@@ -120,20 +140,15 @@ class PluginRepository(
         stateFile.writeText(arr.toString())
     }
 
-    /** 按需直连官方源或国内镜像下载端侧模型（支持 1.0 GB 硬配额校验、断点续传与流式 SHA-256 校验） */
+    /** 按需直连官方源或国内镜像下载端侧模型（按实时可用存储动态判定，无固定总配额上限，支持断点续传与流式 SHA-256 校验） */
     suspend fun installPlugin(spec: PluginSpec, useMirror: Boolean): Result<File> = withContext(Dispatchers.IO) {
         val url = (if (useMirror && spec.mirrorUrl.isNotBlank()) spec.mirrorUrl else spec.downloadUrl).trim()
         if (url.isEmpty()) return@withContext Result.failure(IllegalArgumentException("该插件无需下载"))
-        // 1.0 GB (1024 MB) 硬配额校验
-        val usedMb = computeUsedPluginBytes() / (1024L * 1024L)
-        if (!canFitQuota(usedMb, spec.sizeMb)) {
-            return@withContext Result.failure(
-                IllegalStateException("已达 1.0 GB 插件空间上限（已用 ${usedMb} MB），请先卸载不常用插件再下载"),
-            )
-        }
-        val freeMb = runCatching { StatFs(context.filesDir.absolutePath).availableBytes / (1024L * 1024L) }.getOrDefault(2048L)
-        if (freeMb < spec.sizeMb + 64L) {
-            return@withContext Result.failure(IllegalStateException("设备剩余存储空间不足（需至少 ${spec.sizeMb + 64} MB）"))
+        // 仅按实时手机可用存储动态判定：需 >= 插件包大小 × 2 + 500 MB 安全余量，不设固定 1 GB 上限
+        val freeMb = runCatching { StatFs(context.filesDir.absolutePath).availableBytes / (1024L * 1024L) }.getOrDefault(0L)
+        val storageCheck = checkDynamicStorage(freeStorageMb = freeMb, pluginSizeMb = spec.sizeMb)
+        if (!storageCheck.allowed) {
+            return@withContext Result.failure(IllegalStateException(storageCheck.errorMessage()))
         }
 
         val dir = File(pluginsRoot, spec.id).apply { mkdirs() }
@@ -187,10 +202,10 @@ class PluginRepository(
             if (targetFile.exists()) targetFile.delete()
             tmpFile.renameTo(targetFile)
             File(dir, "installed.sha256").writeText(actualSha)
-            _installedIds.value = scanInstalledLocalPlugins()
-            _usedPluginBytes.value = computeUsedPluginBytes()
+            refreshStorageState()
             Result.success(targetFile)
         } catch (t: Throwable) {
+            refreshStorageState()
             Result.failure(t)
         } finally {
             _downloadProgress.update { it - spec.id }
@@ -201,16 +216,24 @@ class PluginRepository(
     suspend fun uninstallPlugin(pluginId: String): Boolean = withContext(Dispatchers.IO) {
         val dir = File(pluginsRoot, pluginId)
         val ok = runCatching { dir.deleteRecursively() }.getOrDefault(false)
-        _installedIds.value = scanInstalledLocalPlugins()
-        _usedPluginBytes.value = computeUsedPluginBytes()
+        refreshStorageState()
         ok
     }
 
-    private fun computeUsedPluginBytes(): Long =
-        pluginsRoot.listFiles()
-            ?.filter { it.isDirectory }
-            ?.sumOf { dir -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
-            ?: 0L
+    /** 清理 plugins/ 目录下旧版未登记孤儿模型目录与未完成 .part 残留文件，返回释放字节数 */
+    suspend fun clearOrphanPluginCache(): Long = withContext(Dispatchers.IO) {
+        val knownIds = _specs.value.map { it.id }.toSet()
+        val freed = deleteOrphanFiles(pluginsRoot, knownIds)
+        refreshStorageState(knownIds)
+        freed
+    }
+
+    private fun refreshStorageState(knownIds: Set<String> = _specs.value.map { it.id }.toSet()) {
+        _installedIds.value = scanInstalledLocalPlugins(knownIds)
+        val stats = computePluginStorageStats(pluginsRoot, knownIds)
+        _usedPluginBytes.value = stats.installedBytes
+        _orphanCacheBytes.value = stats.orphanCacheBytes
+    }
 
     private fun loadEnabledHands(): Set<String> {
         if (!stateFile.exists()) return DEFAULT_ENABLED_HANDS
@@ -222,20 +245,98 @@ class PluginRepository(
         }.getOrDefault(DEFAULT_ENABLED_HANDS)
     }
 
-    private fun scanInstalledLocalPlugins(): Set<String> {
+    private fun scanInstalledLocalPlugins(knownIds: Set<String> = _specs.value.map { it.id }.toSet()): Set<String> {
         if (!pluginsRoot.exists()) return emptySet()
         return pluginsRoot.listFiles()
-            ?.filter { it.isDirectory && File(it, "installed.sha256").exists() }
+            ?.filter { dir ->
+                dir.isDirectory &&
+                    (knownIds.isEmpty() || dir.name in knownIds) &&
+                    File(dir, "installed.sha256").exists()
+            }
             ?.map { it.name }
             ?.toSet()
             ?: emptySet()
     }
 
     companion object {
-        const val MAX_PLUGIN_QUOTA_MB = 1024
+        /** 动态剩余存储安全余量（MB）：保障下载 + 解压 + 系统流畅运行 */
+        const val STORAGE_SAFETY_MARGIN_MB = 500L
 
-        fun canFitQuota(usedMb: Long, addMb: Int, quotaMb: Int = MAX_PLUGIN_QUOTA_MB): Boolean =
-            usedMb + addMb.coerceAtLeast(0) <= quotaMb
+        /** 计算下载安装所需最小可用空间：插件包大小 × 2 + 500 MB */
+        fun requiredStorageMb(pluginSizeMb: Int): Long =
+            pluginSizeMb.coerceAtLeast(1).toLong() * 2L + STORAGE_SAFETY_MARGIN_MB
+
+        /** 纯 Kotlin 可单测：按手机实时可用空间动态判定是否允许下载 */
+        fun checkDynamicStorage(freeStorageMb: Long, pluginSizeMb: Int): StorageCheckResult {
+            val required = requiredStorageMb(pluginSizeMb)
+            val safeFree = freeStorageMb.coerceAtLeast(0L)
+            val deficit = (required - safeFree).coerceAtLeast(0L)
+            return StorageCheckResult(
+                allowed = safeFree >= required,
+                requiredMb = required,
+                freeMb = safeFree,
+                deficitMb = deficit,
+            )
+        }
+
+        /**
+         * 纯 Kotlin 可单测：仅统计专属 plugins/ 内已登记且已完成安装（含 installed.sha256）的真实文件体积；
+         * 旧版未登记孤儿目录、未完成安装目录及 .part 临时文件全部归入 orphanCacheBytes，绝不虚高已装占用。
+         */
+        fun computePluginStorageStats(pluginsRoot: File, knownIds: Set<String>): PluginStorageStats {
+            if (!pluginsRoot.exists()) return PluginStorageStats(0L, 0L)
+            var installedBytes = 0L
+            var orphanBytes = 0L
+            pluginsRoot.listFiles().orEmpty().forEach { entry ->
+                if (entry.isFile) {
+                    // enabled_hands.json 为内置开关配置，其余散落文件归入残留
+                    if (entry.name != "enabled_hands.json") orphanBytes += entry.length()
+                    return@forEach
+                }
+                if (!entry.isDirectory) return@forEach
+                val isRegisteredInstalled = (knownIds.isEmpty() || entry.name in knownIds) &&
+                    File(entry, "installed.sha256").exists()
+                entry.walkTopDown().filter { it.isFile }.forEach { f ->
+                    val len = f.length()
+                    if (isRegisteredInstalled && !f.name.endsWith(".part", ignoreCase = true)) {
+                        installedBytes += len
+                    } else {
+                        orphanBytes += len
+                    }
+                }
+            }
+            return PluginStorageStats(installedBytes = installedBytes, orphanCacheBytes = orphanBytes)
+        }
+
+        /** 纯 Kotlin 可单测：清理旧版未登记目录与 .part 临时残留，返回释放字节数 */
+        fun deleteOrphanFiles(pluginsRoot: File, knownIds: Set<String>): Long {
+            if (!pluginsRoot.exists()) return 0L
+            var freed = 0L
+            pluginsRoot.listFiles().orEmpty().forEach { entry ->
+                if (entry.isFile) {
+                    if (entry.name != "enabled_hands.json") {
+                        val len = entry.length()
+                        if (entry.delete()) freed += len
+                    }
+                    return@forEach
+                }
+                if (!entry.isDirectory) return@forEach
+                val isRegisteredInstalled = (knownIds.isEmpty() || entry.name in knownIds) &&
+                    File(entry, "installed.sha256").exists()
+                if (!isRegisteredInstalled) {
+                    val dirBytes = entry.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                    if (entry.deleteRecursively()) freed += dirBytes
+                } else {
+                    entry.walkTopDown()
+                        .filter { it.isFile && it.name.endsWith(".part", ignoreCase = true) }
+                        .forEach { part ->
+                            val len = part.length()
+                            if (part.delete()) freed += len
+                        }
+                }
+            }
+            return freed
+        }
 
         val DEFAULT_ENABLED_HANDS = setOf(
             "hands_playlist_dj",

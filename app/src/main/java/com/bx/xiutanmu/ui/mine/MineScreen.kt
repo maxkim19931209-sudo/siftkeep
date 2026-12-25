@@ -444,8 +444,9 @@ fun MineScreen(
                 val webDavSub = if (webDavConfigured) "WebDAV" else "去配置"
 
                 val usedMb = usedPluginBytes / (1024L * 1024L)
+                val freeStorageGb = remember(usedPluginBytes) { container.plugins.inspectHardware().freeStorageGb }
                 val pluginPrimary = "${usedMb} MB"
-                val pluginSub = "/ 1.0 GB"
+                val pluginSub = "可用 %.1f GB".format(freeStorageGb)
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

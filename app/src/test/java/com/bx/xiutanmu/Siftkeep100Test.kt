@@ -93,11 +93,38 @@ class Siftkeep100Test {
             "bge-small-zh-embedding", "sherpa-onnx-tts-zh", "zh-text-normalizer",
         )
         assertEquals(expectedIds, localAi.map { it.id }.toSet())
-        // 6 个黄金轻插件全装总占用严格 < 1.0 GB (1024 MB)
-        val totalLightMb = localAi.sumOf { it.sizeMb }
-        assertTrue("总占用应 < 1024 MB，实际 $totalLightMb MB", totalLightMb < PluginRepository.MAX_PLUGIN_QUOTA_MB)
-        assertTrue(PluginRepository.canFitQuota(usedMb = 440L, addMb = 180))
-        assertFalse(PluginRepository.canFitQuota(usedMb = 900L, addMb = 180))
+
+        // 动态剩余空间判定：71.7 GB 可用时任意插件全部放行（无 1.0 GB 固定上限）
+        val free71GbMb = 71_700L
+        assertTrue(localAi.all { PluginRepository.checkDynamicStorage(free71GbMb, it.sizeMb).allowed })
+        assertTrue(PluginRepository.checkDynamicStorage(free71GbMb, 2048).allowed)
+
+        // 可用空间 < 插件包大小 × 2 + 500 MB 时精准拦截并计算差额
+        val tightCheck = PluginRepository.checkDynamicStorage(freeStorageMb = 600L, pluginSizeMb = 180)
+        assertFalse(tightCheck.allowed)
+        assertEquals(860L, tightCheck.requiredMb)
+        assertEquals(260L, tightCheck.deficitMb)
+        assertTrue(tightCheck.errorMessage().contains("260 MB"))
+
+        // 统计拆分：未安装插件时占用为 0 MB，旧版孤儿目录与 .part 归入残留且可一键清理
+        val tempRoot = java.nio.file.Files.createTempDirectory("siftkeep_plugin_test").toFile()
+        try {
+            val orphanDir = File(tempRoot, "legacy-huge-llm").apply { mkdirs() }
+            File(orphanDir, "model.gguf").writeBytes(ByteArray(4096))
+            val partialDir = File(tempRoot, "silero-vad").apply { mkdirs() }
+            File(partialDir, "silero.onnx.part").writeBytes(ByteArray(1024))
+            val statsBefore = PluginRepository.computePluginStorageStats(tempRoot, expectedIds)
+            assertEquals(0L, statsBefore.installedBytes)
+            assertEquals(5120L, statsBefore.orphanCacheBytes)
+
+            val freed = PluginRepository.deleteOrphanFiles(tempRoot, expectedIds)
+            assertEquals(5120L, freed)
+            val statsAfter = PluginRepository.computePluginStorageStats(tempRoot, expectedIds)
+            assertEquals(0L, statsAfter.installedBytes)
+            assertEquals(0L, statsAfter.orphanCacheBytes)
+        } finally {
+            tempRoot.deleteRecursively()
+        }
 
         assertTrue(PluginRepository.tierLabelForRam(8).contains("6–8 GB"))
         assertTrue(PluginRepository.tierLabelForRam(12).contains("12 GB+"))

@@ -209,15 +209,42 @@ object SpreadsheetEngine {
         val safeSheetName = sheetName.replace(Regex("""[:\\/?*\[\]]"""), "").trim().take(31).ifBlank { "Sheet1" }
         val formulaMap = formulas.associate { it.cell.trim().uppercase() to it.formula.trim().removePrefix("=") }
 
+        // 自动估算每列展示宽度（中文/全角字符按 2 个宽度单位、ASCII 按 1 个，范围 10..42）
+        val colCount = maxOf(headers.size, rows.maxOfOrNull { it.size } ?: 0)
+        val colWidths = IntArray(colCount) { 10 }
+        fun measureVisualWidth(s: String): Int {
+            var w = 0
+            s.forEach { ch -> w += if (ch.code > 0x7F) 2 else 1 }
+            return (w + 4).coerceIn(10, 42)
+        }
+        headers.forEachIndexed { idx, h ->
+            if (idx < colWidths.size) colWidths[idx] = maxOf(colWidths[idx], measureVisualWidth(h))
+        }
+        rows.take(200).forEach { r ->
+            r.forEachIndexed { idx, v ->
+                if (idx < colWidths.size) colWidths[idx] = maxOf(colWidths[idx], measureVisualWidth(v))
+            }
+        }
+
         val sheetXml = buildString {
             append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
-            append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""")
+            append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
+            if (colWidths.isNotEmpty()) {
+                append("<cols>")
+                colWidths.forEachIndexed { idx, w ->
+                    val colNum = idx + 1
+                    append("""<col min="$colNum" max="$colNum" width="$w" customWidth="1"/>""")
+                }
+                append("</cols>")
+            }
+            append("<sheetData>")
             var rowIndex = 1
             if (headers.isNotEmpty()) {
                 append("""<row r="$rowIndex">""")
                 headers.forEachIndexed { cIdx, h ->
                     val ref = "${columnIndexToLetters(cIdx)}$rowIndex"
-                    append("""<c r="$ref" t="inlineStr"><is><t>${escapeXml(h)}</t></is></c>""")
+                    // s="1" 对应 styles.xml 中的加粗表头样式
+                    append("""<c r="$ref" s="1" t="inlineStr"><is><t>${escapeXml(h)}</t></is></c>""")
                 }
                 append("</row>")
                 rowIndex++
@@ -292,11 +319,17 @@ object SpreadsheetEngine {
 
         val stylesXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-  <fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>
+  <fonts count="2">
+    <font><sz val="11"/><name val="Calibri"/></font>
+    <font><b/><sz val="11"/><name val="Calibri"/></font>
+  </fonts>
   <fills count="1"><fill><patternFill patternType="none"/></fill></fills>
   <borders count="1"><border/></borders>
   <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-  <cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs>
+  <cellXfs count="2">
+    <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+    <xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>
+  </cellXfs>
 </styleSheet>""".trimIndent()
 
         ZipOutputStream(out).use { zos ->

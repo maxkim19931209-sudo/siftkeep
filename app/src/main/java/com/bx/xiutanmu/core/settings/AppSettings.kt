@@ -162,11 +162,27 @@ class AppSettings(private val context: Context) {
     suspend fun setAppIconSkin(skin: String) = edit { it[KEY_APP_ICON_SKIN] = skin }
     suspend fun setLibraryViewMode(mode: String) = edit { it[KEY_LIBRARY_VIEW_MODE] = mode }
     suspend fun ensureFirstLaunchRecorded(nowMs: Long = System.currentTimeMillis()) = edit {
-        if ((it[KEY_FIRST_LAUNCH_AT] ?: 0L) <= 0L) it[KEY_FIRST_LAUNCH_AT] = nowMs
+        val current = it[KEY_FIRST_LAUNCH_AT] ?: 0L
+        if (current <= 0L || (nowMs > 0L && nowMs < current)) {
+            it[KEY_FIRST_LAUNCH_AT] = nowMs
+        }
     }
     suspend fun addMutedCount(delta: Long) {
         if (delta <= 0L) return
         edit { it[KEY_TOTAL_MUTED_COUNT] = (it[KEY_TOTAL_MUTED_COUNT] ?: 0L) + delta }
+    }
+
+    // 澄镜足迹 · 昨日回响与状态台偏好（默认全关，零静默扣费）
+    val echoAutoAiComment: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_ECHO_AUTO_AI] ?: false }
+    val echoMorningNotify: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_ECHO_MORNING_NOTIFY] ?: false }
+    val lastWebDavSyncAt: Flow<Long> = context.appSettingsStore.data.map { it[KEY_LAST_WEBDAV_SYNC_AT] ?: 0L }
+    val lastWebDavSyncSummary: Flow<String> = context.appSettingsStore.data.map { it[KEY_LAST_WEBDAV_SYNC_SUMMARY] ?: "" }
+
+    suspend fun setEchoAutoAiComment(enabled: Boolean) = edit { it[KEY_ECHO_AUTO_AI] = enabled }
+    suspend fun setEchoMorningNotify(enabled: Boolean) = edit { it[KEY_ECHO_MORNING_NOTIFY] = enabled }
+    suspend fun recordWebDavSync(summary: String, nowMs: Long = System.currentTimeMillis()) = edit {
+        it[KEY_LAST_WEBDAV_SYNC_AT] = nowMs
+        it[KEY_LAST_WEBDAV_SYNC_SUMMARY] = summary.take(80)
     }
 
     val ttsMode: Flow<String> = context.appSettingsStore.data.map { it[KEY_TTS_MODE] ?: "system" }
@@ -224,5 +240,9 @@ class AppSettings(private val context: Context) {
         val KEY_LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")
         val KEY_FIRST_LAUNCH_AT = longPreferencesKey("first_launch_at")
         val KEY_TOTAL_MUTED_COUNT = longPreferencesKey("total_muted_count")
+        val KEY_ECHO_AUTO_AI = booleanPreferencesKey("echo_auto_ai_comment")
+        val KEY_ECHO_MORNING_NOTIFY = booleanPreferencesKey("echo_morning_notify")
+        val KEY_LAST_WEBDAV_SYNC_AT = longPreferencesKey("last_webdav_sync_at")
+        val KEY_LAST_WEBDAV_SYNC_SUMMARY = stringPreferencesKey("last_webdav_sync_summary")
     }
 }

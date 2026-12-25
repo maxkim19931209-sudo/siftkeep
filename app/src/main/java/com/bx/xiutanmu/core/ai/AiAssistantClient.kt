@@ -58,6 +58,62 @@ class AiAssistantClient(
             }
         }
 
+    /** 轻量单轮纯文本对话（用于昨日回响晨间短评等无工具调用场景，自动记录 Token 用量） */
+    suspend fun simpleChat(
+        baseUrl: String,
+        model: String,
+        systemPrompt: String,
+        userPrompt: String,
+        callType: String = AiUsageTracker.TYPE_SUMMARY,
+        maxTokens: Int = 220,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val startedAt = System.currentTimeMillis()
+        val actualModel = model.ifBlank { "gpt-4o-mini" }
+        val result = runCatching {
+            val apiKey = keyStore.loadApiKey() ?: throw IllegalStateException("尚未配置 API Key")
+            val endpoint = normalizeCompletionsUrl(baseUrl)
+            val messages = JSONArray()
+                .put(JSONObject().put("role", "system").put("content", systemPrompt))
+                .put(JSONObject().put("role", "user").put("content", userPrompt))
+            val bodyJson = JSONObject()
+                .put("model", actualModel)
+                .put("messages", messages)
+                .put("max_tokens", maxTokens)
+            val respObj = postJson(endpoint, apiKey, bodyJson)
+            val usage = respObj.optJSONObject("usage")
+            val inTok = usage?.optInt("prompt_tokens", 0) ?: (systemPrompt.length + userPrompt.length) / 2
+            val reply = respObj.optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?.optString("content")
+                ?.trim()
+                .orEmpty()
+            val outTok = usage?.optInt("completion_tokens", 0) ?: (reply.length / 2)
+            usageTracker?.record(
+                model = actualModel,
+                callType = callType,
+                inputTokens = inTok,
+                outputTokens = outTok,
+                estimated = usage == null,
+                success = reply.isNotBlank(),
+                latencyMs = System.currentTimeMillis() - startedAt,
+            )
+            reply
+        }
+        if (result.isFailure) {
+            usageTracker?.record(
+                model = actualModel,
+                callType = callType,
+                inputTokens = 0,
+                outputTokens = 0,
+                estimated = true,
+                success = false,
+                latencyMs = System.currentTimeMillis() - startedAt,
+            )
+        }
+        result
+    }
+
     /**
      * 执行一轮用户指令，支持可选图片（OpenAI Vision `image_url` base64）、最近 20 条历史上下文与最多 6 步工具循环。
      */

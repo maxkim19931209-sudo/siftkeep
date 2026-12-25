@@ -112,7 +112,7 @@
     <string name="mine_stat_history">历史</string>
     <string name="mine_history">观看历史</string>
     <string name="mine_favorites">我的收藏</string>
-    <string name="mine_author_batch">批量查看作品</string>
+    <string name="mine_author_batch">整理与管理</string>
     <string name="mine_ai_command">AI 指令</string>
     <string name="mine_self_check">库文件自检</string>
     <string name="mine_bookmarks_json">书签 JSON 导入导出</string>

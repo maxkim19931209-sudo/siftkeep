@@ -360,6 +360,78 @@ interface AiUsageLogDao {
     suspend fun deleteAll()
 }
 
+/**
+ * 澄镜足迹 · 每日非保险箱活动记录（纯本地普通表，绝不记录加密保险箱条目）。
+ */
+@Entity(
+    tableName = "daily_activity_log",
+    indices = [Index("date"), Index("timestamp")],
+)
+data class DailyActivityEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** 本地日期 yyyy-MM-dd */
+    val date: String,
+    /** 库条目 ID（静音记录等可为 0） */
+    val itemId: Long = 0L,
+    /** video | audio | pdf | word | note | excel | shield */
+    val itemType: String,
+    /** 脱敏纯标题（无本地路径、无敏感凭据） */
+    val title: String,
+    /** play | read | transcribe | summary | note_created | muted */
+    val action: String,
+    /** 行为耗时（秒） */
+    val durationSeconds: Int = 0,
+    /** 活跃小时 0..23 */
+    val activeHour: Int = 0,
+    /** 事件时间戳（毫秒） */
+    val timestamp: Long = System.currentTimeMillis(),
+    /** 静音弹窗/跳转次数增量 */
+    val mutedPopupsCount: Int = 0,
+)
+
+/**
+ * 昨日回响 · AI 走心短评按日缓存（每日最多生成 1 次，避免重复消耗额度）。
+ */
+@Entity(tableName = "daily_echo_cache")
+data class DailyEchoCacheEntity(
+    /** 日期键 yyyy-MM-dd */
+    @PrimaryKey val date: String,
+    /** 2–3 句 AI 走心短评 */
+    val comment: String,
+    /** 生成时间戳 */
+    val generatedAt: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface DailyActivityDao {
+    @Insert
+    suspend fun insert(entity: DailyActivityEntity): Long
+
+    @Query("SELECT * FROM daily_activity_log WHERE date = :date ORDER BY timestamp ASC")
+    suspend fun getByDate(date: String): List<DailyActivityEntity>
+
+    @Query("SELECT * FROM daily_activity_log WHERE date >= :startDate AND date <= :endDate ORDER BY timestamp ASC")
+    suspend fun getByDateRange(startDate: String, endDate: String): List<DailyActivityEntity>
+
+    @Query("SELECT * FROM daily_activity_log WHERE date >= :startDate AND date <= :endDate ORDER BY timestamp ASC")
+    fun observeByDateRange(startDate: String, endDate: String): Flow<List<DailyActivityEntity>>
+
+    @Query("SELECT * FROM daily_echo_cache WHERE date = :date LIMIT 1")
+    suspend fun getEchoComment(date: String): DailyEchoCacheEntity?
+
+    @Query("SELECT * FROM daily_echo_cache WHERE date = :date LIMIT 1")
+    fun observeEchoComment(date: String): Flow<DailyEchoCacheEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertEchoComment(entity: DailyEchoCacheEntity)
+
+    @Query("DELETE FROM daily_activity_log")
+    suspend fun deleteAllActivities()
+
+    @Query("DELETE FROM daily_echo_cache")
+    suspend fun deleteAllComments()
+}
+
 @Database(
     entities = [
         BookmarkEntity::class,
@@ -371,8 +443,10 @@ interface AiUsageLogDao {
         AiMemoryEntity::class,
         AiSkillEntity::class,
         AiUsageLogEntity::class,
+        DailyActivityEntity::class,
+        DailyEchoCacheEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -384,6 +458,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun aiMemoryDao(): AiMemoryDao
     abstract fun aiSkillDao(): AiSkillDao
     abstract fun aiUsageLogDao(): AiUsageLogDao
+    abstract fun dailyActivityDao(): DailyActivityDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -513,9 +588,50 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `daily_activity_log` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `date` TEXT NOT NULL,
+                        `itemId` INTEGER NOT NULL DEFAULT 0,
+                        `itemType` TEXT NOT NULL,
+                        `title` TEXT NOT NULL,
+                        `action` TEXT NOT NULL,
+                        `durationSeconds` INTEGER NOT NULL DEFAULT 0,
+                        `activeHour` INTEGER NOT NULL DEFAULT 0,
+                        `timestamp` INTEGER NOT NULL,
+                        `mutedPopupsCount` INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_daily_activity_log_date` ON `daily_activity_log` (`date`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_daily_activity_log_timestamp` ON `daily_activity_log` (`timestamp`)")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `daily_echo_cache` (
+                        `date` TEXT NOT NULL,
+                        `comment` TEXT NOT NULL,
+                        `generatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`date`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "xiutanmu.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                )
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)

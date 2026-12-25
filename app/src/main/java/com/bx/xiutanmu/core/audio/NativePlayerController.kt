@@ -61,6 +61,7 @@ class NativePlayerController(
     private val context: Context,
     private val dao: DownloadDao,
     private val scope: CoroutineScope,
+    private val onItemOpened: ((DownloadEntity) -> Unit)? = null,
 ) {
     private val _state = MutableStateFlow(PlayerState())
     val state: StateFlow<PlayerState> = _state.asStateFlow()
@@ -357,6 +358,7 @@ class NativePlayerController(
     }
 
     private fun openInternal(item: DownloadEntity, defaultSpeed: Float, keepQueue: Boolean) {
+        if (item.id > 0L) onItemOpened?.invoke(item)
         if (!keepQueue) {
             queue = emptyList()
             queueIndex = -1

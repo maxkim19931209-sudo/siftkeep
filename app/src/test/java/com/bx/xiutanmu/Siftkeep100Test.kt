@@ -325,4 +325,98 @@ class Siftkeep100Test {
         assertTrue(aiText.contains("采购清单"))
         assertTrue(aiText.contains("数值列基础统计"))
     }
+
+    @Test
+    fun companionDaysIncrementsAcrossMidnightAndFallsBackToInstallTime() {
+        val zone = java.time.ZoneId.of("Asia/Shanghai")
+        // 2026-12-24 23:55:00 安装，次日 2026-12-25 即使不足 24 小时也应算第 2 天
+        val installMs = java.time.ZonedDateTime.of(2026, 12, 24, 23, 55, 0, 0, zone).toInstant().toEpochMilli()
+        val today = java.time.LocalDate.of(2026, 12, 25)
+
+        val daysAcrossMidnight = com.bx.xiutanmu.core.echo.DailyEchoRepository.computeCompanionDays(
+            firstLaunchMs = installMs,
+            packageFirstInstallMs = 0L,
+            today = today,
+            zoneId = zone,
+        )
+        assertEquals(2L, daysAcrossMidnight)
+
+        // 覆盖安装导致 firstLaunchMs 晚于真实安装时间时，应以更早的 packageFirstInstallMs 兜底不归零
+        val earlierInstallMs = java.time.ZonedDateTime.of(2026, 12, 20, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val daysWithFallback = com.bx.xiutanmu.core.echo.DailyEchoRepository.computeCompanionDays(
+            firstLaunchMs = installMs,
+            packageFirstInstallMs = earlierInstallMs,
+            today = today,
+            zoneId = zone,
+        )
+        assertEquals(6L, daysWithFallback)
+    }
+
+    @Test
+    fun dailyEchoAggregatesLocalStatsAccurately() {
+        val zone = java.time.ZoneId.of("Asia/Shanghai")
+        val ts1 = java.time.ZonedDateTime.of(2026, 12, 24, 9, 30, 0, 0, zone).toInstant().toEpochMilli()
+        val ts2 = java.time.ZonedDateTime.of(2026, 12, 24, 22, 45, 0, 0, zone).toInstant().toEpochMilli()
+        val logs = listOf(
+            com.bx.xiutanmu.core.database.DailyActivityEntity(
+                date = "2026-12-24", itemId = 1L, itemType = "video", title = "架构设计课",
+                action = "play", durationSeconds = 1200, activeHour = 9, timestamp = ts1,
+            ),
+            com.bx.xiutanmu.core.database.DailyActivityEntity(
+                date = "2026-12-24", itemId = 1L, itemType = "video", title = "架构设计课",
+                action = "play", durationSeconds = 600, activeHour = 22, timestamp = ts2,
+            ),
+            com.bx.xiutanmu.core.database.DailyActivityEntity(
+                date = "2026-12-24", itemId = 2L, itemType = "audio", title = "播客录音",
+                action = "summary", durationSeconds = 300, activeHour = 14, timestamp = ts1,
+            ),
+            com.bx.xiutanmu.core.database.DailyActivityEntity(
+                date = "2026-12-24", itemId = 3L, itemType = "note", title = "会议纪要",
+                action = "note_created", durationSeconds = 0, activeHour = 15, timestamp = ts1,
+            ),
+            com.bx.xiutanmu.core.database.DailyActivityEntity(
+                date = "2026-12-24", itemId = 0L, itemType = "shield", title = "",
+                action = "muted", durationSeconds = 0, activeHour = 16, timestamp = ts1, mutedPopupsCount = 7,
+            ),
+        )
+        val stats = com.bx.xiutanmu.core.echo.DailyEchoRepository.aggregateStats(
+            range = com.bx.xiutanmu.core.echo.EchoRange.YESTERDAY,
+            startDate = "2026-12-24",
+            endDate = "2026-12-24",
+            records = logs,
+            zoneId = zone,
+        )
+        assertEquals(2100L, stats.totalDurationSeconds)
+        assertEquals(2, stats.videoCount)
+        assertEquals(1, stats.audioCount)
+        assertEquals(1, stats.noteCount)
+        assertEquals(1, stats.aiActionCount)
+        assertEquals(7, stats.mutedPopupsCount)
+        assertEquals("架构设计课", stats.topReplayedTitle)
+        assertEquals(2, stats.topReplayedCount)
+        assertEquals("22:45", stats.latestActiveTime)
+    }
+
+    @Test
+    fun xlsxExportIncludesBoldHeaderStyleAndAutoCols() {
+        val bytes = SpreadsheetEngine.generateXlsxBytes(
+            headers = listOf("项目名称", "预算金额"),
+            rows = listOf(listOf("核心架构升级", "12800")),
+            sheetName = "预算",
+        )
+        var sheetXml = ""
+        var stylesXml = ""
+        java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(bytes)).use { zis ->
+            while (true) {
+                val entry = zis.nextEntry ?: break
+                val text = zis.readBytes().toString(Charsets.UTF_8)
+                if (entry.name == "xl/worksheets/sheet1.xml") sheetXml = text
+                if (entry.name == "xl/styles.xml") stylesXml = text
+            }
+        }
+        assertTrue(sheetXml.contains("<cols>"))
+        assertTrue(sheetXml.contains("customWidth=\"1\""))
+        assertTrue(sheetXml.contains("s=\"1\""))
+        assertTrue(stylesXml.contains("<b/>"))
+    }
 }

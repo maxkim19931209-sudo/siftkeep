@@ -176,6 +176,8 @@ fun MineScreen(
     val appIconSkin by container.settings.appIconSkin.collectAsStateWithLifecycle(initialValue = "titanium")
     val firstLaunchAt by container.settings.firstLaunchAt.collectAsStateWithLifecycle(initialValue = 0L)
     val totalMutedCount by container.settings.totalMutedCount.collectAsStateWithLifecycle(initialValue = 0L)
+    val lastWebDavSyncSummary by container.settings.lastWebDavSyncSummary.collectAsStateWithLifecycle(initialValue = "")
+    val usedPluginBytes by container.plugins.usedPluginBytes.collectAsStateWithLifecycle()
     val clipAutoPreview by container.clipboardSettings.autoPreview.collectAsStateWithLifecycle(initialValue = false)
 
     val allowedHosts by container.adBlocker.allowedHosts.collectAsStateWithLifecycle()
@@ -183,15 +185,48 @@ fun MineScreen(
     val nasPending by container.nasPusher.pendingQueue.collectAsStateWithLifecycle()
 
     val saved = remember(records) { records.filter { it.status == DownloadStatus.DONE } }
-    val videoCount = remember(saved) { saved.count { it.kind == "VIDEO" || it.mimeType.startsWith("video/") } }
-    val audioCount = remember(saved) { saved.count { it.kind == "AUDIO" || it.mimeType.startsWith("audio/") } }
-    val favorites = remember(saved) { saved.filter { it.isFavorite } }
     val history = remember(saved) { saved.filter { it.lastPlayedAt > 0L }.sortedByDescending { it.lastPlayedAt } }
-    val guardDays = remember(firstLaunchAt) {
-        if (firstLaunchAt <= 0L) 1L
-        else ((System.currentTimeMillis() - firstLaunchAt) / 86_400_000L + 1L).coerceAtLeast(1L)
+    val packageFirstInstallMs = remember(context) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime
+        }.getOrDefault(0L)
     }
+    LaunchedEffect(packageFirstInstallMs) {
+        if (packageFirstInstallMs > 0L) {
+            container.settings.ensureFirstLaunchRecorded(packageFirstInstallMs)
+        }
+        container.plugins.loadCatalog()
+    }
+    val guardDays = remember(firstLaunchAt, packageFirstInstallMs) {
+        com.bx.xiutanmu.core.echo.DailyEchoRepository.computeCompanionDays(
+            firstLaunchMs = firstLaunchAt,
+            packageFirstInstallMs = packageFirstInstallMs,
+        )
+    }
+    val yesterdayEcho by remember {
+        container.dailyEcho.observeStats(com.bx.xiutanmu.core.echo.EchoRange.YESTERDAY)
+    }.collectAsStateWithLifecycle(
+        initialValue = com.bx.xiutanmu.core.echo.EchoStats(
+            range = com.bx.xiutanmu.core.echo.EchoRange.YESTERDAY,
+            startDate = "",
+            endDate = "",
+            totalDurationSeconds = 0L,
+            totalEvents = 0,
+            videoCount = 0,
+            audioCount = 0,
+            documentCount = 0,
+            noteCount = 0,
+            aiActionCount = 0,
+            mutedPopupsCount = 0,
+            topReplayedTitle = null,
+            topReplayedCount = 0,
+            latestActiveTime = null,
+            activeDaysCount = 0,
+        ),
+    )
 
+    var showDailyEcho by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showAiAssistant by remember { mutableStateOf(false) }
@@ -218,7 +253,7 @@ fun MineScreen(
     var brokenLibraryIds by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     // 任意二级页/抽屉打开时自动隐藏悬浮底栏，避免遮挡设置底部与 AI 输入框
-    val anySecondary = showSettings || showAiAssistant || showAiMemory || showVault || showPluginCenter || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
+    val anySecondary = showDailyEcho || showSettings || showAiAssistant || showAiMemory || showVault || showPluginCenter || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
         showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet || showIconSheet || showShareAppSheet
     LaunchedEffect(anySecondary) { onSecondaryPageChanged(anySecondary) }
     DisposableEffect(Unit) { onDispose { onSecondaryPageChanged(false) } }
@@ -363,7 +398,7 @@ fun MineScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = maxOf(bottomReserve + 18.dp, 104.dp)),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 顶部标题与陪伴文案（轻重字重对比，留足呼吸间距）
+            // 顶部标题与一行轻量副标题（自然日守护天数 + 累计静音次数合并）
             item {
                 Column(Modifier.padding(horizontal = 4.dp)) {
                     Text(
@@ -373,78 +408,137 @@ fun MineScreen(
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = (-0.4).sp,
                     )
-                    Spacer(Modifier.height(7.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            stringResource(R.string.mine_guard_prefix),
-                            color = p.inkSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Light,
-                        )
-                        Text(
-                            " $guardDays ",
-                            color = p.ink,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                        )
-                        Text(
-                            stringResource(R.string.mine_guard_suffix),
-                            color = p.inkSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Light,
-                        )
-                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "${stringResource(R.string.mine_guard_prefix)} $guardDays ${stringResource(R.string.mine_guard_suffix)} · ${stringResource(R.string.mine_muted_summary, totalMutedCount)}",
+                        color = p.inkSecondary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Normal,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
-            // 「澄镜仪表卡」：34sp SemiBold tnum 已存总数 + 累计静音次数 + 视频/音频/收藏细线分段占比条
+            // 顶部 3 个可点击实时状态瓷砖（AI 连通与今日用量 / WebDAV 归档状态 / 插件空间）
             item {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 6.dp)
-                        .padding(18.dp),
+                val aiReady = aiEnabled && container.aiKeyStore.hasApiKey()
+                val aiPrimaryText = if (aiReady) {
+                    com.bx.xiutanmu.core.ai.AiUsageTracker.formatTokenCount(
+                        aiUsageSummary.todayTokens,
+                        aiUsageSummary.todayEstimated,
+                    )
+                } else {
+                    "未配置"
+                }
+                val aiSubText = if (aiReady) "今日 Token" else "去设置"
+
+                val webDavConfigured = nasWebDavEndpoint.isNotBlank()
+                val webDavPrimary = when {
+                    !webDavConfigured -> "未配置"
+                    nasPending.isNotEmpty() -> "待推 ${nasPending.size}"
+                    lastWebDavSyncSummary.isNotBlank() -> "已同步"
+                    else -> "已就绪"
+                }
+                val webDavSub = if (webDavConfigured) "WebDAV" else "去配置"
+
+                val usedMb = usedPluginBytes / (1024L * 1024L)
+                val pluginPrimary = "${usedMb} MB"
+                val pluginSub = "/ 1.0 GB"
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(verticalAlignment = Alignment.Bottom) {
+                    StatusTileCard(
+                        title = "AI 助手",
+                        value = aiPrimaryText,
+                        subtitle = aiSubText,
+                        active = aiReady,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            if (aiReady) showAiAssistant = true else showSettings = true
+                        },
+                    )
+                    StatusTileCard(
+                        title = "归档同步",
+                        value = webDavPrimary,
+                        subtitle = webDavSub,
+                        active = webDavConfigured,
+                        modifier = Modifier.weight(1f),
+                        onClick = { showSettings = true },
+                    )
+                    StatusTileCard(
+                        title = "插件空间",
+                        value = pluginPrimary,
+                        subtitle = pluginSub,
+                        active = usedMb > 0L,
+                        modifier = Modifier.weight(1f),
+                        onClick = { showPluginCenter = true },
+                    )
+                }
+            }
+
+            // 轻量冷雾风「昨日回响」入口卡（有昨日记录时自动浮现摘要，无记录时折叠为“昨天很安静”）
+            item {
+                val hasYesterday = !yesterdayEcho.isQuiet
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 3.dp)
+                        .clip(RoundedCornerShape(XiuRadius.Card))
+                        .clickable {
+                            SiftkeepHaptics.tick(view)
+                            showDailyEcho = true
+                        }
+                        .padding(horizontal = 16.dp, vertical = if (hasYesterday) 14.dp else 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (hasYesterday) 6.dp else 0.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "昨日回响",
+                                color = p.ink,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (!hasYesterday) {
+                                Text(
+                                    text = "· 昨天很安静",
+                                    color = p.inkSecondary,
+                                    fontSize = 12.5.sp,
+                                )
+                            }
+                        }
                         Text(
-                            text = "${saved.size}",
-                            color = p.ink,
-                            fontSize = 34.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.mine_stat_saved),
+                            text = if (hasYesterday) "查看足迹 ›" else "足迹 ›",
                             color = p.inkSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Light,
-                            modifier = Modifier.padding(bottom = 5.dp),
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = stringResource(R.string.mine_muted_summary, totalMutedCount),
-                            color = p.inkSecondary,
-                            fontSize = 11.sp,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                            modifier = Modifier.padding(bottom = 5.dp),
+                            fontSize = 12.sp,
                         )
                     }
-                    Spacer(Modifier.height(14.dp))
-                    // 极细浅灰分隔线（0.5dp，alpha 9%，消除突兀粗黑横线）
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(0.5.dp)
-                            .background(p.ink.copy(alpha = 0.09f)),
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        StatCell("$videoCount", stringResource(R.string.library_filter_video)) {}
-                        StatCell("$audioCount", stringResource(R.string.library_filter_audio)) {}
-                        StatCell("${favorites.size}", stringResource(R.string.mine_stat_favorites), onJumpLibraryFavorites)
-                        StatCell("${history.size}", stringResource(R.string.mine_stat_history)) { showHistory = true }
+                    if (hasYesterday) {
+                        val durText = com.bx.xiutanmu.core.echo.DailyEchoRepository.formatDurationCompact(yesterdayEcho.totalDurationSeconds)
+                        val detailParts = buildList {
+                            if (yesterdayEcho.totalDurationSeconds > 0L) add("沉浸 $durText")
+                            if (yesterdayEcho.totalEvents > 0) add("互动 ${yesterdayEcho.totalEvents} 次")
+                            if (yesterdayEcho.mutedPopupsCount > 0) add("静音 ${yesterdayEcho.mutedPopupsCount} 次")
+                        }.joinToString(" · ")
+                        Text(
+                            text = detailParts.ifBlank { "昨日已有本地足迹，点开查看回顾与分享长图" },
+                            color = p.inkSecondary,
+                            fontSize = 12.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
                     }
                 }
             }
@@ -1959,6 +2053,62 @@ fun MineScreen(
                 modifier = Modifier.fillMaxWidth(),
             ) { showAbout = false }
         }
+    }
+
+    if (showDailyEcho) {
+        DailyEchoOverlay(
+            container = container,
+            companionDays = guardDays,
+            onClose = { showDailyEcho = false },
+        )
+    }
+}
+
+@Composable
+private fun StatusTileCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val p = Xiu.palette
+    val view = LocalView.current
+    Column(
+        modifier = modifier
+            .xiuSurface(p, RoundedCornerShape(18.dp), elevation = 3.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .clickable {
+                SiftkeepHaptics.tick(view)
+                onClick()
+            }
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = title,
+            color = p.inkSecondary,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = value,
+            color = if (active) p.ink else p.inkSecondary,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = subtitle,
+            color = p.inkMuted,
+            fontSize = 10.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

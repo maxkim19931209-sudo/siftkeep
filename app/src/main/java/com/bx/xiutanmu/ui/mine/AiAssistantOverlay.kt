@@ -699,7 +699,7 @@ fun AiAssistantOverlay(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        // 一键存为本地库 Markdown 笔记（并同步建 FTS5 索引）
+                                        // 一键存为本地库 Markdown 笔记（并同步建全文索引）
                                         SmallContextActionChip(label = "存为笔记") {
                                             SiftkeepHaptics.confirm(view)
                                             scope.launch {

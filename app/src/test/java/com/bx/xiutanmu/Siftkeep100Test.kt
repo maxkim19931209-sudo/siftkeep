@@ -192,11 +192,18 @@ class Siftkeep100Test {
     }
 
     @Test
-    fun libraryFtsIndexExtractsPageAndTimestampLocations() {
+    fun librarySearchIndexUsesStandardTableAndExtractsLocations() {
+        // 严禁依赖系统 SQLite 可选扩展模块，确保全机型 v6 -> v7 迁移永不崩溃
+        assertFalse(LibraryFtsIndex.CREATE_TABLE_SQL.contains("fts5", ignoreCase = true))
+        assertTrue(LibraryFtsIndex.CREATE_TABLE_SQL.contains("library_search_index"))
+        assertTrue(LibraryFtsIndex.CREATE_TABLE_SQL.contains("item_id"))
+        assertTrue(LibraryFtsIndex.CREATE_TABLE_SQL.contains("body_text"))
+        assertTrue(LibraryFtsIndex.CREATE_TABLE_SQL.contains("locator"))
+
         val terms = LibraryFtsIndex.tokenizeQueryTerms("架构复盘 关键步骤")
         assertTrue(terms.contains("架构复盘"))
-        val matchQuery = LibraryFtsIndex.buildFts5MatchQuery(terms)
-        assertTrue(matchQuery.contains("OR"))
+        val likePatterns = LibraryFtsIndex.buildLikePatterns(terms)
+        assertTrue(likePatterns.any { it == "%架构复盘%" })
 
         val pdfBody = "[第 1 页]\n前言说明\n\n[第 3 页]\n这里是架构复盘的核心步骤总结。"
         val (pdfSnippet, pdfLoc) = LibraryFtsIndex.extractSnippetWithLocation(pdfBody, listOf("架构复盘"))

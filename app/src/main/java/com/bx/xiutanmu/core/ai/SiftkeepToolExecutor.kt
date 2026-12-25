@@ -791,7 +791,7 @@ class SiftkeepToolExecutor(
         }
         val knowledgeMap = container.database.mediaKnowledgeDao().observeAll().first().associateBy { it.downloadId }
 
-        // 轻量补建普通可读文档的 FTS5 索引（最多最近 8 份，绝不触碰保险箱）
+        // 轻量补建普通可读文档的全文索引（最多最近 8 份，绝不触碰保险箱）
         baseFiltered.filter { LibraryDocumentReader.isReadableDocument(it) }.take(8).forEach { doc ->
             runCatching { com.bx.xiutanmu.core.database.LibraryFtsIndex.indexDocumentIfApplicable(context, container.database, doc) }
         }
@@ -1054,7 +1054,7 @@ class SiftkeepToolExecutor(
             .toString()
     }
 
-    /** 新建本地库 Markdown 笔记并同步写入 FTS5 */
+    /** 新建本地库 Markdown 笔记并同步写入全文索引 */
     private suspend fun createLibraryNote(title: String, markdownContent: String, tags: String): String =
         withContext(Dispatchers.IO) {
             if (markdownContent.isBlank()) {
@@ -1082,7 +1082,7 @@ class SiftkeepToolExecutor(
             JSONObject().put("ok", true).put("item_id", createdId).put("title", safeTitle).toString()
         }
 
-    /** 向已有笔记末尾追加内容（绝不覆盖原文），并刷新 FTS5 */
+    /** 向已有笔记末尾追加内容（绝不覆盖原文），并刷新全文索引 */
     private suspend fun appendLibraryNote(itemId: Long, content: String): String = withContext(Dispatchers.IO) {
         if (content.isBlank()) return@withContext JSONObject().put("ok", false).put("error", "追加内容不能为空").toString()
         val item = container.downloads.records.first().firstOrNull { it.id == itemId && it.status == DownloadStatus.DONE }

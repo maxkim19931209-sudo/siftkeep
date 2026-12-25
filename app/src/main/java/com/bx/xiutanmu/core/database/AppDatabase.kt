@@ -508,18 +508,8 @@ abstract class AppDatabase : RoomDatabase() {
 
         val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // SQLite FTS5 全库正文索引（严格排除本地加密保险箱，仅索引普通库条目）
-                db.execSQL(
-                    """
-                    CREATE VIRTUAL TABLE IF NOT EXISTS `library_fts` USING fts5(
-                        downloadId UNINDEXED,
-                        title,
-                        tag,
-                        body,
-                        tokenize = 'unicode61'
-                    )
-                    """.trimIndent(),
-                )
+                // 全机型兼容普通全文检索表（严格排除本地加密保险箱，不依赖系统 SQLite 可选扩展模块）
+                LibraryFtsIndex.createSchema(db)
             }
         }
 
@@ -529,17 +519,7 @@ abstract class AppDatabase : RoomDatabase() {
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {
                         super.onCreate(db)
-                        db.execSQL(
-                            """
-                            CREATE VIRTUAL TABLE IF NOT EXISTS `library_fts` USING fts5(
-                                downloadId UNINDEXED,
-                                title,
-                                tag,
-                                body,
-                                tokenize = 'unicode61'
-                            )
-                            """.trimIndent(),
-                        )
+                        LibraryFtsIndex.createSchema(db)
                     }
                 })
                 .build()

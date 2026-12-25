@@ -1,12 +1,12 @@
 package com.bx.xiutanmu.core.database
 
 import android.content.Context
-import android.net.Uri
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.bx.xiutanmu.core.ai.LibraryDocumentReader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** FTS5 混合检索命中条目（携带精确出处：页码或时间戳） */
+/** 全库正文混合检索命中条目（携带精确出处：页码或时间戳） */
 data class LibraryFtsHit(
     val downloadId: Long,
     val title: String,
@@ -17,40 +17,75 @@ data class LibraryFtsHit(
 )
 
 /**
- * SQLite FTS5 全库正文索引（表名 `library_fts`）。
+ * 全机型 100% 兼容的本地全库正文检索表（表名 `library_search_index`，纯标准 SQLite 普通表）。
  *
- * 物理隔离硬红线：
- * - 仅索引普通「库」（`downloads` 表 + `media_knowledge` 逐字稿/摘要 + 普通文档正文）；
- * - 本地加密保险箱（`filesDir/vault/`）内容永远不会写入本表，对 AI 工具与检索完全不可见。
+ * - 不依赖系统 SQLite 可选扩展模块，适配所有 Android 版本与机型（含 Android 16/17）；
+ * - 使用 `LIKE '%kw%'` + 内存相关性评分，中文连续子串命中率更高且永不崩溃；
+ * - 物理隔离硬红线：仅索引普通「库」（`downloads` + `media_knowledge` + 普通文档正文），
+ *   本地加密保险箱（`filesDir/vault/`）内容永远不会写入本表，对 AI 工具与检索完全不可见。
  */
 object LibraryFtsIndex {
 
-    /** 确保 `library_fts` 虚拟表存在 */
-    fun ensureTable(db: AppDatabase) {
-        runCatching {
-            db.openHelper.writableDatabase.execSQL(
-                """
-                CREATE VIRTUAL TABLE IF NOT EXISTS `library_fts` USING fts5(
-                    downloadId UNINDEXED,
-                    title,
-                    tag,
-                    body,
-                    tokenize = 'unicode61'
-                )
-                """.trimIndent(),
-            )
-        }
+    const val TABLE_NAME = "library_search_index"
+
+    val CREATE_TABLE_SQL: String = """
+        CREATE TABLE IF NOT EXISTS `$TABLE_NAME` (
+            `item_id` TEXT NOT NULL PRIMARY KEY,
+            `source_type` TEXT NOT NULL DEFAULT '',
+            `title` TEXT NOT NULL DEFAULT '',
+            `tags` TEXT NOT NULL DEFAULT '',
+            `body_text` TEXT NOT NULL DEFAULT '',
+            `locator` TEXT NOT NULL DEFAULT '',
+            `updated_at` INTEGER NOT NULL DEFAULT 0
+        )
+    """.trimIndent()
+
+    private const val CREATE_TITLE_INDEX_SQL =
+        "CREATE INDEX IF NOT EXISTS `idx_library_search_title` ON `$TABLE_NAME` (`title`)"
+
+    private const val CREATE_UPDATED_INDEX_SQL =
+        "CREATE INDEX IF NOT EXISTS `idx_library_search_updated` ON `$TABLE_NAME` (`updated_at`)"
+
+    /** 在 MIGRATION_6_7 与 onCreate 中调用，确保普通检索表与索引就绪 */
+    fun createSchema(db: SupportSQLiteDatabase) {
+        db.execSQL(CREATE_TABLE_SQL)
+        db.execSQL(CREATE_TITLE_INDEX_SQL)
+        db.execSQL(CREATE_UPDATED_INDEX_SQL)
     }
 
-    /** 写入或更新单条库记录的 FTS5 索引 */
-    fun upsert(db: AppDatabase, downloadId: Long, title: String, tag: String, body: String) {
+    /** 确保 `library_search_index` 普通检索表存在 */
+    fun ensureTable(db: AppDatabase) {
+        runCatching { createSchema(db.openHelper.writableDatabase) }
+    }
+
+    /** 写入或更新单条库记录的全文索引 */
+    fun upsert(
+        db: AppDatabase,
+        downloadId: Long,
+        title: String,
+        tag: String,
+        body: String,
+        sourceType: String = "library",
+        locator: String = "",
+    ) {
         if (downloadId <= 0L) return
         ensureTable(db)
         val wdb = db.openHelper.writableDatabase
-        wdb.execSQL("DELETE FROM `library_fts` WHERE downloadId = ?", arrayOf(downloadId))
         wdb.execSQL(
-            "INSERT INTO `library_fts`(downloadId, title, tag, body) VALUES(?, ?, ?, ?)",
-            arrayOf(downloadId, title.take(300), tag.take(200), body.take(80_000)),
+            """
+            INSERT OR REPLACE INTO `$TABLE_NAME`(
+                item_id, source_type, title, tags, body_text, locator, updated_at
+            ) VALUES(?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf(
+                downloadId.toString(),
+                sourceType.take(32),
+                title.take(300),
+                tag.take(200),
+                body.take(80_000),
+                locator.take(64),
+                System.currentTimeMillis(),
+            ),
         )
     }
 
@@ -59,11 +94,14 @@ object LibraryFtsIndex {
         if (downloadId <= 0L) return
         ensureTable(db)
         runCatching {
-            db.openHelper.writableDatabase.execSQL("DELETE FROM `library_fts` WHERE downloadId = ?", arrayOf(downloadId))
+            db.openHelper.writableDatabase.execSQL(
+                "DELETE FROM `$TABLE_NAME` WHERE item_id = ?",
+                arrayOf(downloadId.toString()),
+            )
         }
     }
 
-    /** 为单条普通文档/笔记构建并刷新 FTS5 正文索引（跳过保险箱与过大二进制） */
+    /** 为单条普通文档/笔记构建并刷新全文索引（严格跳过保险箱） */
     suspend fun indexDocumentIfApplicable(context: Context, db: AppDatabase, item: DownloadEntity) =
         withContext(Dispatchers.IO) {
             val uriStr = item.contentUri ?: return@withContext
@@ -71,15 +109,20 @@ object LibraryFtsIndex {
             if (!LibraryDocumentReader.isReadableDocument(item)) return@withContext
             val read = LibraryDocumentReader.readDocument(context, item, pageStart = 1, pageEnd = 30)
             val body = read.text.take(60_000)
-            if (body.isNotBlank()) {
-                upsert(db, item.id, item.fileName, item.tag, body)
-            } else {
-                upsert(db, item.id, item.fileName, item.tag, "")
-            }
+            val locator = if (read.totalPages > 0) "共 ${read.totalPages} 页" else ""
+            upsert(
+                db = db,
+                downloadId = item.id,
+                title = item.fileName,
+                tag = item.tag,
+                body = body,
+                sourceType = read.format,
+                locator = locator,
+            )
         }
 
     /**
-     * 「标题模糊 + FTS5 正文全文」混合检索，返回命中片段、来源文件名与精确页码/时间戳。
+     * 「标题模糊 + 正文全文 LIKE」混合检索，返回命中片段、来源文件名与精确页码/时间戳。
      */
     fun search(
         db: AppDatabase,
@@ -93,51 +136,35 @@ object LibraryFtsIndex {
         ensureTable(db)
 
         val itemById = items.associateBy { it.id }
-        val ftsBodies = LinkedHashMap<Long, String>()
+        val indexedBodies = LinkedHashMap<Long, String>()
 
-        // 1) SQLite FTS5 原生 MATCH 查询
-        val ftsQuery = buildFts5MatchQuery(terms)
-        if (ftsQuery.isNotEmpty()) {
+        // 1) 标准 SQL LIKE 检索（支持中文连续子串与多词匹配，全机型零崩溃）
+        val patterns = buildLikePatterns(terms)
+        if (patterns.isNotEmpty()) {
             runCatching {
+                val whereClause = patterns.joinToString(" OR ") { "(title LIKE ? OR tags LIKE ? OR body_text LIKE ?)" }
+                val bindArgs = patterns.flatMap { p -> listOf(p, p, p) }.toTypedArray()
                 val rdb = db.openHelper.readableDatabase
                 rdb.query(
-                    "SELECT downloadId, body FROM `library_fts` WHERE `library_fts` MATCH ? LIMIT 40",
-                    arrayOf(ftsQuery),
+                    "SELECT item_id, body_text FROM `$TABLE_NAME` WHERE $whereClause ORDER BY updated_at DESC LIMIT 60",
+                    bindArgs,
                 ).use { c ->
                     while (c.moveToNext()) {
-                        val id = c.getLong(0)
+                        val id = c.getString(0)?.toLongOrNull() ?: continue
                         val body = c.getString(1).orEmpty()
-                        if (id in itemById) ftsBodies[id] = body
+                        if (id in itemById) indexedBodies[id] = body
                     }
                 }
             }
         }
 
-        // 2) 中文连续字符子串补充查询（弥补 unicode61 对无空格中文子串的切词限制）
-        val likeNeedle = "%${terms.first().replace("%", "").replace("_", "")}%"
-        if (likeNeedle.length >= 3) {
-            runCatching {
-                val rdb = db.openHelper.readableDatabase
-                rdb.query(
-                    "SELECT downloadId, body FROM `library_fts` WHERE title LIKE ? OR tag LIKE ? OR body LIKE ? LIMIT 40",
-                    arrayOf(likeNeedle, likeNeedle, likeNeedle),
-                ).use { c ->
-                    while (c.moveToNext()) {
-                        val id = c.getLong(0)
-                        val body = c.getString(1).orEmpty()
-                        if (id in itemById && id !in ftsBodies) ftsBodies[id] = body
-                    }
-                }
-            }
-        }
-
-        // 3) 合并标题/标签/逐字稿/FTS5 正文并计算相关性与精确出处（页码或时间戳）
+        // 2) 合并标题/标签/逐字稿/文档正文并计算相关性与精确出处（页码或时间戳）
         val hits = mutableListOf<LibraryFtsHit>()
         items.forEach { item ->
             val knowledge = knowledgeMap[item.id]
-            val ftsBody = ftsBodies[item.id].orEmpty()
+            val indexedBody = indexedBodies[item.id].orEmpty()
             val combinedBody = buildString {
-                if (ftsBody.isNotBlank()) append(ftsBody)
+                if (indexedBody.isNotBlank()) append(indexedBody)
                 if (!knowledge?.transcript.isNullOrBlank()) {
                     if (isNotEmpty()) append('\n')
                     append(knowledge!!.transcript)
@@ -157,7 +184,7 @@ object LibraryFtsIndex {
                 if (tagLow.contains(t)) score += 6
                 if (bodyLow.contains(t)) score += 5
             }
-            if (item.id in ftsBodies) score += 4
+            if (item.id in indexedBodies) score += 4
 
             if (score > 0) {
                 val (snippet, location) = extractSnippetWithLocation(combinedBody, terms)
@@ -193,13 +220,12 @@ object LibraryFtsIndex {
         return result.take(8).toList()
     }
 
-    /** 构造安全的 FTS5 MATCH 查询串（转义特殊符号，防语法异常） */
-    fun buildFts5MatchQuery(terms: List<String>): String {
-        val safeTerms = terms.mapNotNull { t ->
-            val s = t.replace(Regex("""["'*^()\-+:]"""), "").trim()
-            if (s.length >= 2) "\"$s\"" else null
-        }.distinct().take(6)
-        return safeTerms.joinToString(" OR ")
+    /** 构造安全的 SQL LIKE 通配查询模式（纯 Kotlin 可单测） */
+    fun buildLikePatterns(terms: List<String>): List<String> {
+        return terms.mapNotNull { t ->
+            val s = t.replace("%", "").replace("_", "").trim()
+            if (s.length >= 2 || terms.size == 1 && s.isNotEmpty()) "%$s%" else null
+        }.distinct().take(5)
     }
 
     /**

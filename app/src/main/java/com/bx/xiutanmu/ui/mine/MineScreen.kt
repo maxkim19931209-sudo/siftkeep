@@ -333,6 +333,7 @@ fun MineScreen(
                 val bytes = com.bx.xiutanmu.core.backup.LocalBackupEngine.exportBackupZip(container)
                 context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
                     ?: error("无法写入备份文件")
+                container.settings.recordLocalBackup()
             }.fold({ "本地备份已导出（已自动排除 API Key 与 Cookie）" }, { "导出失败：${it.message}" })
             context.toastOnMain(msg)
         }

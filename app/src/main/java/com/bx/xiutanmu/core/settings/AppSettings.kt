@@ -196,12 +196,16 @@ class AppSettings(private val context: Context) {
     val echoMorningNotify: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_ECHO_MORNING_NOTIFY] ?: false }
     val lastWebDavSyncAt: Flow<Long> = context.appSettingsStore.data.map { it[KEY_LAST_WEBDAV_SYNC_AT] ?: 0L }
     val lastWebDavSyncSummary: Flow<String> = context.appSettingsStore.data.map { it[KEY_LAST_WEBDAV_SYNC_SUMMARY] ?: "" }
+    val lastLocalBackupAt: Flow<Long> = context.appSettingsStore.data.map { it[KEY_LAST_LOCAL_BACKUP_AT] ?: 0L }
 
     suspend fun setEchoAutoAiComment(enabled: Boolean) = edit { it[KEY_ECHO_AUTO_AI] = enabled }
     suspend fun setEchoMorningNotify(enabled: Boolean) = edit { it[KEY_ECHO_MORNING_NOTIFY] = enabled }
     suspend fun recordWebDavSync(summary: String, nowMs: Long = System.currentTimeMillis()) = edit {
         it[KEY_LAST_WEBDAV_SYNC_AT] = nowMs
         it[KEY_LAST_WEBDAV_SYNC_SUMMARY] = summary.take(80)
+    }
+    suspend fun recordLocalBackup(nowMs: Long = System.currentTimeMillis()) = edit {
+        it[KEY_LAST_LOCAL_BACKUP_AT] = nowMs
     }
 
     val ttsMode: Flow<String> = context.appSettingsStore.data.map { it[KEY_TTS_MODE] ?: "system" }
@@ -267,5 +271,6 @@ class AppSettings(private val context: Context) {
         val KEY_ECHO_MORNING_NOTIFY = booleanPreferencesKey("echo_morning_notify")
         val KEY_LAST_WEBDAV_SYNC_AT = longPreferencesKey("last_webdav_sync_at")
         val KEY_LAST_WEBDAV_SYNC_SUMMARY = stringPreferencesKey("last_webdav_sync_summary")
+        val KEY_LAST_LOCAL_BACKUP_AT = longPreferencesKey("last_local_backup_at")
     }
 }

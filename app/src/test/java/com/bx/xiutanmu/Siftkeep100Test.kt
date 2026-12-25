@@ -606,4 +606,71 @@ class Siftkeep100Test {
         assertTrue(isRight2)
         assertEquals(1080f - 156f - 36f, rightX)
     }
+
+    @Test
+    fun localSpiritEngineProactiveRulesAndZeroAiIntentsWork() {
+        val nowMs = java.time.ZonedDateTime.of(2026, 12, 25, 23, 10, 0, 0, java.time.ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli()
+        val zone = java.time.ZoneId.of("Asia/Shanghai")
+        val tracker = com.bx.xiutanmu.ui.common.ProactiveBubbleTracker()
+
+        // 1. 续看/续听接力：进度 50% 且距今 8 小时
+        val resumeRec = DownloadEntity(
+            id = 51L, url = "", fileName = "架构精讲.mp4", mimeType = "video/mp4",
+            kind = "VIDEO", status = "DONE", durationMs = 600_000L, lastPositionMs = 171_000L,
+            lastPlayedAt = nowMs - 8L * 3600_000L,
+        )
+        // 保险箱会话态必须硬隔离返回 null
+        val vaultBlocked = com.bx.xiutanmu.core.spirit.LocalSpiritEngine.selectBestProactiveBubble(
+            records = listOf(resumeRec), memories = emptyList(), recentActivities = emptyList(),
+            orphanCacheBytes = 10_000_000L, firstLaunchAtMs = 0L, lastBackupAtMs = 0L,
+            inVault = true, tracker = tracker, nowMs = nowMs, zoneId = zone,
+        )
+        assertEquals(null, vaultBlocked)
+
+        val resumeBubble = com.bx.xiutanmu.core.spirit.LocalSpiritEngine.selectBestProactiveBubble(
+            records = listOf(resumeRec), memories = emptyList(), recentActivities = emptyList(),
+            orphanCacheBytes = 0L, firstLaunchAtMs = 0L, lastBackupAtMs = 0L,
+            inVault = false, tracker = tracker, nowMs = nowMs, zoneId = zone,
+        )
+        assertNotNull(resumeBubble)
+        assertEquals("resume_relay", resumeBubble!!.triggerType)
+        assertTrue(resumeBubble.message.contains("02:51"))
+
+        // 2. 本地记忆关键词呼应（过滤停用词，命中项目名「澄镜」）
+        val memories = listOf(
+            com.bx.xiutanmu.core.database.AiMemoryEntity(category = "偏好", title = "澄镜发版", content = "重点关注离线体验", enabled = true),
+        )
+        val matched = com.bx.xiutanmu.core.spirit.LocalSpiritEngine.findMatchingMemoryKeyword("澄镜发版复盘记录.pdf", memories)
+        assertEquals("澄镜发版", matched)
+
+        // 3. 零 AI 确定性快捷意图解析（0 网络、0 Token）
+        assertEquals(
+            com.bx.xiutanmu.core.spirit.LocalQuickIntent.SearchLibrary("蓝牙"),
+            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent("搜 蓝牙"),
+        )
+        assertEquals(
+            com.bx.xiutanmu.core.spirit.LocalQuickIntent.SeekBy(15),
+            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent("快进 15 秒"),
+        )
+        assertEquals(
+            com.bx.xiutanmu.core.spirit.LocalQuickIntent.SleepTimer(30),
+            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent("睡眠定时 30 分钟"),
+        )
+        assertEquals(
+            com.bx.xiutanmu.core.spirit.LocalQuickIntent.SaveNote("今晚整理备份"),
+            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent("存笔记：今晚整理备份"),
+        )
+        assertEquals(
+            com.bx.xiutanmu.core.spirit.LocalQuickIntent.ShowYesterdayEcho,
+            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent("昨日回响"),
+        )
+        assertEquals(
+            "学习离线语音转写",
+            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.convertTraditionalToSimplified("學習離線語音轉寫"),
+        )
+        assertEquals(
+            "你好，世界！",
+            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.cleanPunctuationLocal("你好 ,  世界!!"),
+        )
+    }
 }

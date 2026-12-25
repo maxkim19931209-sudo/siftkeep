@@ -250,13 +250,35 @@ fun AiAssistantOverlay(
             voiceHelper.stopListening()
             listening = false
         }
-        if (!aiEnabled) {
-            messages += AiChatMessage(role = "error", content = disabledErr)
-            persistMessages()
-            return
+        // 第一优先：纯本地「零 AI」快捷意图路由（0 网络、0 Token，断网且无 Key 也可完整执行）
+        if (attachedImageDataUrl == null) {
+            val localIntent = com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent(trimmed)
+            if (localIntent != null) {
+                input = ""
+                showContinueBtn = false
+                messages += AiChatMessage(role = "user", content = trimmed)
+                persistMessages()
+                container.appScope.launch {
+                    val res = com.bx.xiutanmu.core.spirit.LocalSpiritEngine.tryHandleQuickAction(container, controller, trimmed)
+                    if (res.handled) {
+                        withContext(Dispatchers.Main) {
+                            messages += AiChatMessage(role = "assistant", content = res.replyText)
+                            persistMessages()
+                            if (res.openUrlInBrowser != null) onSwitchToBrowse()
+                        }
+                    }
+                }
+                return
+            }
         }
-        if (!container.aiKeyStore.hasApiKey()) {
-            messages += AiChatMessage(role = "error", content = noKeyErr)
+        // 未命中本地确定性指令时，若无 Key 或未启用 AI，温和引导而非红字报错
+        if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
+            input = ""
+            messages += AiChatMessage(role = "user", content = trimmed)
+            messages += AiChatMessage(
+                role = "assistant",
+                content = "这句需要连 AI 才能回答，你可以先去「设置」填个 API Key，或直接用本地零流量指令：搜 关键词、存笔记：内容、快进 15 秒、睡眠定时 30 分钟、清理残留、昨日回响。",
+            )
             persistMessages()
             return
         }

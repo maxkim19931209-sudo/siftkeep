@@ -103,11 +103,19 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     var showCompanionChat by remember { mutableStateOf(false) }
     val proactiveTracker = remember { com.bx.xiutanmu.ui.common.ProactiveBubbleTracker() }
     var activeProactiveBubble by remember { mutableStateOf<com.bx.xiutanmu.ui.common.ProactiveBubble?>(null) }
-    LaunchedEffect(tab) {
+    val inVault by container.inVaultSession.collectAsStateWithLifecycle()
+    LaunchedEffect(tab, inVault) {
         proactiveTracker.onScreenChanged()
         activeProactiveBubble = null
+        if (!inVault) {
+            delay(1_200L)
+            val suggestion = com.bx.xiutanmu.core.spirit.LocalSpiritEngine.evaluateProactiveBubble(container, proactiveTracker)
+            if (suggestion != null && !container.inVaultSession.value) {
+                proactiveTracker.markShown()
+                activeProactiveBubble = suggestion
+            }
+        }
     }
-    val inVault by container.inVaultSession.collectAsStateWithLifecycle()
     LaunchedEffect(inVault) {
         if (inVault) {
             activeProactiveBubble = null
@@ -311,8 +319,38 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             onAcceptBubble = { b ->
                 proactiveTracker.markDismissed(b.triggerType, b.itemId)
                 activeProactiveBubble = null
-                container.pendingAiPrompt.value = b.quickPrompt
-                showCompanionChat = true
+                when (b.triggerType) {
+                    "resume_relay", "habit_hour" -> {
+                        val target = allRecords.firstOrNull { it.id == b.itemId }
+                        if (target != null) {
+                            container.player.open(target, defaultSpeed)
+                        } else {
+                            showCompanionChat = true
+                        }
+                    }
+                    "memory_echo" -> {
+                        if (b.itemId > 0L && b.quickPrompt.isNotBlank()) {
+                            container.downloads.setTag(listOf(b.itemId), b.quickPrompt)
+                            android.widget.Toast.makeText(context, "已自动归入标签「${b.quickPrompt}」", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    "orphan_cache" -> {
+                        container.appScope.launch {
+                            val freed = container.plugins.clearOrphanPluginCache()
+                            val mb = ((freed + 524_288L) / (1024L * 1024L)).coerceAtLeast(1L)
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                android.widget.Toast.makeText(context, "已清理残留缓存，释放约 $mb MB", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                    "backup_due" -> {
+                        tab = XiuTab.Mine
+                    }
+                    else -> {
+                        container.pendingAiPrompt.value = b.quickPrompt
+                        showCompanionChat = true
+                    }
+                }
             },
             onTapOrb = {
                 activeProactiveBubble = null

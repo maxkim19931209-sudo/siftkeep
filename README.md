@@ -1,8 +1,16 @@
 # Siftkeep (澄镜 · Siftkeep)
 
+[![Release](https://img.shields.io/github/v/release/maxkim19931209-sudo/siftkeep)](https://github.com/maxkim19931209-sudo/siftkeep/releases)
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Android%20(arm64--v8a)-green)](https://github.com/maxkim19931209-sudo/siftkeep/releases)
+
 [简体中文](README.zh-CN.md)
 
 A calm, local-first Android media library and AI workbench (GPL-3.0, open source).
+
+## Screenshots
+
+Coming soon — English screenshots and a 60s demo video will be added with the v1.0.0 release.
 
 ## Highlights
 - Clean Browsing & Shield: 14,988 built-in rules silence ad popups and unwanted redirects.

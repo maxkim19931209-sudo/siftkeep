@@ -657,6 +657,12 @@ fun AiAssistantOverlay(
                                     val pTitle = previewObj.optString("title")
                                     val pDur = previewObj.optString("duration")
                                     val pUrl = previewObj.optString("url")
+                                    val pFallback = previewObj.optString("fallback_source")
+                                    val pSubText = when {
+                                        pFallback == "extracted_page_links" && (pDur.isBlank() || pDur == "时长未知") ->
+                                            "已从当前页识别 · 点击确认保存"
+                                        else -> pDur
+                                    }
                                     if (pUrl.isNotBlank()) {
                                         Row(
                                             Modifier
@@ -667,7 +673,7 @@ fun AiAssistantOverlay(
                                         ) {
                                             Column(Modifier.weight(1f)) {
                                                 Text("《$pTitle》", color = p.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(pDur, color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"))
+                                                Text(pSubText, color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"))
                                             }
                                             Spacer(Modifier.width(8.dp))
                                             PillButton("确认保存到库", filled = true, enabled = !busy) {

@@ -549,7 +549,7 @@ object MediaKnowledgeEngine {
         }
     }
 
-    /** 构造小米 MiMo ASR 官方精简请求体（不附带多余参数，`data` 携带标准 data URI 前缀） */
+    /** 构造小米 MiMo ASR 官方精简请求体（严禁包含 `type="text"`，仅保留 `input_audio` 音频块） */
     internal fun buildMiMoAsrPayload(model: String, audioBase64: String, format: String = "mp3"): JSONObject {
         val mime = when (format.lowercase()) {
             "wav" -> "audio/wav"
@@ -561,22 +561,16 @@ object MediaKnowledgeEngine {
         } else {
             "data:$mime;base64,$audioBase64"
         }
-        val contentParts = JSONArray()
-            .put(
-                JSONObject()
-                    .put("type", "text")
-                    .put("text", "请完整逐字转录这段音频中的全部语音内容，直接输出原话文本，不要省略也不要总结。"),
-            )
-            .put(
-                JSONObject()
-                    .put("type", "input_audio")
-                    .put(
-                        "input_audio",
-                        JSONObject()
-                            .put("data", dataUri)
-                            .put("format", format),
-                    ),
-            )
+        val contentParts = JSONArray().put(
+            JSONObject()
+                .put("type", "input_audio")
+                .put(
+                    "input_audio",
+                    JSONObject()
+                        .put("data", dataUri)
+                        .put("format", format),
+                ),
+        )
         return JSONObject()
             .put("model", model.ifBlank { "mimo-v2.5-asr" })
             .put(

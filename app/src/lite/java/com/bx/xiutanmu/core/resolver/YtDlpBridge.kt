@@ -31,14 +31,20 @@ object YtDlpBridge {
         return bare.matches(Regex("""^(?i)(BV[0-9A-Za-z]{8,}|av\d+|video[_-]?\d+|siftkeep[_-]?\d*)$"""))
     }
 
+    fun isSameRegistrableSite(urlA: String, urlB: String): Boolean = false
+
     fun previewSinglePublicVideo(
         context: Context,
         videoUrl: String,
+        userAgent: String? = null,
+        expectedSameSiteUrl: String? = null,
     ): Result<AuthorWorkItem> = Result.failure(UnsupportedOperationException("Lite 版未内置 yt-dlp"))
 
     fun previewLatestPublicVideo(
         context: Context,
         pageUrl: String,
+        userAgent: String? = null,
+        expectedSameSiteUrl: String? = null,
     ): Result<AuthorWorkItem> = Result.failure(UnsupportedOperationException("Lite 版未内置 yt-dlp"))
 
     fun fetchPlaylistMetadata(

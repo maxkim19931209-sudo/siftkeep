@@ -59,24 +59,31 @@ object YtDlpBridge {
 
     /**
      * 仅预检单条公开视频的真实元数据（`--no-playlist --skip-download -J`，绝不自动下载）。
+     * 若目标 URL 与当前已登录 WebView 同域，自动透传同域临时 Cookie（finally 立即销毁）与当前 WebView UA。
      */
     fun previewSinglePublicVideo(
         context: Context,
         videoUrl: String,
+        userAgent: String? = null,
+        expectedSameSiteUrl: String? = null,
     ): Result<AuthorWorkItem> = runCatching {
         ensureInit(context)
-        val referer = runCatching {
-            val u = URI(videoUrl)
-            "${u.scheme ?: "https"}://${u.host}/"
-        }.getOrDefault(videoUrl)
-        withTempCookiesFile(context, videoUrl) { cookieFile ->
+        val referer = when {
+            videoUrl.contains("douyin.com", true) -> "https://www.douyin.com/"
+            else -> runCatching {
+                val u = URI(videoUrl)
+                "${u.scheme ?: "https"}://${u.host}/"
+            }.getOrDefault(videoUrl)
+        }
+        val effectiveUa = userAgent?.takeIf { it.isNotBlank() } ?: DESKTOP_UA
+        withTempCookiesFile(context, videoUrl, expectedSameSiteUrl) { cookieFile ->
             val req = YoutubeDLRequest(videoUrl).apply {
                 addOption("--no-playlist")
                 addOption("--skip-download")
                 addOption("-J")
                 addOption("--no-warnings")
                 addOption("--socket-timeout", "12")
-                addOption("--user-agent", DESKTOP_UA)
+                addOption("--user-agent", effectiveUa)
                 addOption("--add-header", "Referer:$referer")
                 if (cookieFile != null) addOption("--cookies", cookieFile.absolutePath)
             }
@@ -106,15 +113,19 @@ object YtDlpBridge {
     fun previewLatestPublicVideo(
         context: Context,
         pageUrl: String,
+        userAgent: String? = null,
+        expectedSameSiteUrl: String? = null,
     ): Result<AuthorWorkItem> = runCatching {
         ensureInit(context)
-        val first = withTempCookiesFile(context, pageUrl) { cookieFile ->
+        val effectiveUa = userAgent?.takeIf { it.isNotBlank() } ?: DESKTOP_UA
+        val first = withTempCookiesFile(context, pageUrl, expectedSameSiteUrl) { cookieFile ->
             val req = YoutubeDLRequest(pageUrl).apply {
                 addOption("--flat-playlist")
                 addOption("--playlist-items", "1")
                 addOption("-J")
                 addOption("--no-warnings")
                 addOption("--socket-timeout", "12")
+                addOption("--user-agent", effectiveUa)
                 if (cookieFile != null) addOption("--cookies", cookieFile.absolutePath)
             }
             val resp = YoutubeDL.getInstance().execute(req, null)
@@ -131,7 +142,7 @@ object YtDlpBridge {
             throw IllegalStateException(mapPreviewError(errLine))
         }
         if (isBareVideoIdTitle(first.title, first.id) || (first.durationSec == null || first.durationSec <= 0L)) {
-            val detail = previewSinglePublicVideo(context, first.url).getOrNull()
+            val detail = previewSinglePublicVideo(context, first.url, userAgent = effectiveUa, expectedSameSiteUrl = expectedSameSiteUrl).getOrNull()
             if (detail != null) {
                 return@runCatching first.copy(
                     title = if (!isBareVideoIdTitle(detail.title, detail.id)) detail.title else first.title,
@@ -512,11 +523,40 @@ object YtDlpBridge {
     }
 
     /**
-     * 将当前 WebView 对应站点的 Cookie 写入应用私有临时 Netscape Cookie 文件，
-     * 供 yt-dlp `--cookies` 使用，执行完成后在 finally 中立即删除，严禁写入日志。
+     * 严格同域校验：仅当两个 URL 属于同一站点主域时返回 true，防止 Cookie 跨域读取或携带。
      */
-    private inline fun <T> withTempCookiesFile(context: Context, url: String, block: (File?) -> T): T {
-        val tempFile = createNetscapeCookieTempFile(context, url)
+    fun isSameRegistrableSite(urlA: String, urlB: String): Boolean {
+        val siteA = registrableSiteKey(urlA) ?: return false
+        val siteB = registrableSiteKey(urlB) ?: return false
+        return siteA == siteB
+    }
+
+    private fun registrableSiteKey(url: String): String? {
+        val host = runCatching { URI(url.trim()).host?.lowercase()?.trim() }.getOrNull().orEmpty()
+        if (host.isEmpty()) return null
+        return when {
+            host == "douyin.com" || host.endsWith(".douyin.com") ||
+                host == "iesdouyin.com" || host.endsWith(".iesdouyin.com") -> "douyin.com"
+            host == "bilibili.com" || host.endsWith(".bilibili.com") -> "bilibili.com"
+            host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" -> "youtube.com"
+            else -> {
+                val parts = host.split('.').filter { it.isNotEmpty() }
+                if (parts.size >= 2) "${parts[parts.size - 2]}.${parts.last()}" else host
+            }
+        }
+    }
+
+    /**
+     * 将当前 WebView 对应站点的同域 Cookie 写入应用私有临时 Netscape Cookie 文件，
+     * 供 yt-dlp `--cookies` 使用，执行完成后在 finally 中立即删除，严禁写入日志或跨域携带。
+     */
+    private inline fun <T> withTempCookiesFile(
+        context: Context,
+        url: String,
+        expectedSameSiteUrl: String? = null,
+        block: (File?) -> T,
+    ): T {
+        val tempFile = createNetscapeCookieTempFile(context, url, expectedSameSiteUrl)
         return try {
             block(tempFile)
         } finally {
@@ -524,22 +564,32 @@ object YtDlpBridge {
         }
     }
 
-    private fun createNetscapeCookieTempFile(context: Context, url: String): File? = runCatching {
+    private fun createNetscapeCookieTempFile(
+        context: Context,
+        url: String,
+        expectedSameSiteUrl: String? = null,
+    ): File? = runCatching {
         val host = URI(url).host?.lowercase()?.trim().orEmpty()
         if (host.isEmpty()) return null
+        if (!expectedSameSiteUrl.isNullOrBlank() && !isSameRegistrableSite(url, expectedSameSiteUrl)) {
+            return null
+        }
         val cm = CookieManager.getInstance()
+        runCatching { cm.flush() }
         val lookupUrls = buildList {
             add(url)
             add("https://$host/")
-            if (host.endsWith("douyin.com")) {
+            if (host == "douyin.com" || host.endsWith(".douyin.com") ||
+                host == "iesdouyin.com" || host.endsWith(".iesdouyin.com")
+            ) {
                 add("https://www.douyin.com/")
                 add("https://douyin.com/")
                 add("https://www.iesdouyin.com/")
-            } else if (host.endsWith("bilibili.com")) {
+            } else if (host == "bilibili.com" || host.endsWith(".bilibili.com")) {
                 add("https://www.bilibili.com/")
                 add("https://space.bilibili.com/")
             }
-        }
+        }.filter { isSameRegistrableSite(it, url) }.distinct()
         val merged = LinkedHashMap<String, String>()
         lookupUrls.forEach { u ->
             cm.getCookie(u)?.split(';')?.forEach { pair ->
@@ -555,16 +605,20 @@ object YtDlpBridge {
         }
         if (merged.isEmpty()) return null
         val domain = when {
-            host.endsWith("bilibili.com") -> ".bilibili.com"
-            host.endsWith("douyin.com") -> ".douyin.com"
-            host.endsWith("youtube.com") -> ".youtube.com"
+            host == "bilibili.com" || host.endsWith(".bilibili.com") -> ".bilibili.com"
+            host == "douyin.com" || host.endsWith(".douyin.com") ||
+                host == "iesdouyin.com" || host.endsWith(".iesdouyin.com") -> ".douyin.com"
+            host == "youtube.com" || host.endsWith(".youtube.com") -> ".youtube.com"
             else -> ".$host"
         }
+        val expiryEpoch = System.currentTimeMillis() / 1000L + 86400L * 30L
         val sb = StringBuilder("# Netscape HTTP Cookie File\n")
         merged.forEach { (name, value) ->
-            sb.append(domain).append("\tTRUE\t/\tTRUE\t0\t").append(name).append('\t').append(value).append('\n')
+            sb.append(domain).append("\tTRUE\t/\tFALSE\t").append(expiryEpoch).append('\t')
+                .append(name).append('\t').append(value).append('\n')
             if (domain == ".douyin.com") {
-                sb.append("www.douyin.com").append("\tFALSE\t/\tTRUE\t0\t").append(name).append('\t').append(value).append('\n')
+                sb.append("www.douyin.com").append("\tFALSE\t/\tFALSE\t").append(expiryEpoch).append('\t')
+                    .append(name).append('\t').append(value).append('\n')
             }
         }
         File(context.cacheDir, "ytdlp_ck_${UUID.randomUUID()}.txt").apply {

@@ -36,11 +36,33 @@ class Siftkeep071Test {
         assertFalse(payload.has("temperature"))
         assertFalse(payload.has("stream"))
         val content = payload.getJSONArray("messages").getJSONObject(0).getJSONArray("content")
-        assertEquals(2, content.length())
-        assertEquals("text", content.getJSONObject(0).getString("type"))
-        val audio = content.getJSONObject(1).getJSONObject("input_audio")
+        assertEquals(1, content.length())
+        assertEquals("input_audio", content.getJSONObject(0).getString("type"))
+        val audio = content.getJSONObject(0).getJSONObject("input_audio")
         assertEquals("data:audio/mpeg;base64,SGVsbG8=", audio.getString("data"))
         assertEquals("mp3", audio.getString("format"))
+    }
+
+    @Test
+    fun enforcesSameRegistrableSiteForWebViewCookieSharing() {
+        assertTrue(
+            com.bx.xiutanmu.core.resolver.YtDlpBridge.isSameRegistrableSite(
+                "https://www.douyin.com/video/7456789012345",
+                "https://www.douyin.com/user/MS4wLjABAAAA",
+            ),
+        )
+        assertTrue(
+            com.bx.xiutanmu.core.resolver.YtDlpBridge.isSameRegistrableSite(
+                "https://www.iesdouyin.com/share/video/7456789012345/",
+                "https://www.douyin.com/user/MS4wLjABAAAA",
+            ),
+        )
+        assertFalse(
+            com.bx.xiutanmu.core.resolver.YtDlpBridge.isSameRegistrableSite(
+                "https://www.douyin.com/video/7456789012345",
+                "https://www.bilibili.com/video/BV1xx411c7mD",
+            ),
+        )
     }
 
     @Test

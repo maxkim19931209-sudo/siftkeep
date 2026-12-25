@@ -17,6 +17,7 @@ import com.bx.xiutanmu.core.download.DownloadRequest
 import com.bx.xiutanmu.core.download.DownloadStatus
 import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
+import com.bx.xiutanmu.core.resolver.AuthorWorkItem
 import com.bx.xiutanmu.core.resolver.YtDlpBridge
 import com.bx.xiutanmu.core.settings.SearchEngine
 import com.bx.xiutanmu.core.settings.ThemeMode
@@ -257,12 +258,48 @@ class SiftkeepToolExecutor(
             .toString()
     }
 
+    /** 按规范化 URL 或视频 ID 匹配最近一次页面提取到的公开视频缓存 */
+    private fun matchVideoByUrlOrId(videos: List<AuthorWorkItem>, candidateUrl: String): AuthorWorkItem? {
+        if (videos.isEmpty() || candidateUrl.isBlank()) return null
+        val cleanTarget = candidateUrl.substringBefore('?').trimEnd('/').lowercase()
+        val idRegex = Regex("""/(?:video|note)/(\d+)|(BV[0-9A-Za-z]{8,})""", RegexOption.IGNORE_CASE)
+        val targetId = idRegex.find(cleanTarget)?.let { m ->
+            m.groupValues[1].ifBlank { m.groupValues[2] }
+        }?.lowercase().orEmpty()
+        return videos.firstOrNull { item ->
+            val itemClean = item.url.substringBefore('?').trimEnd('/').lowercase()
+            if (itemClean == cleanTarget) return@firstOrNull true
+            if (targetId.isNotEmpty()) {
+                val itemId = item.id.lowercase().ifBlank {
+                    idRegex.find(itemClean)?.let { m -> m.groupValues[1].ifBlank { m.groupValues[2] } }?.lowercase().orEmpty()
+                }
+                if (itemId == targetId || itemClean.contains(targetId)) return@firstOrNull true
+            }
+            false
+        }
+    }
+
+    /** 构造基于已提取页面链接的兜底确认卡 JSON（不自动下载，由用户点击确认保存后再入队） */
+    private fun buildExtractedFallbackPreviewJson(item: AuthorWorkItem): String {
+        return JSONObject()
+            .put("ok", true)
+            .put("status", "ok")
+            .put("title", item.title)
+            .put("duration", formatDurationSec(item.durationSec))
+            .put("url", sanitizeUrlForAi(item.url))
+            .put("fallback_source", "extracted_page_links")
+            .put("note", "已从当前页识别到视频链接与标题，点击「确认保存到库」即可入队（遇验证页请在浏览器内自行完成）")
+            .apply { if (!item.coverUrl.isNullOrBlank()) put("cover_url", item.coverUrl) }
+            .toString()
+    }
+
     /** 仅预检单条公开视频的真实标题与时长（支持直接传 url 或按标题关键词匹配已提取列表，绝不自动下载） */
     private suspend fun previewVideo(rawUrl: String, keyword: String): String = withContext(Dispatchers.IO) {
-        val matchedFromCache = if (rawUrl.isBlank() && keyword.isNotBlank()) {
-            matchVideoByKeyword(lastExtractedVideos, keyword)
-        } else {
-            null
+        val matchedFromCache = when {
+            rawUrl.isNotBlank() -> matchVideoByUrlOrId(lastExtractedVideos, rawUrl)
+                ?: if (keyword.isNotBlank()) matchVideoByKeyword(lastExtractedVideos, keyword) else null
+            keyword.isNotBlank() -> matchVideoByKeyword(lastExtractedVideos, keyword)
+            else -> null
         }
         val candidateUrl = rawUrl.ifBlank { matchedFromCache?.url.orEmpty() }.trim()
         val clean = AuthorFeedFetcher.cleanSharedUrl(candidateUrl)
@@ -271,19 +308,20 @@ class SiftkeepToolExecutor(
                 .put("status", "not_found")
                 .put("error", if (keyword.isNotBlank()) "未在已提取列表中找到包含「$keyword」的视频，请先打开对应页面或确认标题。" else "请提供有效的公开视频链接。")
                 .toString()
+        val currentPageUrl = controller.state.value.url
+        val currentUa = withContext(Dispatchers.Main) { controller.currentUserAgent() }
         val res = withTimeoutOrNull(15_000L) {
-            YtDlpBridge.previewSinglePublicVideo(context, clean)
+            YtDlpBridge.previewSinglePublicVideo(
+                context = context,
+                videoUrl = clean,
+                userAgent = currentUa,
+                expectedSameSiteUrl = currentPageUrl.takeIf { it.isNotBlank() },
+            )
         }
         if (res == null) {
-            // 若单视频预检超时但缓存有真实标题，仍可回退缓存信息供用户确认
+            // 若单视频预检超时但缓存已有真实标题，直接返回确认卡数据供用户一键确认
             if (matchedFromCache != null && !YtDlpBridge.isBareVideoIdTitle(matchedFromCache.title, matchedFromCache.id)) {
-                return@withContext JSONObject()
-                    .put("ok", true)
-                    .put("status", "ok")
-                    .put("title", matchedFromCache.title)
-                    .put("duration", formatDurationSec(matchedFromCache.durationSec))
-                    .put("url", sanitizeUrlForAi(matchedFromCache.url))
-                    .toString()
+                return@withContext buildExtractedFallbackPreviewJson(matchedFromCache)
             }
             return@withContext JSONObject()
                 .put("ok", false)
@@ -309,13 +347,7 @@ class SiftkeepToolExecutor(
             },
             onFailure = { err ->
                 if (matchedFromCache != null && !YtDlpBridge.isBareVideoIdTitle(matchedFromCache.title, matchedFromCache.id)) {
-                    JSONObject()
-                        .put("ok", true)
-                        .put("status", "ok")
-                        .put("title", matchedFromCache.title)
-                        .put("duration", formatDurationSec(matchedFromCache.durationSec))
-                        .put("url", sanitizeUrlForAi(matchedFromCache.url))
-                        .toString()
+                    buildExtractedFallbackPreviewJson(matchedFromCache)
                 } else {
                     JSONObject()
                         .put("ok", false)
@@ -338,7 +370,8 @@ class SiftkeepToolExecutor(
 
     /** 仅预检公开主页/空间最新一条公开视频元数据（15s 超时，绝不自动下载，不绕过 DRM/VIP/登录） */
     private suspend fun previewLatestVideo(pageUrl: String): String = withContext(Dispatchers.IO) {
-        val candidate = pageUrl.ifBlank { controller.state.value.url }.trim()
+        val currentPageUrl = controller.state.value.url
+        val candidate = pageUrl.ifBlank { currentPageUrl }.trim()
         val clean = AuthorFeedFetcher.cleanSharedUrl(candidate)
             ?: return@withContext JSONObject()
                 .put("ok", false)
@@ -346,10 +379,64 @@ class SiftkeepToolExecutor(
                 .put("error", "当前没有可识别的公开主页链接，请先在内置浏览器打开对方主页。")
                 .toString()
         val normalized = AuthorFeedFetcher.normalizeAuthorUrl(clean)
+        val currentUa = withContext(Dispatchers.Main) { controller.currentUserAgent() }
+        val isDouyinUserPage = normalized.contains("douyin.com/user/", ignoreCase = true) ||
+            normalized.contains("iesdouyin.com/share/user/", ignoreCase = true)
+
+        // 抖音主页 yt-dlp 原生不支持列表预检，优先复用当前页 extract_page_links 拿到的第 1 条真实视频
+        if (isDouyinUserPage) {
+            if (lastExtractedVideos.none { YtDlpBridge.isSameRegistrableSite(it.url, normalized) } &&
+                YtDlpBridge.isSameRegistrableSite(currentPageUrl, normalized)
+            ) {
+                runCatching { extractPageLinks(10) }
+            }
+            val firstExtracted = lastExtractedVideos.firstOrNull {
+                YtDlpBridge.isSameRegistrableSite(it.url, normalized)
+            }
+            if (firstExtracted != null) {
+                val detail = withTimeoutOrNull(12_000L) {
+                    YtDlpBridge.previewSinglePublicVideo(
+                        context = context,
+                        videoUrl = firstExtracted.url,
+                        userAgent = currentUa,
+                        expectedSameSiteUrl = currentPageUrl.takeIf { it.isNotBlank() },
+                    ).getOrNull()
+                }
+                if (detail != null) {
+                    val displayTitle = if (!YtDlpBridge.isBareVideoIdTitle(detail.title, detail.id)) {
+                        detail.title
+                    } else {
+                        firstExtracted.title
+                    }
+                    return@withContext JSONObject()
+                        .put("ok", true)
+                        .put("status", "ok")
+                        .put("title", displayTitle)
+                        .put("duration", formatDurationSec(detail.durationSec ?: firstExtracted.durationSec))
+                        .put("url", sanitizeUrlForAi(detail.url.ifBlank { firstExtracted.url }))
+                        .apply {
+                            val cover = detail.coverUrl ?: firstExtracted.coverUrl
+                            if (!cover.isNullOrBlank()) put("cover_url", cover)
+                        }
+                        .toString()
+                }
+                return@withContext buildExtractedFallbackPreviewJson(firstExtracted)
+            }
+        }
+
         val res = withTimeoutOrNull(20_000L) {
-            YtDlpBridge.previewLatestPublicVideo(context, normalized)
+            YtDlpBridge.previewLatestPublicVideo(
+                context = context,
+                pageUrl = normalized,
+                userAgent = currentUa,
+                expectedSameSiteUrl = currentPageUrl.takeIf { it.isNotBlank() },
+            )
         }
         if (res == null) {
+            val fallback = lastExtractedVideos.firstOrNull { YtDlpBridge.isSameRegistrableSite(it.url, normalized) }
+            if (fallback != null && !YtDlpBridge.isBareVideoIdTitle(fallback.title, fallback.id)) {
+                return@withContext buildExtractedFallbackPreviewJson(fallback)
+            }
             return@withContext JSONObject()
                 .put("ok", false)
                 .put("status", "timeout")
@@ -368,11 +455,16 @@ class SiftkeepToolExecutor(
                     .toString()
             },
             onFailure = { err ->
-                JSONObject()
-                    .put("ok", false)
-                    .put("status", "restricted_or_empty")
-                    .put("error", err.message ?: "该页面暂无公开可访问视频或需要登录")
-                    .toString()
+                val fallback = lastExtractedVideos.firstOrNull { YtDlpBridge.isSameRegistrableSite(it.url, normalized) }
+                if (fallback != null && !YtDlpBridge.isBareVideoIdTitle(fallback.title, fallback.id)) {
+                    buildExtractedFallbackPreviewJson(fallback)
+                } else {
+                    JSONObject()
+                        .put("ok", false)
+                        .put("status", "restricted_or_empty")
+                        .put("error", err.message ?: "该页面暂无公开可访问视频或需要登录")
+                        .toString()
+                }
             },
         )
     }

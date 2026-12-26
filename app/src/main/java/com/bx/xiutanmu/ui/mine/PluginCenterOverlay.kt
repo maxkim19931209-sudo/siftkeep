@@ -545,6 +545,7 @@ fun PluginCenterOverlay(
                                                 spec.sizeMb.toDouble()
                                             }
                                             val speedText = when {
+                                                dlState?.verifying == true -> stringResource(R.string.mvp_plugin_verifying)
                                                 dlState?.reconnecting == true -> stringResource(R.string.mvp_plugin_reconnecting)
                                                 (dlState?.speedBytesPerSec ?: 0L) >= 1_048_576L -> "%.1f MB/s".format(dlState!!.speedBytesPerSec / 1_048_576.0)
                                                 (dlState?.speedBytesPerSec ?: 0L) > 0L -> "%d KB/s".format(dlState!!.speedBytesPerSec / 1024L)

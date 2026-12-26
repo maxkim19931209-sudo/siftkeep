@@ -289,6 +289,7 @@
     <string name="mvp_plugin_archive_done_ok">Incremental archive done: %1$d/%2$d (Vault skipped)</string>
     <string name="mvp_plugin_hand_active">Active · Auto-enabled on related screens (%1$s)</string>
     <string name="mvp_plugin_reconnecting">Reconnecting…</string>
+    <string name="mvp_plugin_verifying">Verifying…</string>
     <string name="mvp_plugin_connecting">Connecting…</string>
     <string name="mvp_plugin_cancel_clean">Cancel &amp; Clean</string>
     <string name="mvp_plugin_cancelled_toast">Cancelled %1$s and cleaned temp files</string>

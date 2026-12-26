@@ -39,13 +39,14 @@ enum class PluginCategory(val code: String, val label: String) {
     }
 }
 
-/** 实时下载进度状态（百分比 + 已下/总大小 + 速度 + 重连提示） */
+/** 实时下载进度状态（百分比 + 已下/总大小 + 速度 + 重连/校验提示） */
 data class PluginDownloadState(
     val percent: Int = 0,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = -1L,
     val speedBytesPerSec: Long = 0L,
     val reconnecting: Boolean = false,
+    val verifying: Boolean = false,
 )
 
 /** 静态插件清单条目（零开发者服务器依赖） */
@@ -247,6 +248,21 @@ class PluginRepository(
 
                 val attemptResult = runCatching {
                     downloadWithWatchdogAndResume(spec.id, url, safeUrlLabel, tmpFile)
+                    _downloadProgress.update { it + (spec.id to 100) }
+                    _downloadStates.update { cur ->
+                        val st = cur[spec.id] ?: PluginDownloadState()
+                        val actualLen = tmpFile.length()
+                        cur + (
+                            spec.id to st.copy(
+                                percent = 100,
+                                downloadedBytes = actualLen,
+                                totalBytes = if (st.totalBytes > 0L) st.totalBytes else actualLen,
+                                speedBytesPerSec = 0L,
+                                reconnecting = false,
+                                verifying = true,
+                            )
+                            )
+                    }
                     val actualSha = computeFileSha256(tmpFile)
                     if (!verifySha256(spec.sha256, actualSha)) {
                         tmpFile.delete()
@@ -303,12 +319,12 @@ class PluginRepository(
         val dlClient = http.newBuilder()
             .followRedirects(true)
             .followSslRedirects(true)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
             .build()
 
         var attempt = 0
-        val maxAttempts = 3 // 首次 + 最多 2 次 Range 断点续传重连
+        val maxAttempts = 6 // 首次 + 最多 5 次 Range 断点续传重连（适配 1 GB+ 大模型）
         while (attempt < maxAttempts) {
             attempt++
             val resumeFrom = if (tmpFile.exists() && tmpFile.length() > 0L) tmpFile.length() else 0L
@@ -322,7 +338,7 @@ class PluginRepository(
                 while (isActive) {
                     delay(2_000L)
                     val stalledMs = System.currentTimeMillis() - lastByteAt.get()
-                    if (stalledMs >= 15_000L) {
+                    if (stalledMs >= 25_000L) {
                         call.cancel()
                         break
                     } else if (stalledMs >= 5_000L) {
@@ -336,6 +352,15 @@ class PluginRepository(
 
             try {
                 call.execute().use { resp ->
+                    // HTTP 416：若本地 .part 已恰好收满总字节则直接进入校验；否则清理失效 .part 触发从 0 重下
+                    if (resp.code == 416 && resumeFrom > 0L) {
+                        val rangeTotal = parseTotalBytesFromContentRange(resp.header("Content-Range"))
+                        if (rangeTotal > 0L && resumeFrom == rangeTotal) {
+                            return
+                        }
+                        tmpFile.delete()
+                        throw java.io.IOException("断点偏移失效（416），重置重下 [$safeUrlLabel]")
+                    }
                     if (!resp.isSuccessful) {
                         throw IllegalStateException("HTTP ${resp.code} [$safeUrlLabel]")
                     }
@@ -345,10 +370,13 @@ class PluginRepository(
                     if (!appendMode && tmpFile.exists()) {
                         tmpFile.delete()
                     }
-                    val total = if (appendMode && body.contentLength() > 0L) {
-                        resumeFrom + body.contentLength()
-                    } else {
-                        body.contentLength()
+                    val rangeTotal = parseTotalBytesFromContentRange(resp.header("Content-Range"))
+                    val contentLength = body.contentLength()
+                    val total = when {
+                        rangeTotal > 0L -> rangeTotal
+                        appendMode && contentLength > 0L -> resumeFrom + contentLength
+                        contentLength > 0L -> contentLength
+                        else -> -1L
                     }
                     var written = if (appendMode) resumeFrom else 0L
                     var speedWindowStart = System.currentTimeMillis()
@@ -381,21 +409,31 @@ class PluginRepository(
                                                 totalBytes = total,
                                                 speedBytesPerSec = speedBps,
                                                 reconnecting = false,
+                                                verifying = false,
                                             )
                                             )
                                     }
                                 }
                             }
+                            out.flush()
                         }
                     }
+                    // 严格校验字节完整性：若服务端/代理提前断开导致未收满字节，必须触发 Range 续传，严禁直接算 SHA-256 删文件
+                    if (isTruncatedTransfer(writtenBytes = written, expectedTotalBytes = total)) {
+                        throw java.io.EOFException("下载提前中断（已收 $written / $total 字节），继续断点续传 [$safeUrlLabel]")
+                    }
                 }
-                return // 下载成功完成
+                return // 下载完整结束
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
-                val isHttp4xx = t.message?.startsWith("HTTP 4") == true
-                if (isHttp4xx || attempt >= maxAttempts) {
-                    val reason = t.message?.takeIf { it.contains(safeUrlLabel) }
-                        ?: "${t.javaClass.simpleName}: ${t.message.orEmpty().take(80)} [$safeUrlLabel]"
+                val msg = t.message.orEmpty()
+                val isFatalHttp4xx = msg.startsWith("HTTP 4") &&
+                    !msg.startsWith("HTTP 408") &&
+                    !msg.startsWith("HTTP 416") &&
+                    !msg.startsWith("HTTP 429")
+                if (isFatalHttp4xx || attempt >= maxAttempts) {
+                    val reason = msg.takeIf { it.contains(safeUrlLabel) }
+                        ?: "${t.javaClass.simpleName}: ${msg.take(80)} [$safeUrlLabel]"
                     throw java.io.IOException(reason, t)
                 }
                 _downloadStates.update { cur ->
@@ -657,6 +695,18 @@ class PluginRepository(
             val file = u.path.orEmpty().substringAfterLast('/').ifBlank { "file" }
             "$host/…/$file"
         }.getOrDefault("remote/file")
+
+        /** 纯 Kotlin 可单测：从 Content-Range 响应头（如 bytes 1024-2047/1117320736）解析远端总字节数 */
+        fun parseTotalBytesFromContentRange(contentRange: String?): Long {
+            val raw = contentRange?.trim().orEmpty()
+            val slashIdx = raw.lastIndexOf('/')
+            if (slashIdx < 0 || slashIdx >= raw.lastIndex) return -1L
+            return raw.substring(slashIdx + 1).trim().toLongOrNull()?.takeIf { it > 0L } ?: -1L
+        }
+
+        /** 纯 Kotlin 可单测：判定下载流是否提前截断（防止把残缺文件直接送去 SHA-256 校验导致删档失败） */
+        fun isTruncatedTransfer(writtenBytes: Long, expectedTotalBytes: Long): Boolean =
+            expectedTotalBytes > 0L && writtenBytes < expectedTotalBytes
 
         /** 纯 Kotlin 可单测：校验 SHA-256（仅 builtin 放行；空串与 verify_on_download 占位符严禁静默放行，其余严格比对 64 位十六进制摘要） */
         fun verifySha256(expected: String, actual: String): Boolean {

@@ -157,6 +157,14 @@ class Siftkeep100Test {
         assertFalse(PluginRepository.verifySha256(fakeHash, "b".repeat(64)))
         assertFalse(PluginRepository.verifySha256("verify_on_download", fakeHash))
         assertTrue(PluginRepository.verifySha256("builtin", fakeHash))
+
+        // 大模型断点续传：Content-Range 总长解析与提前断流截断检测
+        assertEquals(1117320736L, PluginRepository.parseTotalBytesFromContentRange("bytes 1024-2047/1117320736"))
+        assertEquals(1117320736L, PluginRepository.parseTotalBytesFromContentRange("bytes */1117320736"))
+        assertEquals(-1L, PluginRepository.parseTotalBytesFromContentRange(null))
+        assertTrue(PluginRepository.isTruncatedTransfer(writtenBytes = 1110000000L, expectedTotalBytes = 1117320736L))
+        assertFalse(PluginRepository.isTruncatedTransfer(writtenBytes = 1117320736L, expectedTotalBytes = 1117320736L))
+        assertFalse(PluginRepository.isTruncatedTransfer(writtenBytes = 1024L, expectedTotalBytes = -1L))
     }
 
     @Test

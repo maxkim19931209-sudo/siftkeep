@@ -289,6 +289,7 @@
     <string name="mvp_plugin_archive_done_ok">增量归档完成：%1$d/%2$d 条（已跳过保险箱）</string>
     <string name="mvp_plugin_hand_active">已开启 · 在对应页面自动生效（%1$s）</string>
     <string name="mvp_plugin_reconnecting">正在重连…</string>
+    <string name="mvp_plugin_verifying">正在校验完整性…</string>
     <string name="mvp_plugin_connecting">连接中…</string>
     <string name="mvp_plugin_cancel_clean">取消并清理</string>
     <string name="mvp_plugin_cancelled_toast">已取消 %1$s 并清理临时文件</string>

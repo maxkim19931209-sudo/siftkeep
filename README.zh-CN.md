@@ -11,9 +11,10 @@ English link: [English](README.md)
 
 ## 演示
 
-观看 84 秒英文演示视频：
+观看 70 秒中文演示视频：
 
-https://github.com/user-attachments/assets/d8791dfb-482d-4b5f-8ea8-a70c137b56e1
+
+https://github.com/user-attachments/assets/9b88b629-7d74-40b2-975e-0ebec70cb04c
 
 Siftkeep 100% 开源免费，采用 GPL-3.0。零广告、零统计 SDK、无私有服务器，且不信任用户安装的 CA 证书。将条目移出库绝不会删除你的原始文件。
 

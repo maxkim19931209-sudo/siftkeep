@@ -1123,12 +1123,20 @@ fun MineScreen(
                         ) { v ->
                             container.appScope.launch { container.settings.setAiEnabled(v) }
                         }
+                        val voiceGreetingOnOpen by container.settings.voiceGreetingOnOpen.collectAsStateWithLifecycle(initialValue = false)
                         SettingSwitch(
                             stringResource(R.string.setting_ai_suggestions_title),
                             stringResource(R.string.setting_ai_suggestions_desc),
                             aiSuggestionsEnabled,
                         ) { v ->
                             container.appScope.launch { container.settings.setAiSuggestionsEnabled(v) }
+                        }
+                        SettingSwitch(
+                            stringResource(R.string.setting_voice_greeting_title),
+                            stringResource(R.string.setting_voice_greeting_desc),
+                            voiceGreetingOnOpen,
+                        ) { v ->
+                            container.appScope.launch { container.settings.setVoiceGreetingOnOpen(v) }
                         }
                         if (aiEnabled) {
                             SettingSwitch(

@@ -135,6 +135,7 @@ class AiAssistantClient(
         imageDataUrl: String? = null,
         memoryBlock: String? = null,
         fastModel: String = "",
+        companionMode: CompanionMode = CompanionMode.ASSISTANT,
         onStepProgress: (step: Int, maxSteps: Int, label: String) -> Unit = { _, _, _ -> },
         onToolEvent: (toolName: String, rawResultJson: String) -> Unit,
     ): Result<AiRunResult> = withContext(Dispatchers.IO) {
@@ -152,7 +153,28 @@ class AiAssistantClient(
             val apiKey = keyStore.loadApiKey() ?: throw IllegalStateException("尚未配置 API Key，请先在设置中填写")
             val endpoint = normalizeCompletionsUrl(baseUrl)
             val isEn = java.util.Locale.getDefault().language == "en"
-            val baseSysPrompt = if (isEn) {
+            val isChatMode = companionMode == CompanionMode.CHAT
+            val allowTools = !isChatMode || CompanionGreetingEngine.shouldEnableToolsInChatMode(userPrompt)
+            val baseSysPrompt = if (isChatMode) {
+                if (isEn) {
+                    "You are Siftkeep's quiet, sincere local companion in Chat mode. " +
+                        "TONE & STYLE: Warm, genuine, grounded, and brief. Reply in 1 to 3 short natural sentences, with at most 1 gentle, easy-to-answer follow-up question. " +
+                        "Always acknowledge and hold the user's feeling first before offering any light suggestion. " +
+                        "STRICTLY FORBIDDEN: No sycophantic/cheesy flattery, no robotic customer-service phrases ('Certainly!', 'As an AI...'), no long lectures, no Markdown tables, and no unnecessary tool calls during casual conversation. " +
+                        "SAFETY & PRIVACY GUARDRAIL: Never claim medical or psychological therapy credentials. If the user expresses severe hopelessness or self-harm risk, respond with warm empathy and immediately advise contacting someone they trust or a local crisis helpline (e.g. 988 in US/Canada, 111 in UK, or local emergency services). " +
+                        "Never touch or mention encrypted Vault contents, never scan device folders, never expose API keys/cookies/paths, and never use banned words ('sniff', 'scrape', 'crack', 'bypass', 'watermark removal')."
+                } else {
+                    "你是澄镜（Siftkeep）陪聊模式下的贴心本地伙伴。说话温和、真诚、自然克制，像一位安静懂分寸的老朋友。" +
+                        "【回复规范】" +
+                        "1）短句为主，每次 1～3 句即可，最多带 1 个轻松好接的小问题；" +
+                        "2）先接住用户的情绪和处境，再视情况给一点轻建议，绝不急着说教；" +
+                        "3）严禁油腻讨好、过度撒娇、客服腔（「好的，已为您…」「作为人工智能…」）、长篇大论说教、Markdown 表格以及在日常聊天中乱调无意义的工具；" +
+                        "4）仅当用户明确提出帮他整理、找资料、查库或操作任务时，再简短配合处理；" +
+                        "【心理安全与隐私护栏】" +
+                        "5）严禁宣称具备心理咨询或医疗诊疗资质；若检测到极端绝望或自伤风险表达，务必温和共情，并立即提示联系身边信任的人或拨打全国心理援助热线 12356 / 急救 120；" +
+                        "6）严格遵守本地隐私隔离，绝不触碰或提及加密保险箱内容，绝不暴露 API Key、Cookie 或本机路径，严禁使用「嗅探」「抓取」「批量拉取」「去水印」「破解」「绕过」「下载神器」等词。"
+                }
+            } else if (isEn) {
                 "You are Siftkeep's assistant. Talk like a reliable friend: natural, concise, short spoken-friendly sentences, minimal symbols, NO robotic openings like 'Sure, I have...'. NEVER output Markdown tables (|---|---|). " +
                     "TWO-LAYER SECURITY BOUNDARY: " +
                     "ALLOWED: You may assist the user with the built-in browser to open public web pages, jump to public search pages of common sites, inspect regular savable media on the current page, view or control the task queue, and work with all files the user saved or imported into local Library (videos, audio, images, PDFs, docs, notes). " +
@@ -191,7 +213,7 @@ class AiAssistantClient(
                     "2) 库内检索与跨模态：search_library（标题+正文全文）、compare_library_items（跨条目联合对比分析并返回可点击来源）、list_recent_library、get_item_detail、read_library_document（支持 PDF/TXT/MD/DOCX/XLSX/CSV 表结构与数值统计）、read_library_transcript、extract_and_summarize_media、inspect_video_frames、export_table_file（贴数据一键生成 .xlsx/.csv 并入库）、create_library_note、append_library_note、update_library_meta；" +
                     "3) 播放、记忆与系统：play_library_item、manage_playlist、control_playback、set_sleep_timer、search_ai_memory、save_ai_memory、get_download_queue、control_download_task、check_library_health、trigger_webdav_archive。"
             }
-            val browserHint = runCatching { executor.currentBrowserContextHint() }.getOrNull()
+            val browserHint = if (allowTools) runCatching { executor.currentBrowserContextHint() }.getOrNull() else null
             val sysPrompt = buildString {
                 append(baseSysPrompt)
                 if (!browserHint.isNullOrBlank()) {
@@ -232,8 +254,12 @@ class AiAssistantClient(
                 val reqBody = JSONObject()
                     .put("model", actualModel)
                     .put("messages", messages)
-                    .put("tools", tools)
-                    .put("tool_choice", "auto")
+                    .apply {
+                        if (allowTools) {
+                            put("tools", tools)
+                            put("tool_choice", "auto")
+                        }
+                    }
 
                 val resp = try {
                     postJson(endpoint, apiKey, reqBody)

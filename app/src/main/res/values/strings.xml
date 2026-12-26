@@ -328,6 +328,15 @@
     <string name="ai_clear_confirm_title">Clear chat history?</string>
     <string name="ai_clear_confirm_desc">All history stays locally on your device. Only the latest 20 messages are sent per request to save traffic and quota.</string>
     <string name="ai_input_hint">Tell me what to do…</string>
-    <string name="setting_ai_suggestions_title">Top suggestion chips</string>
-    <string name="setting_ai_suggestions_desc">Show up to 3 local personalized action chips at the top of chat</string>
+    <string name="setting_ai_suggestions_title">Quick suggestion chips</string>
+    <string name="setting_ai_suggestions_desc">Show up to 3 local personalized action chips in chat</string>
+    <string name="companion_mode_assistant">Assistant</string>
+    <string name="companion_mode_chat">Chat</string>
+    <string name="companion_input_hint">Say something, or tap the mic…</string>
+    <string name="companion_privacy_footer">All chats stay on your device</string>
+    <string name="companion_clear_short">Clear chat</string>
+    <string name="companion_tool_step_collapsed">Done · %1$s · View</string>
+    <string name="companion_tool_step_running">Running %1$s…</string>
+    <string name="setting_voice_greeting_title">Voice greeting on open</string>
+    <string name="setting_voice_greeting_desc">Off by default, reads the local greeting when unmuted</string>
 </resources>

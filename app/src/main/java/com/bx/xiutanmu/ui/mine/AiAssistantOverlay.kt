@@ -12,17 +12,24 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,10 +41,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -46,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -62,8 +72,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -76,6 +94,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -86,6 +105,9 @@ import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.ai.AiAssistantClient
 import com.bx.xiutanmu.core.ai.AiChatMessage
+import com.bx.xiutanmu.core.ai.CompanionGreetingEngine
+import com.bx.xiutanmu.core.ai.CompanionMode
+import com.bx.xiutanmu.core.ai.CompanionQuickChip
 import com.bx.xiutanmu.core.ai.NativeVoiceHelper
 import com.bx.xiutanmu.core.ai.SiftkeepToolExecutor
 import com.bx.xiutanmu.core.browser.BrowserController
@@ -134,6 +156,8 @@ fun AiAssistantOverlay(
     val aiBaseUrl by container.settings.aiBaseUrl.collectAsStateWithLifecycle(initialValue = "https://api.openai.com/v1")
     val aiModel by container.settings.aiModel.collectAsStateWithLifecycle(initialValue = "gpt-4o-mini")
     val ttsEnabled by container.settings.aiTtsEnabled.collectAsStateWithLifecycle(initialValue = false)
+    val voiceGreetingOnOpen by container.settings.voiceGreetingOnOpen.collectAsStateWithLifecycle(initialValue = false)
+    val companionMode by container.settings.companionMode.collectAsStateWithLifecycle(initialValue = CompanionMode.CHAT)
     val ttsMode by container.settings.ttsMode.collectAsStateWithLifecycle(initialValue = "system")
     val ttsBaseUrl by container.settings.ttsBaseUrl.collectAsStateWithLifecycle(initialValue = "")
     val ttsModel by container.settings.ttsModel.collectAsStateWithLifecycle(initialValue = "tts-1")
@@ -249,10 +273,10 @@ fun AiAssistantOverlay(
         }
     }
 
-    // 进入页面或有新消息时自动滚到最底部
+    // 进入页面或有新消息时自动滚到最底部（+1 为顶部主形象与问候气泡 header）
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+            listState.animateScrollToItem(messages.size)
         }
     }
 
@@ -301,8 +325,22 @@ fun AiAssistantOverlay(
             voiceHelper.stopListening()
             listening = false
         }
-        // 第一优先：纯本地「零 AI」快捷意图路由（0 网络、0 Token，断网且无 Key 也可完整执行）
-        if (attachedImageDataUrl == null) {
+        // 最高优先：心理安全护栏（纯本地零延迟检测，零 Key 也可触发，不宣称诊疗资质）
+        if (attachedImageDataUrl == null && CompanionGreetingEngine.detectCrisisSignal(trimmed)) {
+            input = ""
+            showContinueBtn = false
+            voiceHelper.stopAndCancelAll()
+            val isEnNow = java.util.Locale.getDefault().language.equals("en", true)
+            messages += AiChatMessage(role = "user", content = trimmed)
+            messages += AiChatMessage(
+                role = "assistant",
+                content = CompanionGreetingEngine.buildCrisisSupportReply(isEnNow),
+            )
+            persistMessages()
+            return
+        }
+        // 第一优先：助手模式或明确动作指令下走纯本地「零 AI」快捷意图路由（0 网络、0 Token）
+        if (attachedImageDataUrl == null && (companionMode == CompanionMode.ASSISTANT || CompanionGreetingEngine.shouldEnableToolsInChatMode(trimmed))) {
             val localIntent = com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent(trimmed)
             if (localIntent != null) {
                 input = ""
@@ -370,6 +408,7 @@ fun AiAssistantOverlay(
                     history = priorHistory,
                     imageDataUrl = attachedImageDataUrl,
                     memoryBlock = memBlock,
+                    companionMode = companionMode,
                     onStepProgress = { step, max, label ->
                         container.appScope.launch(kotlinx.coroutines.Dispatchers.Main) {
                             stepLabel = "$step/$max · $label"
@@ -519,197 +558,218 @@ fun AiAssistantOverlay(
         }
     }
 
-    BackHandler { onClose() }
+    val aiSuggestionsEnabled by container.settings.aiSuggestionsEnabled.collectAsStateWithLifecycle(initialValue = true)
+    val browserStateNow by controller.state.collectAsStateWithLifecycle()
+    val libraryRecordsNow by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
+    val playerStateNow by container.player.state.collectAsStateWithLifecycle()
+    val inVaultNow by container.inVaultSession.collectAsStateWithLifecycle()
+    val usageVersion by container.suggestionUsage.version.collectAsStateWithLifecycle()
+    val knowledgeRows by container.database.mediaKnowledgeDao().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
+    val transcribedItemIds = remember(knowledgeRows) {
+        knowledgeRows.asSequence()
+            .filter { it.transcript.trim().length >= 5 }
+            .map { it.downloadId }
+            .toSet()
+    }
+    val recentLibraryItem = remember(libraryRecordsNow, playerStateNow.activeItem) {
+        playerStateNow.activeItem ?: libraryRecordsNow
+            .filter { it.status == com.bx.xiutanmu.core.download.DownloadStatus.DONE }
+            .maxByOrNull { it.createdAt }
+    }
+    val hasAiKeyNow = remember(aiEnabled) { aiEnabled && container.aiKeyStore.hasApiKey() }
+    val usageStatsSnapshot = remember(usageVersion, inVaultNow) {
+        if (inVaultNow) emptyMap() else container.suggestionUsage.loadAll()
+    }
+    val isEnLocale = java.util.Locale.getDefault().language.equals("en", true)
+    val failedTaskCount = remember(libraryRecordsNow, inVaultNow) {
+        if (inVaultNow) 0 else libraryRecordsNow.count { it.status == com.bx.xiutanmu.core.download.DownloadStatus.FAILED }
+    }
+    val recent24hCount = remember(libraryRecordsNow, inVaultNow) {
+        if (inVaultNow) 0 else {
+            val since = System.currentTimeMillis() - 24L * 3600L * 1000L
+            libraryRecordsNow.count {
+                it.status == com.bx.xiutanmu.core.download.DownloadStatus.DONE && it.createdAt >= since
+            }
+        }
+    }
+    val greetingText = remember(companionMode, isEnLocale, hasAiKeyNow, inVaultNow, failedTaskCount, recent24hCount) {
+        CompanionGreetingEngine.buildGreeting(
+            mode = companionMode,
+            isEn = isEnLocale,
+            hasAiKey = hasAiKeyNow,
+            inVault = inVaultNow,
+            failedTaskCount = failedTaskCount,
+            recent24hCount = recent24hCount,
+        )
+    }
+
+    // 打开对话时语音问候（默认关闭；仅开启开关且未静音、非保险箱时朗读一次本地开场白，静音或离页立即停播）
+    var greetingSpokenOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(voiceGreetingOnOpen, ttsEnabled, inVaultNow, greetingText) {
+        if (voiceGreetingOnOpen && ttsEnabled && !inVaultNow && !busy && !greetingSpokenOnce && greetingText.isNotBlank()) {
+            greetingSpokenOnce = true
+            val speakText = greetingText.replace('\n', ' ')
+            val job = scope.launch {
+                val isMiMoTts = NativeVoiceHelper.isMiMoTts(ttsModel, ttsBaseUrl)
+                val effectiveTtsUrl = ttsBaseUrl.trim().ifEmpty {
+                    if (isMiMoTts) asrBaseUrl.trim().ifEmpty { "https://api.xiaomimimo.com/v1" } else ""
+                }
+                val effectiveTtsKey = container.aiKeyStore.resolveTtsApiKey(isMiMoTts)
+                voiceHelper.speakReply(
+                    raw = speakText,
+                    http = container.http,
+                    useCustomApi = ttsMode == "custom_api",
+                    baseUrl = effectiveTtsUrl,
+                    model = ttsModel,
+                    voice = ttsVoice,
+                    apiKey = effectiveTtsKey,
+                    fallbackApiKey = if (isMiMoTts) container.aiKeyStore.loadAsrApiKey() else null,
+                    usageTracker = container.aiUsage,
+                )
+            }
+            voiceHelper.trackPlaybackJob(job)
+        }
+    }
+
+    val (_, contextSuggestions) = remember(
+        aiSuggestionsEnabled,
+        browserStateNow.active,
+        browserStateNow.url,
+        browserStateNow.title,
+        recentLibraryItem?.id,
+        libraryRecordsNow.size,
+        transcribedItemIds.size,
+        inVaultNow,
+        usageVersion,
+        hasAiKeyNow,
+        isEnLocale,
+    ) {
+        if (!aiSuggestionsEnabled) {
+            com.bx.xiutanmu.core.ai.ContextSuggestionResolver.SceneKind.DEFAULT to emptyList()
+        } else {
+            com.bx.xiutanmu.core.ai.ContextSuggestionResolver.resolve(
+                browserActive = browserStateNow.active,
+                browserUrl = browserStateNow.url,
+                browserTitle = browserStateNow.title,
+                recentItem = recentLibraryItem,
+                inVault = inVaultNow,
+                libraryRecords = libraryRecordsNow,
+                transcribedItemIds = transcribedItemIds,
+                usageStats = usageStatsSnapshot,
+                hasAiKey = hasAiKeyNow,
+                isEn = isEnLocale,
+            )
+        }
+    }
+    val impressionKey = remember(contextSuggestions, companionMode) {
+        if (companionMode == CompanionMode.ASSISTANT) contextSuggestions.joinToString("|") { it.actionId } else ""
+    }
+    LaunchedEffect(aiSuggestionsEnabled, impressionKey, inVaultNow, companionMode) {
+        if (companionMode == CompanionMode.ASSISTANT && aiSuggestionsEnabled && !inVaultNow && contextSuggestions.isNotEmpty()) {
+            container.suggestionUsage.recordImpressions(contextSuggestions.map { it.actionId })
+        }
+    }
+
+    val companionBgBrush = remember(p.isDark) {
+        if (p.isDark) {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color(0xFF101925),
+                    0.42f to Color(0xFF0D131C),
+                    1.0f to Color(0xFF0A0D13),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.0f to Color(0xFFE7F2FC),
+                    0.35f to Color(0xFFF3F8FD),
+                    0.75f to Color(0xFFF6F9FD),
+                    1.0f to Color(0xFFEEF4FB),
+                ),
+            )
+        }
+    }
+    val dotPulse = rememberInfiniteTransition(label = "statusDotPulse")
+    val dotGlowAlpha by dotPulse.animateFloat(
+        initialValue = if (busy || listening || ttsState != NativeVoiceHelper.TtsState.IDLE) 0.25f else 0.16f,
+        targetValue = if (busy || listening || ttsState != NativeVoiceHelper.TtsState.IDLE) 0.65f else 0.36f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = if (busy || listening) 900 else 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "dotGlowAlpha",
+    )
+
+    BackHandler {
+        mascotPulse = null
+        listening = false
+        voiceHelper.stopAndCancelAll()
+        onClose()
+    }
 
     Box(Modifier.fillMaxSize()) {
         MistBackdrop()
+        Box(Modifier.fillMaxSize().background(companionBgBrush))
         Column(
             Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
         ) {
-        // 顶栏
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircleIconButton(R.drawable.ic_back, stringResource(R.string.action_close)) {
-                mascotPulse = null
-                listening = false
-                voiceHelper.stopAndCancelAll()
-                onClose()
-            }
-            Spacer(Modifier.width(8.dp))
-            val inVault by container.inVaultSession.collectAsStateWithLifecycle()
-            val isOnline = remember(listening, busy) {
-                com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.isNetworkAvailable(context)
-            }
-            com.bx.xiutanmu.ui.components.SiftkeepMascot(
-                state = mascotState,
-                size = 38.dp,
-                voiceLevel = if (listening || ttsState == NativeVoiceHelper.TtsState.SPEAKING) voiceLevel else 0f,
-                enableTouchLook = false,
-                compact = true,
-            )
-            val statusText = when {
-                inVault -> stringResource(R.string.aim_status_silent)
-                listening -> stringResource(R.string.aim_status_listening)
-                busy -> stringResource(R.string.aim_status_thinking)
-                !isOnline -> stringResource(R.string.aim_status_offline)
-                !aiEnabled || !container.aiKeyStore.hasApiKey() -> stringResource(R.string.aim_status_local_mode)
-                else -> stringResource(R.string.aim_status_ready)
-            }
-            Spacer(Modifier.width(8.dp))
-            Row(
-                Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    stringResource(R.string.mine_ai_command),
-                    color = p.ink,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                if (ttsState == NativeVoiceHelper.TtsState.IDLE) {
-                    Text(
-                        "· $statusText",
-                        color = p.inkSecondary,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (ttsState != NativeVoiceHelper.TtsState.IDLE) {
-                val ttsLabel = stringResource(
-                    if (ttsState == NativeVoiceHelper.TtsState.SYNTHESIZING) R.string.aim_tts_synthesizing_stop else R.string.aim_tts_speaking_stop,
-                )
-                PillButton(ttsLabel, filled = true) {
-                    SiftkeepHaptics.tick(view)
+            CompanionTopBar(
+                dotGlowAlpha = dotGlowAlpha,
+                inVaultNow = inVaultNow,
+                ttsEnabled = ttsEnabled,
+                onBack = {
+                    mascotPulse = null
+                    listening = false
                     voiceHelper.stopAndCancelAll()
-                }
-                Spacer(Modifier.width(4.dp))
-            }
-            Box(Modifier.alpha(if (ttsEnabled) 1f else 0.38f)) {
-                CircleIconButton(
-                    icon = R.drawable.ic_volume,
-                    contentDescription = stringResource(R.string.ai_tts_toggle),
-                    filledBackground = ttsEnabled,
-                ) {
+                    onClose()
+                },
+                onToggleMute = {
                     SiftkeepHaptics.tick(view)
-                    val next = !ttsEnabled
-                    ttsEnabledRef.set(next)
-                    if (!next) {
+                    if (ttsState != NativeVoiceHelper.TtsState.IDLE) {
                         mascotPulse = null
                         voiceHelper.stopAndCancelAll()
+                        if (ttsEnabled) {
+                            ttsEnabledRef.set(false)
+                            container.appScope.launch { container.settings.setAiTtsEnabled(false) }
+                        }
+                    } else {
+                        val next = !ttsEnabled
+                        ttsEnabledRef.set(next)
+                        if (!next) {
+                            mascotPulse = null
+                            voiceHelper.stopAndCancelAll()
+                        }
+                        container.appScope.launch { container.settings.setAiTtsEnabled(next) }
                     }
-                    container.appScope.launch { container.settings.setAiTtsEnabled(next) }
-                }
-            }
-            if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
-                Spacer(Modifier.width(4.dp))
-                PillButton(stringResource(R.string.mine_settings)) {
+                },
+                onOpenSettings = {
+                    SiftkeepHaptics.tick(view)
+                    voiceHelper.stopAndCancelAll()
                     onClose()
                     onOpenSettings()
-                }
-            } else if (messages.isNotEmpty() && !busy) {
-                CircleIconButton(R.drawable.ic_trash, stringResource(R.string.ai_clear_chat)) {
-                    SiftkeepHaptics.tick(view)
-                    showClearDialog = true
-                }
-            }
-        }
+                },
+            )
 
-        // 纯本地、零人设 3 槽位个性化建议胶囊（零 API 成本，支持设置页一键关闭，严格过滤保险箱）
-        val aiSuggestionsEnabled by container.settings.aiSuggestionsEnabled.collectAsStateWithLifecycle(initialValue = true)
-        val browserStateNow by controller.state.collectAsStateWithLifecycle()
-        val libraryRecordsNow by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
-        val playerStateNow by container.player.state.collectAsStateWithLifecycle()
-        val inVaultNow by container.inVaultSession.collectAsStateWithLifecycle()
-        val usageVersion by container.suggestionUsage.version.collectAsStateWithLifecycle()
-        val knowledgeRows by container.database.mediaKnowledgeDao().observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
-        val transcribedItemIds = remember(knowledgeRows) {
-            knowledgeRows.asSequence()
-                .filter { it.transcript.trim().length >= 5 }
-                .map { it.downloadId }
-                .toSet()
-        }
-        val recentLibraryItem = remember(libraryRecordsNow, playerStateNow.activeItem) {
-            playerStateNow.activeItem ?: libraryRecordsNow
-                .filter { it.status == com.bx.xiutanmu.core.download.DownloadStatus.DONE }
-                .maxByOrNull { it.createdAt }
-        }
-        val hasAiKeyNow = remember(aiEnabled) { aiEnabled && container.aiKeyStore.hasApiKey() }
-        val usageStatsSnapshot = remember(usageVersion, inVaultNow) {
-            if (inVaultNow) emptyMap() else container.suggestionUsage.loadAll()
-        }
-        val isEnLocale = java.util.Locale.getDefault().language.equals("en", true)
-        val (_, contextSuggestions) = remember(
-            aiSuggestionsEnabled,
-            browserStateNow.active,
-            browserStateNow.url,
-            browserStateNow.title,
-            recentLibraryItem?.id,
-            libraryRecordsNow.size,
-            transcribedItemIds.size,
-            inVaultNow,
-            usageVersion,
-            hasAiKeyNow,
-            isEnLocale,
-        ) {
-            if (!aiSuggestionsEnabled) {
-                com.bx.xiutanmu.core.ai.ContextSuggestionResolver.SceneKind.DEFAULT to emptyList()
-            } else {
-                com.bx.xiutanmu.core.ai.ContextSuggestionResolver.resolve(
-                    browserActive = browserStateNow.active,
-                    browserUrl = browserStateNow.url,
-                    browserTitle = browserStateNow.title,
-                    recentItem = recentLibraryItem,
-                    inVault = inVaultNow,
-                    libraryRecords = libraryRecordsNow,
-                    transcribedItemIds = transcribedItemIds,
-                    usageStats = usageStatsSnapshot,
-                    hasAiKey = hasAiKeyNow,
-                    isEn = isEnLocale,
+            // 顶栏下方极简胶囊分段切换「助手 | 陪聊」（Assistant | Chat）
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CompanionSegmentedModeToggle(
+                    mode = companionMode,
+                    onSelect = { nextMode ->
+                        if (nextMode != companionMode) {
+                            SiftkeepHaptics.tick(view)
+                            container.appScope.launch { container.settings.setCompanionMode(nextMode) }
+                        }
+                    },
                 )
             }
-        }
-        // 记录展示次数与连续未点击（严格在非保险箱态且胶囊集合变化时记录，零打开延迟）
-        val impressionKey = remember(contextSuggestions) { contextSuggestions.joinToString("|") { it.actionId } }
-        LaunchedEffect(aiSuggestionsEnabled, impressionKey, inVaultNow) {
-            if (aiSuggestionsEnabled && !inVaultNow && contextSuggestions.isNotEmpty()) {
-                container.suggestionUsage.recordImpressions(contextSuggestions.map { it.actionId })
-            }
-        }
-        if (aiSuggestionsEnabled && contextSuggestions.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(contextSuggestions, key = { it.actionId }) { item ->
-                    Box(
-                        Modifier
-                            .clip(CircleShape)
-                            .background(p.surface)
-                            .clickable(enabled = !busy) {
-                                SiftkeepHaptics.tick(view)
-                                if (!inVaultNow) {
-                                    container.suggestionUsage.recordClick(item.actionId)
-                                }
-                                send(item.prompt)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(item.label, color = p.ink, fontSize = 12.sp, maxLines = 1, softWrap = false)
-                    }
-                }
-            }
-        }
 
         // 自动记忆提取成功轻提示条（支持一键撤销，严禁记录敏感词与保险箱内容）
         autoMemorySaved?.let { savedMem ->
@@ -786,48 +846,67 @@ fun AiAssistantOverlay(
             }
         }
 
-        // 消息列表 + 悬浮「↓ 回到底部」胶囊（顶部留足 16dp 间距，确保首条消息不与快捷胶囊重叠）
-        Spacer(Modifier.height(6.dp))
+        // 消息列表 + 顶部主形象与带尖角主动问候气泡 + 悬浮「↓ 回到底部」胶囊
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 14.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (messages.isEmpty()) {
-                    item {
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            com.bx.xiutanmu.ui.components.SiftkeepLiveMascotStage(
-                                state = mascotState,
-                                size = 136.dp,
-                                voiceLevel = if (listening || ttsState == NativeVoiceHelper.TtsState.SPEAKING) voiceLevel else 0f,
-                            )
+                // 居中大形象（168dp）+ 淡冰蓝呼吸椭圆投影 + 点击 Q 弹微笑与涟漪 + 紧贴脚下的带尖角磨砂白主动问候气泡
+                item(key = "companion_hero") {
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CompanionHeroMascotWithBubble(
+                            state = mascotState,
+                            voiceLevel = if (listening || ttsState == NativeVoiceHelper.TtsState.SPEAKING) voiceLevel else 0f,
+                            greetingText = greetingText,
+                            onTapMascot = {
+                                SiftkeepHaptics.tick(view)
+                                mascotPulse = com.bx.xiutanmu.ui.components.MascotState.SUCCESS
+                            },
+                        )
+                        if (messages.isNotEmpty() && !busy) {
+                            Spacer(Modifier.height(6.dp))
                             Text(
-                                stringResource(R.string.aim_chat_empty_hint),
-                                color = p.inkSecondary,
-                                fontSize = 13.5.sp,
+                                text = stringResource(R.string.companion_clear_short),
+                                color = p.inkMuted.copy(alpha = 0.72f),
+                                fontSize = 11.sp,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        SiftkeepHaptics.tick(view)
+                                        showClearDialog = true
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 3.dp),
                             )
                         }
                     }
                 }
                 items(messages, key = { it.id }) { m ->
                     when (m.role) {
-                        // 用户消息：去掉厚重黑块，靠右简洁呈现
-                        "user" -> Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.End) {
+                        // 用户气泡：右对齐、雾灰蓝底圆角气泡
+                        "user" -> Row(
+                            Modifier.fillMaxWidth().padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            val userBubbleBg = if (p.isDark) Color(0xFF2B3544) else Color(0xFFCFD8E2)
                             Box(
                                 Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(p.surfaceMuted)
-                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                    .widthIn(max = 280.dp)
+                                    .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp))
+                                    .background(userBubbleBg)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
                             ) {
-                                Text(m.content, color = p.ink, fontSize = 13.5.sp, lineHeight = 20.sp)
+                                Text(
+                                    text = m.content,
+                                    color = p.ink,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
+                                )
                             }
                         }
 
@@ -1063,30 +1142,68 @@ fun AiAssistantOverlay(
                             }
                         }
 
-                        // AI 回答：去掉外框气泡，如编辑批注般印在纸面上（宽松行高 + 左侧极细竖线）
+                        // 她的气泡：左对齐、冰蓝猫耳少女圆形小头像 + 磨砂白圆角气泡
                         else -> Column(
                             Modifier
                                 .fillMaxWidth()
-                                .padding(top = 2.dp, bottom = 6.dp),
+                                .padding(top = 2.dp, bottom = 4.dp),
                         ) {
                             val rendered = remember(m.content) { parseSimpleMarkdown(m.content) }
-                            Row(Modifier.fillMaxWidth()) {
+                            var showMsgActions by remember(m.id) { mutableStateOf(false) }
+                            val botBubbleBg = if (p.isDark) Color(0xFF1A222E).copy(alpha = 0.92f) else Color(0xFFF6FAFF).copy(alpha = 0.94f)
+                            val botBubbleBorder = if (p.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.95f)
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Top,
+                            ) {
                                 Box(
-                                    Modifier
-                                        .padding(top = 4.dp)
-                                        .width(2.dp)
-                                        .height(16.dp)
-                                        .background(p.ink.copy(alpha = 0.28f), CircleShape),
-                                )
-                                Spacer(Modifier.width(10.dp))
+                                    modifier = Modifier
+                                        .padding(top = 2.dp)
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(if (p.isDark) Color(0xFF1E2937) else Color(0xFFE9F3FD))
+                                        .border(1.dp, botBubbleBorder, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Image(
+                                        painter = painterResource(R.drawable.mascot_siftkeep_idle),
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize().padding(1.dp),
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
                                 Column(Modifier.weight(1f)) {
-                                    SelectionContainer {
-                                        Text(
-                                            text = rendered,
-                                            color = p.ink,
-                                            fontSize = 14.sp,
-                                            lineHeight = 22.sp,
-                                        )
+                                    Box(
+                                        Modifier
+                                            .widthIn(max = 290.dp)
+                                            .shadow(
+                                                elevation = if (p.isDark) 0.dp else 4.dp,
+                                                shape = RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp),
+                                                ambientColor = Color(0x185A8EC8),
+                                                spotColor = Color(0x185A8EC8),
+                                            )
+                                            .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp))
+                                            .background(botBubbleBg)
+                                            .border(
+                                                1.dp,
+                                                botBubbleBorder,
+                                                RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp),
+                                            )
+                                            .clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null,
+                                            ) { showMsgActions = !showMsgActions }
+                                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    ) {
+                                        SelectionContainer {
+                                            Text(
+                                                text = rendered,
+                                                color = p.ink,
+                                                fontSize = 14.sp,
+                                                lineHeight = 21.5.sp,
+                                            )
+                                        }
                                     }
                                     if (m.sources.isNotEmpty()) {
                                         LazyRow(
@@ -1108,56 +1225,58 @@ fun AiAssistantOverlay(
                                     val nasProto by container.settings.nasProtocol.collectAsStateWithLifecycle(initialValue = com.bx.xiutanmu.core.settings.NasProtocol.WEBHOOK)
                                     val nasEp by container.settings.nasEndpoint.collectAsStateWithLifecycle(initialValue = "")
                                     val webDavReady = nasProto == com.bx.xiutanmu.core.settings.NasProtocol.WEBDAV && nasEp.isNotBlank()
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(top = 6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        // 一键存为本地库 Markdown 笔记（并同步建全文索引）
-                                        SmallContextActionChip(label = stringResource(R.string.aim_save_as_note)) {
-                                            SiftkeepHaptics.confirm(view)
-                                            scope.launch {
-                                                val snippet = rendered.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(18)
-                                                    ?: context.getString(R.string.aim_ai_note_fallback_name)
-                                                val noteTitle = context.getString(R.string.aim_ai_note_title_prefix, snippet)
-                                                val noteTag = context.getString(R.string.aim_tag_ai_note)
-                                                val id = withContext(Dispatchers.IO) {
-                                                    val created = container.downloads.saveQuickNote(noteTitle, m.content, noteTag).id
-                                                    if (created > 0L) {
-                                                        runCatching {
-                                                            com.bx.xiutanmu.core.database.LibraryFtsIndex.upsert(
-                                                                container.database,
-                                                                created,
-                                                                noteTitle,
-                                                                noteTag,
-                                                                m.content,
-                                                            )
+                                    // 助手模式默认展示轻操作；陪聊模式保持纯净气泡，点击气泡即可展开轻操作
+                                    if (companionMode == CompanionMode.ASSISTANT || showMsgActions) {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(top = 6.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            SmallContextActionChip(label = stringResource(R.string.aim_save_as_note)) {
+                                                SiftkeepHaptics.confirm(view)
+                                                scope.launch {
+                                                    val snippet = rendered.text.lineSequence().firstOrNull { it.isNotBlank() }?.take(18)
+                                                        ?: context.getString(R.string.aim_ai_note_fallback_name)
+                                                    val noteTitle = context.getString(R.string.aim_ai_note_title_prefix, snippet)
+                                                    val noteTag = context.getString(R.string.aim_tag_ai_note)
+                                                    val id = withContext(Dispatchers.IO) {
+                                                        val created = container.downloads.saveQuickNote(noteTitle, m.content, noteTag).id
+                                                        if (created > 0L) {
+                                                            runCatching {
+                                                                com.bx.xiutanmu.core.database.LibraryFtsIndex.upsert(
+                                                                    container.database,
+                                                                    created,
+                                                                    noteTitle,
+                                                                    noteTag,
+                                                                    m.content,
+                                                                )
+                                                            }
                                                         }
+                                                        created
                                                     }
-                                                    created
+                                                    context.toast(
+                                                        context.getString(
+                                                            if (id > 0L) R.string.aim_saved_to_library_note else R.string.aim_save_note_failed,
+                                                        ),
+                                                    )
                                                 }
-                                                context.toast(
-                                                    context.getString(
-                                                        if (id > 0L) R.string.aim_saved_to_library_note else R.string.aim_save_note_failed,
-                                                    ),
-                                                )
                                             }
-                                        }
-                                        SmallContextActionChip(label = stringResource(R.string.aim_copy)) {
-                                            SiftkeepHaptics.tick(view)
-                                            clipboard.setText(AnnotatedString(rendered.text))
-                                            context.toast(context.getString(R.string.aim_copied))
-                                        }
-                                        if (hasTimestamp) {
-                                            SmallContextActionChip(label = stringResource(R.string.aim_ask_by_timestamp)) {
+                                            SmallContextActionChip(label = stringResource(R.string.aim_copy)) {
                                                 SiftkeepHaptics.tick(view)
-                                                input = context.getString(R.string.aim_ask_by_timestamp_prompt)
+                                                clipboard.setText(AnnotatedString(rendered.text))
+                                                context.toast(context.getString(R.string.aim_copied))
                                             }
-                                        }
-                                        if (webDavReady) {
-                                            SmallContextActionChip(label = stringResource(R.string.aim_push_to_nas)) {
-                                                SiftkeepHaptics.tick(view)
-                                                send(context.getString(R.string.aim_webdav_archive_prompt))
+                                            if (hasTimestamp) {
+                                                SmallContextActionChip(label = stringResource(R.string.aim_ask_by_timestamp)) {
+                                                    SiftkeepHaptics.tick(view)
+                                                    input = context.getString(R.string.aim_ask_by_timestamp_prompt)
+                                                }
+                                            }
+                                            if (webDavReady) {
+                                                SmallContextActionChip(label = stringResource(R.string.aim_push_to_nas)) {
+                                                    SiftkeepHaptics.tick(view)
+                                                    send(context.getString(R.string.aim_webdav_archive_prompt))
+                                                }
                                             }
                                         }
                                     }
@@ -1210,108 +1329,57 @@ fun AiAssistantOverlay(
             VoiceWaveformBar(level = voiceLevel)
         }
 
-        // 底部浅凹槽无边框输入栏（支持上方选图缩略图预览）
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .background(p.surface)
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            pendingImageBmp?.let { bmp ->
-                Row(
-                    Modifier.fillMaxWidth().padding(bottom = 8.dp, start = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp))) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+        // 底部区：3 个圆角快捷接话胶囊 + 悬浮白色胶囊输入栏 + 极小无句号隐私底注
+        val quickChips: List<CompanionQuickChip> = remember(companionMode, isEnLocale, aiSuggestionsEnabled, contextSuggestions) {
+            if (companionMode == CompanionMode.CHAT) {
+                CompanionGreetingEngine.chatQuickChips(isEnLocale)
+            } else if (aiSuggestionsEnabled) {
+                contextSuggestions.take(3).mapIndexed { idx, s ->
+                    val kind = when (idx) {
+                        0 -> CompanionQuickChip.IconKind.SPARK
+                        1 -> CompanionQuickChip.IconKind.CHAT
+                        else -> CompanionQuickChip.IconKind.MOON
                     }
-                    Spacer(Modifier.width(8.dp))
-                    PillButton(stringResource(R.string.action_cancel), textOnly = true) {
-                        pendingImageBmp = null
-                        pendingImageDataUrl = null
-                    }
+                    CompanionQuickChip(s.actionId, s.label, s.prompt, kind)
                 }
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                CircleIconButton(
-                    icon = R.drawable.ic_image_add,
-                    contentDescription = stringResource(R.string.ai_pick_image),
-                    size = 36.dp,
-                    iconSize = 19.dp,
-                    enabled = !busy,
-                ) {
-                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                }
-                CircleIconButton(
-                    icon = R.drawable.ic_mic,
-                    contentDescription = stringResource(R.string.ai_voice_input),
-                    size = 36.dp,
-                    iconSize = 19.dp,
-                    filledBackground = listening,
-                    enabled = !busy,
-                ) {
-                    toggleVoice()
-                }
-                // 浅凹槽无边框圆角输入框（20dp 圆角，无黑边无压线 label）
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(p.surfaceMuted)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    BasicTextField(
-                        value = input,
-                        onValueChange = { input = it },
-                        textStyle = TextStyle(color = p.ink, fontSize = 14.sp, lineHeight = 20.sp),
-                        cursorBrush = SolidColor(p.ink),
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth(),
-                        decorationBox = { inner ->
-                            if (input.isEmpty()) {
-                                Text(
-                                    stringResource(if (listening) R.string.ai_voice_listening else R.string.ai_input_hint),
-                                    color = p.inkMuted,
-                                    fontSize = 14.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            inner()
-                        },
-                    )
-                }
-                if (busy && stepLabel.isEmpty()) {
-                    PillButton(stringResource(R.string.ai_stop), outlined = true) {
-                        SiftkeepHaptics.tick(view)
-                        activeJob?.cancel()
-                        busy = false
-                        stepLabel = ""
-                    }
-                } else {
-                    val canSend = !busy && (input.isNotBlank() || pendingImageDataUrl != null)
-                    PillButton(
-                        text = stringResource(R.string.ai_send),
-                        filled = canSend,
-                        enabled = canSend,
-                    ) {
-                        send(input)
-                    }
-                }
+            } else {
+                emptyList()
             }
         }
+        CompanionBottomInputBar(
+            quickChips = quickChips,
+            listening = listening,
+            busy = busy,
+            input = input,
+            onInputChange = { input = it },
+            pendingImageBmp = pendingImageBmp,
+            hasPendingImage = pendingImageDataUrl != null,
+            onClearImage = {
+                pendingImageBmp = null
+                pendingImageDataUrl = null
+            },
+            onPickImage = {
+                photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onToggleVoice = { toggleVoice() },
+            onStopBusy = {
+                SiftkeepHaptics.tick(view)
+                activeJob?.cancel()
+                busy = false
+                stepLabel = ""
+            },
+            onSend = {
+                SiftkeepHaptics.tick(view)
+                send(input)
+            },
+            onClickChip = { chip ->
+                SiftkeepHaptics.tick(view)
+                if (companionMode == CompanionMode.ASSISTANT && !inVaultNow) {
+                    container.suggestionUsage.recordClick(chip.id)
+                }
+                send(chip.prompt)
+            },
+        )
     }
     }
 
@@ -1748,5 +1816,598 @@ private fun SmallContextActionChip(label: String, onClick: () -> Unit) {
             .padding(horizontal = 9.dp, vertical = 4.dp),
     ) {
         Text(label, color = p.inkSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+/** 极简居中顶栏：左返回、中「澄镜对话 + 淡冰蓝状态圆点」、右静音与设置图标 */
+@Composable
+private fun CompanionTopBar(
+    dotGlowAlpha: Float,
+    inVaultNow: Boolean,
+    ttsEnabled: Boolean,
+    onBack: () -> Unit,
+    onToggleMute: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    val p = Xiu.palette
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .size(40.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onBack),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_back),
+                contentDescription = stringResource(R.string.action_close),
+                tint = p.ink.copy(alpha = 0.86f),
+                modifier = Modifier.size(22.dp),
+            )
+        }
+
+        Row(
+            modifier = Modifier.align(Alignment.Center),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.mine_ai_command),
+                color = p.ink,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF7EC4FF).copy(alpha = dotGlowAlpha),
+                                Color.Transparent,
+                            ),
+                            center = center,
+                            radius = size.minDimension / 2f,
+                        ),
+                    )
+                    drawCircle(
+                        color = if (inVaultNow) Color(0xFF9AA5B4) else Color(0xFF8CCBFF),
+                        radius = 3.2.dp.toPx(),
+                        center = center,
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.align(Alignment.CenterEnd),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleMute),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(if (ttsEnabled) R.drawable.ic_volume else R.drawable.ic_volume_off),
+                    contentDescription = stringResource(R.string.ai_tts_toggle),
+                    tint = if (ttsEnabled) p.ink.copy(alpha = 0.88f) else p.ink.copy(alpha = 0.56f),
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenSettings),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_settings),
+                    contentDescription = stringResource(R.string.mine_settings),
+                    tint = p.ink.copy(alpha = 0.78f),
+                    modifier = Modifier.size(21.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 底部快捷接话胶囊 + 悬浮白色胶囊输入栏 + 无句号隐私底注 */
+@Composable
+private fun CompanionBottomInputBar(
+    quickChips: List<CompanionQuickChip>,
+    listening: Boolean,
+    busy: Boolean,
+    input: String,
+    onInputChange: (String) -> Unit,
+    pendingImageBmp: Bitmap?,
+    hasPendingImage: Boolean,
+    onClearImage: () -> Unit,
+    onPickImage: () -> Unit,
+    onToggleVoice: () -> Unit,
+    onStopBusy: () -> Unit,
+    onSend: () -> Unit,
+    onClickChip: (CompanionQuickChip) -> Unit,
+) {
+    val p = Xiu.palette
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (quickChips.isNotEmpty() && !listening) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                quickChips.forEach { chip ->
+                    CompanionQuickChipPill(
+                        chip = chip,
+                        enabled = !busy,
+                        onClick = { onClickChip(chip) },
+                    )
+                }
+            }
+        }
+
+        pendingImageBmp?.let { bmp ->
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 8.dp, start = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(52.dp).clip(RoundedCornerShape(10.dp))) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                PillButton(stringResource(R.string.action_cancel), textOnly = true, onClick = onClearImage)
+            }
+        }
+
+        val inputCapsuleBg = if (p.isDark) Color(0xFF1A222E) else Color.White.copy(alpha = 0.96f)
+        val inputCapsuleBorder = if (p.isDark) Color.White.copy(alpha = 0.08f) else Color.White
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = if (p.isDark) 0.dp else 8.dp,
+                    shape = RoundedCornerShape(28.dp),
+                    ambientColor = Color(0x1C4B7BB8),
+                    spotColor = Color(0x1C4B7BB8),
+                )
+                .clip(RoundedCornerShape(28.dp))
+                .background(inputCapsuleBg)
+                .border(1.dp, inputCapsuleBorder, RoundedCornerShape(28.dp))
+                .padding(start = 10.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(enabled = !busy, onClick = onPickImage),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_image_add),
+                    contentDescription = stringResource(R.string.ai_pick_image),
+                    tint = p.inkSecondary.copy(alpha = 0.85f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(if (listening) Color(0xFF8CCBFF).copy(alpha = 0.22f) else Color.Transparent)
+                    .clickable(enabled = !busy, onClick = onToggleVoice),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_mic),
+                    contentDescription = stringResource(R.string.ai_voice_input),
+                    tint = if (listening) Color(0xFF2B7CE9) else p.inkSecondary.copy(alpha = 0.85f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = input,
+                    onValueChange = onInputChange,
+                    textStyle = TextStyle(color = p.ink, fontSize = 14.5.sp, lineHeight = 20.sp),
+                    cursorBrush = SolidColor(p.ink),
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                    decorationBox = { inner ->
+                        if (input.isEmpty()) {
+                            Text(
+                                stringResource(if (listening) R.string.ai_voice_listening else R.string.companion_input_hint),
+                                color = p.inkMuted,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        inner()
+                    },
+                )
+            }
+            if (busy) {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (p.isDark) Color(0xFFDCE6F2) else Color(0xFF424A56))
+                        .clickable(onClick = onStopBusy),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .size(11.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (p.isDark) Color(0xFF141922) else Color.White),
+                    )
+                }
+            } else {
+                val canSend = input.isNotBlank() || hasPendingImage
+                val sendBg = when {
+                    canSend && !p.isDark -> Color(0xFF3E4652)
+                    canSend && p.isDark -> Color(0xFFDDE7F2)
+                    !p.isDark -> Color(0xFF4A5360).copy(alpha = 0.72f)
+                    else -> Color(0xFF384252)
+                }
+                val sendTint = if (p.isDark && canSend) Color(0xFF131922) else Color.White
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(sendBg)
+                        .clickable(enabled = canSend, onClick = onSend),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_arrow_up),
+                        contentDescription = stringResource(R.string.ai_send),
+                        tint = sendTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(R.string.companion_privacy_footer),
+            color = p.inkMuted.copy(alpha = 0.76f),
+            fontSize = 10.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 极简居中胶囊分段切换「助手 | 陪聊」（英文：Assistant | Chat） */
+@Composable
+private fun CompanionSegmentedModeToggle(
+    mode: CompanionMode,
+    onSelect: (CompanionMode) -> Unit,
+) {
+    val p = Xiu.palette
+    val containerBg = if (p.isDark) Color(0xFF1A222E).copy(alpha = 0.90f) else Color.White.copy(alpha = 0.86f)
+    val borderColor = if (p.isDark) Color.White.copy(alpha = 0.08f) else Color.White
+    val activeBg = if (p.isDark) Color(0xFFE4ECF6) else Color(0xFF2B3440)
+    val activeText = if (p.isDark) Color(0xFF141922) else Color.White
+    val inactiveText = if (p.isDark) Color(0xFF93A1B4) else Color(0xFF6A7585)
+
+    Row(
+        modifier = Modifier
+            .shadow(
+                elevation = if (p.isDark) 0.dp else 6.dp,
+                shape = CircleShape,
+                ambientColor = Color(0x185588C0),
+                spotColor = Color(0x185588C0),
+            )
+            .clip(CircleShape)
+            .background(containerBg)
+            .border(1.dp, borderColor, CircleShape)
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        listOf(
+            CompanionMode.ASSISTANT to stringResource(R.string.companion_mode_assistant),
+            CompanionMode.CHAT to stringResource(R.string.companion_mode_chat),
+        ).forEach { (itemMode, label) ->
+            val selected = mode == itemMode
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(if (selected) activeBg else Color.Transparent)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onSelect(itemMode) }
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = if (selected) activeText else inactiveText,
+                    fontSize = 13.5.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 陪伴式主形象舞台 + 随呼吸明暗变化的淡冰蓝径向椭圆投影 + 点击 Q 弹微笑与涟漪 + 紧贴脚下的带向上小尖角磨砂白问候气泡。
+ */
+@Composable
+private fun CompanionHeroMascotWithBubble(
+    state: com.bx.xiutanmu.ui.components.MascotState,
+    voiceLevel: Float,
+    greetingText: String,
+    onTapMascot: () -> Unit,
+) {
+    val p = Xiu.palette
+    val scope = rememberCoroutineScope()
+    val breathTransition = rememberInfiniteTransition(label = "companionHeroBreath")
+    val glowAlpha by breathTransition.animateFloat(
+        initialValue = 0.28f,
+        targetValue = 0.56f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "shadowGlowAlpha",
+    )
+    val floatOffsetDp by breathTransition.animateFloat(
+        initialValue = -2.5f,
+        targetValue = 2.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "heroFloatDp",
+    )
+
+    // 点击 Q 弹微弹跳 + 冰蓝涟漪扩散动效
+    val tapScale = remember { Animatable(1f) }
+    val rippleProgress = remember { Animatable(0f) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 220.dp, height = 182.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    onTapMascot()
+                    scope.launch {
+                        tapScale.snapTo(0.92f)
+                        tapScale.animateTo(
+                            1f,
+                            animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium),
+                        )
+                    }
+                    scope.launch {
+                        rippleProgress.snapTo(0.05f)
+                        rippleProgress.animateTo(1f, animationSpec = tween(durationMillis = 680, easing = FastOutSlowInEasing))
+                        rippleProgress.snapTo(0f)
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            // 脚下淡冰蓝径向椭圆投影（随呼吸明暗变化）+ 点击涟漪环
+            Canvas(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
+                    .size(width = 186.dp, height = 44.dp),
+            ) {
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF8CCBFF).copy(alpha = glowAlpha),
+                            Color(0xFFB5DEFF).copy(alpha = glowAlpha * 0.45f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width / 2f, size.height / 2f),
+                        radius = size.width * 0.50f,
+                    ),
+                )
+                val rp = rippleProgress.value
+                if (rp > 0.01f && rp < 0.99f) {
+                    val rw = size.width * (0.45f + rp * 0.52f)
+                    val rh = size.height * (0.42f + rp * 0.50f)
+                    drawOval(
+                        color = Color(0xFF7EC4FF).copy(alpha = (1f - rp) * 0.65f),
+                        topLeft = Offset((size.width - rw) / 2f, (size.height - rh) / 2f),
+                        size = Size(rw, rh),
+                        style = Stroke(width = 1.6.dp.toPx()),
+                    )
+                }
+            }
+
+            // 放大后的冰蓝猫耳少女大形象（168dp，WebGL2 真骨骼 + 异常无缝回落 7 帧 PNG）
+            Box(
+                modifier = Modifier
+                    .offset(y = floatOffsetDp.dp)
+                    .scale(tapScale.value),
+            ) {
+                com.bx.xiutanmu.ui.components.SiftkeepLiveMascotStage(
+                    state = state,
+                    size = 168.dp,
+                    voiceLevel = voiceLevel,
+                )
+            }
+        }
+
+        // 紧贴脚下的带向上小尖角磨砂白主动问候气泡
+        val bubbleBg = if (p.isDark) Color(0xFF1A222E).copy(alpha = 0.92f) else Color(0xFFF7FAFF).copy(alpha = 0.94f)
+        val bubbleBorder = if (p.isDark) Color.White.copy(alpha = 0.10f) else Color.White
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Canvas(
+                modifier = Modifier
+                    .size(width = 16.dp, height = 8.dp)
+                    .offset(y = 1.dp),
+            ) {
+                val tri = Path().apply {
+                    moveTo(size.width / 2f, 0f)
+                    lineTo(size.width, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                }
+                drawPath(tri, color = bubbleBg)
+                drawLine(
+                    color = bubbleBorder,
+                    start = Offset(0f, size.height),
+                    end = Offset(size.width / 2f, 0f),
+                    strokeWidth = 1.dp.toPx(),
+                )
+                drawLine(
+                    color = bubbleBorder,
+                    start = Offset(size.width / 2f, 0f),
+                    end = Offset(size.width, size.height),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .widthIn(min = 180.dp, max = 276.dp)
+                    .shadow(
+                        elevation = if (p.isDark) 0.dp else 8.dp,
+                        shape = RoundedCornerShape(16.dp),
+                        ambientColor = Color(0x1C588BC4),
+                        spotColor = Color(0x1C588BC4),
+                    )
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(bubbleBg)
+                    .border(1.dp, bubbleBorder, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = greetingText,
+                    color = p.ink,
+                    fontSize = 14.sp,
+                    lineHeight = 20.5.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** 底部圆角磨砂快捷接话胶囊（带轻量淡冰蓝微图标） */
+@Composable
+private fun CompanionQuickChipPill(
+    chip: CompanionQuickChip,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val p = Xiu.palette
+    val chipBg = if (p.isDark) Color(0xFF1A222E).copy(alpha = 0.88f) else Color(0xFFF6FAFF).copy(alpha = 0.90f)
+    val chipBorder = if (p.isDark) Color.White.copy(alpha = 0.08f) else Color.White
+    val iconColor = if (p.isDark) Color(0xFF8CCBFF) else Color(0xFF6DAFE8)
+    Row(
+        modifier = Modifier
+            .shadow(
+                elevation = if (p.isDark) 0.dp else 3.dp,
+                shape = CircleShape,
+                ambientColor = Color(0x145588C0),
+                spotColor = Color(0x145588C0),
+            )
+            .clip(CircleShape)
+            .background(chipBg)
+            .border(1.dp, chipBorder, CircleShape)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Canvas(Modifier.size(13.dp)) {
+            when (chip.iconKind) {
+                CompanionQuickChip.IconKind.MOON -> {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color(0xFFAAD7FF), iconColor),
+                            center = Offset(size.width * 0.42f, size.height * 0.42f),
+                            radius = size.minDimension * 0.65f,
+                        ),
+                        radius = size.minDimension * 0.44f,
+                    )
+                }
+                CompanionQuickChip.IconKind.CHAT -> {
+                    drawRoundRect(
+                        color = iconColor.copy(alpha = 0.24f),
+                        size = Size(size.width, size.height * 0.86f),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
+                    )
+                    val cy = size.height * 0.43f
+                    listOf(0.28f, 0.50f, 0.72f).forEach { rx ->
+                        drawCircle(color = iconColor, radius = 1.1.dp.toPx(), center = Offset(size.width * rx, cy))
+                    }
+                }
+                CompanionQuickChip.IconKind.SPARK -> {
+                    val cx = size.width / 2f
+                    val cy = size.height / 2f
+                    val r = size.minDimension * 0.46f
+                    val star = Path().apply {
+                        moveTo(cx, cy - r)
+                        quadraticTo(cx, cy, cx + r, cy)
+                        quadraticTo(cx, cy, cx, cy + r)
+                        quadraticTo(cx, cy, cx - r, cy)
+                        quadraticTo(cx, cy, cx, cy - r)
+                        close()
+                    }
+                    drawPath(star, color = iconColor)
+                }
+            }
+        }
+        Text(
+            text = chip.label,
+            color = p.ink.copy(alpha = if (enabled) 0.90f else 0.45f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

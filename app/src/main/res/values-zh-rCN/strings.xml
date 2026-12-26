@@ -329,5 +329,14 @@
     <string name="ai_clear_confirm_desc">本地保留全部记录，每次请求仅带最近 20 条以节省流量/额度</string>
     <string name="ai_input_hint">说说想让我做什么…</string>
     <string name="setting_ai_suggestions_title">顶部建议胶囊</string>
-    <string name="setting_ai_suggestions_desc">在澄镜对话顶部展示最多 3 条纯本地个性化快捷建议</string>
+    <string name="setting_ai_suggestions_desc">在澄镜对话展示最多 3 条纯本地快捷建议</string>
+    <string name="companion_mode_assistant">助手</string>
+    <string name="companion_mode_chat">陪聊</string>
+    <string name="companion_input_hint">说点什么，或者点麦克风…</string>
+    <string name="companion_privacy_footer">所有倾诉仅保存在本机</string>
+    <string name="companion_clear_short">清空记录</string>
+    <string name="companion_tool_step_collapsed">已完成 %1$s · 查看</string>
+    <string name="companion_tool_step_running">正在执行 %1$s…</string>
+    <string name="setting_voice_greeting_title">打开对话时语音问候</string>
+    <string name="setting_voice_greeting_desc">默认关闭，开启且未静音时自动朗读本地开场白</string>
 </resources>

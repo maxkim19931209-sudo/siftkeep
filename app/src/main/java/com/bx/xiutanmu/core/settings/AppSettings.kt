@@ -79,6 +79,16 @@ class AppSettings(private val context: Context) {
     val aiModel: Flow<String> = context.appSettingsStore.data.map { it[KEY_AI_MODEL] ?: "gpt-4o-mini" }
     val aiAutoOrganize: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AI_AUTO_ORGANIZE] ?: false }
     val aiTtsEnabled: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AI_TTS_ENABLED] ?: false }
+    /** 打开「澄镜对话」页时是否自动朗读本地主动开场白（默认关闭） */
+    val voiceGreetingOnOpen: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_VOICE_GREETING_ON_OPEN] ?: false }
+    /** 「澄镜对话」双模式偏好（助手 / 陪聊，默认陪聊，持久化保存） */
+    val companionMode: Flow<com.bx.xiutanmu.core.ai.CompanionMode> = context.appSettingsStore.data.map { prefs ->
+        runCatching {
+            com.bx.xiutanmu.core.ai.CompanionMode.valueOf(
+                prefs[KEY_COMPANION_MODE] ?: com.bx.xiutanmu.core.ai.CompanionMode.CHAT.name,
+            )
+        }.getOrDefault(com.bx.xiutanmu.core.ai.CompanionMode.CHAT)
+    }
     /** 「澄镜对话」顶部建议胶囊显示开关（默认开启，允许偏好极简的用户一键关闭） */
     val aiSuggestionsEnabled: Flow<Boolean> = context.appSettingsStore.data.map { it[KEY_AI_SUGGESTIONS_ENABLED] ?: true }
     // 可选语音转写接口（ASR，用于抖音等无外挂字幕视频听写提炼）
@@ -144,6 +154,8 @@ class AppSettings(private val context: Context) {
     suspend fun setAiModel(model: String) = edit { it[KEY_AI_MODEL] = model.trim() }
     suspend fun setAiAutoOrganize(enabled: Boolean) = edit { it[KEY_AI_AUTO_ORGANIZE] = enabled }
     suspend fun setAiTtsEnabled(enabled: Boolean) = edit { it[KEY_AI_TTS_ENABLED] = enabled }
+    suspend fun setVoiceGreetingOnOpen(enabled: Boolean) = edit { it[KEY_VOICE_GREETING_ON_OPEN] = enabled }
+    suspend fun setCompanionMode(mode: com.bx.xiutanmu.core.ai.CompanionMode) = edit { it[KEY_COMPANION_MODE] = mode.name }
     suspend fun setAiSuggestionsEnabled(enabled: Boolean) = edit { it[KEY_AI_SUGGESTIONS_ENABLED] = enabled }
     suspend fun setAsrBaseUrl(url: String) = edit { it[KEY_ASR_BASE_URL] = url.trim().trimEnd('/') }
     suspend fun setAsrModel(model: String) = edit { it[KEY_ASR_MODEL] = model.trim() }
@@ -231,6 +243,8 @@ class AppSettings(private val context: Context) {
         val KEY_AI_MODEL = stringPreferencesKey("ai_model")
         val KEY_AI_AUTO_ORGANIZE = booleanPreferencesKey("ai_auto_organize")
         val KEY_AI_TTS_ENABLED = booleanPreferencesKey("ai_tts_enabled")
+        val KEY_VOICE_GREETING_ON_OPEN = booleanPreferencesKey("voice_greeting_on_open")
+        val KEY_COMPANION_MODE = stringPreferencesKey("companion_mode")
         val KEY_AI_SUGGESTIONS_ENABLED = booleanPreferencesKey("ai_suggestions_enabled")
         val KEY_TTS_MODE = stringPreferencesKey("tts_mode")
         val KEY_TTS_BASE_URL = stringPreferencesKey("tts_base_url")
@@ -251,8 +265,6 @@ class AppSettings(private val context: Context) {
         val KEY_NAS_WEBDAV_USER = stringPreferencesKey("nas_webdav_username")
         val KEY_NAS_WIFI_ONLY = booleanPreferencesKey("nas_wifi_only")
         val KEY_HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
-        val KEY_APP_ICON_SKIN = stringPreferencesKey("app_icon_skin")
-        val KEY_COMPANION_APPEARANCE = stringPreferencesKey("companion_appearance")
         val KEY_SPIRIT_DOCK_RIGHT = booleanPreferencesKey("spirit_dock_right")
         val KEY_SPIRIT_Y_FRACTION = floatPreferencesKey("spirit_y_fraction")
         val KEY_LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")

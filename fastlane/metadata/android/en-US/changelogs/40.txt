@@ -1,0 +1,7 @@
+Initial public release (v1.0.0):
+- Quiet browser with built-in popup and redirect filtering
+- Unified local media library for video, audio, images, PDFs, tables, and notes
+- Background audio playback with playlists and sleep timer
+- Local-first mode out of the box, plus optional assistant and on-device model plugins
+- Isolated encrypted local vault with biometric/PIN lock and screen-capture protection
+- Full English and Simplified Chinese interface with light and dark themes

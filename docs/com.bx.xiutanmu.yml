@@ -1,0 +1,43 @@
+# Draft fdroiddata metadata for F-Droid official repository submission
+# Target filename in fdroiddata: metadata/com.bx.xiutanmu.yml
+# NOTE: Review build flavor (fullFdroid vs liteFdroid) and prebuilt native dependency notes before opening MR.
+
+Categories:
+  - Multimedia
+  - Internet
+
+License: GPL-3.0-only
+
+AuthorName: Siftkeep Contributors
+AuthorEmail: siftkeep@gmail.com
+
+WebSite: https://github.com/maxkim19931209-sudo/siftkeep
+SourceCode: https://github.com/maxkim19931209-sudo/siftkeep
+IssueTracker: https://github.com/maxkim19931209-sudo/siftkeep/issues
+Changelog: https://github.com/maxkim19931209-sudo/siftkeep/blob/main/CHANGELOG.md
+
+AutoName: Siftkeep
+
+RepoType: git
+Repo: https://github.com/maxkim19931209-sudo/siftkeep.git
+
+# Notes for fdroiddata reviewer:
+# - Default local mode works 100% offline with zero external accounts or proprietary servers.
+# - Cloud AI endpoints and private NAS/WebDAV sync are strictly optional BYOK / self-hosted features.
+# - `fullFdroid` flavor disables remote rule updates (`ALLOW_RULE_UPDATE = false`) and strips Google Play dependency info (`dependenciesInfo.includeInApk = false`).
+# - `fullFdroid` depends on `io.github.junkfood02.youtubedl-android` (same upstream used by Seal / YTDLnis on F-Droid).
+#   If single-ABI APK output is preferred, point `output:` to the arm64 or universal APK, or split per-ABI builds with distinct versionCodes in a future release.
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 40
+    commit: v1.0.0
+    subdir: app
+    gradle:
+      - fullFdroid
+    output: build/outputs/apk/fullFdroid/release/Siftkeep-v1.0.0-fullFdroid-arm64.apk
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.0.0
+CurrentVersionCode: 40

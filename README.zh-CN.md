@@ -35,7 +35,8 @@ Siftkeep 100% 开源免费，采用 GPL-3.0。零广告、零统计 SDK、无私
 - 开源协议：GPL-3.0。
 
 ## 下载与安装
-- 开源发布与下载：见本仓库 Releases（主推 arm64-v8a）。
+- 开源发布与下载：见本仓库 [GitHub Releases](https://github.com/maxkim19931209-sudo/siftkeep/releases)（主推 `arm64-v8a`）。
+- [Obtainium](https://github.com/ImranR98/Obtainium) 订阅更新：在 Obtainium 中添加仓库地址 `https://github.com/maxkim19931209-sudo/siftkeep`，即可直接追踪并安装 GitHub Releases 正式版更新。
 
 ## 反馈与联系
 - 官方反馈邮箱：siftkeep@gmail.com

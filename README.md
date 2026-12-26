@@ -40,7 +40,8 @@ Questions: siftkeep@gmail.com
 - License: GPL-3.0.
 
 ## Download
-- Global / Open Source: See GitHub Releases (`arm64-v8a`).
+- Global / Open Source: See [GitHub Releases](https://github.com/maxkim19931209-sudo/siftkeep/releases) (`arm64-v8a`).
+- [Obtainium](https://github.com/ImranR98/Obtainium): Add `https://github.com/maxkim19931209-sudo/siftkeep` in Obtainium to track and install updates directly from GitHub Releases.
 
 ## Contact
 - Email: siftkeep@gmail.com

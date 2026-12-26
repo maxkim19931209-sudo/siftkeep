@@ -1,0 +1,18 @@
+<p>Siftkeep is a calm, local-first Android media library and AI workbench built under GPL-3.0. It brings quiet browsing, personal media organization, private encrypted storage, and an optional conversational assistant together without ads, analytics, or proprietary servers.</p>
+
+<p><b>Highlights</b></p>
+<ul>
+<li><b>Quiet Browsing:</b> Built-in filtering rules help silence intrusive ad popups and unwanted redirects so you can read and watch in peace.</li>
+<li><b>Personal Media Library:</b> Keep local videos, audio, images, PDFs, spreadsheets, and short notes organized in one place, with background audio playback, playlists, and a sleep timer.</li>
+<li><b>Zero-Setup Local Mode:</b> Core browsing, library management, quick notes, daily reading stats, and local privacy features work completely offline out of the box—no account or external service required.</li>
+<li><b>Optional Companion Assistant:</b> Connect your own preferred cloud or on-device model to search your library, summarize articles and documents, transcribe recordings with timestamps, or organize notes into tables.</li>
+<li><b>Isolated Private Vault:</b> Protect sensitive personal files in an encrypted on-device space with biometric or PIN unlock and screen-capture protection, kept completely separate from search, assistant context, and daily stats.</li>
+<li><b>On-Demand Plugin Center:</b> Manage built-in local tools and optional open-source offline models with dynamic storage checks and integrity verification.</li>
+</ul>
+
+<p><b>Privacy &amp; Respect</b></p>
+<ul>
+<li>100% open source (GPL-3.0) with zero ads, zero tracking, and no developer-run backend servers.</li>
+<li>Works strictly with public web pages and user-provided files.</li>
+<li>Removing an item from your library never deletes your original file on disk.</li>
+</ul>

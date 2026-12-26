@@ -3,15 +3,15 @@ package com.bx.xiutanmu.ui.vault
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.SurfaceTexture
 import android.hardware.biometrics.BiometricPrompt
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.CancellationSignal
-import android.view.Surface
-import android.view.TextureView
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.WindowManager
+import java.util.function.Consumer
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -109,11 +109,36 @@ fun VaultOverlay(
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
-    // 全程强制 FLAG_SECURE 防截屏/录屏/多任务预览，离开页面自动恢复并清理临时解密文件
+    var isScreenBeingRecorded by remember { mutableStateOf(false) }
+    var privacyShieldActive by remember { mutableStateOf(false) }
+
+    // 全程强制 FLAG_SECURE + 最近任务防截屏（API 33+）+ 系统录屏实时感知（API 35+），离开页面自动恢复并清理临时解密文件
     DisposableEffect(context) {
-        val window = (context as? Activity)?.window
+        val activity = context as? Activity
+        val window = activity?.window
         window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { activity?.setRecentsScreenshotEnabled(false) }
+        }
+        var recordingCallback: Consumer<Int>? = null
+        val wm = activity?.windowManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && wm != null) {
+            val cb = Consumer<Int> { state ->
+                isScreenBeingRecorded = (state == WindowManager.SCREEN_RECORDING_STATE_VISIBLE)
+            }
+            recordingCallback = cb
+            runCatching {
+                val initial = wm.addScreenRecordingCallback(ContextCompat.getMainExecutor(context), cb)
+                isScreenBeingRecorded = (initial == WindowManager.SCREEN_RECORDING_STATE_VISIBLE)
+            }
+        }
         onDispose {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM && wm != null && recordingCallback != null) {
+                runCatching { wm.removeScreenRecordingCallback(recordingCallback!!) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { activity?.setRecentsScreenshotEnabled(true) }
+            }
             window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             container.vault.lockAndWipeMemory()
         }
@@ -124,30 +149,60 @@ fun VaultOverlay(
     var autoLockMs by remember { mutableLongStateOf(container.vault.getAutoLockDelayMs()) }
     var backgroundAtMs by remember { mutableLongStateOf(0L) }
     var previewingItem by remember { mutableStateOf<VaultItem?>(null) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+    var actionItem by remember { mutableStateOf<VaultItem?>(null) }
+    var confirmExportItem by remember { mutableStateOf<VaultItem?>(null) }
+    var confirmDeleteItem by remember { mutableStateOf<VaultItem?>(null) }
 
-    // 监听切后台自动重新上锁（默认立即 / 可选 1 分钟）
+    // 强化离屏上锁与明文清理：ON_PAUSE 立即盖上纯黑遮罩并清理临时缓存，防止最近任务卡片残留明文缩略图
     DisposableEffect(lifecycleOwner, unlocked, autoLockMs) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_STOP -> {
+                Lifecycle.Event.ON_PAUSE -> {
+                    privacyShieldActive = true
+                    container.vault.wipeTempCache()
                     if (unlocked) {
                         backgroundAtMs = System.currentTimeMillis()
                         if (autoLockMs <= 0L) {
+                            actionItem = null
+                            confirmExportItem = null
+                            confirmDeleteItem = null
+                            showSettingsSheet = false
                             previewingItem = null
                             unlocked = false
                             container.vault.lockAndWipeMemory()
                         }
                     }
                 }
-                Lifecycle.Event.ON_START -> {
+                Lifecycle.Event.ON_STOP -> {
+                    privacyShieldActive = true
+                    if (unlocked && backgroundAtMs == 0L) {
+                        backgroundAtMs = System.currentTimeMillis()
+                    }
+                    if (unlocked && autoLockMs <= 0L) {
+                        actionItem = null
+                        confirmExportItem = null
+                        confirmDeleteItem = null
+                        showSettingsSheet = false
+                        previewingItem = null
+                        unlocked = false
+                        container.vault.lockAndWipeMemory()
+                    }
+                }
+                Lifecycle.Event.ON_RESUME -> {
                     if (unlocked && backgroundAtMs > 0L && autoLockMs > 0L) {
                         if (System.currentTimeMillis() - backgroundAtMs >= autoLockMs) {
+                            actionItem = null
+                            confirmExportItem = null
+                            confirmDeleteItem = null
+                            showSettingsSheet = false
                             previewingItem = null
                             unlocked = false
                             container.vault.lockAndWipeMemory()
                         }
                     }
                     backgroundAtMs = 0L
+                    privacyShieldActive = false
                 }
                 else -> Unit
             }
@@ -164,10 +219,6 @@ fun VaultOverlay(
 
     val items by container.vault.items.collectAsStateWithLifecycle()
     var importing by remember { mutableStateOf(false) }
-    var showSettingsSheet by remember { mutableStateOf(false) }
-    var actionItem by remember { mutableStateOf<VaultItem?>(null) }
-    var confirmExportItem by remember { mutableStateOf<VaultItem?>(null) }
-    var confirmDeleteItem by remember { mutableStateOf<VaultItem?>(null) }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
@@ -195,11 +246,13 @@ fun VaultOverlay(
         }
     }
 
-    // 保险箱内部安全预览层（独立 MediaPlayer/Image，全程 FLAG_SECURE，不写库进度、不触发呼吸光标）
+    // 保险箱内部安全预览层（独立 MediaPlayer/Image，全程 FLAG_SECURE + SurfaceView.setSecure，不写库进度、不触发呼吸光标）
     previewingItem?.let { item ->
         VaultSecurePreview(
             container = container,
             item = item,
+            obscured = isScreenBeingRecorded || privacyShieldActive,
+            recordingDetected = isScreenBeingRecorded,
             onClose = {
                 previewingItem = null
                 container.vault.wipeTempCache()
@@ -256,21 +309,29 @@ fun VaultOverlay(
             }
 
             if (unlocked) {
-                // 紧凑安全提示胶囊
-                Box(
+                // 紧凑安全提示胶囊 + 克制的本地存储边界提示
+                Column(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .background(p.surfaceMuted)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         stringResource(R.string.mvp_vault_banner),
                         color = p.inkSecondary,
                         fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        stringResource(R.string.mvp_vault_local_boundary_notice),
+                        color = p.inkMuted,
+                        fontSize = 11.sp,
+                        lineHeight = 15.5.sp,
                     )
                 }
             }
@@ -371,10 +432,14 @@ fun VaultOverlay(
                 }
             }
         }
+        // 检测到系统录屏或离屏切后台时，在最顶层立即盖上纯黑防窥遮罩
+        if (isScreenBeingRecorded || privacyShieldActive) {
+            VaultPrivacyShieldOverlay(recordingDetected = isScreenBeingRecorded)
+        }
     }
 
     actionItem?.let { item ->
-        XiuBottomSheet(onDismiss = { actionItem = null }, title = item.title) {
+        XiuBottomSheet(onDismiss = { actionItem = null }, title = item.title, secure = true) {
             Text(
                 stringResource(R.string.mvp_vault_item_meta, formatBytes(item.sizeBytes)),
                 color = p.inkSecondary,
@@ -398,7 +463,7 @@ fun VaultOverlay(
     }
 
     confirmExportItem?.let { item ->
-        XiuBottomSheet(onDismiss = { confirmExportItem = null }, title = stringResource(R.string.mvp_vault_export_title)) {
+        XiuBottomSheet(onDismiss = { confirmExportItem = null }, title = stringResource(R.string.mvp_vault_export_title), secure = true) {
             Text(
                 stringResource(R.string.mvp_vault_export_desc, item.title),
                 color = p.inkSecondary,
@@ -436,7 +501,7 @@ fun VaultOverlay(
     }
 
     confirmDeleteItem?.let { item ->
-        XiuBottomSheet(onDismiss = { confirmDeleteItem = null }, title = stringResource(R.string.mvp_vault_delete_title)) {
+        XiuBottomSheet(onDismiss = { confirmDeleteItem = null }, title = stringResource(R.string.mvp_vault_delete_title), secure = true) {
             Text(
                 stringResource(R.string.mvp_vault_delete_desc, item.title),
                 color = p.inkSecondary,
@@ -460,7 +525,7 @@ fun VaultOverlay(
 
     if (showSettingsSheet) {
         var newPin by remember { mutableStateOf("") }
-        XiuBottomSheet(onDismiss = { showSettingsSheet = false }, title = stringResource(R.string.mvp_vault_settings_title)) {
+        XiuBottomSheet(onDismiss = { showSettingsSheet = false }, title = stringResource(R.string.mvp_vault_settings_title), secure = true) {
             Text(stringResource(R.string.mvp_vault_autolock_label), color = p.inkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -724,11 +789,54 @@ private fun VaultItemRow(
     }
 }
 
+/** 纯黑防窥隐私遮罩（录屏实时感知或离屏 ON_PAUSE 瞬间覆盖） */
+@Composable
+private fun VaultPrivacyShieldOverlay(recordingDetected: Boolean) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF0A0B0E)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (recordingDetected) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 32.dp),
+            ) {
+                XiuIcon(
+                    res = R.drawable.ic_shield,
+                    size = 40.dp,
+                    tint = Color(0xCCF4F3EF),
+                    contentDescription = null,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.mvp_vault_recording_shield_title),
+                    color = Color(0xFFF4F3EF),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.mvp_vault_recording_shield_desc),
+                    color = Color(0x99F4F3EF),
+                    fontSize = 12.5.sp,
+                    lineHeight = 18.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
 /** 保险箱内部隔离安全预览器（不触碰主播放器、呼吸光标与数据库，退出立即粉碎临时解密文件） */
 @Composable
 private fun VaultSecurePreview(
     container: AppContainer,
     item: VaultItem,
+    obscured: Boolean,
+    recordingDetected: Boolean,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -739,6 +847,18 @@ private fun VaultSecurePreview(
     var videoW by remember { mutableStateOf(0) }
     var videoH by remember { mutableStateOf(0) }
     var mpRef by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    // 检测到录屏或离屏遮挡时立即暂停视频/音频播放
+    LaunchedEffect(obscured) {
+        if (obscured) {
+            runCatching {
+                if (mpRef?.isPlaying == true) {
+                    mpRef?.pause()
+                    isPlaying = false
+                }
+            }
+        }
+    }
 
     LaunchedEffect(item.id) {
         container.vault.decryptToTempFile(item).fold(
@@ -760,6 +880,7 @@ private fun VaultSecurePreview(
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
@@ -838,36 +959,46 @@ private fun VaultSecurePreview(
                         }
                         AndroidView(
                             factory = { ctx ->
-                                TextureView(ctx).apply {
-                                    surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                                        override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                                            val mp = MediaPlayer().apply {
-                                                setAudioAttributes(
-                                                    AudioAttributes.Builder()
-                                                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                                                        .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                                                        .build(),
-                                                )
-                                                setDataSource(file.absolutePath)
-                                                setSurface(Surface(st))
-                                                setOnVideoSizeChangedListener { _, vw, vh ->
-                                                    if (vw > 0 && vh > 0) {
-                                                        videoW = vw
-                                                        videoH = vh
+                                SurfaceView(ctx).apply {
+                                    // 显式开启硬件安全 Surface，阻断系统截屏与录屏捕获视频帧
+                                    setSecure(true)
+                                    setZOrderMediaOverlay(true)
+                                    holder.addCallback(
+                                        object : SurfaceHolder.Callback {
+                                            override fun surfaceCreated(surfaceHolder: SurfaceHolder) {
+                                                val mp = MediaPlayer().apply {
+                                                    setAudioAttributes(
+                                                        AudioAttributes.Builder()
+                                                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                                                            .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                                                            .build(),
+                                                    )
+                                                    setDataSource(file.absolutePath)
+                                                    setDisplay(surfaceHolder)
+                                                    setOnVideoSizeChangedListener { _, vw, vh ->
+                                                        if (vw > 0 && vh > 0) {
+                                                            videoW = vw
+                                                            videoH = vh
+                                                        }
                                                     }
+                                                    setOnPreparedListener {
+                                                        if (!obscured) {
+                                                            it.start()
+                                                            isPlaying = true
+                                                        }
+                                                    }
+                                                    prepareAsync()
                                                 }
-                                                setOnPreparedListener {
-                                                    it.start()
-                                                    isPlaying = true
-                                                }
-                                                prepareAsync()
+                                                mpRef = mp
                                             }
-                                            mpRef = mp
-                                        }
-                                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
-                                        override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
-                                        override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
-                                    }
+                                            override fun surfaceChanged(surfaceHolder: SurfaceHolder, format: Int, w: Int, h: Int) = Unit
+                                            override fun surfaceDestroyed(surfaceHolder: SurfaceHolder) {
+                                                runCatching { mpRef?.stop(); mpRef?.release() }
+                                                mpRef = null
+                                                isPlaying = false
+                                            }
+                                        },
+                                    )
                                 }
                             },
                             modifier = Modifier.size(fitW, fitH),
@@ -941,6 +1072,10 @@ private fun VaultSecurePreview(
                 }
             }
         }
+    }
+    if (obscured) {
+        VaultPrivacyShieldOverlay(recordingDetected = recordingDetected)
+    }
     }
 }
 

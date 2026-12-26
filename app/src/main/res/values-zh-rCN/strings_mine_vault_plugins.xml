@@ -187,7 +187,10 @@
     <string name="mvp_vault_title">加密保险箱</string>
     <string name="mvp_vault_import_desc">移入加密文件</string>
     <string name="mvp_vault_settings_desc">锁定与安全设置</string>
-    <string name="mvp_vault_banner">本机加密 · 截屏已屏蔽 · 与 AI 隔离</string>
+    <string name="mvp_vault_banner">本机加密 · 截屏与录屏已屏蔽 · 与 AI 隔离</string>
+    <string name="mvp_vault_local_boundary_notice">纯本地加密副本，删相册原件不受影响；但卸载应用、清除数据或格式化会永久丢失（整库加密备份导出将在后续版本提供）</string>
+    <string name="mvp_vault_recording_shield_title">检测到正在录屏</string>
+    <string name="mvp_vault_recording_shield_desc">为保护隐私，保险箱内容已自动遮挡并暂停播放</string>
     <string name="mvp_vault_imported_toast">已加密移入 %1$d 个文件（原相册文件保持不变）</string>
     <string name="mvp_vault_import_fail_toast">加密移入失败</string>
     <string name="mvp_vault_pin_set_toast">已设置 6 位保险箱 PIN</string>

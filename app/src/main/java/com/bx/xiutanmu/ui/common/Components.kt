@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -60,6 +61,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.XiuRadius
@@ -74,6 +77,7 @@ import com.bx.xiutanmu.ui.theme.xiuSurface
 fun XiuBottomSheet(
     onDismiss: () -> Unit,
     title: String? = null,
+    secure: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = Xiu.palette
@@ -81,6 +85,9 @@ fun XiuBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        properties = ModalBottomSheetProperties(
+            securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
+        ),
         containerColor = p.sheetSurface,
         contentColor = p.ink,
         scrimColor = Color(0x73000000),
@@ -128,10 +135,16 @@ fun XiuBottomSheet(
 fun XiuDialog(
     onDismiss: () -> Unit,
     title: String? = null,
+    secure: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val p = Xiu.palette
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
+        ),
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()

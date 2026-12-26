@@ -29,15 +29,15 @@ Repo: https://github.com/maxkim19931209-sudo/siftkeep.git
 #   If single-ABI APK output is preferred, point `output:` to the arm64 or universal APK, or split per-ABI builds with distinct versionCodes in a future release.
 
 Builds:
-  - versionName: 1.0.0
-    versionCode: 40
-    commit: v1.0.0
+  - versionName: 1.0.1
+    versionCode: 41
+    commit: v1.0.1
     subdir: app
     gradle:
       - fullFdroid
-    output: build/outputs/apk/fullFdroid/release/Siftkeep-v1.0.0-fullFdroid-arm64.apk
+    output: build/outputs/apk/fullFdroid/release/Siftkeep-v1.0.1-fullFdroid-arm64.apk
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 1.0.0
-CurrentVersionCode: 40
+CurrentVersion: 1.0.1
+CurrentVersionCode: 41

@@ -1,0 +1,4 @@
+v1.0.1 security & stability update:
+- Hardened Private Vault against screen recording across dialogs, video playback, and Android 15 screen-recording detection
+- Enabled recent-apps privacy protection and immediate screen masking on pause to prevent thumbnail leaks
+- Added a clear local-storage notice inside the Private Vault explaining that deleting gallery originals does not affect vault copies, while uninstalling or clearing app data will erase them

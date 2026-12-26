@@ -187,7 +187,10 @@
     <string name="mvp_vault_title">Encrypted Vault</string>
     <string name="mvp_vault_import_desc">Move files into Vault</string>
     <string name="mvp_vault_settings_desc">Lock &amp; security settings</string>
-    <string name="mvp_vault_banner">On-device encryption · Anti-screenshot · Isolated from AI</string>
+    <string name="mvp_vault_banner">On-device encryption · Anti-capture · Isolated from AI</string>
+    <string name="mvp_vault_local_boundary_notice">Local encrypted copies stay safe if you delete originals from your gallery, but uninstalling, clearing app data, or resetting your phone will permanently erase them (encrypted backup export coming soon).</string>
+    <string name="mvp_vault_recording_shield_title">Screen recording detected</string>
+    <string name="mvp_vault_recording_shield_desc">Vault content is hidden to protect your privacy.</string>
     <string name="mvp_vault_imported_toast">Encrypted &amp; moved %1$d files (original gallery files unchanged)</string>
     <string name="mvp_vault_import_fail_toast">Failed to encrypt &amp; move files</string>
     <string name="mvp_vault_pin_set_toast">6-digit Vault PIN set</string>

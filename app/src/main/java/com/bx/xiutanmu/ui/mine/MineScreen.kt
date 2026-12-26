@@ -11,6 +11,7 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -657,10 +659,10 @@ fun MineScreen(
                     if (aiEnabled && container.aiKeyStore.hasApiKey()) R.string.mine_ai_status_on else R.string.mine_ai_status_off,
                 )
                 MineGroupCard(stringResource(R.string.fin_mine_group_workspace)) {
-                    MineIconRow(R.drawable.icon_chat, stringResource(R.string.mine_ai_command), aiStatusLabel, fullColor = true) { showAiAssistant = true }
-                    MineIconRow(R.drawable.icon_memory, stringResource(R.string.fin_mine_ai_memory), stringResource(R.string.fin_mine_items_count, aiMemoryList.size), fullColor = true) { showAiMemory = true }
-                    MineIconRow(R.drawable.icon_vault, stringResource(R.string.fin_mine_vault_title), stringResource(R.string.fin_mine_vault_sub), fullColor = true) { showVault = true }
-                    MineIconRow(R.drawable.ic_grid, stringResource(R.string.fin_mine_plugins_title), stringResource(R.string.fin_mine_plugins_sub)) { showPluginCenter = true }
+                    MineIconRow(R.drawable.icon_chat, stringResource(R.string.mine_ai_command), aiStatusLabel, fullColor = true, hasOwnTile = true) { showAiAssistant = true }
+                    MineIconRow(R.drawable.icon_memory, stringResource(R.string.fin_mine_ai_memory), stringResource(R.string.fin_mine_items_count, aiMemoryList.size), fullColor = true, hasOwnTile = true) { showAiMemory = true }
+                    MineIconRow(R.drawable.icon_vault, stringResource(R.string.fin_mine_vault_title), stringResource(R.string.fin_mine_vault_sub), fullColor = true, hasOwnTile = true) { showVault = true }
+                    MineIconRow(R.drawable.icon_plugin_center, stringResource(R.string.fin_mine_plugins_title), stringResource(R.string.fin_mine_plugins_sub), fullColor = true) { showPluginCenter = true }
                 }
             }
 
@@ -668,24 +670,24 @@ fun MineScreen(
             item {
                 val taskHint = if (taskBadge > 0) stringResource(R.string.fin_mine_task_pending, taskBadge) else stringResource(R.string.fin_mine_task_history)
                 MineGroupCard(stringResource(R.string.fin_mine_group_data)) {
-                    MineIconRow(R.drawable.icon_video_save, stringResource(R.string.fin_mine_tasks_title), taskHint, fullColor = true) { onOpenTasks() }
+                    MineIconRow(R.drawable.icon_video_save, stringResource(R.string.fin_mine_tasks_title), taskHint, fullColor = true, hasOwnTile = true) { onOpenTasks() }
                     if (BuildConfig.IS_FULL) {
-                        MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
+                        MineIconRow(R.drawable.icon_collections, stringResource(R.string.mine_author_batch), "", fullColor = true) { showAuthorBatch = true }
                     }
-                    MineIconRow(R.drawable.ic_backup, stringResource(R.string.fin_mine_backup_title), stringResource(R.string.fin_mine_backup_sub)) { showBackupSheet = true }
-                    MineIconRow(R.drawable.ic_bookmark, stringResource(R.string.fin_mine_bookmarks_title), "") { showBookmarkSheet = true }
+                    MineIconRow(R.drawable.icon_backup, stringResource(R.string.fin_mine_backup_title), stringResource(R.string.fin_mine_backup_sub), fullColor = true) { showBackupSheet = true }
+                    MineIconRow(R.drawable.icon_bookmarks, stringResource(R.string.fin_mine_bookmarks_title), "", fullColor = true) { showBookmarkSheet = true }
                 }
             }
 
             // 偏好设置分组
             item {
                 MineGroupCard(stringResource(R.string.mine_group_preferences)) {
-                    MineIconRow(R.drawable.ic_palette, stringResource(R.string.mine_theme_setting), themeLabel) { showThemeSheet = true }
+                    MineIconRow(R.drawable.icon_theme, stringResource(R.string.mine_theme_setting), themeLabel, fullColor = true) { showThemeSheet = true }
                     Row(
                         Modifier.fillMaxWidth().height(52.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        XiuIcon(R.drawable.ic_vibration, size = 20.dp, tint = p.inkSecondary, contentDescription = null)
+                        MineGlassIconBadge(icon = R.drawable.icon_haptic, hasOwnTile = false)
                         Spacer(Modifier.width(12.dp))
                         Text(
                             stringResource(R.string.mine_haptics),
@@ -699,14 +701,14 @@ fun MineScreen(
                             onCheckedChange = { v -> container.appScope.launch { container.settings.setHapticsEnabled(v) } },
                         )
                     }
-                    MineIconRow(R.drawable.ic_settings, stringResource(R.string.mine_all_settings), "") { showSettings = true }
+                    MineIconRow(R.drawable.icon_settings_all, stringResource(R.string.mine_all_settings), "", fullColor = true) { showSettings = true }
                 }
             }
 
             // 建议反馈分组（含两级空间体检、库文件自检与问题/许愿）
             item {
                 MineGroupCard(stringResource(R.string.mine_group_feedback)) {
-                    MineIconRow(R.drawable.ic_trash, stringResource(R.string.fin_mine_audit_title), stringResource(R.string.fin_mine_audit_sub)) {
+                    MineIconRow(R.drawable.icon_storage_audit, stringResource(R.string.fin_mine_audit_title), stringResource(R.string.fin_mine_audit_sub), fullColor = true) {
                         showStorageAudit = true
                     }
                     MineIconRow(
@@ -714,16 +716,17 @@ fun MineScreen(
                         stringResource(R.string.mine_self_check),
                         if (checkingLibrary) stringResource(R.string.library_checking) else "",
                         fullColor = true,
+                        hasOwnTile = true,
                     ) { runLibrarySelfCheck() }
-                    MineIconRow(R.drawable.ic_lightbulb, stringResource(R.string.mine_issues_wish), "") { openFeedback() }
+                    MineIconRow(R.drawable.icon_wishes, stringResource(R.string.mine_issues_wish), "", fullColor = true) { openFeedback() }
                 }
             }
 
             // 支持与关于分组
             item {
                 MineGroupCard(stringResource(R.string.mine_group_support)) {
-                    MineIconRow(R.drawable.ic_book, stringResource(R.string.fin_mine_guide_title), "") { showUserGuide = true }
-                    MineIconRow(R.drawable.ic_share, stringResource(R.string.mine_share_app), "") {
+                    MineIconRow(R.drawable.icon_guide, stringResource(R.string.fin_mine_guide_title), "", fullColor = true) { showUserGuide = true }
+                    MineIconRow(R.drawable.icon_share, stringResource(R.string.mine_share_app), "", fullColor = true) {
                         val ver = SiftkeepToolExecutor.formatAppVersion(BuildConfig.VERSION_NAME, BuildConfig.IS_FULL)
                         val repoUrl = BuildConfig.REPO_URL.takeIf { it.startsWith("http") }
                             ?: "https://github.com/maxkim19931209-sudo/siftkeep"
@@ -735,11 +738,11 @@ fun MineScreen(
                         }
                         runCatching { context.startActivity(Intent.createChooser(intent, context.getString(R.string.fin_mine_share_text_chooser))) }
                     }
-                    MineIconRow(R.drawable.ic_article, stringResource(R.string.mine_changelog), "v${BuildConfig.VERSION_NAME}") { showChangelog = true }
-                    MineIconRow(R.drawable.ic_refresh, stringResource(R.string.mine_check_update), "") {
+                    MineIconRow(R.drawable.icon_changelog, stringResource(R.string.mine_changelog), "v${BuildConfig.VERSION_NAME}", fullColor = true) { showChangelog = true }
+                    MineIconRow(R.drawable.icon_check_update, stringResource(R.string.mine_check_update), "", fullColor = true) {
                         context.toast(context.getString(R.string.mine_latest_version_toast, BuildConfig.VERSION_NAME))
                     }
-                    MineIconRow(R.drawable.ic_info, stringResource(R.string.mine_about_brand), "") { showAbout = true }
+                    MineIconRow(R.drawable.icon_about, stringResource(R.string.mine_about_brand), "", fullColor = true) { showAbout = true }
                 }
             }
         }
@@ -2354,12 +2357,40 @@ private fun MineGroupCard(title: String, content: @Composable () -> Unit) {
     }
 }
 
+/** 统一圆角玻璃小底衬：浅色用淡冰蓝微白高光提升对比度，深色用低透明深灰玻璃底 */
+@Composable
+private fun MineGlassIconBadge(
+    @androidx.annotation.DrawableRes icon: Int,
+    hasOwnTile: Boolean = false,
+) {
+    val p = Xiu.palette
+    val tileShape = RoundedCornerShape(9.dp)
+    val tileBg = if (p.isDark) Color(0xFF1F2735).copy(alpha = 0.82f) else Color(0xFFEEF5FD)
+    val tileBorder = if (p.isDark) Color.White.copy(alpha = 0.10f) else Color(0xFFD5E4F6)
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(tileShape)
+            .background(if (hasOwnTile && !p.isDark) Color.Transparent else tileBg)
+            .border(if (hasOwnTile && !p.isDark) 0.dp else 0.75.dp, if (hasOwnTile && !p.isDark) Color.Transparent else tileBorder, tileShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(icon),
+            contentDescription = null,
+            modifier = Modifier.size(if (hasOwnTile) 28.dp else 21.dp),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        )
+    }
+}
+
 @Composable
 private fun MineIconRow(
     @androidx.annotation.DrawableRes icon: Int,
     title: String,
     trailing: String,
     fullColor: Boolean = false,
+    hasOwnTile: Boolean = false,
     onClick: () -> Unit,
 ) {
     val p = Xiu.palette
@@ -2375,13 +2406,8 @@ private fun MineIconRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (fullColor) {
-            androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.size(26.dp),
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            )
-            Spacer(Modifier.width(10.dp))
+            MineGlassIconBadge(icon = icon, hasOwnTile = hasOwnTile)
+            Spacer(Modifier.width(12.dp))
         } else {
             XiuIcon(icon, size = 20.dp, tint = p.inkSecondary, contentDescription = null)
             Spacer(Modifier.width(12.dp))

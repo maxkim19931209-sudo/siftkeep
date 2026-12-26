@@ -45,10 +45,14 @@ import com.bx.xiutanmu.ui.common.SiftkeepHaptics
 import com.bx.xiutanmu.ui.theme.Xiu
 
 /** 三栏主导航（中英双语资源支持）：浏览 | 库 | 澄镜 */
-enum class XiuTab(@StringRes val labelRes: Int, @DrawableRes val icon: Int) {
-    Browse(R.string.nav_browse, R.drawable.nav_browse),
-    Library(R.string.nav_library, R.drawable.nav_library),
-    Mine(R.string.nav_mine, R.drawable.nav_siftkeep),
+enum class XiuTab(
+    @StringRes val labelRes: Int,
+    @DrawableRes val iconLight: Int,
+    @DrawableRes val iconDark: Int,
+) {
+    Browse(R.string.nav_browse, R.drawable.nav_browse, R.drawable.nav_browse_dark),
+    Library(R.string.nav_library, R.drawable.nav_library, R.drawable.nav_library_dark),
+    Mine(R.string.nav_mine, R.drawable.nav_siftkeep, R.drawable.nav_siftkeep_dark),
 }
 
 /** 悬浮胶囊导航为内容区预留的底部高度（不含系统导航栏） */
@@ -122,11 +126,11 @@ fun FloatingNavBar(
                 verticalArrangement = Arrangement.Center,
             ) {
                 Image(
-                    painter = painterResource(tab.icon),
+                    painter = painterResource(if (p.isDark) tab.iconDark else tab.iconLight),
                     contentDescription = label,
                     modifier = Modifier.size(26.dp),
                     contentScale = ContentScale.Fit,
-                    alpha = if (active) 1f else 0.72f,
+                    alpha = if (active) 1f else if (p.isDark) 0.78f else 0.72f,
                 )
                 Spacer(Modifier.height(1.dp))
                 Text(

@@ -285,7 +285,7 @@ private fun HomePane(
                     ),
                     contentDescription = stringResource(R.string.app_name),
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                    modifier = Modifier.height(44.dp),
+                    modifier = Modifier.height(46.dp),
                 )
             }
             Spacer(Modifier.weight(1f))
@@ -903,61 +903,37 @@ private fun AddressActionTile(
     }
 }
 
-/** 浏览首页右上角 24dp 裸播放/收藏双色图标（深石板灰 #1E293B 描边，有可存媒体/任务时亮小冰蓝圆点） */
+/** 浏览首页右上角定制播放/媒体入口图标（icon_video_save.png，有可存媒体/任务时亮小冰蓝圆点） */
 @Composable
 private fun BrowseGlassMediaButton(
     hasDot: Boolean,
     onClick: () -> Unit,
 ) {
     val p = Xiu.palette
-    val strokeColor = if (p.isDark) Color(0xFFE2ECF8) else Color(0xFF1E293B)
     val accentBlue = Color(0xFF60B6FF)
     Box(
         modifier = Modifier
-            .size(32.dp)
-            .clip(androidx.compose.foundation.shape.CircleShape)
+            .size(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (p.isDark) Color(0xFF1F2735).copy(alpha = 0.78f) else Color.Transparent)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
-            val boxW = 20.dp.toPx()
-            val boxH = 17.dp.toPx()
-            val left = (size.width - boxW) / 2f
-            val top = (size.height - boxH) / 2f
-            drawRoundRect(
-                color = strokeColor,
-                topLeft = androidx.compose.ui.geometry.Offset(left, top),
-                size = androidx.compose.ui.geometry.Size(boxW, boxH),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.5.dp.toPx()),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = 1.75.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                ),
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(R.drawable.icon_video_save),
+            contentDescription = stringResource(R.string.sniff_title),
+            modifier = Modifier.size(28.dp),
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+        )
+        if (hasDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 3.dp, end = 3.dp)
+                    .size(7.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(accentBlue),
             )
-            val playPath = androidx.compose.ui.graphics.Path().apply {
-                moveTo(left + boxW * 0.40f, top + boxH * 0.28f)
-                lineTo(left + boxW * 0.68f, top + boxH * 0.50f)
-                lineTo(left + boxW * 0.40f, top + boxH * 0.72f)
-                close()
-            }
-            drawPath(playPath, color = accentBlue.copy(alpha = 0.36f))
-            drawPath(
-                playPath,
-                color = strokeColor,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(
-                    width = 1.4.dp.toPx(),
-                    cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                ),
-            )
-            if (hasDot) {
-                drawCircle(
-                    color = accentBlue,
-                    radius = 3.5.dp.toPx(),
-                    center = androidx.compose.ui.geometry.Offset(size.width - 2.5.dp.toPx(), 2.5.dp.toPx()),
-                )
-            }
         }
     }
 }

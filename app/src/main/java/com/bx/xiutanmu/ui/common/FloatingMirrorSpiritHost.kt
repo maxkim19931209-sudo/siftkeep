@@ -228,7 +228,7 @@ fun FloatingMirrorSpiritHost(
     }
 
     val orbAlpha by animateFloatAsState(
-        targetValue = if (idleDimmed) 0.72f else 1f,
+        targetValue = if (idleDimmed) (if (p.isDark) 0.94f else 0.78f) else 1f,
         animationSpec = tween(420),
         label = "floating_orb_alpha",
     )
@@ -398,6 +398,22 @@ fun FloatingMirrorSpiritHost(
                 MirrorSpiritMood.PLAYING -> MascotState.SPEAKING
                 MirrorSpiritMood.HAPPY -> MascotState.SUCCESS
                 else -> MascotState.IDLE
+            }
+            // 深色模式下底层加一圈极柔和冰蓝微光呼吸衬底，保持真骨骼人物肤色与发色通透不发灰
+            if (p.isDark) {
+                androidx.compose.foundation.Canvas(Modifier.size(orbSizeDp + 8.dp)) {
+                    drawCircle(
+                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                            colors = listOf(
+                                Color(0xFF9ED6FF).copy(alpha = 0.16f),
+                                Color(0xFF9ED6FF).copy(alpha = 0.06f),
+                                Color.Transparent,
+                            ),
+                            center = center,
+                            radius = size.minDimension / 2f,
+                        ),
+                    )
+                }
             }
             // 全 App 仅在右下角悬浮球（60dp）维护 1 个轻量离线真骨骼 WebView 实例（异常自动平滑回落 7 帧 PNG）
             com.bx.xiutanmu.ui.components.SiftkeepLiveMascotStage(

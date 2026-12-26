@@ -205,12 +205,22 @@ fun SiftkeepLiveMascotStage(
                         overScrollMode = android.view.View.OVER_SCROLL_NEVER
                         isLongClickable = false
                         setOnLongClickListener { true }
+                        // 显式关闭系统深色模式强制反色/暗化，确保人物肤色与冰蓝发色通透不发灰
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                            isForceDarkAllowed = false
+                        }
 
                         settings.apply {
                             javaScriptEnabled = true
                             domStorageEnabled = false
                             allowFileAccess = false
                             allowContentAccess = false
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                isAlgorithmicDarkeningAllowed = false
+                            } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                @Suppress("DEPRECATION")
+                                forceDark = WebSettings.FORCE_DARK_OFF
+                            }
                             // 允许内联 data:image/png;base64 纹理本地解码；所有 http/https 外网请求在 shouldInterceptRequest 物理阻断
                             blockNetworkLoads = false
                             cacheMode = WebSettings.LOAD_NO_CACHE

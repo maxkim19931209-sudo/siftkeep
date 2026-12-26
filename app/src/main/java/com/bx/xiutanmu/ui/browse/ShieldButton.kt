@@ -95,59 +95,21 @@ fun ShieldButton(
 
     Box {
         if (glassStyle) {
-            val strokeColor = if (activeOnCurrent) {
-                if (p.isDark) androidx.compose.ui.graphics.Color(0xFFE2ECF8) else androidx.compose.ui.graphics.Color(0xFF1E293B)
-            } else {
-                p.inkSecondary.copy(alpha = 0.48f)
-            }
-            val fillColor = if (activeOnCurrent) androidx.compose.ui.graphics.Color(0xFF7EC4FF).copy(alpha = 0.26f) else androidx.compose.ui.graphics.Color.Transparent
             Box(
                 Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (p.isDark) androidx.compose.ui.graphics.Color(0xFF1F2735).copy(alpha = 0.78f) else androidx.compose.ui.graphics.Color.Transparent)
                     .clickable { open = true },
                 contentAlignment = Alignment.Center,
             ) {
-                androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
-                    val s = 21.dp.toPx()
-                    val ox = (size.width - s) / 2f
-                    val oy = (size.height - s) / 2f
-                    val shield = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(ox + s * 0.50f, oy + s * 0.06f)
-                        lineTo(ox + s * 0.88f, oy + s * 0.22f)
-                        quadraticTo(ox + s * 0.88f, oy + s * 0.66f, ox + s * 0.50f, oy + s * 0.94f)
-                        quadraticTo(ox + s * 0.12f, oy + s * 0.66f, ox + s * 0.12f, oy + s * 0.22f)
-                        close()
-                    }
-                    if (activeOnCurrent) {
-                        drawPath(shield, color = fillColor)
-                    }
-                    drawPath(
-                        shield,
-                        color = strokeColor,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = 1.75.dp.toPx(),
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                            join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                        ),
-                    )
-                    if (activeOnCurrent) {
-                        val check = androidx.compose.ui.graphics.Path().apply {
-                            moveTo(ox + s * 0.34f, oy + s * 0.50f)
-                            lineTo(ox + s * 0.46f, oy + s * 0.62f)
-                            lineTo(ox + s * 0.67f, oy + s * 0.38f)
-                        }
-                        drawPath(
-                            check,
-                            color = strokeColor,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                width = 1.75.dp.toPx(),
-                                cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                                join = androidx.compose.ui.graphics.StrokeJoin.Round,
-                            ),
-                        )
-                    }
-                }
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(R.drawable.icon_shield),
+                    contentDescription = stringResource(R.string.coreui_shield_cd),
+                    modifier = Modifier.size(28.dp),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    alpha = if (activeOnCurrent) 1f else 0.48f,
+                )
             }
         } else {
             Box(
@@ -196,6 +158,13 @@ fun ShieldButton(
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.mascot_shield),
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    )
+                    Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.coreui_shield_master_switch), color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
                     XiuSwitch(checked = enabled, onCheckedChange = { v -> scope.launch { adBlocker.setEnabled(v) } })

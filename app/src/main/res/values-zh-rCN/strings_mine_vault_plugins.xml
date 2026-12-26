@@ -26,7 +26,7 @@
     <string name="mvp_export_fail">导出失败：%1$s</string>
     <string name="mvp_bookmarks_imported">已合并导入 %1$d 个书签（已自动本地备份）</string>
     <string name="mvp_import_fail">导入失败：%1$s</string>
-    <string name="mvp_backup_exported">本地备份已导出（已自动排除 API Key 与 Cookie）</string>
+    <string name="mvp_backup_exported">本地备份已导出（已自动排除 AI 密钥 与 Cookie）</string>
     <string name="mvp_backup_verify_fail">备份校验失败：%1$s</string>
     <string name="mvp_lib_index_exported">库元数据索引已导出（%1$d 条）</string>
     <string name="mvp_lib_index_verified">已校验库元数据索引（共 %1$d 条，不含视频本体）</string>
@@ -38,7 +38,7 @@
     <string name="mvp_guard_days">守护第 %1$d 天</string>
     <string name="mvp_muted_total">已静音 %1$d 次弹窗与跳转</string>
     <string name="mvp_status_unconfigured">未配置</string>
-    <string name="mvp_status_today_tokens">今日 Token</string>
+    <string name="mvp_status_today_tokens">今日对话</string>
     <string name="mvp_status_go_setup">去设置</string>
     <string name="mvp_status_pending_push">待推 %1$d</string>
     <string name="mvp_status_synced">已同步</string>
@@ -63,15 +63,15 @@
     <string name="mvp_row_ai_memory">AI 记忆</string>
     <string name="mvp_count_items">%1$d 条</string>
     <string name="mvp_row_vault">本地加密保险箱</string>
-    <string name="mvp_row_vault_sub">AES-256 · 防截屏</string>
+    <string name="mvp_row_vault_sub">仅本机可见 · 防截屏</string>
     <string name="mvp_row_plugins">插件中心</string>
-    <string name="mvp_row_plugins_sub">内置工具 / 离线模型</string>
+    <string name="mvp_row_plugins_sub">扩展工具</string>
     <string name="mvp_group_records">记录与数据</string>
     <string name="mvp_row_downloads">下载任务</string>
     <string name="mvp_tasks_pending">%1$d 项待处理</string>
     <string name="mvp_tasks_view_all">查看队列与历史</string>
     <string name="mvp_row_backup">导出 / 恢复本地备份</string>
-    <string name="mvp_row_backup_sub">排除 Key/Cookie</string>
+    <string name="mvp_row_backup_sub">不含密钥与登录信息</string>
     <string name="mvp_row_bookmarks">书签导入导出</string>
     <string name="mvp_row_storage_audit">两级空间体检</string>
     <string name="mvp_row_storage_audit_sub">缓存清理 / 大文件审阅</string>
@@ -91,17 +91,17 @@
     <string name="mvp_asr_url_hint">ASR Base URL（如 https://api.siliconflow.cn/v1）</string>
     <string name="mvp_asr_model_hint">ASR Model（如 FunAudioLLM/SenseVoiceSmall）</string>
     <string name="mvp_asr_key_saved">ASR Key 已加密保存（留空保持不变）</string>
-    <string name="mvp_asr_key_hint">ASR API Key（Keystore 加密）</string>
+    <string name="mvp_asr_key_hint">ASR AI 密钥（Keystore 加密）</string>
     <string name="mvp_asr_save">保存 ASR 配置</string>
     <string name="mvp_asr_saved_toast">已保存 ASR 语音转写配置</string>
     <string name="mvp_vlm_title">视觉理解模型（看视频画面用）</string>
     <string name="mvp_vlm_reuse_sub">复用上方 LLM · %1$s</string>
     <string name="mvp_vlm_standalone_sub">独立 VLM · %1$s</string>
-    <string name="mvp_vlm_reuse_title">复用上方 LLM 的地址与 API Key</string>
+    <string name="mvp_vlm_reuse_title">复用上方 LLM 的地址与 AI 密钥</string>
     <string name="mvp_vlm_reuse_desc">开启后仅需填写视觉模型名（如 glm-4v-flash）</string>
     <string name="mvp_vlm_url_hint">VLM Base URL（如 https://open.bigmodel.cn/api/paas/v4）</string>
     <string name="mvp_vlm_key_saved">VLM Key 已加密保存（留空保持不变）</string>
-    <string name="mvp_vlm_key_hint">VLM API Key（Keystore 加密）</string>
+    <string name="mvp_vlm_key_hint">VLM AI 密钥（Keystore 加密）</string>
     <string name="mvp_vlm_model_hint">视觉模型名（如 glm-4v-flash）</string>
     <string name="mvp_vlm_free_hint">免费视觉预设：智谱 glm-4v-flash（以平台最新免费额度政策为准）</string>
     <string name="mvp_vlm_fill_preset">一键填入免费视觉预设</string>
@@ -115,7 +115,7 @@
     <string name="mvp_tts_custom_btn">自定义 API 拟真语音</string>
     <string name="mvp_tts_url_hint">TTS Base URL（OpenAI 兼容或 https://api.fish.audio）</string>
     <string name="mvp_tts_key_saved">TTS Key 已加密保存（留空保持不变）</string>
-    <string name="mvp_tts_key_hint">TTS API Key（Keystore 加密）</string>
+    <string name="mvp_tts_key_hint">TTS AI 密钥（Keystore 加密）</string>
     <string name="mvp_tts_model_hint">Model（如 tts-1 / s3-pro-free）</string>
     <string name="mvp_tts_voice_hint">Voice / reference_id</string>
     <string name="mvp_tts_save">保存语音配置</string>
@@ -157,7 +157,7 @@
     <string name="mvp_author_no_stream">未能自动识别播放流，可点击条目「打开」在页面内播放后保存</string>
     <string name="mvp_author_invalid_link_short">无效链接</string>
     <string name="mvp_backup_sheet_title">本地备份导出与恢复</string>
-    <string name="mvp_backup_sheet_desc">包含库条目元数据、短笔记、播单、AI 记忆、书签、昨日回响足迹与外观偏好。默认严格排除 API Key、Cookie 与登录态，绝不解密保险箱。</string>
+    <string name="mvp_backup_sheet_desc">包含库条目元数据、短笔记、播单、AI 记忆、书签、昨日回响足迹与外观偏好。默认严格不含密钥与登录信息 与登录态，绝不解密保险箱。</string>
     <string name="mvp_backup_export_btn">导出本地备份 (.zip)</string>
     <string name="mvp_backup_restore_btn">选择备份文件校验并恢复</string>
     <string name="mvp_backup_confirm_title">确认合并恢复本地备份</string>
@@ -187,7 +187,7 @@
     <string name="mvp_vault_title">加密保险箱</string>
     <string name="mvp_vault_import_desc">移入加密文件</string>
     <string name="mvp_vault_settings_desc">锁定与安全设置</string>
-    <string name="mvp_vault_banner">AES-256-GCM 本机加密 · 截屏已屏蔽 · 与 AI 隔离</string>
+    <string name="mvp_vault_banner">本机加密 · 截屏已屏蔽 · 与 AI 隔离</string>
     <string name="mvp_vault_imported_toast">已加密移入 %1$d 个文件（原相册文件保持不变）</string>
     <string name="mvp_vault_import_fail_toast">加密移入失败</string>
     <string name="mvp_vault_pin_set_toast">已设置 6 位保险箱 PIN</string>
@@ -282,7 +282,7 @@
     <string name="mvp_plugin_dj_done">播单 DJ 已编排 %1$d 条媒体开始连播</string>
     <string name="mvp_plugin_audit_btn">打开空间与坏件体检</string>
     <string name="mvp_plugin_archiving">归档中...</string>
-    <string name="mvp_plugin_archive_btn">执行 WebDAV 增量归档</string>
+    <string name="mvp_plugin_archive_btn">执行 云盘增量归档</string>
     <string name="mvp_plugin_archive_need_cfg">请先在「设置 → NAS 与远程推送」配置 WebDAV</string>
     <string name="mvp_plugin_archive_empty">库内暂无可归档文件（保险箱已自动硬隔离跳过）</string>
     <string name="mvp_plugin_archive_done_err">增量归档完成：%1$d/%2$d 条（原因：%3$s）</string>
@@ -458,7 +458,7 @@
     <string name="mvp_comp_3_t">3. 严禁用途</string>
     <string name="mvp_comp_3_b">本软件严禁用于突破 DRM 数字版权保护、加密传输、付费墙或会员鉴权；对任何网站实施自动化高频请求、压测或干扰服务；未经权利人许可公开传播、二次销售受保护内容；以及其他任何违法用途。所有功能均需用户主动操作触发。</string>
     <string name="mvp_comp_4_t">4. 本地化与无监控</string>
-    <string name="mvp_comp_4_b">零统计 SDK、零广告 SDK、零开发者云端服务器；所有本地库索引、标签、文稿缓存、NAS 凭证与 AI API Key 均仅保存在用户设备本地（敏感凭证经系统 Keystore 加密），开发者不具备远程审查或干预用户设备的能力。</string>
+    <string name="mvp_comp_4_b">零统计 SDK、零广告 SDK、零开发者云端服务器；所有本地库索引、标签、文稿缓存、NAS 凭证与 AI AI 密钥 均仅保存在用户设备本地（敏感凭证经系统 Keystore 加密），开发者不具备远程审查或干预用户设备的能力。</string>
     <string name="mvp_comp_5_t">5. AI 处理边界与按原样提供（AS IS）</string>
     <string name="mvp_comp_5_b">AI 仅在用户主动发起时处理内置浏览器当前公开网页或用户主动导入本地「库」内的内容，绝不扫描手机其他目录与其他应用数据。依据 GPL-3.0 协议本软件按“原样”提供，不附带明示或默示担保。</string>
     <string name="mvp_comp_6_t">6. 第三方 AI 与插件源</string>
@@ -487,15 +487,15 @@
     <string name="mvp_guide_ch3_b1">AI 处理边界：可协助在内置浏览器打开公开网页或搜索页、识别当前页常规公开媒体、查看任务队列，以及分析你主动存入「库」内的文件；绝不扫描手机其他目录与其他应用数据，不碰 DRM/付费墙内容。</string>
     <string name="mvp_guide_ch3_b2">常用模板：在「AI 指令」顶栏点「模板」，一键复用整理成行动清单、核心观点与金句、结构化笔记、对比库内素材等常用指令。</string>
     <string name="mvp_guide_ch3_b3">情感语音（TTS）：默认关闭朗读；在「设置 → 6. AI 服务配置」可选系统本地语音，或自填 OpenAI 兼容接口 / Fish Audio 原生接口（Base URL 填 https://api.fish.audio，Model 可填 s3-pro-free，Voice 填音色 reference_id），失败时自动回落本地语音并显示脱敏错误码。</string>
-    <string name="mvp_guide_ch3_b4">本地 AI 记忆（模型是租的，记忆是你的）：在「AI 记忆」中添加偏好、规则与纠错，切换不同模型自动生效；支持复制 Markdown/JSON 及备份到 WebDAV NAS（严格排除 API Key、密码与保险箱数据）。</string>
+    <string name="mvp_guide_ch3_b4">本地 AI 记忆（模型是租的，记忆是你的）：在「AI 记忆」中添加偏好、规则与纠错，切换不同模型自动生效；支持复制 Markdown/JSON 及云盘备份（严格不含密钥与密码与保险箱数据）。</string>
     <string name="mvp_guide_cfg_ai">去配置 AI 服务</string>
     <string name="mvp_guide_fill_zhipu">一键填入智谱预设</string>
-    <string name="mvp_guide_zhipu_toast">已填入智谱 LLM 预设，请粘贴 API Key 后保存</string>
+    <string name="mvp_guide_zhipu_toast">已填入智谱 LLM 预设，请粘贴 AI 密钥 后保存</string>
     <string name="mvp_guide_fill_asr">一键填入 ASR 预设</string>
     <string name="mvp_guide_asr_toast">已填入硅基流动 ASR 预设，请粘贴 ASR Key 后保存</string>
 
     <string name="mvp_guide_ch4_t">4. 本地加密保险箱（隐私硬隔离）</string>
-    <string name="mvp_guide_ch4_b1">硬件级加密：使用 Android Keystore + 流式分块 AES-256-GCM 本机加密存储，支持指纹/面容与加盐 6 位 PIN 解锁，退后台自动上锁，全程开启防截屏/防录屏（FLAG_SECURE）。</string>
+    <string name="mvp_guide_ch4_b1">硬件级加密：使用 Android Keystore + 流式分块 本机加密存储，支持指纹/面容与加盐 6 位 PIN 解锁，退后台自动上锁，全程开启防截屏/防录屏（FLAG_SECURE）。</string>
     <string name="mvp_guide_ch4_b2">物理硬隔离：保险箱内任何文件与笔记绝不进入系统相册、AI 工具检索、AI 记忆、全文索引、播单或续播圆标；移入、移出与永久粉碎删除均须二次确认。</string>
 
     <string name="mvp_guide_ch5_t">5. WebDAV / NAS 归档与空间体检</string>
@@ -505,7 +505,7 @@
 
     <string name="mvp_guide_ch6_t">6. 插件中心与开源说明</string>
     <string name="mvp_guide_ch6_b1">三大分类：插件中心分为「内置工具」（5 项内置零 Token 确定性工具开关）、「离线模型」（按本机内存分档推荐，未接通推理引擎的条目明确标注「即将支持」）、「云端服务」（BYOK 热插拔接口）。</string>
-    <string name="mvp_guide_ch6_b2">开源承诺：澄镜 · Siftkeep 采用 GPL-3.0 开源免费，零统计、零广告、无开发者中心服务器，所有 API Key 与凭据仅经系统 Keystore 加密存本机。</string>
+    <string name="mvp_guide_ch6_b2">开源承诺：澄镜 · Siftkeep 采用 GPL-3.0 开源免费，零统计、零广告、无开发者中心服务器，所有 AI 密钥 与凭据仅经系统 Keystore 加密存本机。</string>
 
     <string name="mvp_guide_ch7_t">7. 常见问题与排错速查</string>
     <string name="mvp_guide_faq1_q">预览画面黑屏但进度条在走？</string>
@@ -528,7 +528,7 @@
     <string name="mvp_cl_100_4">统一 GPL-3.0 许可证与开源发版终检，新增中英文 README 与自动分包 Release 工作流</string>
 
     <string name="mvp_cl_090_1">本地加密保险箱：Keystore + 流式分块 AES-256-GCM、生物识别/加盐 6 位 PIN、切后台自动上锁、全程防截屏且 AI 不可见</string>
-    <string name="mvp_cl_090_2">「模型是租的，记忆是你的」AI 记忆层：跨模型生效、≤800 tokens 注入、支持 Markdown/JSON 导出与一键 NAS WebDAV 备份恢复</string>
+    <string name="mvp_cl_090_2">「模型是租的，记忆是你的」AI 记忆层：跨模型生效、≤800 tokens 注入、支持 Markdown/JSON 导出与一键 NAS 云盘备份恢复</string>
     <string name="mvp_cl_090_3">个人技能模板（预置 4 个常用指令可增删改）与轻量本地 AI 用量看板（今日/本月/按模型分组，零上报）</string>
 
     <string name="mvp_cl_081_1">库页顶栏瘦身为「+ / 多选 / 排序」三枚轻图标，新增独立「播单」横滑分区与多选批量加播单</string>

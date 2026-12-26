@@ -860,7 +860,7 @@ fun AiAssistantOverlay(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 52.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // 居中大形象（168dp）+ 淡冰蓝呼吸椭圆投影 + 点击 Q 弹微笑与涟漪 + 紧贴脚下的带尖角磨砂白主动问候气泡
@@ -897,7 +897,7 @@ fun AiAssistantOverlay(
                 }
                 items(messages, key = { it.id }) { m ->
                     when (m.role) {
-                        // 用户气泡：右对齐、雾灰蓝底圆角气泡 + 右侧 30dp 虹彩玻璃框用户头像
+                        // 用户气泡：右对齐、雾灰蓝底圆角气泡 + 右侧 38dp 动效虹彩框用户头像（距右边缘保持 16dp）
                         "user" -> Row(
                             Modifier.fillMaxWidth().padding(top = 2.dp),
                             horizontalArrangement = Arrangement.End,
@@ -906,7 +906,7 @@ fun AiAssistantOverlay(
                             val userBubbleBg = if (p.isDark) Color(0xFF2B3544) else Color(0xFFCFD8E2)
                             Box(
                                 Modifier
-                                    .widthIn(max = 264.dp)
+                                    .widthIn(max = 252.dp)
                                     .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp))
                                     .background(userBubbleBg)
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -918,10 +918,10 @@ fun AiAssistantOverlay(
                                     lineHeight = 20.sp,
                                 )
                             }
-                            Spacer(Modifier.width(7.dp))
+                            Spacer(Modifier.width(8.dp))
                             com.bx.xiutanmu.ui.components.UserAvatarView(
-                                size = 30.dp,
-                                modifier = Modifier.padding(top = 2.dp),
+                                size = 38.dp,
+                                modifier = Modifier.padding(top = 1.dp),
                             )
                         }
 
@@ -1173,8 +1173,8 @@ fun AiAssistantOverlay(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .padding(top = 2.dp)
-                                        .size(34.dp)
+                                        .padding(top = 1.dp)
+                                        .size(38.dp)
                                         .clip(CircleShape)
                                         .background(if (p.isDark) Color(0xFF1E2937) else Color(0xFFE9F3FD))
                                         .border(1.dp, botBubbleBorder, CircleShape),
@@ -1318,7 +1318,7 @@ fun AiAssistantOverlay(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 10.dp),
+                    .padding(bottom = 26.dp),
             ) {
                 Box(
                     Modifier
@@ -2274,45 +2274,16 @@ private fun CompanionHeroMascotWithBubble(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            // 高清无白边静态主图（浅色 MistWhite / 深色 Obsidian 像素对齐，切主题平滑淡入淡出）+ ±4dp 零变形呼吸漂浮
-            Box(
+            // 真透明底高清主形象（彻底消除浅/深色正方形色差边缘）+ ±4dp 零变形呼吸漂浮
+            Image(
+                painter = painterResource(R.drawable.mascot_chat_hero_seamless),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
-                    .size(184.dp)
+                    .size(188.dp)
                     .offset(y = floatOffsetDp.dp)
-                    .scale(tapScale.value)
-                    .clip(RoundedCornerShape(36.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Crossfade(
-                    targetState = p.isDark,
-                    animationSpec = tween(durationMillis = 360),
-                    label = "heroThemeCrossfade",
-                ) { dark ->
-                    Image(
-                        painter = painterResource(
-                            if (dark) R.drawable.mascot_chat_hero_dark else R.drawable.mascot_chat_hero_light,
-                        ),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                // 边缘极柔径向融色晕染，与背景完全无缝衔接
-                val edgeTint = if (p.isDark) Color(0xFF0E141F) else Color(0xFFF3F8FD)
-                Canvas(Modifier.fillMaxSize()) {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.Transparent,
-                                0.72f to Color.Transparent,
-                                1.0f to edgeTint.copy(alpha = 0.88f),
-                            ),
-                            center = center,
-                            radius = size.minDimension * 0.56f,
-                        ),
-                    )
-                }
-            }
+                    .scale(tapScale.value),
+            )
 
             // 脚下淡冰蓝径向椭圆呼吸光环 + 少量极淡微光粒 + 点击涟漪环
             Canvas(

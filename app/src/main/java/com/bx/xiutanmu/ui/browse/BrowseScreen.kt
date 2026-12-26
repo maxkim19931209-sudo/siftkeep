@@ -289,12 +289,12 @@ private fun HomePane(
                 )
             }
             Spacer(Modifier.weight(1f))
-            // 38dp 雾白毛玻璃圆底 + 圆润播放/收藏双色图标（有可存媒体/任务时右上角亮冰蓝圆点）
+            // 24dp 裸图标（深石板灰 #1E293B），双图标间距 14dp
             BrowseGlassMediaButton(
                 hasDot = taskBadge > 0,
                 onClick = onOpenTasks,
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(14.dp))
             ShieldButton(container.adBlocker, glassStyle = true)
         }
         Spacer(Modifier.height(30.dp))
@@ -903,54 +903,45 @@ private fun AddressActionTile(
     }
 }
 
-/** 浏览首页右上角 38dp 雾白毛玻璃圆底 + 圆润播放/收藏双色图标（深石板灰 #1E293B 描边，有可存媒体/任务时亮小冰蓝圆点） */
+/** 浏览首页右上角 24dp 裸播放/收藏双色图标（深石板灰 #1E293B 描边，有可存媒体/任务时亮小冰蓝圆点） */
 @Composable
 private fun BrowseGlassMediaButton(
     hasDot: Boolean,
     onClick: () -> Unit,
 ) {
     val p = Xiu.palette
-    val bgColor = if (p.isDark) Color(0xFF1A222E).copy(alpha = 0.88f) else Color.White.copy(alpha = 0.88f)
-    val borderColor = if (p.isDark) Color.White.copy(alpha = 0.12f) else Color.White
     val strokeColor = if (p.isDark) Color(0xFFE2ECF8) else Color(0xFF1E293B)
     val accentBlue = Color(0xFF60B6FF)
     Box(
         modifier = Modifier
-            .size(38.dp)
-            .background(bgColor, androidx.compose.foundation.shape.CircleShape)
+            .size(32.dp)
             .clip(androidx.compose.foundation.shape.CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        androidx.compose.foundation.Canvas(Modifier.size(38.dp)) {
-            drawCircle(
-                color = borderColor,
-                radius = size.minDimension / 2f - 0.6.dp.toPx(),
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
-            )
-            val boxW = 16.dp.toPx()
-            val boxH = 14.dp.toPx()
+        androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+            val boxW = 20.dp.toPx()
+            val boxH = 17.dp.toPx()
             val left = (size.width - boxW) / 2f
             val top = (size.height - boxH) / 2f
             drawRoundRect(
                 color = strokeColor,
                 topLeft = androidx.compose.ui.geometry.Offset(left, top),
                 size = androidx.compose.ui.geometry.Size(boxW, boxH),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4.5.dp.toPx()),
                 style = androidx.compose.ui.graphics.drawscope.Stroke(
                     width = 1.75.dp.toPx(),
                     cap = androidx.compose.ui.graphics.StrokeCap.Round,
                     join = androidx.compose.ui.graphics.StrokeJoin.Round,
                 ),
             )
-            // 圆润播放三角（冰蓝填充 + 深石板灰轮廓）
             val playPath = androidx.compose.ui.graphics.Path().apply {
                 moveTo(left + boxW * 0.40f, top + boxH * 0.28f)
                 lineTo(left + boxW * 0.68f, top + boxH * 0.50f)
                 lineTo(left + boxW * 0.40f, top + boxH * 0.72f)
                 close()
             }
-            drawPath(playPath, color = accentBlue.copy(alpha = 0.38f))
+            drawPath(playPath, color = accentBlue.copy(alpha = 0.36f))
             drawPath(
                 playPath,
                 color = strokeColor,
@@ -964,7 +955,7 @@ private fun BrowseGlassMediaButton(
                 drawCircle(
                     color = accentBlue,
                     radius = 3.5.dp.toPx(),
-                    center = androidx.compose.ui.geometry.Offset(size.width - 7.5.dp.toPx(), 7.5.dp.toPx()),
+                    center = androidx.compose.ui.geometry.Offset(size.width - 2.5.dp.toPx(), 2.5.dp.toPx()),
                 )
             }
         }

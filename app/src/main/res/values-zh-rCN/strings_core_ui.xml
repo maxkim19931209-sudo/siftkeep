@@ -40,7 +40,7 @@
     <string name="coreui_compliance_title">使用须知与合规承诺</string>
     <string name="coreui_compliance_agree">我已了解并同意</string>
     <string name="coreui_welcome_title">欢迎来到澄镜 · Siftkeep</string>
-    <string name="coreui_welcome_desc">不填 API Key 也能当纯净阅读/播放器、静音浏览器与加密保险箱用。需要 AI 提炼或离线转写时，随时可按需启用。</string>
+    <string name="coreui_welcome_desc">不填 AI 密钥 也能当纯净阅读/播放器、静音浏览器与加密保险箱用。需要 AI 提炼或离线转写时，随时可按需启用。</string>
     <string name="coreui_welcome_config_ai">配置 AI Key</string>
     <string name="coreui_welcome_offline_pack">下免费离线包</string>
     <string name="coreui_welcome_explore">先逛逛</string>
@@ -174,7 +174,7 @@
     <string name="coreui_synthesis_title">跨库二次创作（%1$d 条素材）</string>
     <string name="coreui_synthesis_desc">选择输出体裁，将携带素材正文与时间戳进入「AI 指令」生成带引用来源的产物：</string>
     <string name="coreui_synthesis_launched">已携 %1$d 条素材进入「AI 指令」</string>
-    <string name="coreui_vault_move_desc">将「%1$s」以 AES-256-GCM 流式加密存入独立私有目录？\n移入后该副本对系统相册与 AI 均不可见；相册原文件请按需自行处理</string>
+    <string name="coreui_vault_move_desc">将「%1$s」以 流式加密存入独立私有目录？\n移入后该副本对系统相册与 AI 均不可见；相册原文件请按需自行处理</string>
     <string name="coreui_vault_keep_record">保留库记录</string>
     <string name="coreui_vault_moved_kept">已加密存入保险箱（原件与库记录已保留）</string>
     <string name="coreui_vault_move_failed">移入失败：%1$s</string>

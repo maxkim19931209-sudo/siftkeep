@@ -381,6 +381,7 @@ fun LibraryScreen(
                 }
             }
         } else {
+            var showMoreMenu by remember { mutableStateOf(false) }
             Row(
                 Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -392,39 +393,62 @@ fun LibraryScreen(
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = (-0.3).sp,
                 )
-                Spacer(Modifier.width(8.dp))
-                Box(
-                    Modifier
-                        .clip(CircleShape)
-                        .background(p.surfaceMuted)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        "${doneItems.size}",
-                        color = p.inkSecondary,
-                        fontSize = 11.sp,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                    )
-                }
                 Spacer(Modifier.weight(1f))
-                ProcessBadgeButton(count = processBadge) {
-                    SiftkeepHaptics.tick(view)
-                    onOpenProcess()
-                }
-                Spacer(Modifier.width(4.dp))
                 CircleIconButton(R.drawable.ic_add, stringResource(R.string.fin_lib_cd_add_import), size = 36.dp, iconSize = 19.dp) {
                     SiftkeepHaptics.tick(view)
                     showAddMenuSheet = true
                 }
                 Spacer(Modifier.width(4.dp))
-                CircleIconButton(R.drawable.ic_checklist, stringResource(R.string.fin_lib_cd_multiselect), size = 36.dp, iconSize = 19.dp) {
-                    SiftkeepHaptics.tick(view)
-                    manualMultiSelect = true
-                }
-                Spacer(Modifier.width(4.dp))
                 CircleIconButton(R.drawable.ic_sort, stringResource(R.string.fin_lib_cd_sort), size = 36.dp, iconSize = 19.dp) {
                     SiftkeepHaptics.tick(view)
                     showSortSheet = true
+                }
+                Spacer(Modifier.width(4.dp))
+                Box {
+                    CircleIconButton(R.drawable.ic_more_vert, stringResource(R.string.fin_lib_cd_more), size = 36.dp, iconSize = 19.dp) {
+                        SiftkeepHaptics.tick(view)
+                        showMoreMenu = true
+                    }
+                    if (processBadge > 0) {
+                        Box(
+                            Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 6.dp, end = 6.dp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(androidx.compose.ui.graphics.Color(0xFF60B6FF)),
+                        )
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false },
+                        shape = RoundedCornerShape(16.dp),
+                        containerColor = p.sheetSurface,
+                    ) {
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = {
+                                val taskLabel = if (processBadge > 0) {
+                                    "${stringResource(R.string.fin_lib_menu_tasks)} ($processBadge)"
+                                } else {
+                                    stringResource(R.string.fin_lib_menu_tasks)
+                                }
+                                Text(taskLabel, color = p.ink, fontSize = 13.5.sp)
+                            },
+                            onClick = {
+                                showMoreMenu = false
+                                SiftkeepHaptics.tick(view)
+                                onOpenProcess()
+                            },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = { Text(stringResource(R.string.fin_lib_cd_multiselect), color = p.ink, fontSize = 13.5.sp) },
+                            onClick = {
+                                showMoreMenu = false
+                                SiftkeepHaptics.tick(view)
+                                manualMultiSelect = true
+                            },
+                        )
+                    }
                 }
             }
             undoTagSnapshot?.let { snapshot ->
@@ -1709,7 +1733,12 @@ private fun AssetGridCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 val normTag = normalizeComplianceTag(rec.tag)
-                val sub = listOfNotNull(formatBytes(rec.totalBytes), normTag.takeIf { it.isNotBlank() }?.let { "#$it" }).joinToString(" · ")
+                val isNoteCard = rec.kind == "NOTE" || rec.mimeType.startsWith("text/")
+                val sub = if (isNoteCard) {
+                    formatNoteRelativeTime(rec.createdAt)
+                } else {
+                    listOfNotNull(formatBytes(rec.totalBytes), normTag.takeIf { it.isNotBlank() }?.let { "#$it" }).joinToString(" · ")
+                }
                 Text(
                     sub,
                     color = p.inkSecondary,
@@ -1838,11 +1867,16 @@ private fun AssetListRow(
                 )
             }
             Spacer(Modifier.height(3.dp))
-            val sub = listOfNotNull(
-                if (isNoteOrDoc) null else formatDuration(rec.durationMs / 1000.0),
-                formatBytes(rec.totalBytes),
-                rec.tag.takeIf { it.isNotBlank() }?.let { "#$it" },
-            ).joinToString(" · ")
+            val isNoteRow = rec.kind == "NOTE" || rec.mimeType.startsWith("text/")
+            val sub = if (isNoteRow) {
+                formatNoteRelativeTime(rec.createdAt)
+            } else {
+                listOfNotNull(
+                    if (isNoteOrDoc) null else formatDuration(rec.durationMs / 1000.0),
+                    formatBytes(rec.totalBytes),
+                    rec.tag.takeIf { it.isNotBlank() }?.let { "#$it" },
+                ).joinToString(" · ")
+            }
             Text(sub, color = p.inkMuted, fontSize = 11.sp, style = TextStyle(fontFeatureSettings = "tnum"), maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (transcriptMatch != null) {
                 val stamp = "%02d:%02d".format(transcriptMatch.timeSec / 60, transcriptMatch.timeSec % 60)
@@ -2065,5 +2099,28 @@ fun ProcessBadgeButton(count: Int, onClick: () -> Unit) {
                 Text(if (count > 99) "99+" else "$count", color = p.onInk, fontSize = 9.sp, lineHeight = 10.sp, fontWeight = FontWeight.Medium)
             }
         }
+    }
+}
+
+/** 笔记卡片底部友好时间格式化（刚刚 / X 分钟前 / 今天 HH:mm / 昨天 HH:mm / MM-dd HH:mm） */
+private fun formatNoteRelativeTime(createdAtMs: Long): String {
+    val isEn = java.util.Locale.getDefault().language.equals("en", true)
+    if (createdAtMs <= 0L) return if (isEn) "Just now" else "刚刚"
+    val now = System.currentTimeMillis()
+    val diffSec = ((now - createdAtMs) / 1000L).coerceAtLeast(0L)
+    if (diffSec < 60L) return if (isEn) "Just now" else "刚刚"
+    if (diffSec < 3600L) {
+        val m = diffSec / 60L
+        return if (isEn) "${m}m ago" else "${m} 分钟前"
+    }
+    val calNow = java.util.Calendar.getInstance()
+    val calItem = java.util.Calendar.getInstance().apply { timeInMillis = createdAtMs }
+    val hhmm = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(createdAtMs))
+    val sameYear = calNow.get(java.util.Calendar.YEAR) == calItem.get(java.util.Calendar.YEAR)
+    val dayDiff = calNow.get(java.util.Calendar.DAY_OF_YEAR) - calItem.get(java.util.Calendar.DAY_OF_YEAR)
+    return when {
+        sameYear && dayDiff == 0 -> if (isEn) "Today $hhmm" else "今天 $hhmm"
+        sameYear && dayDiff == 1 -> if (isEn) "Yesterday $hhmm" else "昨天 $hhmm"
+        else -> java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(createdAtMs))
     }
 }

@@ -39,7 +39,7 @@
 
     <!-- AI 对话覆盖层 -->
     <string name="aim_image_read_failed">图片读取失败</string>
-    <string name="aim_need_ai_key_reply">这句需要接上 AI 才能回答，随时可点右上角去「设置」填个 API Key</string>
+    <string name="aim_need_ai_key_reply">这句需要接上 AI 才能回答，随时可点右上角去「设置」填个 AI 密钥</string>
     <string name="aim_image_tag">[图片]</string>
     <string name="aim_image_tag_with_text">[图片] %1$s</string>
     <string name="aim_cloud_tts_fallback">云端语音失败（%1$s），已切回本地</string>
@@ -85,7 +85,7 @@
     <string name="aim_ask_by_timestamp">按时间戳追问</string>
     <string name="aim_ask_by_timestamp_prompt">请展开讲讲上面提到的关键时间戳片段：</string>
     <string name="aim_push_to_nas">推送到 NAS</string>
-    <string name="aim_webdav_archive_prompt">执行 WebDAV 增量归档</string>
+    <string name="aim_webdav_archive_prompt">执行 云盘增量归档</string>
     <string name="aim_continue_prompt">继续完成上一步未完的操作</string>
     <string name="aim_skills_title">常用指令模板</string>
     <string name="aim_skills_hint">点击直接执行，或点编辑修改提示词</string>
@@ -120,7 +120,7 @@
     <string name="aim_clean_orphan_mb">含残留 %1$d MB</string>
     <string name="aim_tile_clean_sub">体检与插件</string>
     <string name="aim_tile_connect_ai">接上 AI</string>
-    <string name="aim_tile_connect_ai_sub">可选填 Key</string>
+    <string name="aim_tile_connect_ai_sub">可选填 AI 密钥</string>
     <string name="aim_quick_note_placeholder">写一句灵感或备忘，点保存直接入库…</string>
     <string name="aim_save_to_library">保存入库</string>
     <string name="aim_quick_note_default_title">随手速记</string>
@@ -130,7 +130,7 @@
     <string name="aim_sleep_set_minutes">已设好睡眠定时：%1$d 分钟后停止</string>
     <string name="aim_sleep_after_current_short">播完停</string>
     <string name="aim_sleep_after_current_toast">已设为播完当前一条后停止</string>
-    <string name="aim_local_panel_need_ai">这句需要接上 AI 才能回答，随时可去填个 Key</string>
+    <string name="aim_local_panel_need_ai">这句需要接上 AI 才能回答，随时可去填个 AI 密钥</string>
     <string name="aim_go_connect_ai">去接 AI</string>
     <string name="aim_local_panel_input_hint">或者直接说一句想做的事…</string>
 
@@ -138,7 +138,7 @@
     <string name="aim_memory_title">AI 记忆</string>
     <string name="aim_memory_subtitle">模型是租的，记忆是你的</string>
     <string name="aim_memory_add_cd">新增记忆</string>
-    <string name="aim_memory_backup_title">导出与 WebDAV 备份</string>
+    <string name="aim_memory_backup_title">导出与 云盘备份</string>
     <string name="aim_memory_clear_cd">清空记忆</string>
     <string name="aim_cat_all">全部</string>
     <string name="aim_cat_preference">偏好</string>
@@ -151,22 +151,22 @@
     <string name="aim_memory_create_title">新建 AI 记忆</string>
     <string name="aim_memory_edit_title">编辑 AI 记忆</string>
     <string name="aim_memory_field_title">简短标题（如：摘要风格 / 回答语调）</string>
-    <string name="aim_memory_field_content">具体规则或偏好（严禁填写 API Key、密码或保险箱信息）</string>
+    <string name="aim_memory_field_content">具体规则或偏好（严禁填写 AI 密钥、密码或保险箱信息）</string>
     <string name="aim_memory_deleted">已删除记忆</string>
     <string name="aim_memory_saved">已保存本地 AI 记忆</string>
-    <string name="aim_memory_backup_privacy">所有导出与备份均严格排除 API Key、WebDAV 密码与保险箱数据</string>
+    <string name="aim_memory_backup_privacy">所有导出与备份均严格排除 AI 密钥、WebDAV 密码与保险箱数据</string>
     <string name="aim_copy_markdown">复制 Markdown</string>
     <string name="aim_copied_markdown_backup">已复制 Markdown 记忆备份</string>
     <string name="aim_copy_json">复制 JSON</string>
     <string name="aim_copied_json_backup">已复制 JSON 记忆备份</string>
-    <string name="aim_webdav_backup_nas">WebDAV 备份到 NAS</string>
+    <string name="aim_webdav_backup_nas">云盘备份到 NAS</string>
     <string name="aim_webdav_not_configured">请先在「设置 → NAS 与远程推送」配置 WebDAV</string>
     <string name="aim_webdav_backup_done">已备份 %1$d 条记忆至 NAS WebDAV</string>
-    <string name="aim_webdav_backup_failed">WebDAV 备份失败</string>
+    <string name="aim_webdav_backup_failed">云盘备份失败</string>
     <string name="aim_webdav_restore_nas">从 NAS 恢复</string>
     <string name="aim_webdav_restore_done">已从 NAS 恢复 %1$d 条新记忆</string>
     <string name="aim_webdav_parse_failed">解析备份失败：%1$s</string>
-    <string name="aim_webdav_restore_failed">WebDAV 恢复失败</string>
+    <string name="aim_webdav_restore_failed">云盘恢复失败</string>
     <string name="aim_memory_import_placeholder">粘贴 JSON 备份文本进行本地导入</string>
     <string name="aim_memory_import_btn">从上方 JSON 导入</string>
     <string name="aim_memory_import_done">已导入 %1$d 条记忆（自动跳过重复与敏感项）</string>
@@ -243,7 +243,7 @@
     <string name="aim_doc_scanned_pdf_no_ocr">该 PDF 为扫描件/纯图片，可前往插件中心下载离线 OCR 后识别</string>
     <string name="aim_doc_scanned_pdf_has_ocr">该 PDF 为扫描件/纯图片。已检测到离线 OCR 模型包，当前版本可在 AI 对话中授权视觉识图或等待离线推理引擎接入。</string>
     <string name="aim_doc_offline_ready">离线原文已就绪，联网或连接桌面算力节点后可继续提炼要点</string>
-    <string name="aim_doc_need_ai_key">请先在「设置 → 6. AI 助手」开启并配置 API Key</string>
+    <string name="aim_doc_need_ai_key">请先在「设置 → 6. AI 助手」开启并配置 AI 密钥</string>
     <string name="aim_doc_invalid_ai_format">AI 返回格式异常，请重试</string>
     <string name="aim_doc_distill_failed">提炼失败，请重试</string>
     <string name="aim_tab_source_text">原文</string>

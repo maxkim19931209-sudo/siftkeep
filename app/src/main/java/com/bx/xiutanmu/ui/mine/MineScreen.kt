@@ -484,7 +484,7 @@ fun MineScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     com.bx.xiutanmu.ui.components.UserAvatarView(
-                        size = 46.dp,
+                        size = 54.dp,
                         onClick = {
                             SiftkeepHaptics.tick(view)
                             showAvatarSheet = true
@@ -542,7 +542,7 @@ fun MineScreen(
                     lastWebDavSyncSummary.isNotBlank() -> stringResource(R.string.fin_mine_synced)
                     else -> stringResource(R.string.fin_mine_ready)
                 }
-                val webDavSub = if (webDavConfigured) "WebDAV" else stringResource(R.string.fin_mine_go_setup)
+                val webDavSub = if (webDavConfigured) stringResource(R.string.fin_mine_cloud_backup_sub) else stringResource(R.string.fin_mine_go_setup)
 
                 val usedMb = usedPluginBytes / (1024L * 1024L)
                 val orphanMb = ((orphanPluginBytes + 524_288L) / (1024L * 1024L)).toInt()

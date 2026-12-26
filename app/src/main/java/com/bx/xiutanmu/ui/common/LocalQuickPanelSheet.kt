@@ -277,34 +277,18 @@ fun LocalQuickPanelSheet(
                     ) {
                         importPicker.launch(arrayOf("*/*"))
                     }
-                    val orphanMb = ((orphanBytes + 524_288L) / (1024L * 1024L)).toInt()
                     QuickGridTile(
-                        icon = R.drawable.ic_trash,
-                        title = stringResource(R.string.local_panel_clean_title),
-                        subtitle = if (orphanBytes > 0L) {
-                            stringResource(R.string.aim_clean_orphan_mb, orphanMb.coerceAtLeast(1))
-                        } else {
-                            stringResource(R.string.local_panel_clean_sub)
-                        },
+                        icon = if (p.isDark) R.drawable.ic_sun else R.drawable.ic_moon,
+                        title = stringResource(R.string.local_panel_theme_title),
+                        subtitle = stringResource(if (p.isDark) R.string.local_panel_theme_to_light else R.string.local_panel_theme_to_dark),
                         modifier = Modifier.weight(1f),
                     ) {
-                        if (cleaningCache) return@QuickGridTile
-                        cleaningCache = true
-                        scope.launch {
-                            val freedBytes = withContext(Dispatchers.IO) {
-                                var total = container.plugins.clearOrphanPluginCache()
-                                context.cacheDir?.listFiles()?.forEach { f ->
-                                    if (f.name != "okhttp") {
-                                        val sz = dirSizeBytes(f)
-                                        if (f.deleteRecursively()) total += sz
-                                    }
-                                }
-                                total
-                            }
-                            cleaningCache = false
-                            val mb = String.format(java.util.Locale.US, "%.1f", freedBytes / (1024.0 * 1024.0))
-                            context.toast(context.getString(R.string.local_panel_clean_done, mb))
+                        val nextTheme = if (p.isDark) {
+                            com.bx.xiutanmu.core.settings.ThemeMode.PAPER
+                        } else {
+                            com.bx.xiutanmu.core.settings.ThemeMode.DARKROOM
                         }
+                        container.appScope.launch { container.settings.setThemeMode(nextTheme) }
                     }
                 }
             }

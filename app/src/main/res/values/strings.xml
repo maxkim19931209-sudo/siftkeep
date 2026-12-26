@@ -189,7 +189,7 @@
     <string name="setting_ai_auto_organize_desc">Strip noise and tag on save (index only, never renames files)</string>
     <string name="setting_ai_url_hint">API Base URL (e.g. https://api.openai.com/v1)</string>
     <string name="setting_ai_key_saved">Encrypted &amp; saved (leave blank to keep)</string>
-    <string name="setting_ai_key_hint">API Key (Keystore encrypted)</string>
+    <string name="setting_ai_key_hint">AI key (Keystore encrypted)</string>
     <string name="setting_ai_model_hint">Model (e.g. gpt-4o-mini / deepseek-chat)</string>
     <string name="setting_ai_save">Save Config</string>
     <string name="setting_ai_test">Test Connection</string>
@@ -253,8 +253,8 @@
     <string name="ai_chip_fetch_prompt">Help me check public works on a creator page — tell me what you need</string>
     <string name="ai_capabilities_title">Local Capabilities</string>
     <string name="ai_capabilities_body">· Assists with the built-in browser to open public pages or save regular media\n· Searches and analyzes videos, audio, images, docs, and notes in your Library\n· Never scans other device folders or private data; never touches DRM/paywalled content</string>
-    <string name="ai_disabled_error">AI Assistant is turned off. Enable it and add an API Key in Settings → AI Assistant.</string>
-    <string name="ai_no_key_error">No API Key configured. Add one and test connection in Settings → AI Assistant.</string>
+    <string name="ai_disabled_error">AI Assistant is turned off. Enable it and add an AI key in Settings → AI Assistant.</string>
+    <string name="ai_no_key_error">No AI key configured. Add one and test connection in Settings → AI Assistant.</string>
     <string name="ai_tool_called">Called %1$s · %2$s</string>
     <string name="ai_tool_running">Running…</string>
     <string name="ai_notice_title">Notice</string>
@@ -356,4 +356,10 @@
     <string name="avatar_reset_default">Reset to Default</string>
     <string name="avatar_updated_toast">Avatar updated</string>
     <string name="avatar_reset_toast">Avatar reset to default</string>
+    <string name="fin_lib_cd_more">More actions</string>
+    <string name="fin_lib_menu_tasks">Detected media &amp; tasks</string>
+    <string name="fin_mine_cloud_backup_sub">Cloud backup</string>
+    <string name="local_panel_theme_title">Day / Night</string>
+    <string name="local_panel_theme_to_light">Switch to light</string>
+    <string name="local_panel_theme_to_dark">Switch to dark</string>
 </resources>

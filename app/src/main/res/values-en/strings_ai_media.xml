@@ -39,7 +39,7 @@
 
     <!-- AiAssistantOverlay -->
     <string name="aim_image_read_failed">Failed to read image</string>
-    <string name="aim_need_ai_key_reply">This needs an AI connection. Tap the gear icon in the top-right to add an API Key anytime</string>
+    <string name="aim_need_ai_key_reply">This needs an AI connection. Tap the gear icon in the top-right to add an AI key anytime</string>
     <string name="aim_image_tag">[Image]</string>
     <string name="aim_image_tag_with_text">[Image] %1$s</string>
     <string name="aim_cloud_tts_fallback">%1$s, fell back to device TTS</string>
@@ -85,7 +85,7 @@
     <string name="aim_ask_by_timestamp">Ask about timestamps</string>
     <string name="aim_ask_by_timestamp_prompt">Please elaborate on the key timestamped segments mentioned above: </string>
     <string name="aim_push_to_nas">Push to NAS</string>
-    <string name="aim_webdav_archive_prompt">Run incremental WebDAV archive</string>
+    <string name="aim_webdav_archive_prompt">Run incremental cloud archive</string>
     <string name="aim_continue_prompt">Continue finishing the previous incomplete step</string>
     <string name="aim_skills_title">Prompt Templates</string>
     <string name="aim_skills_hint">Tap to run directly, or tap Edit to modify the prompt</string>
@@ -120,7 +120,7 @@
     <string name="aim_clean_orphan_mb">%1$d MB leftovers</string>
     <string name="aim_tile_clean_sub">Health &amp; plugins</string>
     <string name="aim_tile_connect_ai">Connect AI</string>
-    <string name="aim_tile_connect_ai_sub">Optional API Key</string>
+    <string name="aim_tile_connect_ai_sub">Optional AI key</string>
     <string name="aim_quick_note_placeholder">Jot down an idea or memo and tap Save…</string>
     <string name="aim_save_to_library">Save to Library</string>
     <string name="aim_quick_note_default_title">Quick Note</string>
@@ -130,7 +130,7 @@
     <string name="aim_sleep_set_minutes">Sleep timer set: stop in %1$d min</string>
     <string name="aim_sleep_after_current_short">End of track</string>
     <string name="aim_sleep_after_current_toast">Set to stop after current item finishes</string>
-    <string name="aim_local_panel_need_ai">This request requires AI. You can add an API Key anytime.</string>
+    <string name="aim_local_panel_need_ai">This request requires AI. You can add an AI key anytime.</string>
     <string name="aim_go_connect_ai">Connect AI</string>
     <string name="aim_local_panel_input_hint">Or type what you want to do…</string>
 
@@ -138,7 +138,7 @@
     <string name="aim_memory_title">AI Memory</string>
     <string name="aim_memory_subtitle">Models are rented; memory is yours</string>
     <string name="aim_memory_add_cd">Add memory</string>
-    <string name="aim_memory_backup_title">Export &amp; WebDAV Backup</string>
+    <string name="aim_memory_backup_title">Export &amp; Cloud Backup</string>
     <string name="aim_memory_clear_cd">Clear memories</string>
     <string name="aim_cat_all">All</string>
     <string name="aim_cat_preference">Preference</string>
@@ -151,22 +151,22 @@
     <string name="aim_memory_create_title">New AI Memory</string>
     <string name="aim_memory_edit_title">Edit AI Memory</string>
     <string name="aim_memory_field_title">Short title (e.g., Summary style / Tone)</string>
-    <string name="aim_memory_field_content">Specific rule or preference (never enter API Keys, passwords, or Vault data)</string>
+    <string name="aim_memory_field_content">Specific rule or preference (never enter AI keys, passwords, or Vault data)</string>
     <string name="aim_memory_deleted">Memory deleted</string>
     <string name="aim_memory_saved">Local AI memory saved</string>
-    <string name="aim_memory_backup_privacy">All exports and backups strictly exclude API Keys, WebDAV passwords, and Vault data</string>
+    <string name="aim_memory_backup_privacy">All exports and backups strictly exclude AI keys, cloud passwords, and Vault data</string>
     <string name="aim_copy_markdown">Copy Markdown</string>
     <string name="aim_copied_markdown_backup">Markdown memory backup copied</string>
     <string name="aim_copy_json">Copy JSON</string>
     <string name="aim_copied_json_backup">JSON memory backup copied</string>
-    <string name="aim_webdav_backup_nas">WebDAV Backup to NAS</string>
+    <string name="aim_webdav_backup_nas">Cloud Backup to NAS</string>
     <string name="aim_webdav_not_configured">Configure WebDAV in Settings → NAS &amp; Remote Push first</string>
     <string name="aim_webdav_backup_done">Backed up %1$d memories to NAS WebDAV</string>
-    <string name="aim_webdav_backup_failed">WebDAV backup failed</string>
+    <string name="aim_webdav_backup_failed">Cloud backup failed</string>
     <string name="aim_webdav_restore_nas">Restore from NAS</string>
     <string name="aim_webdav_restore_done">Restored %1$d new memories from NAS</string>
     <string name="aim_webdav_parse_failed">Failed to parse backup: %1$s</string>
-    <string name="aim_webdav_restore_failed">WebDAV restore failed</string>
+    <string name="aim_webdav_restore_failed">Cloud restore failed</string>
     <string name="aim_memory_import_placeholder">Paste JSON backup text for local import</string>
     <string name="aim_memory_import_btn">Import from JSON above</string>
     <string name="aim_memory_import_done">Imported %1$d memories (duplicates &amp; sensitive items skipped)</string>
@@ -243,7 +243,7 @@
     <string name="aim_doc_scanned_pdf_no_ocr">This PDF appears to be scanned/image-only. Download offline OCR in Plugin Center to recognize text.</string>
     <string name="aim_doc_scanned_pdf_has_ocr">This PDF appears to be scanned/image-only. Offline OCR model detected; you can use visual recognition in AI chat or wait for the offline inference engine.</string>
     <string name="aim_doc_offline_ready">Offline source text is ready. Connect to the internet or a desktop compute node to distill key takeaways.</string>
-    <string name="aim_doc_need_ai_key">Enable AI Assistant and configure an API Key in Settings first</string>
+    <string name="aim_doc_need_ai_key">Enable AI Assistant and configure an AI key in Settings first</string>
     <string name="aim_doc_invalid_ai_format">Unexpected AI response format. Please retry.</string>
     <string name="aim_doc_distill_failed">Distillation failed. Please retry.</string>
     <string name="aim_tab_source_text">Source</string>

@@ -95,31 +95,21 @@ fun ShieldButton(
 
     Box {
         if (glassStyle) {
-            val bgColor = if (p.isDark) androidx.compose.ui.graphics.Color(0xFF1A222E).copy(alpha = 0.88f) else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.88f)
-            val borderColor = if (p.isDark) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f) else androidx.compose.ui.graphics.Color.White
             val strokeColor = if (activeOnCurrent) {
                 if (p.isDark) androidx.compose.ui.graphics.Color(0xFFE2ECF8) else androidx.compose.ui.graphics.Color(0xFF1E293B)
             } else {
                 p.inkSecondary.copy(alpha = 0.48f)
             }
-            val fillColor = if (activeOnCurrent) androidx.compose.ui.graphics.Color(0xFF7EC4FF).copy(alpha = 0.28f) else androidx.compose.ui.graphics.Color.Transparent
+            val fillColor = if (activeOnCurrent) androidx.compose.ui.graphics.Color(0xFF7EC4FF).copy(alpha = 0.26f) else androidx.compose.ui.graphics.Color.Transparent
             Box(
                 Modifier
-                    .size(38.dp)
-                    .background(bgColor, CircleShape)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .clickable { open = true },
                 contentAlignment = Alignment.Center,
             ) {
-                androidx.compose.foundation.Canvas(Modifier.size(38.dp)) {
-                    // 极细内高光描边
-                    drawCircle(
-                        color = borderColor,
-                        radius = size.minDimension / 2f - 0.6.dp.toPx(),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.dp.toPx()),
-                    )
-                    // 圆角盾牌路径（居中 20dp）
-                    val s = 18.dp.toPx()
+                androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+                    val s = 21.dp.toPx()
                     val ox = (size.width - s) / 2f
                     val oy = (size.height - s) / 2f
                     val shield = androidx.compose.ui.graphics.Path().apply {
@@ -136,12 +126,11 @@ fun ShieldButton(
                         shield,
                         color = strokeColor,
                         style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = 1.65.dp.toPx(),
+                            width = 1.75.dp.toPx(),
                             cap = androidx.compose.ui.graphics.StrokeCap.Round,
                             join = androidx.compose.ui.graphics.StrokeJoin.Round,
                         ),
                     )
-                    // 极简对勾
                     if (activeOnCurrent) {
                         val check = androidx.compose.ui.graphics.Path().apply {
                             moveTo(ox + s * 0.34f, oy + s * 0.50f)
@@ -152,7 +141,7 @@ fun ShieldButton(
                             check,
                             color = strokeColor,
                             style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                width = 1.65.dp.toPx(),
+                                width = 1.75.dp.toPx(),
                                 cap = androidx.compose.ui.graphics.StrokeCap.Round,
                                 join = androidx.compose.ui.graphics.StrokeJoin.Round,
                             ),

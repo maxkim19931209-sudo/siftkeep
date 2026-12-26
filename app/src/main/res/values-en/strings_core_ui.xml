@@ -40,7 +40,7 @@
     <string name="coreui_compliance_title">Terms &amp; Compliance Notice</string>
     <string name="coreui_compliance_agree">I Understand &amp; Agree</string>
     <string name="coreui_welcome_title">Welcome to Siftkeep</string>
-    <string name="coreui_welcome_desc">Use Siftkeep as a clean reader/player, quiet browser, and encrypted vault without an API key. Enable AI summaries or offline transcription anytime.</string>
+    <string name="coreui_welcome_desc">Use Siftkeep as a clean reader/player, quiet browser, and encrypted vault without an AI key. Enable AI summaries or offline transcription anytime.</string>
     <string name="coreui_welcome_config_ai">Set AI Key</string>
     <string name="coreui_welcome_offline_pack">Offline Packs</string>
     <string name="coreui_welcome_explore">Explore First</string>
@@ -174,7 +174,7 @@
     <string name="coreui_synthesis_title">Cross-Library Synthesis (%1$d items)</string>
     <string name="coreui_synthesis_desc">Choose an output format. Selected transcripts and timestamps will be sent to AI Command with citations:</string>
     <string name="coreui_synthesis_launched">Sent %1$d items to AI Command</string>
-    <string name="coreui_vault_move_desc">Encrypt \"%1$s\" with AES-256-GCM into the private vault?\nThe vault copy is hidden from Gallery and AI; manage the original file in Gallery as needed.</string>
+    <string name="coreui_vault_move_desc">Encrypt \"%1$s\" into the private vault?\nThe vault copy is hidden from Gallery and AI; manage the original file in Gallery as needed.</string>
     <string name="coreui_vault_keep_record">Keep in Library</string>
     <string name="coreui_vault_moved_kept">Encrypted into Vault (original &amp; Library entry kept)</string>
     <string name="coreui_vault_move_failed">Move failed: %1$s</string>

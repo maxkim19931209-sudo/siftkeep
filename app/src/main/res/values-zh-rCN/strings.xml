@@ -189,7 +189,7 @@
     <string name="setting_ai_auto_organize_desc">下载后自动去噪并补标签（仅改索引）</string>
     <string name="setting_ai_url_hint">API Base URL（如 https://api.openai.com/v1）</string>
     <string name="setting_ai_key_saved">已加密保存（留空保持不变）</string>
-    <string name="setting_ai_key_hint">输入 API Key（Keystore 加密）</string>
+    <string name="setting_ai_key_hint">输入 AI 密钥（Keystore 加密）</string>
     <string name="setting_ai_model_hint">Model（如 gpt-4o-mini / deepseek-chat）</string>
     <string name="setting_ai_save">保存配置</string>
     <string name="setting_ai_test">测试连接</string>
@@ -253,8 +253,8 @@
     <string name="ai_chip_fetch_prompt">看看我库里有哪些资料</string>
     <string name="ai_capabilities_title">可用本机能力</string>
     <string name="ai_capabilities_body">· 协助操作内置浏览器，打开公开网页或保存常规媒体\n· 检索与分析你存入「库」内的视频、音频、图片、文档与笔记\n· 绝不扫描手机其他目录与私密数据，不碰 DRM/付费墙内容</string>
-    <string name="ai_disabled_error">AI 助手当前处于关闭状态，请先在「设置 → AI 助手」中开启并配置 API Key</string>
-    <string name="ai_no_key_error">尚未配置 API Key，请先在「设置 → AI 助手」中填写并测试连接</string>
+    <string name="ai_disabled_error">AI 助手当前处于关闭状态，请先在「设置 → AI 助手」中开启并配置 AI 密钥</string>
+    <string name="ai_no_key_error">尚未配置 AI 密钥，请先在「设置 → AI 助手」中填写并测试连接</string>
     <string name="ai_tool_called">已调用 %1$s · %2$s</string>
     <string name="ai_tool_running">执行中…</string>
     <string name="ai_notice_title">提示</string>
@@ -356,4 +356,10 @@
     <string name="avatar_reset_default">恢复默认头像</string>
     <string name="avatar_updated_toast">头像已更新</string>
     <string name="avatar_reset_toast">已恢复默认头像</string>
+    <string name="fin_lib_cd_more">更多操作</string>
+    <string name="fin_lib_menu_tasks">已识别媒体与任务</string>
+    <string name="fin_mine_cloud_backup_sub">云盘备份</string>
+    <string name="local_panel_theme_title">切换昼夜</string>
+    <string name="local_panel_theme_to_light">切换到浅色</string>
+    <string name="local_panel_theme_to_dark">切换到深色</string>
 </resources>

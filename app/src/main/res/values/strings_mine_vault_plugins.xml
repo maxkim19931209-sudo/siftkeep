@@ -26,7 +26,7 @@
     <string name="mvp_export_fail">Export failed: %1$s</string>
     <string name="mvp_bookmarks_imported">Merged %1$d bookmarks (local backup saved)</string>
     <string name="mvp_import_fail">Import failed: %1$s</string>
-    <string name="mvp_backup_exported">Local backup exported (API keys &amp; cookies excluded)</string>
+    <string name="mvp_backup_exported">Local backup exported (Excludes keys &amp; login data)</string>
     <string name="mvp_backup_verify_fail">Backup verification failed: %1$s</string>
     <string name="mvp_lib_index_exported">Library metadata index exported (%1$d items)</string>
     <string name="mvp_lib_index_verified">Library metadata index verified (%1$d items, media files excluded)</string>
@@ -65,7 +65,7 @@
     <string name="mvp_row_vault">Local Encrypted Vault</string>
     <string name="mvp_row_vault_sub">AES-256 · Anti-screenshot</string>
     <string name="mvp_row_plugins">Plugin Center</string>
-    <string name="mvp_row_plugins_sub">Built-in tools / Offline models</string>
+    <string name="mvp_row_plugins_sub">Extensions</string>
     <string name="mvp_group_records">Records &amp; Data</string>
     <string name="mvp_row_downloads">Download Tasks</string>
     <string name="mvp_tasks_pending">%1$d pending</string>
@@ -91,17 +91,17 @@
     <string name="mvp_asr_url_hint">ASR Base URL (e.g. https://api.siliconflow.cn/v1)</string>
     <string name="mvp_asr_model_hint">ASR Model (e.g. FunAudioLLM/SenseVoiceSmall)</string>
     <string name="mvp_asr_key_saved">ASR Key saved securely (leave blank to keep)</string>
-    <string name="mvp_asr_key_hint">ASR API Key (Keystore encrypted)</string>
+    <string name="mvp_asr_key_hint">ASR AI key (Keystore encrypted)</string>
     <string name="mvp_asr_save">Save ASR Settings</string>
     <string name="mvp_asr_saved_toast">ASR settings saved</string>
     <string name="mvp_vlm_title">Vision Model (for video frame Q&amp;A)</string>
     <string name="mvp_vlm_reuse_sub">Reuse LLM above · %1$s</string>
     <string name="mvp_vlm_standalone_sub">Standalone VLM · %1$s</string>
-    <string name="mvp_vlm_reuse_title">Reuse LLM Base URL &amp; API Key</string>
+    <string name="mvp_vlm_reuse_title">Reuse LLM Base URL &amp; AI key</string>
     <string name="mvp_vlm_reuse_desc">Only specify the vision model name (e.g. glm-4v-flash)</string>
     <string name="mvp_vlm_url_hint">VLM Base URL (e.g. https://open.bigmodel.cn/api/paas/v4)</string>
     <string name="mvp_vlm_key_saved">VLM Key saved securely (leave blank to keep)</string>
-    <string name="mvp_vlm_key_hint">VLM API Key (Keystore encrypted)</string>
+    <string name="mvp_vlm_key_hint">VLM AI key (Keystore encrypted)</string>
     <string name="mvp_vlm_model_hint">Vision model name (e.g. glm-4v-flash)</string>
     <string name="mvp_vlm_free_hint">Free vision preset: Zhipu glm-4v-flash (subject to provider\'s current quota policy)</string>
     <string name="mvp_vlm_fill_preset">Fill Free Vision Preset</string>
@@ -115,7 +115,7 @@
     <string name="mvp_tts_custom_btn">Custom API Voice</string>
     <string name="mvp_tts_url_hint">TTS Base URL (OpenAI compatible or https://api.fish.audio)</string>
     <string name="mvp_tts_key_saved">TTS Key saved securely (leave blank to keep)</string>
-    <string name="mvp_tts_key_hint">TTS API Key (Keystore encrypted)</string>
+    <string name="mvp_tts_key_hint">TTS AI key (Keystore encrypted)</string>
     <string name="mvp_tts_model_hint">Model (e.g. tts-1 / s3-pro-free)</string>
     <string name="mvp_tts_voice_hint">Voice / reference_id</string>
     <string name="mvp_tts_save">Save Voice Settings</string>
@@ -157,7 +157,7 @@
     <string name="mvp_author_no_stream">Could not auto-detect stream; tap \"Open\" to play and save in page</string>
     <string name="mvp_author_invalid_link_short">Invalid link</string>
     <string name="mvp_backup_sheet_title">Export &amp; Restore Local Backup</string>
-    <string name="mvp_backup_sheet_desc">Includes library metadata, notes, playlists, AI memories, bookmarks, footprint logs, and appearance settings. Strictly excludes API keys, cookies, and sessions; never decrypts Vault.</string>
+    <string name="mvp_backup_sheet_desc">Includes library metadata, notes, playlists, AI memories, bookmarks, footprint logs, and appearance settings. Strictly excludes AI keys, cookies, and sessions; never decrypts Vault.</string>
     <string name="mvp_backup_export_btn">Export Local Backup (.zip)</string>
     <string name="mvp_backup_restore_btn">Select Backup to Verify &amp; Restore</string>
     <string name="mvp_backup_confirm_title">Confirm Merge Restore</string>
@@ -458,7 +458,7 @@
     <string name="mvp_comp_3_t">3. Prohibited Uses</string>
     <string name="mvp_comp_3_b">This software must not be used to break DRM, encrypted transport, paywalls, or membership checks; perform automated high-frequency requests or service disruption; redistribute or resell protected works without authorization; or any unlawful purpose. All features require explicit user action.</string>
     <string name="mvp_comp_4_t">4. Local-First &amp; Zero Tracking</string>
-    <string name="mvp_comp_4_b">Zero analytics SDKs, zero ad SDKs, and zero developer cloud servers. All library indexes, tags, transcript caches, NAS credentials, and AI API keys stay strictly on your device (secrets encrypted via Android Keystore). The developer cannot remotely inspect or intervene on your device.</string>
+    <string name="mvp_comp_4_b">Zero analytics SDKs, zero ad SDKs, and zero developer cloud servers. All library indexes, tags, transcript caches, NAS credentials, and AI AI keys stay strictly on your device (secrets encrypted via Android Keystore). The developer cannot remotely inspect or intervene on your device.</string>
     <string name="mvp_comp_5_t">5. AI Processing Scope &amp; AS-IS Warranty</string>
     <string name="mvp_comp_5_b">AI only operates upon your explicit request on the current public webpage in the built-in browser or files you added to Library, and never scans other device directories or apps. Under GPL-3.0, this software is provided \"AS IS\" without warranty of any kind.</string>
     <string name="mvp_comp_6_t">6. Third-Party AI &amp; Plugin Sources</string>
@@ -487,10 +487,10 @@
     <string name="mvp_guide_ch3_b1">AI Scope: Assists with opening public pages/searches in the built-in browser, inspecting standard public media on the current page, checking download tasks, and analyzing files in your Library. Never scans other device folders or apps, and never touches DRM/paywalled content.</string>
     <string name="mvp_guide_ch3_b2">Prompt Templates: Tap \"Templates\" in AI Commands to reuse action lists, key takeaways, structured notes, and cross-item comparisons.</string>
     <string name="mvp_guide_ch3_b3">Expressive Voice (TTS): Off by default. Configure system local voice, OpenAI-compatible API, or Fish Audio native API (Base URL: https://api.fish.audio, Model: s3-pro-free, Voice: reference_id) under Settings → 6. AI Assistant. Automatically falls back to local voice on error.</string>
-    <string name="mvp_guide_ch3_b4">Local AI Memory (Models are rented, memory is yours): Add preferences, rules, and corrections in AI Memory that persist across models; export as Markdown/JSON or back up to WebDAV NAS (strictly excluding API keys, passwords, and Vault data).</string>
+    <string name="mvp_guide_ch3_b4">Local AI Memory (Models are rented, memory is yours): Add preferences, rules, and corrections in AI Memory that persist across models; export as Markdown/JSON or back up to WebDAV NAS (strictly excluding AI keys, passwords, and Vault data).</string>
     <string name="mvp_guide_cfg_ai">Configure AI</string>
     <string name="mvp_guide_fill_zhipu">Fill Zhipu Preset</string>
-    <string name="mvp_guide_zhipu_toast">Filled Zhipu LLM preset; paste your API Key and save</string>
+    <string name="mvp_guide_zhipu_toast">Filled Zhipu LLM preset; paste your AI key and save</string>
     <string name="mvp_guide_fill_asr">Fill ASR Preset</string>
     <string name="mvp_guide_asr_toast">Filled SiliconFlow ASR preset; paste your ASR Key and save</string>
 
@@ -505,7 +505,7 @@
 
     <string name="mvp_guide_ch6_t">6. Plugin Center &amp; Open Source</string>
     <string name="mvp_guide_ch6_b1">Three Categories: Built-in Tools (5 zero-token deterministic tools), Offline Models (RAM-tiered recommendations; models awaiting runtime are marked \"Coming Soon\"), and Cloud Services (BYOK hot-swap slots).</string>
-    <string name="mvp_guide_ch6_b2">Open-Source Commitment: Siftkeep is free and open-source under GPL-3.0 with zero analytics, zero ads, and no central developer server. All API keys and credentials stay encrypted in Android Keystore.</string>
+    <string name="mvp_guide_ch6_b2">Open-Source Commitment: Siftkeep is free and open-source under GPL-3.0 with zero analytics, zero ads, and no central developer server. All AI keys and credentials stay encrypted in Android Keystore.</string>
 
     <string name="mvp_guide_ch7_t">7. FAQ &amp; Troubleshooting</string>
     <string name="mvp_guide_faq1_q">Preview screen is black while progress moves?</string>

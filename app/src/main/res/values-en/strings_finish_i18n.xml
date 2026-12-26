@@ -63,7 +63,7 @@
     <string name="fin_lib_synthesis_desc">Choose an output format to open Siftkeep Chat with source text and timestamps:</string>
     <string name="fin_lib_synthesis_toast">Opened Siftkeep Chat with %1$d item(s)</string>
     <string name="fin_lib_vault_move_title">Move to Encrypted Vault</string>
-    <string name="fin_lib_vault_move_desc">Encrypt \"%1$s\" with AES-256-GCM into private vault storage?\nHidden from system gallery and AI; manage original gallery files separately if needed.</string>
+    <string name="fin_lib_vault_move_desc">Encrypt \"%1$s\" into private vault storage?\nHidden from system gallery and AI; manage original gallery files separately if needed.</string>
     <string name="fin_lib_keep_lib_record">Keep in Library</string>
     <string name="fin_lib_vault_kept_toast">Encrypted to Vault (original and Library record kept)</string>
     <string name="fin_lib_move_failed">Move failed: %1$s</string>
@@ -122,7 +122,7 @@
     <string name="fin_mine_bookmarks_imported">Merged %1$d bookmark(s) (auto-backed up)</string>
     <string name="fin_mine_import_failed">Import failed: %1$s</string>
     <string name="fin_mine_cannot_write_backup">Cannot write backup file</string>
-    <string name="fin_mine_backup_exported">Local backup exported (API keys &amp; cookies excluded)</string>
+    <string name="fin_mine_backup_exported">Local backup exported (Excludes keys &amp; login data)</string>
     <string name="fin_mine_cannot_read_backup">Cannot read backup file</string>
     <string name="fin_mine_backup_verify_failed">Backup verification failed: %1$s</string>
     <string name="fin_mine_index_exported">Library metadata index exported (%1$d items)</string>
@@ -154,7 +154,7 @@
     <string name="fin_mine_ai_memory">AI Memory</string>
     <string name="fin_mine_items_count">%1$d items</string>
     <string name="fin_mine_vault_title">Encrypted Vault</string>
-    <string name="fin_mine_vault_sub">AES-256 · Private</string>
+    <string name="fin_mine_vault_sub">Device only · Anti-capture</string>
     <string name="fin_mine_plugins_title">Plugin Center</string>
     <string name="fin_mine_plugins_sub">Built-in / Offline Models</string>
     <string name="fin_mine_task_pending">%1$d pending</string>
@@ -180,17 +180,17 @@
     <string name="fin_set_asr_url_hint">ASR Base URL (e.g. https://api.siliconflow.cn/v1)</string>
     <string name="fin_set_asr_model_hint">ASR Model (e.g. FunAudioLLM/SenseVoiceSmall)</string>
     <string name="fin_set_asr_key_saved">ASR Key saved securely (leave blank to keep)</string>
-    <string name="fin_set_asr_key_hint">ASR API Key (Keystore encrypted)</string>
+    <string name="fin_set_asr_key_hint">ASR AI key (Keystore encrypted)</string>
     <string name="fin_set_asr_save">Save ASR</string>
     <string name="fin_set_asr_saved">ASR configuration saved</string>
     <string name="fin_set_vlm_title">Vision Model (Video Frame Q&amp;A)</string>
     <string name="fin_set_vlm_reuse_tag">Reuse LLM · %1$s</string>
     <string name="fin_set_vlm_custom_tag">Custom VLM · %1$s</string>
-    <string name="fin_set_vlm_reuse_title">Reuse LLM Base URL &amp; API Key</string>
+    <string name="fin_set_vlm_reuse_title">Reuse LLM Base URL &amp; AI key</string>
     <string name="fin_set_vlm_reuse_desc">When enabled, only specify the vision model name (e.g. glm-4v-flash)</string>
     <string name="fin_set_vlm_url_hint">VLM Base URL (e.g. https://open.bigmodel.cn/api/paas/v4)</string>
     <string name="fin_set_vlm_key_saved">VLM Key saved securely (leave blank to keep)</string>
-    <string name="fin_set_vlm_key_hint">VLM API Key (Keystore encrypted)</string>
+    <string name="fin_set_vlm_key_hint">VLM AI key (Keystore encrypted)</string>
     <string name="fin_set_vlm_model_hint">Vision Model (e.g. glm-4v-flash)</string>
     <string name="fin_set_vlm_preset_note">Free vision preset: Zhipu glm-4v-flash (subject to provider free-tier policy)</string>
     <string name="fin_set_vlm_fill_preset">Fill Free Vision Preset</string>
@@ -204,7 +204,7 @@
     <string name="fin_set_tts_custom_btn">Custom API Voice</string>
     <string name="fin_set_tts_url_hint">TTS Base URL (OpenAI-compatible or https://api.fish.audio)</string>
     <string name="fin_set_tts_key_saved">TTS Key saved securely (leave blank to keep)</string>
-    <string name="fin_set_tts_key_hint">TTS API Key (Keystore encrypted)</string>
+    <string name="fin_set_tts_key_hint">TTS AI key (Keystore encrypted)</string>
     <string name="fin_set_tts_model_hint">Model (e.g. tts-1 / s3-pro-free)</string>
     <string name="fin_set_tts_save">Save Voice</string>
     <string name="fin_set_tts_saved">TTS voice settings saved</string>
@@ -242,7 +242,7 @@
     <string name="fin_mine_batch_queue_ok">Queued %1$d/%2$d items</string>
     <string name="fin_mine_batch_queue_fail">Could not auto-detect stream. Tap \"Open\" to play and save in browser.</string>
     <string name="fin_mine_backup_sheet_title">Local Backup &amp; Restore</string>
-    <string name="fin_mine_backup_sheet_desc">Includes Library metadata, notes, playlists, AI memories, bookmarks, Daily Echo footprints, and preferences. Strictly excludes API keys, cookies, sessions, and Vault files.</string>
+    <string name="fin_mine_backup_sheet_desc">Includes Library metadata, notes, playlists, AI memories, bookmarks, Daily Echo footprints, and preferences. Strictly excludes AI keys, cookies, sessions, and Vault files.</string>
     <string name="fin_mine_backup_export_btn">Export Local Backup (.zip)</string>
     <string name="fin_mine_backup_restore_btn">Verify &amp; Restore Backup File</string>
     <string name="fin_mine_restore_title">Confirm Merge Restore</string>

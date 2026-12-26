@@ -10,16 +10,7 @@ A calm, local-first Android media library and AI workbench (GPL-3.0, open source
 
 ## Screenshots
 
-<p align="center">
-  <img src="docs/screenshots/01_home_browse_clean.png" width="220" alt="Siftkeep home and quiet browse" />
-  <img src="docs/screenshots/02_youtube_orb_glow_clean.png" width="220" alt="Quiet browse with the Siftkeep orb" />
-  <img src="docs/screenshots/03_proactive_panel_clean.png" width="220" alt="Proactive panel: save, clean reading, quick notes" />
-</p>
-<p align="center">
-  <img src="docs/screenshots/05_chat_english_and_menu_clean.png" width="220" alt="Siftkeep Chat in English" />
-  <img src="docs/screenshots/05b_chat_dark_menu_clean.png" width="220" alt="Siftkeep Chat dark theme" />
-  <img src="docs/screenshots/06b_library_dark_clean.png" width="220" alt="Local library, dark theme" />
-</p>
+![Siftkeep screenshots](docs/screenshots/showcase-en-phones-3x2.png)
 
 ## Demo
 

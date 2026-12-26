@@ -7,7 +7,7 @@ English link: [English](README.md)
 
 ## 截图
 
-![澄镜 · Siftkeep 截图](docs/screenshots/showcase-zh-phones-3x2.png)
+![澄镜 · Siftkeep 截图](docs/screenshots/showcase-zh-mockup.png)
 
 ## 演示
 

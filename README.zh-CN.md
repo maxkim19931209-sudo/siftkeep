@@ -19,7 +19,7 @@ English link: [English](README.md)
 
 ## 演示
 
-一段 84 秒的英文演示视频将随 v1.0.0 Release 发布（作为附件提供）。
+观看 84 秒英文演示视频：[Siftkeep_Promo_English_v1.mp4](https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.0.0/Siftkeep_Promo_English_v1.mp4)
 
 Siftkeep 100% 开源免费，采用 GPL-3.0。零广告、零统计 SDK、无私有服务器，且不信任用户安装的 CA 证书。将条目移出库绝不会删除你的原始文件。
 

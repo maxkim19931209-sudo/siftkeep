@@ -3,7 +3,7 @@
 [![Release](https://img.shields.io/github/v/release/maxkim19931209-sudo/siftkeep)](https://github.com/maxkim19931209-sudo/siftkeep/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android%20(arm64--v8a)-green)](https://github.com/maxkim19931209-sudo/siftkeep/releases)
-
+[![Android CI](https://github.com/maxkim19931209-sudo/siftkeep/actions/workflows/android.yml/badge.svg)](https://github.com/maxkim19931209-sudo/siftkeep/actions/workflows/android.yml)
 [简体中文](README.zh-CN.md)
 
 A calm, local-first Android media library and AI workbench (GPL-3.0, open source).
@@ -54,3 +54,5 @@ Questions: siftkeep@gmail.com
 ## Contact
 - Email: siftkeep@gmail.com
 - Bug reports & feedback: GitHub Issues.
+
+Building from source: see [BUILDING.md](BUILDING.md).

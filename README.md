@@ -23,7 +23,7 @@ A calm, local-first Android media library and AI workbench (GPL-3.0, open source
 
 ## Demo
 
-An 84-second English demo video will be attached to the v1.0.0 release.
+Watch the 84-second English demo: [Siftkeep_Promo_English_v1.mp4](https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.0.0/Siftkeep_Promo_English_v1.mp4)
 
 Siftkeep is 100% open source and free under GPL-3.0. Zero ads, zero tracking SDKs, no private server, and it never trusts user-installed CA certificates. Removing an item from the library never deletes your original files.
 

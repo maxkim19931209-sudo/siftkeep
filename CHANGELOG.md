@@ -1,21 +1,17 @@
-# 更新日志（Changelog）
+# Changelog
 
-## v1.0.0 — 开源完全体与插件生态
-- **跨媒体深加工与二次创作**：支持视频离线抽关键帧并对齐转写文本，合成高清带图步骤卡长图（PNG）或 Markdown 图文教程；支持多选 2–5 条库内素材按「综述 / 研究报告 / 结构化大纲 / CSV 台账」二次创作并生成可一键回跳原视频时间戳的引用锚点。
-- **零服务器成本插件中心**：基于静态清单 `plugins.json` + 本机 RAM/存储硬件自检，支持 5 个内置确定性「双手」工具、按内存分级的端侧离线 AI 插件（直连官方源/国内镜像 + SHA-256 校验 + 一键卸载）以及 BYOK 云端生态与 Gemini 原生全模态扩展位。
-- **开源发版合规终检**：统一 GPL-3.0 许可证、完善中英文 README 与 GitHub Actions 自动分包构建 Release + SHA256SUMS。
+All notable changes to Siftkeep are documented here.
 
-## v0.9.0 — 本地加密保险箱与跨模型 AI 记忆层
-- **本地加密保险箱**：Android Keystore + 流式分块 `AES-256-GCM`、`BiometricPrompt` + 加盐 6 位备用 PIN、切后台自动上锁、全程 `FLAG_SECURE` 防截屏，物理隔离绝不进入相册、FTS 与 AI 检索。
-- **「模型是租的，记忆是你的」AI 记忆层**：独立 `ai_memories` 表（≤800 tokens 注入、严格拦截敏感凭据），支持 Markdown/JSON 导出导入及一键 NAS WebDAV 备份/恢复。
-- **个人技能模板 & 本地 AI 用量看板**：预置 4 个常用指令模板可自由增删改；本地 SQLite 零上报统计今日/本月/按模型 Token 用量。
+## [1.0.0] - Initial open-source release
 
-## v0.8.1 — 播单连播、呼吸微光光标与 Fish Audio 适配
-- 升级「分享给朋友」（支持直接分享 APK 安装包或开源推荐文案）。
-- 修复播单切集画面卡死并升级抖音式上下滑动连播；重构播放器减法顶栏与 5 图标主控区。
-- 底部迷你续播条升级为居中高反差「呼吸律动微光光标」（4 根竖向波浪光带，点击弹簧展开、5 秒自动收起）。
-- 接入 Fish Audio 原生 `/v1/tts` 适配器、脱敏失败诊断与 Key 自动清洗；新增 AI `open_site_search` 公开网页搜索工具。
+First open-source release under GPL-3.0.
 
-## v0.8.0 — 「滤光」视觉换骨与生产力地基
-- 全面升级素白 / 曜黑三层光学材质、等宽数字与轻阻尼动效。
-- 接入独立播单系统、SQLite FTS4 全文检索、短笔记卡片与两级空间体检。
+- 3-tab layout (Browse / Library / Mirror) with a draggable floating orb.
+- 14,988 built-in filtering rules with protection days and silenced popup counter.
+- Zero-Key local mode ready out of the box with quick actions.
+- Mirror Spirit AI companion: library search, summaries, note saving, table export (CSV/XLSX), and health checks.
+- Gentle long-audio chunked transcription and fast, interruptible voice readout with system TextToSpeech fallback.
+- AES-256-GCM encrypted vault with screenshot blocking and strict AI/search/sync isolation.
+- WebDAV/NAS archiving to your own endpoint.
+- Persistent Download Tasks entry; swiping away notifications never deletes task records.
+- Transparent Plugin Center with dynamic storage checks and SHA-256 verification.

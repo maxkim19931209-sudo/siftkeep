@@ -1,27 +1,50 @@
-*.iml
+# Gradle files
 .gradle/
+build/
 .kotlin/
-/local.properties
-/.idea/
-.DS_Store
-/build/
-/app/build/
-/captures
-.externalNativeBuild
-.cxx
 
-# 签名材料严禁入库
+# Local configuration file (sdk path, etc)
+local.properties
+
+# Log/OS Files
+*.log
+.DS_Store
+
+# Android Studio generated files and folders
+captures/
+.externalNativeBuild/
+.cxx/
+*.aab
+*.apk
+output-metadata.json
+
+# IntelliJ
+*.iml
+.idea/
+misc.xml
+deploymentTargetDropDown.xml
+render.experimental.xml
+
+# Keystore files
 *.jks
 *.keystore
+
+# Google Services (e.g. APIs or Firebase)
+google-services.json
+
+# Android Profiling
+*.hprof
+**/build/
+.env
+*.env
+secrets.properties
 keystore.properties
 /app/release/
 
-# 本地宣传素材、未发布产物与临时文件
+# Local launch media assets, scratch files & temporary caches
 Siftkeep_Launch_Assets/
 _mascot_v2/
 docs/promo/
-*.apk
-*.aab
+docs/screenshots/en/
 *.part
 *.tmp
-*.log

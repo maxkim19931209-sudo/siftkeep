@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest an idea for Siftkeep
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or idea
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: priority
+    attributes:
+      label: Priority context
+      description: How often would you use this, and what does it unblock?
+    validations:
+      required: true

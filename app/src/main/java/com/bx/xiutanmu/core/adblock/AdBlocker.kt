@@ -206,6 +206,20 @@ class AdBlocker(
         if (douyinCleanCache && isDouyinHost(normalizedPage) && douyinCleanCss.isNotBlank()) {
             parts += douyinCleanCss
         }
+        // YouTube 移动网页强力净化：隐藏顶部「打开应用」引导条与推广浮层，不影响视频流与字幕
+        if (strictPurifyCache && normalizedPage != null && (normalizedPage == "youtube.com" || normalizedPage.endsWith(".youtube.com"))) {
+            parts += """
+                ytm-mealbar-promo-renderer,
+                ytm-promoted-sparkles-web-renderer,
+                ytm-companion-slot,
+                .open-app-button,
+                a[href*="open_app"],
+                ytm-mobile-topbar-renderer button[aria-label*="App"],
+                ytm-mobile-topbar-renderer button[aria-label*="应用"] {
+                    display: none !important;
+                }
+            """.trimIndent()
+        }
         if (customCss.isNotBlank()) parts += customCss
         if (parts.isNotEmpty()) {
             _overlayBlockedOnPage.update { if (it == 0) 1 else it }

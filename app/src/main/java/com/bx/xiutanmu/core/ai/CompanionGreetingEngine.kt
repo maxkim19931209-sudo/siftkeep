@@ -164,19 +164,15 @@ object CompanionGreetingEngine {
         return crisisPatterns.any { it.containsMatchIn(stripped) }
     }
 
-    /** 命中风险词后的本地温和共情与专业援助热线提示（零延迟、不宣称诊疗资质） */
+    /** 命中风险词后的本地温和共情与全球中性专业支持提示（零延迟、不宣称诊疗资质） */
     fun buildCrisisSupportReply(isEn: Boolean): String = if (isEn) {
         "I hear how heavy and painful things feel right now, and you don't have to carry this alone. " +
-            "I'm an AI companion and cannot provide medical or psychological crisis care, so please reach out to someone you trust or a local crisis helpline right away:\n\n" +
-            "• US / Canada: Call or text 988 (Suicide & Crisis Lifeline)\n" +
-            "• UK: Call 111 or Samaritans at 116 123\n" +
-            "• Outside these regions: Please call your local emergency number or visit findahelpline.com for free, confidential support.\n\n" +
-            "If you can, message a close friend or family member right now and let them sit with you."
+            "Companion chat is not medical advice or crisis care, so please reach out to someone you trust or local professional support / emergency services right away:\n\n" +
+            "• Contact your local emergency number or a nearby professional support helpline for confidential help.\n" +
+            "• Message a trusted friend or family member right now and let them stay with you."
     } else {
-        "听得出来你现在真的很难受、很压抑，辛苦你撑到现在。我只是本地软件伴侣，不能提供专业的心理诊疗或危机干预，但你不需要一个人扛着这些：\n\n" +
-            "• 请尽快拨打全国统一心理援助热线：12356（24 小时免费、保密）\n" +
-            "• 若此刻正处于危险中，请立刻拨打急救电话 120 或报警 110\n" +
-            "• 也可以马上给身边信任的家人、朋友发一条消息，让他们陪在你身边\n\n" +
-            "哪怕现在什么都不想多说，先联系一位能帮到你的人，好吗？"
+        "听得出来你现在真的很难受、很压抑，辛苦你撑到现在。陪聊模式仅作日常轻量陪伴，非医疗或心理咨询服务，但你不需要一个人扛着这些：\n\n" +
+            "• 如遇紧急情况，请立即联系身边信任的家人、朋友，或寻求当地专业支持与紧急求助服务。\n" +
+            "• 哪怕现在什么都不想多说，先给一位能帮到你的人发条消息，好吗？"
     }
 }

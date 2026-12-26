@@ -285,17 +285,10 @@ private fun HomePane(
                     ),
                     contentDescription = stringResource(R.string.app_name),
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                    modifier = Modifier.height(46.dp),
+                    modifier = Modifier.height(48.dp),
                 )
             }
             Spacer(Modifier.weight(1f))
-            // 24dp 裸图标（深石板灰 #1E293B），双图标间距 14dp
-            BrowseGlassMediaButton(
-                hasDot = taskBadge > 0,
-                onClick = onOpenTasks,
-            )
-            Spacer(Modifier.width(14.dp))
-            ShieldButton(container.adBlocker, glassStyle = true)
         }
         Spacer(Modifier.height(30.dp))
         AddressBar(
@@ -431,13 +424,6 @@ private fun WebPane(
                     softWrap = false,
                 )
             }
-            Spacer(Modifier.width(2.dp))
-            ProcessBadgeButton(count = processBadge, onClick = onOpenProcess)
-            ShieldButton(
-                adBlocker = container.adBlocker,
-                currentHost = currentHost,
-                onReload = controller::reload,
-            )
         }
         if (state.findActive) {
             Row(

@@ -756,6 +756,12 @@ fun AiAssistantOverlay(
                     }
                     container.appScope.launch { container.settings.setThemeMode(nextTheme) }
                 },
+                onOpenSettings = {
+                    SiftkeepHaptics.tick(view)
+                    voiceHelper.stopAndCancelAll()
+                    onClose()
+                    onOpenSettings()
+                },
                 onClearChat = {
                     SiftkeepHaptics.tick(view)
                     showClearDialog = true
@@ -1857,7 +1863,7 @@ private fun SmallContextActionChip(label: String, onClick: () -> Unit) {
     }
 }
 
-/** 极简居中顶栏：左返回、中「澄镜对话 + 淡冰蓝状态圆点」、右静音 + 昼夜切换（太阳/月亮）+ 清空聊天记录 */
+/** 极简居中顶栏：左返回、中「澄镜对话 + 淡冰蓝状态圆点」、右仅留「静音开关 + ··· 更多菜单」（防误触） */
 @Composable
 private fun CompanionTopBar(
     dotGlowAlpha: Float,
@@ -1866,9 +1872,11 @@ private fun CompanionTopBar(
     onBack: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleTheme: () -> Unit,
+    onOpenSettings: () -> Unit,
     onClearChat: () -> Unit,
 ) {
     val p = Xiu.palette
+    var moreMenuExpanded by remember { mutableStateOf(false) }
     Box(
         Modifier
             .fillMaxWidth()
@@ -1943,35 +1951,109 @@ private fun CompanionTopBar(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            // 原地一键切换浅色/深色主题（太阳 ↔ 月亮同步切换，不跳转设置页）
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onToggleTheme),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(if (p.isDark) R.drawable.ic_sun else R.drawable.ic_moon),
-                    contentDescription = stringResource(if (p.isDark) R.string.theme_chalk else R.string.theme_obsidian),
-                    tint = p.ink.copy(alpha = 0.80f),
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            // 清空聊天记录（触发二次确认弹窗防误触）
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onClearChat),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_trash),
-                    contentDescription = stringResource(R.string.ai_clear_chat),
-                    tint = p.ink.copy(alpha = 0.78f),
-                    modifier = Modifier.size(20.dp),
-                )
+            // 「···」更多菜单：收进深浅色切换、AI 设置与置底柔和警示红的清空记录（二次确认防误删）
+            Box {
+                Box(
+                    Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable { moreMenuExpanded = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val dotColor = p.ink.copy(alpha = 0.80f)
+                    Canvas(Modifier.size(18.dp)) {
+                        val r = 1.65.dp.toPx()
+                        val cy = size.height / 2f
+                        drawCircle(dotColor, r, Offset(size.width * 0.20f, cy))
+                        drawCircle(dotColor, r, Offset(size.width * 0.50f, cy))
+                        drawCircle(dotColor, r, Offset(size.width * 0.80f, cy))
+                    }
+                }
+                androidx.compose.material3.DropdownMenu(
+                    expanded = moreMenuExpanded,
+                    onDismissRequest = { moreMenuExpanded = false },
+                    shape = RoundedCornerShape(16.dp),
+                    containerColor = p.sheetSurface,
+                ) {
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.icon_theme),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    contentScale = ContentScale.Fit,
+                                )
+                                Text(
+                                    text = stringResource(if (p.isDark) R.string.local_panel_theme_to_light else R.string.local_panel_theme_to_dark),
+                                    color = p.ink,
+                                    fontSize = 14.sp,
+                                )
+                            }
+                        },
+                        onClick = {
+                            moreMenuExpanded = false
+                            onToggleTheme()
+                        },
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Image(
+                                    painter = painterResource(R.drawable.icon_settings_all),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    contentScale = ContentScale.Fit,
+                                )
+                                Text(
+                                    text = stringResource(R.string.chat_menu_ai_settings),
+                                    color = p.ink,
+                                    fontSize = 14.sp,
+                                )
+                            }
+                        },
+                        onClick = {
+                            moreMenuExpanded = false
+                            onOpenSettings()
+                        },
+                    )
+                    androidx.compose.material3.HorizontalDivider(
+                        color = p.hairline,
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_trash),
+                                    contentDescription = null,
+                                    tint = if (p.isDark) Color(0xFFF27373) else Color(0xFFD94B4B),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.ai_clear_chat),
+                                    color = if (p.isDark) Color(0xFFF27373) else Color(0xFFD94B4B),
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        },
+                        onClick = {
+                            moreMenuExpanded = false
+                            onClearChat()
+                        },
+                    )
+                }
             }
         }
     }

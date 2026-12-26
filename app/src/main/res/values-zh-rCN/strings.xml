@@ -340,7 +340,7 @@
     <string name="setting_voice_greeting_title">打开对话时语音问候</string>
     <string name="setting_voice_greeting_desc">默认关闭，开启且未静音时自动朗读本地开场白</string>
     <string name="local_panel_import_title">导入文件</string>
-    <string name="local_panel_import_sub">选择本地音视频或文档</string>
+    <string name="local_panel_import_sub">导入音视频 / 文档</string>
     <string name="local_panel_import_done">已导入 %1$d 个文件到库</string>
     <string name="local_panel_import_none">未导入新文件</string>
     <string name="local_panel_clean_title">一键清缓存</string>
@@ -362,4 +362,11 @@
     <string name="local_panel_theme_title">切换昼夜</string>
     <string name="local_panel_theme_to_light">切换到浅色</string>
     <string name="local_panel_theme_to_dark">切换到深色</string>
+    <string name="local_panel_found_media">发现 %1$d 个可存媒体 · 点击查看 / 保存</string>
+    <string name="local_panel_shield_summary">纯净护航 · 本页已拦 %1$d 次</string>
+    <string name="local_panel_summarize_page_btn">3 句总结当前页</string>
+    <string name="local_panel_summarize_page_prompt">请用 3 句简洁的话总结当前打开的公开网页核心内容</string>
+    <string name="local_panel_open_chat_link">进入澄镜对话 ›</string>
+    <string name="chat_more_menu_cd">更多操作</string>
+    <string name="chat_menu_ai_settings">AI 设置 / 模型配置</string>
 </resources>

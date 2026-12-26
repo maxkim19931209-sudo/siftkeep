@@ -473,9 +473,9 @@
     <string name="mvp_guide_title">使用指南</string>
     <string name="mvp_guide_version">澄镜 · Siftkeep v1.0.0</string>
     <string name="mvp_guide_ch1_t">1. 快速上手与全新视觉</string>
-    <string name="mvp_guide_ch1_b1">浏览与保存：在「浏览」页打开公开网页，左上角为坐姿品牌组合标，右上角提供轻量化媒体任务与纯净阅读盾牌入口，可将常规公开媒体存入「库」</string>
+    <string name="mvp_guide_ch1_b1">极简浏览与主动悬浮球：浏览首页仅保留左上角坐姿组合标，网页顶栏极简为返回、地址栏与移动/桌面切换；检测到可存媒体时悬浮球外围亮起柔和冰蓝光环并显示角标，点开即可查看媒体与纯净护航开关</string>
     <string name="mvp_guide_ch1_b2">导入与速记：在「库」页点顶栏「+」，可导入本地视频、音频、图片或 PDF 文档，也能随时记一条短笔记</string>
-    <string name="mvp_guide_ch1_b3">本地快捷面板：未接入 AI 时轻点右下角悬浮球，直接展开「本地模式 · 点一下直接用」6 格纯本地面板（记一句、找资料、睡眠定时、昨日回响、导入文件、切换昼夜）</string>
+    <string name="mvp_guide_ch1_b3">本地快捷面板：轻点悬浮球可展开「当前页主动卡片」与 6 格纯本地快捷动作（记一句、找资料、睡眠定时、昨日回响、导入文件、切换昼夜）</string>
     <string name="mvp_guide_go_browse">去浏览页</string>
     <string name="mvp_guide_go_library">前往媒体库</string>
 
@@ -486,10 +486,10 @@
     <string name="mvp_guide_ch2_b4">安全承诺：移出「库」仅删除应用内索引记录，绝不删除手机相册或磁盘原文件</string>
 
     <string name="mvp_guide_ch3_t">3. 「澄镜对话」双模式、语音与本地记忆</string>
-    <string name="mvp_guide_ch3_b1">助手 | 陪聊双模式：顶部极简胶囊一键切换；「助手」专注查库、总结、整理与公开网页协作，「陪聊」温和短句回应情绪；顶栏右上角提供静音、太阳/月亮原地切换浅/深色，以及清空聊天记录（带二次确认）</string>
+    <string name="mvp_guide_ch3_b1">助手 | 陪聊双模式：顶部极简胶囊一键切换；「助手」专注查库、总结、整理与公开网页协作，「陪聊」温和短句回应情绪；顶栏右上角精简为静音开关与「···」更多菜单（含深浅色切换、AI 配置及二次确认清空记录）</string>
     <string name="mvp_guide_ch3_b2">透明底主形象与语音：主形象采用无白边透明底配合柔和呼吸微动效；朗读默认关闭，可在设置中配置系统语音或自选云端语音，点静音或退出页面立即停播</string>
     <string name="mvp_guide_ch3_b3">可控本地 AI 记忆：在「AI 记忆」中添加偏好与规则，更换任意云端或本地模型均自动生效，支持导出与云盘备份（不含密钥与登录信息）</string>
-    <string name="mvp_guide_ch3_b4">心理安全提示：陪聊模式仅作日常轻量陪伴，非医疗或心理咨询服务；若情绪低落难以独自承受，请及时联系身边信任的人或拨打全国心理援助热线 12356</string>
+    <string name="mvp_guide_ch3_b4">安全提示：陪聊模式仅作日常轻量陪伴，非医疗或心理咨询服务；如遇紧急情况请联系身边信任的人或当地专业支持/紧急求助服务</string>
     <string name="mvp_guide_cfg_ai">去配置 AI 服务</string>
     <string name="mvp_guide_fill_zhipu">一键填入智谱预设</string>
     <string name="mvp_guide_zhipu_toast">已填入智谱预设，请粘贴 AI 密钥后保存</string>
@@ -524,9 +524,9 @@
     <string name="mvp_guide_a_fmt">A：%1$s</string>
 
     <!-- ChangelogOverlay -->
-    <string name="mvp_cl_100_1">全新品牌视觉与无黑边满铺桌面图标（澄镜 · Siftkeep），浏览首页升级坐姿组合标与轻量化双图标，对话主形象换用无白边真透明图与原生呼吸微动效</string>
-    <string name="mvp_cl_100_2">「澄镜对话」上线「助手 | 陪聊」双模式，顶栏支持太阳/月亮原地一键切换浅/深色与独立齿轮进设置，内置心理安全护栏（陪聊非医疗咨询，危急情况提示联系信任的人或 12356 热线）</string>
-    <string name="mvp_cl_100_3">重构「本地模式 · 点一下直接用」6 格纯本地快捷面板（记一句、找资料、睡眠定时、昨日回响、导入文件、切换昼夜），去掉假输入框</string>
+    <string name="mvp_cl_100_1">全新品牌视觉、无黑边满铺桌面图标、全套浅雾虹彩棱镜小图标与猫耳角色空状态贴纸，对话主图换用无白边真透明图与原生呼吸微动效</string>
+    <string name="mvp_cl_100_2">「澄镜对话」上线「助手 | 陪聊」双模式，顶栏精简为静音与「···」更多菜单（含深浅色切换、AI 配置及二次确认清空记录），内置安全提示（陪聊非医疗咨询，如遇紧急情况请联系身边信任的人或当地专业支持/紧急求助服务）</string>
+    <string name="mvp_cl_100_3">浏览器升级极简顶栏与 AI 悬浮球主动状态中枢（「亮灯不说话，点她才开口」：发现媒体亮起冰蓝光环角标，点开直达媒体与纯净护航开关），下方保留 6 格纯本地快捷动作</string>
     <string name="mvp_cl_100_4">新增动效虹彩玻璃框用户头像（支持静态照片与 GIF 动图，走系统照片选择器零相册权限），同步显示在「澄镜」页与对话气泡右侧</string>
     <string name="mvp_cl_100_5">精简「库」页顶栏与笔记时间卡片，全站替换为通俗中文表达（「仅本机可见 · 防截屏」「今日对话」「云盘备份」「扩展工具」「AI 密钥」）</string>
     <string name="mvp_cl_100_6">100% 纯开源（GPL-3.0）、零统计/广告 SDK、零私有服务器、不信任用户 CA，移出库绝不删除相册与磁盘原文件</string>

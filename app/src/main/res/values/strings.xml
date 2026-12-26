@@ -340,7 +340,7 @@
     <string name="setting_voice_greeting_title">Voice greeting on open</string>
     <string name="setting_voice_greeting_desc">Off by default, reads the local greeting when unmuted</string>
     <string name="local_panel_import_title">Import files</string>
-    <string name="local_panel_import_sub">Pick local media or docs</string>
+    <string name="local_panel_import_sub">Video, audio &amp; docs</string>
     <string name="local_panel_import_done">Imported %1$d file(s) to Library</string>
     <string name="local_panel_import_none">No new files imported</string>
     <string name="local_panel_clean_title">Clear cache</string>
@@ -362,4 +362,11 @@
     <string name="local_panel_theme_title">Day / Night</string>
     <string name="local_panel_theme_to_light">Switch to light</string>
     <string name="local_panel_theme_to_dark">Switch to dark</string>
+    <string name="local_panel_found_media">Found %1$d savable media · View / Save</string>
+    <string name="local_panel_shield_summary">Quiet Shield · Blocked %1$d on page</string>
+    <string name="local_panel_summarize_page_btn">Summarize page in 3 lines</string>
+    <string name="local_panel_summarize_page_prompt">Summarize the key points of the current public webpage in 3 concise sentences</string>
+    <string name="local_panel_open_chat_link">Open Siftkeep Chat ›</string>
+    <string name="chat_more_menu_cd">More options</string>
+    <string name="chat_menu_ai_settings">AI Settings &amp; Models</string>
 </resources>

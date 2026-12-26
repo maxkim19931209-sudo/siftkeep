@@ -473,9 +473,9 @@
     <string name="mvp_guide_title">User Guide</string>
     <string name="mvp_guide_version">Siftkeep v1.0.0</string>
     <string name="mvp_guide_ch1_t">1. Quick Start &amp; Visual Identity</string>
-    <string name="mvp_guide_ch1_b1">Browse &amp; Save: Open public webpages in Browse with the new sitting wordmark on the top-left and minimal bare icons on the top-right for download tasks and Quiet Shield, then save standard public media to Library</string>
+    <string name="mvp_guide_ch1_b1">Minimal Browser &amp; Proactive Orb: Browse home keeps only the sitting Siftkeep wordmark, and webpage bars stay minimal with back, address bar, and Mobile/Desktop toggle; when savable media is found, the floating orb glows with a soft badge—tap it for media and Quiet Shield controls</string>
     <string name="mvp_guide_ch1_b2">Import &amp; Quick Notes: Tap \"+\" in Library to import local video, audio, images, or PDFs, or jot down a quick note anytime</string>
-    <string name="mvp_guide_ch1_b3">Local Quick Panel: Without an AI key, tap the floating orb to open the 6-tile \"Local Mode · Tap to Use\" panel (Quick Note, Search Library, Sleep Timer, Yesterday\'s Echo, Import Files, Switch Theme)</string>
+    <string name="mvp_guide_ch1_b3">Quick Hub Panel: Tap the floating orb to access active page cards alongside 6 local shortcuts (Quick Note, Search Library, Sleep Timer, Yesterday\'s Echo, Import Files, Day / Night)</string>
     <string name="mvp_guide_go_browse">Go to Browse</string>
     <string name="mvp_guide_go_library">Go to Library</string>
 
@@ -486,10 +486,10 @@
     <string name="mvp_guide_ch2_b4">Safety Guarantee: Removing an item from Library only deletes the in-app index record and never deletes original files from your gallery or storage</string>
 
     <string name="mvp_guide_ch3_t">3. Siftkeep Chat Modes, Voice &amp; Local Memory</string>
-    <string name="mvp_guide_ch3_b1">Assistant | Chat Modes: Switch modes from the top pill—Assistant focuses on library search, summaries, and public web help, while Chat responds warmly in short lines; the top-right bar provides mute, Light/Dark theme toggle, and clear chat history (with confirmation)</string>
+    <string name="mvp_guide_ch3_b1">Assistant | Chat Modes: Switch modes from the top pill—Assistant focuses on library search, summaries, and public web help, while Chat responds warmly in short lines; the top-right bar stays clean with mute and a \"···\" More menu (theme switch, AI setup, and clear chat with confirmation)</string>
     <string name="mvp_guide_ch3_b2">Seamless Hero &amp; Voice: The chat hero uses a seamless transparent portrait with gentle breathing motion; voice readout is off by default and stops immediately when muted or leaving the screen</string>
-    <string name="mvp_guide_ch3_b3">Controllable Local AI Memory: Save preferences and rules in AI Memory so they stay active across any cloud or local model; export or back up to WebDAV (keys and cookies strictly excluded)</string>
-    <string name="mvp_guide_ch3_b4">Well-being Notice: Chat mode is for light everyday companionship, not medical or professional counseling. If you are struggling, please reach out to someone you trust or contact your local crisis helpline (e.g. 988 in the US or 12356 in China)</string>
+    <string name="mvp_guide_ch3_b3">Controllable Local AI Memory: Save preferences and rules in AI Memory so they stay active across any cloud or local model; export or back up to your personal cloud drive (keys and logins strictly excluded)</string>
+    <string name="mvp_guide_ch3_b4">Safety Note: Companion chat is for light everyday companionship and is not medical advice; in an emergency, reach out to a trusted person or local support/emergency services</string>
     <string name="mvp_guide_cfg_ai">Configure AI</string>
     <string name="mvp_guide_fill_zhipu">Fill Zhipu Preset</string>
     <string name="mvp_guide_zhipu_toast">Filled Zhipu preset; paste your AI key and save</string>
@@ -524,19 +524,19 @@
     <string name="mvp_guide_a_fmt">A: %1$s</string>
 
     <!-- ChangelogOverlay -->
-    <string name="mvp_cl_100_1">Refreshed brand identity &amp; full-bleed app icon (Siftkeep), new sitting wordmark &amp; bare top-right icons on Browse, and seamless transparent chat hero with gentle native breathing motion</string>
-    <string name="mvp_cl_100_2">Launched Assistant | Chat dual modes in Siftkeep Chat with instant Light/Dark sun-moon toggle, standalone Settings gear, and built-in well-being guidance (non-medical; suggests trusted support or local crisis helplines)</string>
-    <string name="mvp_cl_100_3">Rebuilt \"Local Mode · Tap to Use\" 6-tile quick panel (Quick Note, Search Library, Sleep Timer, Yesterday\'s Echo, Import Files, Switch Theme) without fake chat inputs</string>
+    <string name="mvp_cl_100_1">Refreshed brand identity, full-bleed app icon, pastel iridescent prism small icons, and chibi mascot empty-state stickers, plus a seamless transparent chat hero with gentle native breathing motion</string>
+    <string name="mvp_cl_100_2">Launched Assistant | Chat dual modes in Siftkeep Chat with a clean top bar (mute + \"···\" More menu for Light/Dark switch, AI setup, and clear history with confirmation) and a built-in safety note (companion chat is not medical advice; in an emergency, reach out to a trusted person or local support/emergency services)</string>
+    <string name="mvp_cl_100_3">Introduced a minimal browser top bar and proactive floating orb hub (glows quietly with a badge when media is found—tap to open active media &amp; Quiet Shield cards) alongside 6 local quick actions</string>
     <string name="mvp_cl_100_4">Added animated iridescent glass avatar frame supporting photos and animated GIFs via system Photo Picker (zero gallery permission), synced across the Siftkeep tab and chat bubbles</string>
     <string name="mvp_cl_100_5">Streamlined Library top bar and friendly relative timestamps on note cards, and simplified labels across the app into clear everyday language</string>
     <string name="mvp_cl_100_6">100% open-source (GPL-3.0), zero analytics or ad SDKs, zero private servers, no user CA trust, and removing from Library never deletes original files</string>
 
     <string name="mvp_cl_090_1">Launched Local Encrypted Vault (On-Device Only · Anti-Screenshot) with biometrics or 6-digit PIN, background auto-lock, and strict isolation from AI, memory, and backups</string>
-    <string name="mvp_cl_090_2">Launched controllable local AI Memory and Yesterday\'s Echo footprint with local backup export (keys and cookies excluded)</string>
+    <string name="mvp_cl_090_2">Launched controllable local AI Memory and Yesterday\'s Echo footprint with local backup export (keys and logins excluded)</string>
     <string name="mvp_cl_090_3">Launched zero-server Plugin Center with built-in zero-traffic tools and direct verified downloads for open-source offline models</string>
 
-    <string name="mvp_cl_080_1">Introduced Chalk Light &amp; Obsidian Dark themes with unified management for videos, audio, images, PDFs, documents, and quick notes</string>
+    <string name="mvp_cl_080_1">Introduced Light &amp; Dark themes with unified management for videos, audio, images, PDFs, documents, and quick notes</string>
     <string name="mvp_cl_080_2">Added standalone playlists and darkroom full-screen vertical player with speed control, sleep timer, and lock-screen media controls</string>
     <string name="mvp_cl_080_3">Added audio/video transcription, summaries, video frame Q&amp;A, and built-in document and PDF viewers</string>
-    <string name="mvp_cl_080_4">Added personal WebDAV / NAS backup, Storage Audit, and first-launch Compliance &amp; Liability Notice</string>
+    <string name="mvp_cl_080_4">Added personal cloud backup, Storage Audit, and first-launch Compliance &amp; Liability Notice</string>
 </resources>

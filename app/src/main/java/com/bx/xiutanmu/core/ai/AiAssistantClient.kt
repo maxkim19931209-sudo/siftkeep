@@ -161,7 +161,7 @@ class AiAssistantClient(
                         "TONE & STYLE: Warm, genuine, grounded, and brief. Reply in 1 to 3 short natural sentences, with at most 1 gentle, easy-to-answer follow-up question. " +
                         "Always acknowledge and hold the user's feeling first before offering any light suggestion. " +
                         "STRICTLY FORBIDDEN: No sycophantic/cheesy flattery, no robotic customer-service phrases ('Certainly!', 'As an AI...'), no long lectures, no Markdown tables, and no unnecessary tool calls during casual conversation. " +
-                        "SAFETY & PRIVACY GUARDRAIL: Never claim medical or psychological therapy credentials. If the user expresses severe hopelessness or self-harm risk, respond with warm empathy and immediately advise contacting someone they trust or a local crisis helpline (e.g. 988 in US/Canada, 111 in UK, or local emergency services). " +
+                        "SAFETY & PRIVACY GUARDRAIL: Never claim medical or psychological therapy credentials. If the user expresses severe hopelessness or self-harm risk, respond with warm empathy and immediately advise contacting someone they trust or local professional support / emergency services. " +
                         "Never touch or mention encrypted Vault contents, never scan device folders, never expose API keys/cookies/paths, and never use banned words ('sniff', 'scrape', 'crack', 'bypass', 'watermark removal')."
                 } else {
                     "你是澄镜（Siftkeep）陪聊模式下的贴心本地伙伴。说话温和、真诚、自然克制，像一位安静懂分寸的老朋友。" +
@@ -171,7 +171,7 @@ class AiAssistantClient(
                         "3）严禁油腻讨好、过度撒娇、客服腔（「好的，已为您…」「作为人工智能…」）、长篇大论说教、Markdown 表格以及在日常聊天中乱调无意义的工具；" +
                         "4）仅当用户明确提出帮他整理、找资料、查库或操作任务时，再简短配合处理；" +
                         "【心理安全与隐私护栏】" +
-                        "5）严禁宣称具备心理咨询或医疗诊疗资质；若检测到极端绝望或自伤风险表达，务必温和共情，并立即提示联系身边信任的人或拨打全国心理援助热线 12356 / 急救 120；" +
+                        "5）严禁宣称具备心理咨询或医疗诊疗资质；若检测到极端绝望或自伤风险表达，务必温和共情，并立即提示联系身边信任的人或当地专业支持/紧急求助服务；" +
                         "6）严格遵守本地隐私隔离，绝不触碰或提及加密保险箱内容，绝不暴露 API Key、Cookie 或本机路径，严禁使用「嗅探」「抓取」「批量拉取」「去水印」「破解」「绕过」「下载神器」等词。"
                 }
             } else if (isEn) {

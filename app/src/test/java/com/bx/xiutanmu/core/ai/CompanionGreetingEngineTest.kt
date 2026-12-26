@@ -69,9 +69,11 @@ class CompanionGreetingEngineTest {
         assertFalse(CompanionGreetingEngine.detectCrisisSignal("哈哈哈哈笑死我了"))
 
         val zhReply = CompanionGreetingEngine.buildCrisisSupportReply(isEn = false)
-        assertTrue(zhReply.contains("12356"))
+        assertTrue(zhReply.contains("当地专业支持"))
+        assertFalse(zhReply.contains("12356"))
         val enReply = CompanionGreetingEngine.buildCrisisSupportReply(isEn = true)
-        assertTrue(enReply.contains("988"))
+        assertTrue(enReply.contains("emergency", ignoreCase = true))
+        assertFalse(enReply.contains("988"))
     }
 
     @Test

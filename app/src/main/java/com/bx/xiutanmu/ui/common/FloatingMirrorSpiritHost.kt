@@ -159,6 +159,7 @@ fun FloatingMirrorSpiritHost(
     container: AppContainer,
     visible: Boolean,
     isPlaying: Boolean,
+    detectedMediaCount: Int = 0,
     proactiveBubble: ProactiveBubble?,
     onDismissBubble: (ProactiveBubble) -> Unit,
     onAcceptBubble: (ProactiveBubble) -> Unit,
@@ -327,17 +328,18 @@ fun FloatingMirrorSpiritHost(
             }
         }
 
-        // 自由拖动悬浮球本体（严格区分 touchSlop：tap 呼出对话，drag 自由拖动松手弹性磁吸）
-        val animationsActive = appForeground && effectiveVisible && !idleDimmed
+        // 自由拖动悬浮球本体（严守「亮灯不说话，点她才开口」：媒体数 > 0 时亮冰蓝光环与极简角标）
+        val hasMediaAlert = detectedMediaCount > 0
+        val animationsActive = appForeground && effectiveVisible && (!idleDimmed || hasMediaAlert)
         Box(
             modifier = Modifier
                 .offset {
-                    val tuckPx = if (idleDimmed && !isDragging) with(density) { 14.dp.roundToPx() } else 0
+                    val tuckPx = if (idleDimmed && !isDragging && !hasMediaAlert) with(density) { 14.dp.roundToPx() } else 0
                     val finalX = offsetX.value.roundToInt() + if (dockedRight) tuckPx else -tuckPx
                     IntOffset(finalX, offsetY.value.roundToInt())
                 }
                 .size(orbSizeDp)
-                .alpha(orbAlpha)
+                .alpha(if (hasMediaAlert) 1f else orbAlpha)
                 .graphicsLayer {
                     scaleX = orbScale * if (isDragging) 1.06f else 1f
                     scaleY = orbScale * if (isDragging) 0.95f else 1f
@@ -399,20 +401,28 @@ fun FloatingMirrorSpiritHost(
                 MirrorSpiritMood.HAPPY -> MascotState.SUCCESS
                 else -> MascotState.IDLE
             }
-            // 深色模式下底层加一圈极柔和冰蓝微光呼吸衬底，保持真骨骼人物肤色与发色通透不发灰
-            if (p.isDark) {
-                androidx.compose.foundation.Canvas(Modifier.size(orbSizeDp + 8.dp)) {
+            // 检测到可存媒体时外围亮起柔和冰蓝光环；深色模式日常保持柔和微光衬底防发灰
+            if (hasMediaAlert || p.isDark) {
+                androidx.compose.foundation.Canvas(Modifier.size(orbSizeDp + if (hasMediaAlert) 12.dp else 8.dp)) {
+                    val ringAlpha = if (hasMediaAlert) 0.34f else 0.16f
                     drawCircle(
                         brush = androidx.compose.ui.graphics.Brush.radialGradient(
                             colors = listOf(
-                                Color(0xFF9ED6FF).copy(alpha = 0.16f),
-                                Color(0xFF9ED6FF).copy(alpha = 0.06f),
+                                Color(0xFF7EC8FF).copy(alpha = ringAlpha),
+                                Color(0xFF7EC8FF).copy(alpha = ringAlpha * 0.4f),
                                 Color.Transparent,
                             ),
                             center = center,
                             radius = size.minDimension / 2f,
                         ),
                     )
+                    if (hasMediaAlert) {
+                        drawCircle(
+                            color = Color(0xFF7EC8FF).copy(alpha = 0.68f),
+                            radius = size.minDimension / 2f - 2.dp.toPx(),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.6.dp.toPx()),
+                        )
+                    }
                 }
             }
             // 全 App 仅在右下角悬浮球（60dp）维护 1 个轻量离线真骨骼 WebView 实例（异常自动平滑回落 7 帧 PNG）
@@ -422,6 +432,27 @@ fun FloatingMirrorSpiritHost(
                 voiceLevel = audioLevel,
                 enableTouchGaze = false,
             )
+            // 检测到可收存媒体时，右上角显示极简小数字角标（亮灯不说话，点她才开口）
+            if (hasMediaAlert) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 1.dp, end = 1.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2B8EFF))
+                        .border(1.dp, if (p.isDark) Color(0xFF141821) else Color.White, CircleShape)
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (detectedMediaCount > 99) "99+" else "$detectedMediaCount",
+                        color = Color.White,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

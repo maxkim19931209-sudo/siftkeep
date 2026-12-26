@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,10 +63,14 @@ fun LocalQuickPanelSheet(
     container: AppContainer,
     controller: BrowserController,
     isBrowseTabActive: Boolean,
+    hasAiKey: Boolean = false,
+    detectedMediaCount: Int = 0,
     onOpenEcho: () -> Unit,
     onJumpLibrarySearch: () -> Unit,
     onOpenPluginClean: () -> Unit,
     onOpenAiSettings: () -> Unit,
+    onOpenCompanionChat: () -> Unit = {},
+    onSummarizeCurrentPage: () -> Unit = {},
     onOpenProcessDetect: () -> Unit,
     onSwitchToBrowse: () -> Unit,
     onDismiss: () -> Unit,
@@ -77,6 +82,20 @@ fun LocalQuickPanelSheet(
 
     val playerState by container.player.state.collectAsStateWithLifecycle()
     val browserState by controller.state.collectAsStateWithLifecycle()
+    val adEnabled by container.adBlocker.enabled.collectAsStateWithLifecycle()
+    val blockedCount by container.adBlocker.blockedOnPage.collectAsStateWithLifecycle()
+    val interceptedCount by container.adBlocker.interceptedOnPage.collectAsStateWithLifecycle()
+    val overlayBlockedCount by container.adBlocker.overlayBlockedOnPage.collectAsStateWithLifecycle()
+    val strictPurify by container.adBlocker.strictPurify.collectAsStateWithLifecycle()
+    val allowedHosts by container.adBlocker.allowedHosts.collectAsStateWithLifecycle()
+    val totalPageBlocked = blockedCount + interceptedCount + overlayBlockedCount
+    val currentHost = remember(browserState.url) {
+        com.bx.xiutanmu.core.adblock.AdBlocker.normalizeHost(
+            runCatching { android.net.Uri.parse(browserState.url).host }.getOrNull(),
+        )
+    }
+    val isCurrentAllowed = currentHost != null && currentHost in allowedHosts
+    var showShieldExpand by remember { mutableStateOf(false) }
     val orphanBytes by container.plugins.orphanCacheBytes.collectAsStateWithLifecycle()
     val yesterdayEcho by remember {
         container.dailyEcho.observeStats(EchoRange.YESTERDAY)
@@ -157,9 +176,152 @@ fun LocalQuickPanelSheet(
                 CircleIconButton(R.drawable.ic_close, stringResource(R.string.aim_close), size = 32.dp, iconSize = 16.dp, onClick = onDismiss)
             }
 
-            // 场景智能置顶 1 条最顺手按钮（播放中 / 网页浏览页）
-            val activeMedia = playerState.activeItem
-            if (activeMedia != null) {
+            // 网页浏览态顶置「当前页主动卡片」：媒体发现 + 纯净护航（可展开开关）+ 接 AI 后「3 句总结当前页」
+            if (isBrowseTabActive && browserState.active) {
+                val mediaFound = detectedMediaCount > 0
+                val highlightBg = if (mediaFound) {
+                    if (p.isDark) androidx.compose.ui.graphics.Color(0xFF17273A) else androidx.compose.ui.graphics.Color(0xFFEAF4FF)
+                } else {
+                    p.surface
+                }
+                val highlightBorder = if (mediaFound) {
+                    androidx.compose.ui.graphics.Color(0xFF60B6FF).copy(alpha = if (p.isDark) 0.55f else 0.72f)
+                } else {
+                    p.hairline
+                }
+                // 卡片 1：发现 X 个可存媒体 · 点击查看 / 保存
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(highlightBg)
+                        .border(if (mediaFound) 1.dp else 0.5.dp, highlightBorder, RoundedCornerShape(16.dp))
+                        .clickable {
+                            SiftkeepHaptics.tick(view)
+                            onDismiss()
+                            onOpenProcessDetect()
+                        }
+                        .padding(horizontal = 13.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.icon_video_save),
+                        contentDescription = null,
+                        modifier = Modifier.size(28.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    )
+                    Text(
+                        text = if (mediaFound) {
+                            stringResource(R.string.local_panel_found_media, detectedMediaCount)
+                        } else {
+                            stringResource(R.string.aim_detect_save_page)
+                        },
+                        color = p.ink,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("›", color = p.inkSecondary, fontSize = 16.sp)
+                }
+
+                // 卡片 2：纯净护航 · 本页已拦 Y 次（点击展开纯净护航 / 强力净化 / 单站放行并刷新）
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .xiuSurface(p, RoundedCornerShape(16.dp), elevation = 1.dp)
+                        .border(0.5.dp, p.hairline, RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(16.dp))
+                        .padding(horizontal = 13.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                SiftkeepHaptics.tick(view)
+                                showShieldExpand = !showShieldExpand
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(R.drawable.icon_shield),
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        )
+                        Text(
+                            text = stringResource(R.string.local_panel_shield_summary, totalPageBlocked),
+                            color = p.ink,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(if (showShieldExpand) "▾" else "▸", color = p.inkSecondary, fontSize = 13.sp)
+                    }
+                    if (showShieldExpand) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stringResource(R.string.coreui_shield_master_switch), color = p.ink, fontSize = 12.5.sp, modifier = Modifier.weight(1f))
+                            XiuSwitch(checked = adEnabled, onCheckedChange = { v -> scope.launch { container.adBlocker.setEnabled(v) } })
+                        }
+                        if (adEnabled && currentHost != null) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(stringResource(R.string.coreui_shield_strict_title), color = p.ink, fontSize = 12.5.sp)
+                                    Text(stringResource(R.string.coreui_shield_strict_desc), color = p.inkSecondary, fontSize = 11.sp)
+                                }
+                                XiuSwitch(
+                                    checked = strictPurify,
+                                    onCheckedChange = { v ->
+                                        container.adBlocker.setStrictPurify(v)
+                                        controller.reload()
+                                    },
+                                )
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                PillButton(
+                                    text = if (isCurrentAllowed) {
+                                        stringResource(R.string.coreui_shield_resume_host, currentHost)
+                                    } else {
+                                        stringResource(R.string.coreui_shield_allow_host)
+                                    },
+                                ) {
+                                    scope.launch {
+                                        if (isCurrentAllowed) container.adBlocker.removeAllowedHost(currentHost)
+                                        else container.adBlocker.addAllowedHost(currentHost)
+                                        controller.reload()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 接 AI 后增加「3 句总结当前页」快捷入口
+                if (hasAiKey) {
+                    PillButton(
+                        text = stringResource(R.string.local_panel_summarize_page_btn),
+                        filled = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        SiftkeepHaptics.tick(view)
+                        onDismiss()
+                        onSummarizeCurrentPage()
+                    }
+                }
+            } else if (playerState.activeItem != null) {
+                val activeMedia = playerState.activeItem!!
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -191,31 +353,6 @@ fun LocalQuickPanelSheet(
                         SiftkeepHaptics.tick(view)
                         container.player.seekBy(15_000L)
                     }
-                }
-            } else if (isBrowseTabActive && browserState.active) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .xiuSurface(p, RoundedCornerShape(16.dp), elevation = 1.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            SiftkeepHaptics.tick(view)
-                            onDismiss()
-                            onOpenProcessDetect()
-                        }
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    XiuIcon(R.drawable.ic_download, size = 18.dp, tint = p.ink, contentDescription = null)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = stringResource(R.string.aim_detect_save_page),
-                        color = p.ink,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text("›", color = p.inkSecondary, fontSize = 15.sp)
                 }
             }
 
@@ -278,9 +415,10 @@ fun LocalQuickPanelSheet(
                         importPicker.launch(arrayOf("*/*"))
                     }
                     QuickGridTile(
-                        icon = if (p.isDark) R.drawable.ic_sun else R.drawable.ic_moon,
+                        icon = R.drawable.icon_theme,
                         title = stringResource(R.string.local_panel_theme_title),
                         subtitle = stringResource(if (p.isDark) R.string.local_panel_theme_to_light else R.string.local_panel_theme_to_dark),
+                        fullColor = true,
                         modifier = Modifier.weight(1f),
                     ) {
                         val nextTheme = if (p.isDark) {
@@ -400,7 +538,7 @@ fun LocalQuickPanelSheet(
                 }
             }
 
-            // 6 个按钮正下方仅保留一行克制小字链接：「想开启澄镜对话？接入 AI ›」
+            // 6 个按钮正下方：已接 AI 时提供「进入澄镜对话 ›」，未接 AI 时提供「想开启澄镜对话？接入 AI ›」
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -408,7 +546,7 @@ fun LocalQuickPanelSheet(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = stringResource(R.string.local_panel_connect_ai_link),
+                    text = stringResource(if (hasAiKey) R.string.local_panel_open_chat_link else R.string.local_panel_connect_ai_link),
                     color = p.inkSecondary,
                     fontSize = 12.sp,
                     modifier = Modifier
@@ -416,7 +554,7 @@ fun LocalQuickPanelSheet(
                         .clickable {
                             SiftkeepHaptics.tick(view)
                             onDismiss()
-                            onOpenAiSettings()
+                            if (hasAiKey) onOpenCompanionChat() else onOpenAiSettings()
                         }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 )
@@ -436,6 +574,7 @@ private fun QuickGridTile(
     @DrawableRes icon: Int,
     title: String,
     subtitle: String,
+    fullColor: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -458,10 +597,19 @@ private fun QuickGridTile(
             Modifier
                 .clip(CircleShape)
                 .background(p.surfaceMuted)
-                .padding(8.dp),
+                .padding(if (fullColor) 6.dp else 8.dp),
             contentAlignment = Alignment.Center,
         ) {
-            XiuIcon(icon, size = 18.dp, tint = p.ink, contentDescription = null)
+            if (fullColor) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(icon),
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                )
+            } else {
+                XiuIcon(icon, size = 18.dp, tint = p.ink, contentDescription = null)
+            }
         }
         Column(Modifier.weight(1f)) {
             Text(title, color = p.ink, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

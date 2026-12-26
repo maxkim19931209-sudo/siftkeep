@@ -334,11 +334,13 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
         // 全局顶层自由拖动悬浮球：在「浏览首页」（顶栏已有坐姿组合标）与「澄镜」设置页自动隐藏，彻底避免重复与遮挡列表右侧 > 箭头
         val isLivePlaying = activeMiniItem != null && playerState.isPlaying
         val orbAllowedOnCurrentPage = !(tab == XiuTab.Browse && !browserState.active) && tab != XiuTab.Mine
+        val activePageMediaCount = if (tab == XiuTab.Browse && browserState.active) processBadge else 0
         com.bx.xiutanmu.ui.common.FloatingMirrorSpiritHost(
             container = container,
             visible = showBottomDock && !showCompanionChat && orbAllowedOnCurrentPage,
             isPlaying = isLivePlaying,
-            proactiveBubble = activeProactiveBubble,
+            detectedMediaCount = activePageMediaCount,
+            proactiveBubble = null,
             onDismissBubble = { b ->
                 proactiveTracker.markDismissed(b.triggerType, b.itemId)
                 activeProactiveBubble = null
@@ -382,24 +384,34 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             onTapOrb = {
                 activeProactiveBubble = null
                 val hasAiKey = aiEnabled && container.aiKeyStore.hasApiKey()
-                if (hasAiKey) {
-                    showCompanionChat = true
-                } else {
+                val inWebPage = tab == XiuTab.Browse && browserState.active
+                // 网页浏览态下点击悬浮球优先展开「当前页主动中枢面板」（媒体发现 + 纯净护航 + 快捷动作）
+                if (inWebPage || !hasAiKey) {
                     showLocalQuickPanel = true
+                } else {
+                    showCompanionChat = true
                 }
             },
         )
 
-        // 未配置 API Key 时，点击小灵直接呼出「零 AI 盲点即用快捷面板」
+        // 主动中枢 / 零 AI 盲点即用快捷面板
         if (showLocalQuickPanel) {
+            val hasAiKeyNow = aiEnabled && container.aiKeyStore.hasApiKey()
             com.bx.xiutanmu.ui.common.LocalQuickPanelSheet(
                 container = container,
                 controller = controller,
                 isBrowseTabActive = tab == XiuTab.Browse,
+                hasAiKey = hasAiKeyNow,
+                detectedMediaCount = activePageMediaCount,
                 onOpenEcho = { container.pendingOpenEcho.value = true },
                 onJumpLibrarySearch = { tab = XiuTab.Library },
                 onOpenPluginClean = { container.pendingOpenPlugins.value = true },
                 onOpenAiSettings = { container.pendingOpenSettings.value = true },
+                onOpenCompanionChat = { showCompanionChat = true },
+                onSummarizeCurrentPage = {
+                    container.pendingAiPrompt.value = context.getString(R.string.local_panel_summarize_page_prompt)
+                    showCompanionChat = true
+                },
                 onOpenProcessDetect = {
                     processInitialTab = 0
                     showProcess = true

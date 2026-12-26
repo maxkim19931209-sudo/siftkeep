@@ -4,6 +4,27 @@ English link: [English](README.md)
 
 纯净、克制的本地媒体库与 AI 工作台（Android · GPL-3.0 纯开源）。
 
+## 截图
+
+<p align="center">
+  <img src="docs/screenshots/01_home_browse_clean.png" width="220" alt="Siftkeep 首页与安静浏览" />
+  <img src="docs/screenshots/02_youtube_orb_glow_clean.png" width="220" alt="带 Siftkeep 悬浮球的安静浏览" />
+  <img src="docs/screenshots/03_proactive_panel_clean.png" width="220" alt="主动面板：保存、干净阅读、快捷笔记" />
+</p>
+<p align="center">
+  <img src="docs/screenshots/05_chat_english_and_menu_clean.png" width="220" alt="Siftkeep 英文对话" />
+  <img src="docs/screenshots/05b_chat_dark_menu_clean.png" width="220" alt="Siftkeep 对话深色主题" />
+  <img src="docs/screenshots/06b_library_dark_clean.png" width="220" alt="本地媒体库，深色主题" />
+</p>
+
+## 演示
+
+一段 84 秒的英文演示视频将随 v1.0.0 Release 发布（作为附件提供）。
+
+Siftkeep 100% 开源免费，采用 GPL-3.0。零广告、零统计 SDK、无私有服务器，且不信任用户安装的 CA 证书。将条目移出库绝不会删除你的原始文件。
+
+联系邮箱：siftkeep@gmail.com
+
 ## 核心特性
 - 干净浏览与内置规则：14,988 条内置过滤规则，静音广告弹窗与跳转。
 - 本地媒体库：统一管理视频、音频、图片、PDF 文档与笔记，支持熄屏纯音频播放与睡眠定时。

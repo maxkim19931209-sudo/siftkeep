@@ -444,27 +444,81 @@ fun MineScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = maxOf(bottomReserve + 48.dp, 148.dp)),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 顶部直接展示大标题「守护第 X 天」+ 单行副标题「已静音 N 次弹窗与跳转」（去掉占行的「我的」）
+            // 顶部大标题「守护第 X 天」+ 单行副标题 + 右上角 46dp 虹彩玻璃框用户自设头像（零相册读取权限 Photo Picker）
             item {
-                Column(Modifier.padding(horizontal = 4.dp)) {
-                    Text(
-                        text = stringResource(R.string.fin_mine_guard_days, guardDays),
-                        color = p.ink,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.4).sp,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
+                var showAvatarSheet by remember { mutableStateOf(false) }
+                val avatarPicker = rememberLauncherForActivityResult(
+                    androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia(),
+                ) { uri: Uri? ->
+                    if (uri == null) return@rememberLauncherForActivityResult
+                    container.appScope.launch {
+                        val ok = com.bx.xiutanmu.ui.components.UserAvatarStore.saveFromUri(context, uri)
+                        context.toastOnMain(
+                            context.getString(if (ok) R.string.avatar_updated_toast else R.string.aim_image_read_failed),
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.fin_mine_guard_days, guardDays),
+                            color = p.ink,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.4).sp,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                        Spacer(Modifier.height(5.dp))
+                        Text(
+                            text = stringResource(R.string.fin_mine_muted_count, totalMutedCount),
+                            color = p.inkSecondary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Normal,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    com.bx.xiutanmu.ui.components.UserAvatarView(
+                        size = 46.dp,
+                        onClick = {
+                            SiftkeepHaptics.tick(view)
+                            showAvatarSheet = true
+                        },
                     )
-                    Spacer(Modifier.height(5.dp))
-                    Text(
-                        text = stringResource(R.string.fin_mine_muted_count, totalMutedCount),
-                        color = p.inkSecondary,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Normal,
-                        style = TextStyle(fontFeatureSettings = "tnum"),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                }
+                if (showAvatarSheet) {
+                    val hasCustom = remember(showAvatarSheet) {
+                        com.bx.xiutanmu.ui.components.UserAvatarStore.hasCustomAvatar(context)
+                    }
+                    XiuBottomSheet(
+                        onDismiss = { showAvatarSheet = false },
+                        title = stringResource(R.string.avatar_sheet_title),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillButton(stringResource(R.string.avatar_pick_photo), filled = true, modifier = Modifier.fillMaxWidth()) {
+                                showAvatarSheet = false
+                                avatarPicker.launch(
+                                    androidx.activity.result.PickVisualMediaRequest(
+                                        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                    ),
+                                )
+                            }
+                            if (hasCustom) {
+                                PillButton(stringResource(R.string.avatar_reset_default), modifier = Modifier.fillMaxWidth()) {
+                                    showAvatarSheet = false
+                                    container.appScope.launch {
+                                        com.bx.xiutanmu.ui.components.UserAvatarStore.resetToDefault(context)
+                                        context.toastOnMain(context.getString(R.string.avatar_reset_toast))
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

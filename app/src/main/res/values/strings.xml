@@ -339,4 +339,21 @@
     <string name="companion_tool_step_running">Running %1$s…</string>
     <string name="setting_voice_greeting_title">Voice greeting on open</string>
     <string name="setting_voice_greeting_desc">Off by default, reads the local greeting when unmuted</string>
+    <string name="local_panel_import_title">Import files</string>
+    <string name="local_panel_import_sub">Pick local media or docs</string>
+    <string name="local_panel_import_done">Imported %1$d file(s) to Library</string>
+    <string name="local_panel_import_none">No new files imported</string>
+    <string name="local_panel_clean_title">Clear cache</string>
+    <string name="local_panel_clean_sub">Free temp and orphan files</string>
+    <string name="local_panel_clean_done">Cache cleared, freed %1$s MB</string>
+    <string name="local_panel_sleep_off">Off</string>
+    <string name="local_panel_sleep_off_toast">Sleep timer turned off</string>
+    <string name="local_panel_echo_quiet">Yesterday was quiet</string>
+    <string name="local_panel_echo_summary">Yesterday: %1$d sessions, about %2$d min total</string>
+    <string name="local_panel_connect_ai_link">Want Siftkeep Chat? Connect AI ›</string>
+    <string name="avatar_sheet_title">Profile Avatar</string>
+    <string name="avatar_pick_photo">Choose from Photos</string>
+    <string name="avatar_reset_default">Reset to Default</string>
+    <string name="avatar_updated_toast">Avatar updated</string>
+    <string name="avatar_reset_toast">Avatar reset to default</string>
 </resources>

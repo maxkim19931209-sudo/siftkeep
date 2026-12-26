@@ -243,7 +243,7 @@ fun FloatingMirrorSpiritHost(
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val containerW = constraints.maxWidth.toFloat()
         val containerH = constraints.maxHeight.toFloat()
-        val orbSizeDp = 56.dp
+        val orbSizeDp = 60.dp
         val orbPx = with(density) { orbSizeDp.toPx() }
         val edgeMarginPx = with(density) { FloatingOrbPhysics.EDGE_MARGIN_DP.dp.toPx() }
         val topSafePx = with(density) { 84.dp.toPx() }
@@ -399,12 +399,12 @@ fun FloatingMirrorSpiritHost(
                 MirrorSpiritMood.HAPPY -> MascotState.SUCCESS
                 else -> MascotState.IDLE
             }
-            SiftkeepMascot(
+            // 全 App 仅在右下角悬浮球（60dp）维护 1 个轻量离线真骨骼 WebView 实例（异常自动平滑回落 7 帧 PNG）
+            com.bx.xiutanmu.ui.components.SiftkeepLiveMascotStage(
                 state = mascotState,
                 size = orbSizeDp,
                 voiceLevel = audioLevel,
-                enableTouchLook = false,
-                compact = true,
+                enableTouchGaze = false,
             )
         }
     }

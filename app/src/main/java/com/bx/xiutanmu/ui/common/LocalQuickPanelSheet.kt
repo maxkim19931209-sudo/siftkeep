@@ -1,5 +1,7 @@
 package com.bx.xiutanmu.ui.common
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -41,7 +42,8 @@ import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.database.LibraryFtsIndex
-import com.bx.xiutanmu.core.spirit.LocalSpiritEngine
+import com.bx.xiutanmu.core.echo.EchoRange
+import com.bx.xiutanmu.core.echo.EchoStats
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.XiuRadius
@@ -51,11 +53,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 零 AI「盲点即用」本地快捷面板（未配置 API Key 时点击小灵直接呼出）：
- * - 顶部极简招呼：「本地模式 · 点一下直接用」；
- * - 智能置顶 1 条当前场景最顺手动作（播放中：续播/暂停 · 快进 15s；浏览页：识别并保存当前页）；
- * - 2 列 × 3 行 6 个大圆角功能瓷砖（昨日回响 / 找资料 / 记一句 / 睡眠定时 / 清理检查 / 接上 AI）；
- * - 底部保留输入框：命中本地确定性指令直接执行，仅当确需大模型时温柔弹出「去接 AI」卡片。
+ * 未接 AI 纯本地快捷面板（点击悬浮球直接呼出，零假输入框、零大卡片推销）：
+ * - 6 个纯本地原地秒执行动作：记一句 / 找资料 / 睡眠定时 / 昨日回响 / 导入文件 / 一键清缓存；
+ * - 6 个按钮正下方仅保留一行克制小字链接：「想开启澄镜对话？接入 AI ›」。
  */
 @Composable
 fun LocalQuickPanelSheet(
@@ -78,13 +78,49 @@ fun LocalQuickPanelSheet(
     val playerState by container.player.state.collectAsStateWithLifecycle()
     val browserState by controller.state.collectAsStateWithLifecycle()
     val orphanBytes by container.plugins.orphanCacheBytes.collectAsStateWithLifecycle()
+    val yesterdayEcho by remember {
+        container.dailyEcho.observeStats(EchoRange.YESTERDAY)
+    }.collectAsStateWithLifecycle(
+        initialValue = EchoStats(
+            range = EchoRange.YESTERDAY,
+            startDate = "",
+            endDate = "",
+            totalDurationSeconds = 0L,
+            totalEvents = 0,
+            videoCount = 0,
+            audioCount = 0,
+            documentCount = 0,
+            noteCount = 0,
+            aiActionCount = 0,
+            mutedPopupsCount = 0,
+            topReplayedTitle = null,
+            topReplayedCount = 0,
+            latestActiveTime = null,
+            activeDaysCount = 0,
+        ),
+    )
 
     var showQuickNote by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf("") }
     var showSleepPicker by remember { mutableStateOf(false) }
-    var inputText by remember { mutableStateOf("") }
-    var inlineFeedback by remember { mutableStateOf<String?>(null) }
-    var showConnectAiCard by remember { mutableStateOf(false) }
+    var showEchoPreview by remember { mutableStateOf(false) }
+    var cleaningCache by remember { mutableStateOf(false) }
+
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
+        onDismiss()
+        container.appScope.launch(Dispatchers.IO) {
+            val imported = container.downloads.importLocalMedia(uris)
+            withContext(Dispatchers.Main) {
+                val msg = if (imported.isNotEmpty()) {
+                    context.getString(R.string.local_panel_import_done, imported.size)
+                } else {
+                    context.getString(R.string.local_panel_import_none)
+                }
+                context.toast(msg)
+            }
+        }
+    }
 
     XiuBottomSheet(onDismiss = onDismiss) {
         Column(
@@ -183,17 +219,18 @@ fun LocalQuickPanelSheet(
                 }
             }
 
-            // 2 列 × 3 行 6 个大圆角盲点即用按钮
+            // 6 个纯本地原地秒执行动作（2 列 × 3 行）
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickGridTile(
-                        icon = R.drawable.ic_sparkles,
-                        title = stringResource(R.string.aim_tile_echo),
-                        subtitle = stringResource(R.string.aim_tile_echo_sub),
+                        icon = R.drawable.ic_book,
+                        title = stringResource(R.string.aim_tile_note),
+                        subtitle = stringResource(R.string.aim_tile_note_sub),
                         modifier = Modifier.weight(1f),
                     ) {
-                        onDismiss()
-                        onOpenEcho()
+                        showSleepPicker = false
+                        showEchoPreview = false
+                        showQuickNote = !showQuickNote
                     }
                     QuickGridTile(
                         icon = R.drawable.ic_search,
@@ -207,15 +244,6 @@ fun LocalQuickPanelSheet(
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickGridTile(
-                        icon = R.drawable.ic_book,
-                        title = stringResource(R.string.aim_tile_note),
-                        subtitle = stringResource(R.string.aim_tile_note_sub),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        showSleepPicker = false
-                        showQuickNote = !showQuickNote
-                    }
-                    QuickGridTile(
                         icon = R.drawable.ic_volume,
                         title = stringResource(R.string.aim_tile_sleep),
                         subtitle = if (playerState.sleepRemainingMin > 0) {
@@ -226,32 +254,57 @@ fun LocalQuickPanelSheet(
                         modifier = Modifier.weight(1f),
                     ) {
                         showQuickNote = false
+                        showEchoPreview = false
                         showSleepPicker = !showSleepPicker
+                    }
+                    QuickGridTile(
+                        icon = R.drawable.ic_sparkles,
+                        title = stringResource(R.string.aim_tile_echo),
+                        subtitle = stringResource(R.string.aim_tile_echo_sub),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        showQuickNote = false
+                        showSleepPicker = false
+                        showEchoPreview = !showEchoPreview
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickGridTile(
+                        icon = R.drawable.ic_file,
+                        title = stringResource(R.string.local_panel_import_title),
+                        subtitle = stringResource(R.string.local_panel_import_sub),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        importPicker.launch(arrayOf("*/*"))
+                    }
                     val orphanMb = ((orphanBytes + 524_288L) / (1024L * 1024L)).toInt()
                     QuickGridTile(
                         icon = R.drawable.ic_trash,
-                        title = stringResource(R.string.aim_tile_clean),
+                        title = stringResource(R.string.local_panel_clean_title),
                         subtitle = if (orphanBytes > 0L) {
                             stringResource(R.string.aim_clean_orphan_mb, orphanMb.coerceAtLeast(1))
                         } else {
-                            stringResource(R.string.aim_tile_clean_sub)
+                            stringResource(R.string.local_panel_clean_sub)
                         },
                         modifier = Modifier.weight(1f),
                     ) {
-                        onDismiss()
-                        onOpenPluginClean()
-                    }
-                    QuickGridTile(
-                        icon = R.drawable.ic_settings,
-                        title = stringResource(R.string.aim_tile_connect_ai),
-                        subtitle = stringResource(R.string.aim_tile_connect_ai_sub),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        onDismiss()
-                        onOpenAiSettings()
+                        if (cleaningCache) return@QuickGridTile
+                        cleaningCache = true
+                        scope.launch {
+                            val freedBytes = withContext(Dispatchers.IO) {
+                                var total = container.plugins.clearOrphanPluginCache()
+                                context.cacheDir?.listFiles()?.forEach { f ->
+                                    if (f.name != "okhttp") {
+                                        val sz = dirSizeBytes(f)
+                                        if (f.deleteRecursively()) total += sz
+                                    }
+                                }
+                                total
+                            }
+                            cleaningCache = false
+                            val mb = String.format(java.util.Locale.US, "%.1f", freedBytes / (1024.0 * 1024.0))
+                            context.toast(context.getString(R.string.local_panel_clean_done, mb))
+                        }
                     }
                 }
             }
@@ -307,7 +360,7 @@ fun LocalQuickPanelSheet(
                 }
             }
 
-            // 原地睡眠定时选择器（15 / 30 / 60 分钟 / 播完停止）
+            // 原地睡眠定时选择器（15 / 30 / 60 分钟 / 关闭）
             if (showSleepPicker) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -321,101 +374,77 @@ fun LocalQuickPanelSheet(
                             context.toast(context.getString(R.string.aim_sleep_set_minutes, mins))
                         }
                     }
-                    PillButton(stringResource(R.string.aim_sleep_after_current_short), modifier = Modifier.weight(1.1f)) {
+                    PillButton(stringResource(R.string.local_panel_sleep_off), modifier = Modifier.weight(1f)) {
                         SiftkeepHaptics.tick(view)
-                        container.player.setSleepAfterCurrent()
+                        container.player.setSleepTimer(0)
                         showSleepPicker = false
-                        context.toast(context.getString(R.string.aim_sleep_after_current_toast))
+                        context.toast(context.getString(R.string.local_panel_sleep_off_toast))
                     }
                 }
             }
 
-            // 本地指令即时反馈
-            inlineFeedback?.let { msg ->
-                Text(
-                    text = msg,
-                    color = p.ink,
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(p.surfaceMuted)
-                        .padding(12.dp),
-                )
-            }
-
-            // 仅当用户主动发话且确实需要大模型时，温柔弹出「去接 AI」卡片
-            if (showConnectAiCard) {
-                Row(
+            // 原地昨日回响摘要（有记录展示摘要，无记录展示「昨天很安静」）
+            if (showEchoPreview) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
                         .background(p.surfaceMuted)
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(
-                        text = stringResource(R.string.aim_local_panel_need_ai),
-                        color = p.inkSecondary,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        modifier = Modifier.weight(1f),
-                    )
-                    PillButton(stringResource(R.string.aim_go_connect_ai), filled = true) {
-                        onDismiss()
-                        onOpenAiSettings()
+                    if (yesterdayEcho.isQuiet) {
+                        Text(
+                            text = stringResource(R.string.local_panel_echo_quiet),
+                            color = p.ink,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    } else {
+                        val mins = (yesterdayEcho.totalDurationSeconds / 60L).coerceAtLeast(1L)
+                        Text(
+                            text = stringResource(
+                                R.string.local_panel_echo_summary,
+                                yesterdayEcho.totalEvents,
+                                mins,
+                            ),
+                            color = p.ink,
+                            fontSize = 13.sp,
+                            lineHeight = 19.sp,
+                        )
                     }
                 }
             }
 
-            // 底部输入框（照常保留，零压力对话）
-            Row(
+            // 6 个按钮正下方仅保留一行克制小字链接：「想开启澄镜对话？接入 AI ›」
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(p.surfaceMuted)
-                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(top = 2.dp, bottom = 2.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.weight(1f).padding(vertical = 6.dp)) {
-                    if (inputText.isEmpty()) {
-                        Text(stringResource(R.string.aim_local_panel_input_hint), color = p.inkMuted, fontSize = 13.sp)
-                    }
-                    BasicTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = p.ink, fontSize = 13.5.sp),
-                        cursorBrush = SolidColor(p.ink),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
-                PillButton(stringResource(R.string.aim_send), filled = inputText.isNotBlank(), enabled = inputText.isNotBlank()) {
-                    val q = inputText.trim()
-                    if (q.isEmpty()) return@PillButton
-                    inputText = ""
-                    val intent = LocalSpiritEngine.parseQuickIntent(q)
-                    if (intent != null) {
-                        showConnectAiCard = false
-                        scope.launch {
-                            val res = LocalSpiritEngine.tryHandleQuickAction(container, controller, q)
-                            inlineFeedback = res.replyText
-                            if (res.openUrlInBrowser != null) {
-                                onDismiss()
-                                onSwitchToBrowse()
-                            }
+                Text(
+                    text = stringResource(R.string.local_panel_connect_ai_link),
+                    color = p.inkSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable {
+                            SiftkeepHaptics.tick(view)
+                            onDismiss()
+                            onOpenAiSettings()
                         }
-                    } else {
-                        inlineFeedback = null
-                        showConnectAiCard = true
-                    }
-                }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
             }
         }
     }
+}
+
+private fun dirSizeBytes(file: java.io.File): Long {
+    if (!file.exists()) return 0L
+    if (file.isFile) return file.length()
+    return file.listFiles()?.sumOf { dirSizeBytes(it) } ?: 0L
 }
 
 @Composable

@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -674,18 +675,17 @@ fun AiAssistantOverlay(
         if (p.isDark) {
             Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0.0f to Color(0xFF101925),
-                    0.42f to Color(0xFF0D131C),
-                    1.0f to Color(0xFF0A0D13),
+                    0.0f to Color(0xFF0D121C),
+                    0.45f to Color(0xFF0E141F),
+                    1.0f to Color(0xFF101722),
                 ),
             )
         } else {
             Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0.0f to Color(0xFFE7F2FC),
-                    0.35f to Color(0xFFF3F8FD),
-                    0.75f to Color(0xFFF6F9FD),
-                    1.0f to Color(0xFFEEF4FB),
+                    0.0f to Color(0xFFF7FBFE),
+                    0.45f to Color(0xFFF1F7FD),
+                    1.0f to Color(0xFFE9F3FB),
                 ),
             )
         }
@@ -744,6 +744,15 @@ fun AiAssistantOverlay(
                         }
                         container.appScope.launch { container.settings.setAiTtsEnabled(next) }
                     }
+                },
+                onToggleTheme = {
+                    SiftkeepHaptics.tick(view)
+                    val nextTheme = if (p.isDark) {
+                        com.bx.xiutanmu.core.settings.ThemeMode.PAPER
+                    } else {
+                        com.bx.xiutanmu.core.settings.ThemeMode.DARKROOM
+                    }
+                    container.appScope.launch { container.settings.setThemeMode(nextTheme) }
                 },
                 onOpenSettings = {
                     SiftkeepHaptics.tick(view)
@@ -888,15 +897,16 @@ fun AiAssistantOverlay(
                 }
                 items(messages, key = { it.id }) { m ->
                     when (m.role) {
-                        // 用户气泡：右对齐、雾灰蓝底圆角气泡
+                        // 用户气泡：右对齐、雾灰蓝底圆角气泡 + 右侧 30dp 虹彩玻璃框用户头像
                         "user" -> Row(
                             Modifier.fillMaxWidth().padding(top = 2.dp),
                             horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.Top,
                         ) {
                             val userBubbleBg = if (p.isDark) Color(0xFF2B3544) else Color(0xFFCFD8E2)
                             Box(
                                 Modifier
-                                    .widthIn(max = 280.dp)
+                                    .widthIn(max = 264.dp)
                                     .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 6.dp))
                                     .background(userBubbleBg)
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -908,6 +918,11 @@ fun AiAssistantOverlay(
                                     lineHeight = 20.sp,
                                 )
                             }
+                            Spacer(Modifier.width(7.dp))
+                            com.bx.xiutanmu.ui.components.UserAvatarView(
+                                size = 30.dp,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
                         }
 
                         "tool" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1819,7 +1834,7 @@ private fun SmallContextActionChip(label: String, onClick: () -> Unit) {
     }
 }
 
-/** 极简居中顶栏：左返回、中「澄镜对话 + 淡冰蓝状态圆点」、右静音与设置图标 */
+/** 极简居中顶栏：左返回、中「澄镜对话 + 淡冰蓝状态圆点」、右静音 + 昼夜切换（太阳/月亮）+ 标准齿轮设置 */
 @Composable
 private fun CompanionTopBar(
     dotGlowAlpha: Float,
@@ -1827,6 +1842,7 @@ private fun CompanionTopBar(
     ttsEnabled: Boolean,
     onBack: () -> Unit,
     onToggleMute: () -> Unit,
+    onToggleTheme: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val p = Xiu.palette
@@ -1888,11 +1904,11 @@ private fun CompanionTopBar(
         Row(
             modifier = Modifier.align(Alignment.CenterEnd),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             Box(
                 Modifier
-                    .size(40.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onToggleMute),
                 contentAlignment = Alignment.Center,
@@ -1901,12 +1917,28 @@ private fun CompanionTopBar(
                     painter = painterResource(if (ttsEnabled) R.drawable.ic_volume else R.drawable.ic_volume_off),
                     contentDescription = stringResource(R.string.ai_tts_toggle),
                     tint = if (ttsEnabled) p.ink.copy(alpha = 0.88f) else p.ink.copy(alpha = 0.56f),
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
+            // 原地一键切换浅色/深色主题（太阳 ↔ 月亮同步切换，不跳转设置页）
             Box(
                 Modifier
-                    .size(40.dp)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onToggleTheme),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(if (p.isDark) R.drawable.ic_sun else R.drawable.ic_moon),
+                    contentDescription = stringResource(if (p.isDark) R.string.theme_chalk else R.string.theme_obsidian),
+                    tint = p.ink.copy(alpha = 0.80f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            // 标准齿轮图标进设置
+            Box(
+                Modifier
+                    .size(36.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onOpenSettings),
                 contentAlignment = Alignment.Center,
@@ -1915,7 +1947,7 @@ private fun CompanionTopBar(
                     painter = painterResource(R.drawable.ic_settings),
                     contentDescription = stringResource(R.string.mine_settings),
                     tint = p.ink.copy(alpha = 0.78f),
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -2191,13 +2223,22 @@ private fun CompanionHeroMascotWithBubble(
         label = "shadowGlowAlpha",
     )
     val floatOffsetDp by breathTransition.animateFloat(
-        initialValue = -2.5f,
-        targetValue = 2.5f,
+        initialValue = -4f,
+        targetValue = 4f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "heroFloatDp",
+    )
+    val particlePhase by breathTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "heroParticles",
     )
 
     // 点击 Q 弹微弹跳 + 冰蓝涟漪扩散动效
@@ -2207,19 +2248,19 @@ private fun CompanionHeroMascotWithBubble(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 6.dp),
+            .padding(top = 2.dp, bottom = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .size(width = 220.dp, height = 182.dp)
+                .size(width = 210.dp, height = 192.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {
                     onTapMascot()
                     scope.launch {
-                        tapScale.snapTo(0.92f)
+                        tapScale.snapTo(0.93f)
                         tapScale.animateTo(
                             1f,
                             animationSpec = spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium),
@@ -2233,48 +2274,96 @@ private fun CompanionHeroMascotWithBubble(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            // 脚下淡冰蓝径向椭圆投影（随呼吸明暗变化）+ 点击涟漪环
-            Canvas(
+            // 高清无白边静态主图（浅色 MistWhite / 深色 Obsidian 像素对齐，切主题平滑淡入淡出）+ ±4dp 零变形呼吸漂浮
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 2.dp)
-                    .size(width = 186.dp, height = 44.dp),
+                    .size(184.dp)
+                    .offset(y = floatOffsetDp.dp)
+                    .scale(tapScale.value)
+                    .clip(RoundedCornerShape(36.dp)),
+                contentAlignment = Alignment.Center,
             ) {
-                drawOval(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFF8CCBFF).copy(alpha = glowAlpha),
-                            Color(0xFFB5DEFF).copy(alpha = glowAlpha * 0.45f),
-                            Color.Transparent,
+                Crossfade(
+                    targetState = p.isDark,
+                    animationSpec = tween(durationMillis = 360),
+                    label = "heroThemeCrossfade",
+                ) { dark ->
+                    Image(
+                        painter = painterResource(
+                            if (dark) R.drawable.mascot_chat_hero_dark else R.drawable.mascot_chat_hero_light,
                         ),
-                        center = Offset(size.width / 2f, size.height / 2f),
-                        radius = size.width * 0.50f,
-                    ),
-                )
-                val rp = rippleProgress.value
-                if (rp > 0.01f && rp < 0.99f) {
-                    val rw = size.width * (0.45f + rp * 0.52f)
-                    val rh = size.height * (0.42f + rp * 0.50f)
-                    drawOval(
-                        color = Color(0xFF7EC4FF).copy(alpha = (1f - rp) * 0.65f),
-                        topLeft = Offset((size.width - rw) / 2f, (size.height - rh) / 2f),
-                        size = Size(rw, rh),
-                        style = Stroke(width = 1.6.dp.toPx()),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                // 边缘极柔径向融色晕染，与背景完全无缝衔接
+                val edgeTint = if (p.isDark) Color(0xFF0E141F) else Color(0xFFF3F8FD)
+                Canvas(Modifier.fillMaxSize()) {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color.Transparent,
+                                0.72f to Color.Transparent,
+                                1.0f to edgeTint.copy(alpha = 0.88f),
+                            ),
+                            center = center,
+                            radius = size.minDimension * 0.56f,
+                        ),
                     )
                 }
             }
 
-            // 放大后的冰蓝猫耳少女大形象（168dp，WebGL2 真骨骼 + 异常无缝回落 7 帧 PNG）
-            Box(
+            // 脚下淡冰蓝径向椭圆呼吸光环 + 少量极淡微光粒 + 点击涟漪环
+            Canvas(
                 modifier = Modifier
-                    .offset(y = floatOffsetDp.dp)
-                    .scale(tapScale.value),
+                    .fillMaxSize(),
             ) {
-                com.bx.xiutanmu.ui.components.SiftkeepLiveMascotStage(
-                    state = state,
-                    size = 168.dp,
-                    voiceLevel = voiceLevel,
+                val glowTop = size.height * 0.76f
+                val glowH = size.height * 0.22f
+                val glowW = size.width * 0.84f
+                val stateBoost = if (state == com.bx.xiutanmu.ui.components.MascotState.SPEAKING || state == com.bx.xiutanmu.ui.components.MascotState.THINKING) 0.14f else 0f
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF8CCBFF).copy(alpha = (glowAlpha * 0.55f + stateBoost).coerceAtMost(0.75f)),
+                            Color(0xFFB5DEFF).copy(alpha = glowAlpha * 0.22f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width / 2f, glowTop + glowH / 2f),
+                        radius = glowW * 0.48f,
+                    ),
+                    topLeft = Offset((size.width - glowW) / 2f, glowTop),
+                    size = Size(glowW, glowH),
                 )
+                // 少量极淡漂浮光粒
+                val sparkColor = if (p.isDark) Color(0xFFAAD8FF) else Color(0xFF7BBDF8)
+                val sparks = listOf(
+                    Triple(0.18f, 0.28f, 2.2f),
+                    Triple(0.82f, 0.24f, 1.8f),
+                    Triple(0.14f, 0.66f, 1.6f),
+                    Triple(0.86f, 0.62f, 2.0f),
+                )
+                sparks.forEachIndexed { i, (rx, ry, rDp) ->
+                    val drift = (particlePhase - 0.5f) * (if (i % 2 == 0) 6f else -6f)
+                    val a = 0.16f + 0.28f * kotlin.math.abs(kotlin.math.sin((particlePhase + i * 0.35f) * kotlin.math.PI)).toFloat()
+                    drawCircle(
+                        color = sparkColor.copy(alpha = a),
+                        radius = rDp.dp.toPx(),
+                        center = Offset(size.width * rx, size.height * ry + drift.dp.toPx()),
+                    )
+                }
+                val rp = rippleProgress.value
+                if (rp > 0.01f && rp < 0.99f) {
+                    val rw = glowW * (0.45f + rp * 0.55f)
+                    val rh = glowH * (0.42f + rp * 0.52f)
+                    drawOval(
+                        color = Color(0xFF7EC4FF).copy(alpha = (1f - rp) * 0.65f),
+                        topLeft = Offset((size.width - rw) / 2f, glowTop + (glowH - rh) / 2f),
+                        size = Size(rw, rh),
+                        style = Stroke(width = 1.6.dp.toPx()),
+                    )
+                }
             }
         }
 

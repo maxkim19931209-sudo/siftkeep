@@ -339,4 +339,21 @@
     <string name="companion_tool_step_running">正在执行 %1$s…</string>
     <string name="setting_voice_greeting_title">打开对话时语音问候</string>
     <string name="setting_voice_greeting_desc">默认关闭，开启且未静音时自动朗读本地开场白</string>
+    <string name="local_panel_import_title">导入文件</string>
+    <string name="local_panel_import_sub">选择本地音视频或文档</string>
+    <string name="local_panel_import_done">已导入 %1$d 个文件到库</string>
+    <string name="local_panel_import_none">未导入新文件</string>
+    <string name="local_panel_clean_title">一键清缓存</string>
+    <string name="local_panel_clean_sub">清理临时与残留缓存</string>
+    <string name="local_panel_clean_done">已清理缓存，释放 %1$s MB</string>
+    <string name="local_panel_sleep_off">关闭</string>
+    <string name="local_panel_sleep_off_toast">已关闭睡眠定时</string>
+    <string name="local_panel_echo_quiet">昨天很安静</string>
+    <string name="local_panel_echo_summary">昨天记录 %1$d 次听读活动，共约 %2$d 分钟</string>
+    <string name="local_panel_connect_ai_link">想开启澄镜对话？接入 AI ›</string>
+    <string name="avatar_sheet_title">个人头像</string>
+    <string name="avatar_pick_photo">从相册选择照片</string>
+    <string name="avatar_reset_default">恢复默认头像</string>
+    <string name="avatar_updated_toast">头像已更新</string>
+    <string name="avatar_reset_toast">已恢复默认头像</string>
 </resources>

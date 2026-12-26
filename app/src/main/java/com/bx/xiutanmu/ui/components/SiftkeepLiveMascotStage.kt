@@ -54,6 +54,7 @@ fun SiftkeepLiveMascotStage(
     state: MascotState,
     size: Dp = 136.dp,
     voiceLevel: Float = 0f,
+    enableTouchGaze: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -65,7 +66,7 @@ fun SiftkeepLiveMascotStage(
     var playerReady by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
 
-    val stageDp = size.value.toInt().coerceAtLeast(80)
+    val stageDp = size.value.toInt().coerceAtLeast(48)
     // 异步从 assets 读取离线 HTML，将硬编码深蓝底替换为透明、用明确 CSS px 尺寸（避开 WebView WRAP_CONTENT 下 100vh=0 的坑）并修正帧步长
     LaunchedEffect(stageDp) {
         val loaded = withContext(Dispatchers.IO) {
@@ -268,27 +269,31 @@ fun SiftkeepLiveMascotStage(
                             }
                         }
 
-                        // 触控视线轻跟：将手指相对中心偏移归一化为 -1.0~1.0，松手回正
-                        setOnTouchListener { v, ev ->
-                            val w = v.width.coerceAtLeast(1).toFloat()
-                            val h = v.height.coerceAtLeast(1).toFloat()
-                            when (ev.actionMasked) {
-                                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
-                                    val gx = (((ev.x / w) - 0.5f) * 2f).coerceIn(-1f, 1f)
-                                    val gy = (((ev.y / h) - 0.5f) * 2f).coerceIn(-1f, 1f)
-                                    val js = String.format(
-                                        Locale.US,
-                                        "window.setSiftkeepGaze && window.setSiftkeepGaze(%.3f, %.3f);",
-                                        gx,
-                                        gy,
-                                    )
-                                    evaluateJavascript(js, null)
+                        // 触控视线轻跟（悬浮球小尺寸模式下关闭，避免抢占拖动/点击手势）
+                        if (enableTouchGaze) {
+                            setOnTouchListener { v, ev ->
+                                val w = v.width.coerceAtLeast(1).toFloat()
+                                val h = v.height.coerceAtLeast(1).toFloat()
+                                when (ev.actionMasked) {
+                                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                                        val gx = (((ev.x / w) - 0.5f) * 2f).coerceIn(-1f, 1f)
+                                        val gy = (((ev.y / h) - 0.5f) * 2f).coerceIn(-1f, 1f)
+                                        val js = String.format(
+                                            Locale.US,
+                                            "window.setSiftkeepGaze && window.setSiftkeepGaze(%.3f, %.3f);",
+                                            gx,
+                                            gy,
+                                        )
+                                        evaluateJavascript(js, null)
+                                    }
+                                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                                        evaluateJavascript("window.setSiftkeepGaze && window.setSiftkeepGaze(0, 0);", null)
+                                    }
                                 }
-                                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                                    evaluateJavascript("window.setSiftkeepGaze && window.setSiftkeepGaze(0, 0);", null)
-                                }
+                                false
                             }
-                            false
+                        } else {
+                            setOnTouchListener { _, _ -> false }
                         }
 
                         loadDataWithBaseURL(

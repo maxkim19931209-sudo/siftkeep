@@ -331,11 +331,12 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             }
         }
 
-        // 全局顶层自由拖动「澄镜小灵」悬浮球（零系统悬浮窗权限；12dp 安全距磁吸 + 位置持久化 + 休眠停动画 + 零 Token 24h 冷却气泡）
+        // 全局顶层自由拖动悬浮球：在「浏览首页」（顶栏已有坐姿组合标）与「澄镜」设置页自动隐藏，彻底避免重复与遮挡列表右侧 > 箭头
         val isLivePlaying = activeMiniItem != null && playerState.isPlaying
+        val orbAllowedOnCurrentPage = !(tab == XiuTab.Browse && !browserState.active) && tab != XiuTab.Mine
         com.bx.xiutanmu.ui.common.FloatingMirrorSpiritHost(
             container = container,
-            visible = showBottomDock && !showCompanionChat,
+            visible = showBottomDock && !showCompanionChat && orbAllowedOnCurrentPage,
             isPlaying = isLivePlaying,
             proactiveBubble = activeProactiveBubble,
             onDismissBubble = { b ->

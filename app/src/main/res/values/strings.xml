@@ -340,7 +340,7 @@
     <string name="setting_voice_greeting_title">Voice greeting on open</string>
     <string name="setting_voice_greeting_desc">Off by default, reads the local greeting when unmuted</string>
     <string name="local_panel_import_title">Import files</string>
-    <string name="local_panel_import_sub">Video, audio &amp; docs</string>
+    <string name="local_panel_import_sub">Media &amp; docs</string>
     <string name="local_panel_import_done">Imported %1$d file(s) to Library</string>
     <string name="local_panel_import_none">No new files imported</string>
     <string name="local_panel_clean_title">Clear cache</string>

@@ -107,7 +107,7 @@
     <string name="aim_resume">Resume</string>
     <string name="aim_forward_15s">+15s</string>
     <string name="aim_detect_save_page">Detect &amp; save current page</string>
-    <string name="aim_tile_echo">Yesterday\'s Echo</string>
+    <string name="aim_tile_echo">Daily Echo</string>
     <string name="aim_tile_echo_sub">Local footprint</string>
     <string name="aim_tile_search">Search Library</string>
     <string name="aim_tile_search_sub">Quick lookup</string>

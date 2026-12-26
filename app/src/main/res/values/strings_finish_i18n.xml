@@ -146,7 +146,7 @@
     <string name="fin_mine_echo_quiet">· Quiet yesterday</string>
     <string name="fin_mine_echo_view">Footprints ›</string>
     <string name="fin_mine_echo_short">Echo ›</string>
-    <string name="fin_mine_echo_focus">Focus %1$s</string>
+    <string name="fin_mine_echo_focus">Focused %1$s</string>
     <string name="fin_mine_echo_events">%1$d actions</string>
     <string name="fin_mine_echo_muted">Muted %1$d</string>
     <string name="fin_mine_echo_fallback">Local footprints recorded yesterday. Tap to review or share.</string>

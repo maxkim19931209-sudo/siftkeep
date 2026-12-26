@@ -351,7 +351,21 @@ class DailyEchoRepository(
             )
         }
 
-        fun formatDurationCompact(totalSeconds: Long): String {
+        fun formatDurationCompact(
+            totalSeconds: Long,
+            isEn: Boolean = java.util.Locale.getDefault().language.startsWith("en", ignoreCase = true),
+        ): String {
+            if (isEn) {
+                if (totalSeconds <= 0L) return "0 min"
+                val hours = totalSeconds / 3600L
+                val mins = (totalSeconds % 3600L) / 60L
+                return when {
+                    hours > 0L && mins > 0L -> "${hours}h ${mins}m"
+                    hours > 0L -> "${hours}h"
+                    mins > 0L -> "${mins} min"
+                    else -> "${totalSeconds}s"
+                }
+            }
             if (totalSeconds <= 0L) return "0 分钟"
             val hours = totalSeconds / 3600L
             val mins = (totalSeconds % 3600L) / 60L

@@ -47,12 +47,11 @@ import com.bx.xiutanmu.ui.theme.Xiu
 /** 三栏主导航（中英双语资源支持）：浏览 | 库 | 澄镜 */
 enum class XiuTab(
     @StringRes val labelRes: Int,
-    @DrawableRes val iconLight: Int,
-    @DrawableRes val iconDark: Int,
+    @DrawableRes val icon: Int,
 ) {
-    Browse(R.string.nav_browse, R.drawable.nav_browse, R.drawable.nav_browse_dark),
-    Library(R.string.nav_library, R.drawable.nav_library, R.drawable.nav_library_dark),
-    Mine(R.string.nav_mine, R.drawable.nav_siftkeep, R.drawable.nav_siftkeep_dark),
+    Browse(R.string.nav_browse, R.drawable.nav_browse),
+    Library(R.string.nav_library, R.drawable.nav_library),
+    Mine(R.string.nav_mine, R.drawable.nav_siftkeep),
 }
 
 /** 悬浮胶囊导航为内容区预留的底部高度（不含系统导航栏） */
@@ -125,13 +124,31 @@ fun FloatingNavBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Image(
-                    painter = painterResource(if (p.isDark) tab.iconDark else tab.iconLight),
-                    contentDescription = label,
-                    modifier = Modifier.size(26.dp),
-                    contentScale = ContentScale.Fit,
-                    alpha = if (active) 1f else if (p.isDark) 0.78f else 0.72f,
-                )
+                val iconBoxShape = RoundedCornerShape(8.dp)
+                androidx.compose.foundation.layout.Box(
+                    modifier = if (p.isDark) {
+                        Modifier
+                            .size(27.dp)
+                            .clip(iconBoxShape)
+                            .background(Color(0xFF232A36).copy(alpha = if (active) 0.92f else 0.72f))
+                            .border(0.6.dp, Color.White.copy(alpha = if (active) 0.14f else 0.06f), iconBoxShape)
+                    } else {
+                        Modifier.size(26.dp)
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(tab.icon),
+                        contentDescription = label,
+                        modifier = Modifier.size(if (p.isDark) 23.dp else 26.dp),
+                        contentScale = ContentScale.Fit,
+                        alpha = if (p.isDark) {
+                            if (active) 0.90f else 0.68f
+                        } else {
+                            if (active) 1f else 0.72f
+                        },
+                    )
+                }
                 Spacer(Modifier.height(1.dp))
                 Text(
                     text = label,

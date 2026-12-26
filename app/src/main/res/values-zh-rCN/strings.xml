@@ -326,7 +326,7 @@
     <string name="ai_back_to_bottom">回到底部</string>
     <string name="ai_pick_image">添加图片</string>
     <string name="ai_clear_confirm_title">清空本地对话记录？</string>
-    <string name="ai_clear_confirm_desc">本地保留全部记录，每次请求仅带最近 20 条以节省流量/额度</string>
+    <string name="ai_clear_confirm_desc">清空后无法恢复，仅删除本机对话记录，不影响库内文件与记忆</string>
     <string name="ai_input_hint">说说想让我做什么…</string>
     <string name="setting_ai_suggestions_title">顶部建议胶囊</string>
     <string name="setting_ai_suggestions_desc">在澄镜对话展示最多 3 条纯本地快捷建议</string>

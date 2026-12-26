@@ -326,7 +326,7 @@
     <string name="ai_back_to_bottom">Back to bottom</string>
     <string name="ai_pick_image">Add image</string>
     <string name="ai_clear_confirm_title">Clear chat history?</string>
-    <string name="ai_clear_confirm_desc">All history stays locally on your device. Only the latest 20 messages are sent per request to save traffic and quota.</string>
+    <string name="ai_clear_confirm_desc">This cannot be undone. Only local chat history is deleted; Library files and AI Memory stay untouched</string>
     <string name="ai_input_hint">Tell me what to do…</string>
     <string name="setting_ai_suggestions_title">Quick suggestion chips</string>
     <string name="setting_ai_suggestions_desc">Show up to 3 local personalized action chips in chat</string>

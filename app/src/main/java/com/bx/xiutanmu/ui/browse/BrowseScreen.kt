@@ -278,15 +278,28 @@ private fun HomePane(
                     letterSpacing = (-0.4).sp,
                 )
             } else {
-                // 坐姿简约高级组合标（字母 k 保持小写，浅/深色自适应）
-                androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(
-                        if (p.isDark) R.drawable.brand_wordmark_sitting_dark else R.drawable.brand_wordmark_sitting,
-                    ),
-                    contentDescription = stringResource(R.string.app_name),
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                    modifier = Modifier.height(48.dp),
-                )
+                // 坐姿简约高级组合标：上方透明底坐姿猫耳角色 + 下方锐利矢量 Siftkeep（k 小写，留足纵向呼吸间距不压 f/t）
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.mascot_chat_hero_seamless),
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.size(36.dp),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "Siftkeep",
+                        color = p.ink,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.4).sp,
+                        lineHeight = 20.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
             Spacer(Modifier.weight(1f))
         }

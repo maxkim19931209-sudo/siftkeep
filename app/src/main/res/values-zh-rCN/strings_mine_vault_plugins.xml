@@ -400,6 +400,9 @@
     <string name="mvp_echo_metric_muted">静音弹窗与跳转</string>
     <string name="mvp_echo_times">%1$d 次</string>
     <string name="mvp_echo_top_replayed">最常回放：《%1$s》（%2$d 次）</string>
+    <string name="mvp_echo_top_replayed_prefix">最常回放：</string>
+    <string name="mvp_echo_title_quote">《%1$s》</string>
+    <string name="mvp_echo_top_replayed_count"> (%1$d 次)</string>
     <string name="mvp_echo_latest_time">最晚陪伴时刻：%1$s</string>
     <string name="mvp_echo_ai_title">AI 晨间短评</string>
     <string name="mvp_echo_ai_title_range">AI %1$s短评</string>

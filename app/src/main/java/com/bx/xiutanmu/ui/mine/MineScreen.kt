@@ -635,7 +635,7 @@ fun MineScreen(
                         )
                     }
                     if (hasYesterday) {
-                        val durText = com.bx.xiutanmu.core.echo.DailyEchoRepository.formatDurationCompact(yesterdayEcho.totalDurationSeconds)
+                        val durText = formatEchoDuration(yesterdayEcho.totalDurationSeconds)
                         val detailParts = buildList {
                             if (yesterdayEcho.totalDurationSeconds > 0L) add(stringResource(R.string.fin_mine_echo_focus, durText))
                             if (yesterdayEcho.totalEvents > 0) add(stringResource(R.string.fin_mine_echo_events, yesterdayEcho.totalEvents))

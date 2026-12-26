@@ -165,6 +165,12 @@ class Siftkeep100Test {
         assertTrue(PluginRepository.isTruncatedTransfer(writtenBytes = 1110000000L, expectedTotalBytes = 1117320736L))
         assertFalse(PluginRepository.isTruncatedTransfer(writtenBytes = 1117320736L, expectedTotalBytes = 1117320736L))
         assertFalse(PluginRepository.isTruncatedTransfer(writtenBytes = 1024L, expectedTotalBytes = -1L))
+
+        // 足迹页与分享长图去扩展名校验
+        assertEquals("语音 261225_104227", com.bx.xiutanmu.core.echo.DailyEchoRepository.stripFileExtension("语音 261225_104227.m4a"))
+        assertEquals("示例视频", com.bx.xiutanmu.core.echo.DailyEchoRepository.stripFileExtension("示例视频.MP4"))
+        assertEquals("研究报告 v1.0", com.bx.xiutanmu.core.echo.DailyEchoRepository.stripFileExtension("研究报告 v1.0.pdf"))
+        assertEquals("纯标题无后缀", com.bx.xiutanmu.core.echo.DailyEchoRepository.stripFileExtension("纯标题无后缀"))
     }
 
     @Test

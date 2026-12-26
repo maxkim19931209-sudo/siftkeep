@@ -380,13 +380,32 @@ fun DailyEchoOverlay(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (!stats.topReplayedTitle.isNullOrBlank()) {
-                                Text(
-                                    text = stringResource(R.string.mvp_echo_top_replayed, stats.topReplayedTitle!!, stats.topReplayedCount),
-                                    color = palette.ink,
-                                    fontSize = 13.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                val displayTopTitle = DailyEchoRepository.stripFileExtension(stats.topReplayedTitle!!)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.mvp_echo_top_replayed_prefix),
+                                        color = palette.ink,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.mvp_echo_title_quote, displayTopTitle),
+                                        color = palette.ink,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.mvp_echo_top_replayed_count, stats.topReplayedCount),
+                                        color = palette.inkSecondary,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
                             if (!stats.latestActiveTime.isNullOrBlank()) {
                                 Text(

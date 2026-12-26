@@ -382,6 +382,16 @@ class DailyEchoRepository(
             }
         }
 
+        /** 去掉常见媒体与文档文件扩展名（如 .m4a / .mp4 / .mp3 / .pdf），保留纯标题展示（纯 Kotlin 可单测） */
+        fun stripFileExtension(raw: String): String {
+            val cleaned = raw.trim()
+            if (cleaned.isEmpty()) return ""
+            return cleaned.replace(
+                Regex("""\.(m4a|mp4|mp3|wav|aac|flac|ogg|opus|webm|mkv|mov|avi|ts|pdf|docx?|xlsx?|csv|txt|md|png|jpe?g|webp)$""", RegexOption.IGNORE_CASE),
+                "",
+            ).trim().ifEmpty { cleaned }
+        }
+
         private fun sanitizeTitle(raw: String): String {
             return raw.substringAfterLast('/')
                 .substringAfterLast('\\')
@@ -458,7 +468,7 @@ class DailyEchoRepository(
                 textSize = 84f
                 typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             }
-            canvas.drawText("沉浸看听读时长", 128f, 470f, labelPaint)
+            canvas.drawText("沉浸听 / 看 / 读时长", 128f, 470f, labelPaint)
             canvas.drawText(formatDurationCompact(stats.totalDurationSeconds), 128f, 575f, bigNumPaint)
 
             // 2x2 指标格
@@ -493,9 +503,14 @@ class DailyEchoRepository(
                 textSize = 40f
             }
             if (!stats.topReplayedTitle.isNullOrBlank()) {
-                canvas.drawText("最常回味", 128f, cursorY, labelPaint)
+                canvas.drawText("最常回放", 128f, cursorY, labelPaint)
                 cursorY += 58f
-                canvas.drawText("《${stats.topReplayedTitle.take(18)}》 · ${stats.topReplayedCount} 次", 128f, cursorY, bodyPaint)
+                val cleanTitle = stripFileExtension(stats.topReplayedTitle)
+                val suffix = "》 · ${stats.topReplayedCount} 次"
+                val prefix = "《"
+                val availTitleWidth = (w - 256f) - bodyPaint.measureText(prefix) - bodyPaint.measureText(suffix)
+                val fittedTitle = ellipsizeTextToWidth(cleanTitle, bodyPaint, availTitleWidth)
+                canvas.drawText("$prefix$fittedTitle$suffix", 128f, cursorY, bodyPaint)
                 cursorY += 86f
             }
             if (!stats.latestActiveTime.isNullOrBlank()) {
@@ -552,6 +567,19 @@ class DailyEchoRepository(
             if (line.isNotEmpty() && lineCount < maxLines) {
                 canvas.drawText(line.toString(), x, y, paint)
             }
+        }
+
+        private fun ellipsizeTextToWidth(text: String, paint: Paint, maxWidth: Float): String {
+            if (maxWidth <= 0f || paint.measureText(text) <= maxWidth) return text
+            val ellipsis = "…"
+            val ellipsisW = paint.measureText(ellipsis)
+            val limit = (maxWidth - ellipsisW).coerceAtLeast(0f)
+            val sb = StringBuilder()
+            for (ch in text) {
+                if (paint.measureText(sb.toString() + ch) > limit) break
+                sb.append(ch)
+            }
+            return sb.toString().trimEnd() + ellipsis
         }
     }
 }

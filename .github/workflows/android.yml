@@ -34,7 +34,7 @@ jobs:
       - name: 单元测试与 Debug 构建
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest assembleDebug
+          ./gradlew --no-daemon testFullGithubDebugUnitTest assembleFullGithubDebug
 
       - name: 校验 versionCode 严格递增
         if: startsWith(github.ref, 'refs/tags/v')
@@ -59,26 +59,26 @@ jobs:
           XIUTANMU_KEY_ALIAS: ${{ secrets.XIUTANMU_KEY_ALIAS }}
           XIUTANMU_KEY_PASSWORD: ${{ secrets.XIUTANMU_KEY_PASSWORD }}
         run: |
-          ./gradlew --no-daemon assembleRelease
+          ./gradlew --no-daemon assembleFullGithubRelease
           rm -f "$RUNNER_TEMP/release.jks"
-          ls -l app/build/outputs/apk/release/
+          ls -l app/build/outputs/apk/fullGithub/release/
 
       - name: 上传 Debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: xiutanmu-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: siftkeep-debug
+          path: app/build/outputs/apk/fullGithub/debug/*.apk
 
       - name: 上传 Release APK
         if: env.IS_RELEASE == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: xiutanmu-release
-          path: app/build/outputs/apk/release/*.apk
+          name: siftkeep-release
+          path: app/build/outputs/apk/fullGithub/release/*.apk
 
       - name: 发布 GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: app/build/outputs/apk/release/*.apk
+          files: app/build/outputs/apk/fullGithub/release/*.apk
           generate_release_notes: true

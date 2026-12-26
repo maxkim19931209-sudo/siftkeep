@@ -15,3 +15,13 @@
 *.keystore
 keystore.properties
 /app/release/
+
+# 本地宣传素材、未发布产物与临时文件
+Siftkeep_Launch_Assets/
+_mascot_v2/
+docs/promo/
+*.apk
+*.aab
+*.part
+*.tmp
+*.log

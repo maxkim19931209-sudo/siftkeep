@@ -1,4 +1,4 @@
-# 澄镜 · Siftkeep 离线广告/追踪/统计/劫持域名快照
+﻿# 澄镜 · Siftkeep 离线广告/追踪/统计/劫持域名快照
 # 来源：基于公开标准源（AdGuard DNS Filter）精简编译，已自动剔除主流视频站媒体 CDN
 # 规则数：15000 条 | 零静默联网，支持在「设置 → 隐私与拦截」手动更新
 
@@ -11148,7 +11148,6 @@ soorbka.cn
 sopital.com
 sosalkebab.com
 soundcloud-pax.pandora.com
-sovisib-vps.tailb50f09.ts.net
 sovrn.com
 sp.kaizclick.com
 sp.lenspk.com

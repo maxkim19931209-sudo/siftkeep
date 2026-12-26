@@ -66,7 +66,7 @@ private fun schemeOf(p: XiuPalette): ColorScheme {
 }
 
 /**
- * 嗅探目主题：跟随系统白天/黑夜模式。
+ * 澄镜 · Siftkeep 主题：跟随系统白天/黑夜模式。
  */
 @Composable
 fun XiutanmuTheme(

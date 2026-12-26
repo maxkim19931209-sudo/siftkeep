@@ -46,7 +46,6 @@ Questions: siftkeep@gmail.com
 
 ## Download
 - Global / Open Source: See GitHub Releases (`arm64-v8a`).
-- China mirror: Coming soon.
 
 ## Contact
 - Email: siftkeep@gmail.com

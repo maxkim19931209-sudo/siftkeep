@@ -458,7 +458,7 @@
     <string name="mvp_comp_3_t">3. Prohibited Uses</string>
     <string name="mvp_comp_3_b">This software must not be used to break DRM, encrypted transport, paywalls, or membership checks; perform automated high-frequency requests or service disruption; redistribute or resell protected works without authorization; or any unlawful purpose. All features require explicit user action.</string>
     <string name="mvp_comp_4_t">4. Local-First &amp; Zero Tracking</string>
-    <string name="mvp_comp_4_b">Zero analytics SDKs, zero ad SDKs, and zero developer cloud servers. All library indexes, tags, transcript caches, NAS credentials, and AI AI keys stay strictly on your device (secrets encrypted via Android Keystore). The developer cannot remotely inspect or intervene on your device.</string>
+    <string name="mvp_comp_4_b">Zero analytics SDKs, zero ad SDKs, and zero developer cloud servers. All library indexes, tags, transcript caches, NAS credentials, and AI keys stay strictly on your device (secrets encrypted via Android Keystore). The developer cannot remotely inspect or intervene on your device.</string>
     <string name="mvp_comp_5_t">5. AI Processing Scope &amp; AS-IS Warranty</string>
     <string name="mvp_comp_5_b">AI only operates upon your explicit request on the current public webpage in the built-in browser or files you added to Library, and never scans other device directories or apps. Under GPL-3.0, this software is provided \"AS IS\" without warranty of any kind.</string>
     <string name="mvp_comp_6_t">6. Third-Party AI &amp; Plugin Sources</string>
@@ -470,114 +470,71 @@
 
     <string name="mvp_guide_title">User Guide</string>
     <string name="mvp_guide_version">Siftkeep v1.0.0</string>
-    <string name="mvp_guide_ch1_t">1. Quick Start (3 Steps)</string>
-    <string name="mvp_guide_ch1_b1">Browse &amp; Save: Open public webpages in Browse, switch mobile/desktop view, and tap the top-right save icon to save standard public media to Library. Tap the address bar to paste, clear, bookmark, or find in page.</string>
-    <string name="mvp_guide_ch1_b2">Import Local Files: Tap \"+\" in Library to import local video, audio, images, or PDFs, or create quick notes anytime.</string>
-    <string name="mvp_guide_ch1_b3">Switch Search Engine: Choose Bing, DuckDuckGo, Baidu, or Google under Settings → 1. Appearance &amp; Browsing.</string>
+    <string name="mvp_guide_ch1_t">1. Quick Start &amp; Visual Identity</string>
+    <string name="mvp_guide_ch1_b1">Browse &amp; Save: Open public webpages in Browse with the new sitting wordmark on the top-left and minimal bare icons on the top-right for download tasks and Quiet Shield, then save standard public media to Library</string>
+    <string name="mvp_guide_ch1_b2">Import &amp; Quick Notes: Tap \"+\" in Library to import local video, audio, images, or PDFs, or jot down a quick note anytime</string>
+    <string name="mvp_guide_ch1_b3">Local Quick Panel: Without an AI key, tap the floating orb to open the 6-tile \"Local Mode · Tap to Use\" panel (Quick Note, Search Library, Sleep Timer, Yesterday\'s Echo, Import Files, Switch Theme)</string>
     <string name="mvp_guide_go_browse">Go to Browse</string>
     <string name="mvp_guide_go_library">Go to Library</string>
 
-    <string name="mvp_guide_ch2_t">2. Library, Playlists &amp; Glow Player</string>
-    <string name="mvp_guide_ch2_b1">Organize &amp; Multi-Select: Filter by type (Video / Audio / Image / Doc / Note / Favorites), sort, manage tags, batch tag, and batch add to playlists.</string>
-    <string name="mvp_guide_ch2_b2">Playlist Playback: Tap \"▶ Play All\" in Playlists for full-screen darkroom playback with vertical swipe switching and native aspect ratio.</string>
-    <string name="mvp_guide_ch2_b3">Bottom Glow Orb: When playing or resuming, a breathing orb appears beside the bottom bar; tap for quick resume, next, or dismiss controls.</string>
-    <string name="mvp_guide_ch2_b4">Safety Guarantee: Removing from Library only deletes the in-app index record and never deletes original files from gallery or disk.</string>
+    <string name="mvp_guide_ch2_t">2. Clean Library, Playlists &amp; Custom Avatar</string>
+    <string name="mvp_guide_ch2_b1">Streamlined Top Bar &amp; Cards: Library keeps only \"+ / Filter / More\" at the top, and note cards show friendly timestamps (e.g. \"Just now\", \"Today 09:45\")</string>
+    <string name="mvp_guide_ch2_b2">Playlist Playback: Tap \"▶ Play All\" in Playlists for full-screen darkroom playback with vertical swipe switching and native aspect ratio</string>
+    <string name="mvp_guide_ch2_b3">Animated Iridescent Avatar: Tap your avatar on the Siftkeep tab to pick a photo or animated GIF via the system Photo Picker (zero gallery permission); it also appears beside your chat bubbles</string>
+    <string name="mvp_guide_ch2_b4">Safety Guarantee: Removing an item from Library only deletes the in-app index record and never deletes original files from your gallery or storage</string>
 
-    <string name="mvp_guide_ch3_t">3. AI Commands, Expressive Voice &amp; Local Memory</string>
-    <string name="mvp_guide_ch3_b1">AI Scope: Assists with opening public pages/searches in the built-in browser, inspecting standard public media on the current page, checking download tasks, and analyzing files in your Library. Never scans other device folders or apps, and never touches DRM/paywalled content.</string>
-    <string name="mvp_guide_ch3_b2">Prompt Templates: Tap \"Templates\" in AI Commands to reuse action lists, key takeaways, structured notes, and cross-item comparisons.</string>
-    <string name="mvp_guide_ch3_b3">Expressive Voice (TTS): Off by default. Configure system local voice, OpenAI-compatible API, or Fish Audio native API (Base URL: https://api.fish.audio, Model: s3-pro-free, Voice: reference_id) under Settings → 6. AI Assistant. Automatically falls back to local voice on error.</string>
-    <string name="mvp_guide_ch3_b4">Local AI Memory (Models are rented, memory is yours): Add preferences, rules, and corrections in AI Memory that persist across models; export as Markdown/JSON or back up to WebDAV NAS (strictly excluding AI keys, passwords, and Vault data).</string>
+    <string name="mvp_guide_ch3_t">3. Siftkeep Chat Modes, Voice &amp; Local Memory</string>
+    <string name="mvp_guide_ch3_b1">Assistant | Chat Modes: Switch modes from the top pill—Assistant focuses on library search, summaries, and public web help, while Chat responds warmly in short lines; toggle Light/Dark right from the sun/moon icon or open Settings via the gear icon</string>
+    <string name="mvp_guide_ch3_b2">Seamless Hero &amp; Voice: The chat hero uses a seamless transparent portrait with gentle breathing motion; voice readout is off by default and stops immediately when muted or leaving the screen</string>
+    <string name="mvp_guide_ch3_b3">Controllable Local AI Memory: Save preferences and rules in AI Memory so they stay active across any cloud or local model; export or back up to WebDAV (keys and cookies strictly excluded)</string>
+    <string name="mvp_guide_ch3_b4">Well-being Notice: Chat mode is for light everyday companionship, not medical or professional counseling. If you are struggling, please reach out to someone you trust or contact your local crisis helpline (e.g. 988 in the US or 12356 in China)</string>
     <string name="mvp_guide_cfg_ai">Configure AI</string>
     <string name="mvp_guide_fill_zhipu">Fill Zhipu Preset</string>
-    <string name="mvp_guide_zhipu_toast">Filled Zhipu LLM preset; paste your AI key and save</string>
+    <string name="mvp_guide_zhipu_toast">Filled Zhipu preset; paste your AI key and save</string>
     <string name="mvp_guide_fill_asr">Fill ASR Preset</string>
-    <string name="mvp_guide_asr_toast">Filled SiliconFlow ASR preset; paste your ASR Key and save</string>
+    <string name="mvp_guide_asr_toast">Filled ASR preset; paste your key and save</string>
 
-    <string name="mvp_guide_ch4_t">4. Local Encrypted Vault (Hard Isolation)</string>
-    <string name="mvp_guide_ch4_b1">Hardware-Backed Encryption: Uses Android Keystore + streaming chunked AES-256-GCM locally, unlocked with biometrics or salted 6-digit PIN, auto-locks in background, and enforces anti-screenshot/recording (FLAG_SECURE).</string>
-    <string name="mvp_guide_ch4_b2">Physical Isolation: Files and notes inside Vault never enter system gallery, AI tools, AI memory, full-text search, playlists, or resume orb. Import, export, and permanent shredding require confirmation.</string>
+    <string name="mvp_guide_ch4_t">4. Local Encrypted Vault (On-Device Only · Anti-Screenshot)</string>
+    <string name="mvp_guide_ch4_b1">Local Encryption &amp; Privacy: Files are encrypted in private on-device storage, unlocked via fingerprint/face or 6-digit backup PIN, auto-locked in background, and protected from screenshots and screen recording</string>
+    <string name="mvp_guide_ch4_b2">Strict Physical Isolation: Vault items never appear in system gallery, AI chat search, AI memory, Yesterday\'s Echo, or cloud backups; moving in, exporting, and deleting always require confirmation</string>
 
-    <string name="mvp_guide_ch5_t">5. WebDAV / NAS Archiving &amp; Storage Audit</string>
-    <string name="mvp_guide_ch5_b1">NAS Archiving: Configure WebDAV under Settings → 5. NAS &amp; Remote Push (LAN HTTP or public HTTPS) to push individual library files or run incremental archiving in Plugin Center (Vault automatically skipped).</string>
-    <string name="mvp_guide_ch5_b2">Two-Tier Storage Audit: Under Mine → Two-Tier Storage Audit, safely clean temp cache, failed fragments, and orphan thumbnails, and review large or duplicate files (originals are never auto-deleted).</string>
-    <string name="mvp_guide_cfg_nas">Configure WebDAV / NAS</string>
+    <string name="mvp_guide_ch5_t">5. Cloud Backup, Yesterday\'s Echo &amp; Storage Audit</string>
+    <string name="mvp_guide_ch5_b1">Cloud Backup: Configure your personal WebDAV or NAS under Settings → 5. NAS &amp; Remote Push to push single files or run incremental archiving (Vault strictly skipped)</string>
+    <string name="mvp_guide_ch5_b2">Yesterday\'s Echo &amp; Local Backup: View zero-tracking local listening and reading footprints in Siftkeep → Yesterday\'s Echo, or export a local backup package (keys and cookies excluded by default)</string>
+    <string name="mvp_guide_cfg_nas">Configure Cloud Backup</string>
 
-    <string name="mvp_guide_ch6_t">6. Plugin Center &amp; Open Source</string>
-    <string name="mvp_guide_ch6_b1">Three Categories: Built-in Tools (5 zero-token deterministic tools), Offline Models (RAM-tiered recommendations; models awaiting runtime are marked \"Coming Soon\"), and Cloud Services (BYOK hot-swap slots).</string>
-    <string name="mvp_guide_ch6_b2">Open-Source Commitment: Siftkeep is free and open-source under GPL-3.0 with zero analytics, zero ads, and no central developer server. All AI keys and credentials stay encrypted in Android Keystore.</string>
+    <string name="mvp_guide_ch6_t">6. Plugin Center &amp; Open-Source Commitment</string>
+    <string name="mvp_guide_ch6_b1">Zero-Server Plugin Center: Built-in zero-traffic tools plus optional open-source offline models recommended by device RAM, downloaded directly from official open-source hosts with integrity verification</string>
+    <string name="mvp_guide_ch6_b2">Open-Source Privacy Baseline: 100% open-source under GPL-3.0 with zero analytics or ad SDKs, zero private developer servers, no trust of user CA certificates, and all data kept strictly on your device</string>
 
     <string name="mvp_guide_ch7_t">7. FAQ &amp; Troubleshooting</string>
     <string name="mvp_guide_faq1_q">Preview screen is black while progress moves?</string>
-    <string name="mvp_guide_faq1_a">Some sites require page headers or codecs unsupported in online preview; save to Library first and play locally.</string>
+    <string name="mvp_guide_faq1_a">Some sites use codecs unsupported in online preview; save to Library first and play locally</string>
     <string name="mvp_guide_faq2_q">\"Summary\" says no external subtitles found?</string>
-    <string name="mvp_guide_faq2_a">Some short videos have burned-in subtitles without caption tracks; configure an ASR endpoint in Chapter 3 to transcribe automatically.</string>
-    <string name="mvp_guide_faq3_q">Fish Audio or API returns 401 / timeout?</string>
-    <string name="mvp_guide_faq3_a">Check Base URL has no trailing spaces, verify the full Key (extra Bearer prefix is stripped automatically), and confirm account quota.</string>
-    <string name="mvp_guide_faq4_q">App icon didn\'t change immediately after switching theme?</string>
-    <string name="mvp_guide_faq4_a">Android launcher icon cache takes a few seconds to refresh; this is normal.</string>
+    <string name="mvp_guide_faq2_a">Some short videos have burned-in captions without subtitle tracks; configure speech transcription in Settings to transcribe automatically</string>
+    <string name="mvp_guide_faq3_q">Cloud AI or voice returns 401 / timeout?</string>
+    <string name="mvp_guide_faq3_a">Check the Base URL has no trailing spaces, verify your full AI key, and confirm account credit</string>
+    <string name="mvp_guide_faq4_q">How do I change or reset my profile avatar?</string>
+    <string name="mvp_guide_faq4_a">Tap the iridescent avatar on the Siftkeep tab to choose any photo or GIF, or reset to default anytime</string>
     <string name="mvp_guide_faq5_q">Video frame Q&amp;A says vision is unsupported?</string>
-    <string name="mvp_guide_faq5_a">Your current model is text-only (e.g. deepseek-chat). Enable and set a vision-capable VLM model (e.g. glm-4v-flash) in Settings.</string>
+    <string name="mvp_guide_faq5_a">Your current model is text-only; enable and set a vision-capable model in Settings</string>
     <string name="mvp_guide_q_fmt">Q: %1$s</string>
     <string name="mvp_guide_a_fmt">A: %1$s</string>
 
     <!-- ChangelogOverlay -->
-    <string name="mvp_cl_100_1">Cross-media processing: offline video keyframe extraction aligned with transcripts to generate illustrated step cards (HD long image / Markdown tutorial)</string>
-    <string name="mvp_cl_100_2">Cross-library synthesis: combine 2–5 items into a synthesis, research report, structured outline, or CSV ledger with clickable timestamp citations</string>
-    <string name="mvp_cl_100_3">Zero-server Plugin Center: RAM hardware self-check, 5 built-in tools, direct offline model downloads with SHA-256 verification, and cloud service slots</string>
-    <string name="mvp_cl_100_4">Unified GPL-3.0 licensing and open-source release checklist, adding bilingual README and automated split-ABI Release workflow</string>
+    <string name="mvp_cl_100_1">Refreshed brand identity &amp; full-bleed app icon (Siftkeep), new sitting wordmark &amp; bare top-right icons on Browse, and seamless transparent chat hero with gentle native breathing motion</string>
+    <string name="mvp_cl_100_2">Launched Assistant | Chat dual modes in Siftkeep Chat with instant Light/Dark sun-moon toggle, standalone Settings gear, and built-in well-being guidance (non-medical; suggests trusted support or local crisis helplines)</string>
+    <string name="mvp_cl_100_3">Rebuilt \"Local Mode · Tap to Use\" 6-tile quick panel (Quick Note, Search Library, Sleep Timer, Yesterday\'s Echo, Import Files, Switch Theme) without fake chat inputs</string>
+    <string name="mvp_cl_100_4">Added animated iridescent glass avatar frame supporting photos and animated GIFs via system Photo Picker (zero gallery permission), synced across the Siftkeep tab and chat bubbles</string>
+    <string name="mvp_cl_100_5">Streamlined Library top bar and friendly relative timestamps on note cards, and simplified labels across the app into clear everyday language</string>
+    <string name="mvp_cl_100_6">100% open-source (GPL-3.0), zero analytics or ad SDKs, zero private servers, no user CA trust, and removing from Library never deletes original files</string>
 
-    <string name="mvp_cl_090_1">Local Encrypted Vault: Keystore + streaming AES-256-GCM, biometric/salted 6-digit PIN, background auto-lock, anti-screenshot, and full AI isolation</string>
-    <string name="mvp_cl_090_2">\"Models are rented, memory is yours\" AI Memory layer: persists across models, ≤800-token injection, Markdown/JSON export, and WebDAV NAS backup/restore</string>
-    <string name="mvp_cl_090_3">Personal skill templates (4 built-in presets, editable) and lightweight local AI usage dashboard (today/month/by model, zero telemetry)</string>
+    <string name="mvp_cl_090_1">Launched Local Encrypted Vault (On-Device Only · Anti-Screenshot) with biometrics or 6-digit PIN, background auto-lock, and strict isolation from AI, memory, and backups</string>
+    <string name="mvp_cl_090_2">Launched controllable local AI Memory and Yesterday\'s Echo footprint with local backup export (keys and cookies excluded)</string>
+    <string name="mvp_cl_090_3">Launched zero-server Plugin Center with built-in zero-traffic tools and direct verified downloads for open-source offline models</string>
 
-    <string name="mvp_cl_081_1">Streamlined Library top bar to \"+ / Multi-Select / Sort\", added dedicated Playlists strip and batch add to playlists</string>
-    <string name="mvp_cl_081_2">Upgraded quick notes to paper-style preview cards with delete confirmation, and centered high-contrast breathing resume indicator</string>
-    <string name="mvp_cl_081_3">Aligned AI commands with dual-layer safety boundaries (built-in browser public search and Library files only; never scans other folders)</string>
-    <string name="mvp_cl_081_4">Added Markdown cleanup for TTS readout, native Fish Audio /v1/tts support, and sanitized diagnostic hints</string>
-    <string name="mvp_cl_081_5">Enforced single-line privacy promise in About Siftkeep and added Clause 5 on AI processing scope</string>
-
-    <string name="mvp_cl_080_1">\"Filter Light\" visual overhaul: cool mist paper-white / darkroom charcoal surfaces, dynamic cover ambient glow, hairline progress bar, and editorial AI notes</string>
-    <string name="mvp_cl_080_2">Standalone playlists and queue player: mixed video/audio queues, order/shuffle/repeat modes, and lock-screen/notification media controls</string>
-    <string name="mvp_cl_080_3">Universal media library (video/audio/image/PDF/docs/notes) and local SQLite full-text search jumping directly to timestamps</string>
-    <string name="mvp_cl_080_4">Added Two-Tier Storage Audit, docs/ROADMAP.md, and Tailscale 100.64.0.0/10 private network allowlist for WebDAV</string>
-
-    <string name="mvp_cl_070_1">Local video/audio/recording import (Library + button &amp; system share), with Study Notes / Meeting Minutes / Quick Ideas AI extraction styles</string>
-    <string name="mvp_cl_070_2">Video frame Q&amp;A: offline keyframe sampling (current frame / uniform frames), VLM settings (with free glm-4v-flash preset), player \"Ask Frame\", and inspect_video_frames tool</string>
-    <string name="mvp_cl_070_3">Added User Guide (collapsible chapters, one-tap presets, FAQ) and first-launch Compliance Notice</string>
-    <string name="mvp_cl_070_4">Multi-frame Q&amp;A anti-double-counting and honesty constraints; updated software compliance &amp; liability clauses in About and README</string>
-
-    <string name="mvp_cl_068_1">3-stage video knowledge pipeline: external captions → audio extraction + optional ASR → local Room cache, with one-tap player summary &amp; AI follow-up</string>
-    <string name="mvp_cl_068_2">Local full-text transcript search (jump directly to timestamp) and multi-select 2–5 videos for AI topic comparison</string>
-    <string name="mvp_cl_068_3">Unified masked inputs with visibility toggle for NAS / AI / ASR secrets, plus collapsible ASR configuration in Settings</string>
-    <string name="mvp_cl_068_4">Fixed duplicate same-domain media listings and generic SEO fallback titles; added 3s first-frame hint and \"Save to Play\" in preview player</string>
-
-    <string name="mvp_cl_067_1">Reworked cool white / deep titanium mist backdrops with high-opacity solid cards and 0.5dp borders to eliminate ghosting</string>
-    <string name="mvp_cl_067_2">Dynamic dark titanium / light glass App Icon switching, 16 rounded semantic icons in Mine, and 3dp hairline gauge cards</string>
-    <string name="mvp_cl_067_3">Refined borderless flat switches, cleaner top bars, unified 52dp home bookmark tiles, 2-line Library titles, and prism empty states</string>
-    <string name="mvp_cl_067_4">Upgraded extract_page_links to separate creator profiles from video lists, filter ad links, strengthen anti-hallucination guardrails, and compress screenshots</string>
-
-    <string name="mvp_cl_066_1">Design System v2.0 frosted surfaces: mist ambient backdrop, subtle inner borders, and optical pill buttons</string>
-    <string name="mvp_cl_066_2">Added Siftkeep gauge card, Changelog, grouped Mine architecture, global haptics toggle, and icon skin presets</string>
-    <string name="mvp_cl_066_3">Upgraded Library with 24dp full-bleed Continue Watching card, sort &amp; grid/list sheet, and vinyl/prism empty illustrations</string>
-    <string name="mvp_cl_066_4">Unified 1.75dp rounded line icons and prism media detection icon; upgraded AI voice recording to 7 breathing soundwave bars</string>
-
-    <string name="mvp_cl_065_1">Fixed session error when saving signed-in Douyin works, adding standard Netscape Cookie passthrough and in-session fallback</string>
-    <string name="mvp_cl_065_2">Home bookmarks auto-fetch and cache real site favicons and clean verbose default page titles</string>
-    <string name="mvp_cl_065_3">Refactored Library header with fixed categories and \"All Tags\" search/management sheet; auto-hides file extensions on cards</string>
-    <string name="mvp_cl_065_4">Aligned all copy to neutral compliance standards with unified versioning and GPL-3.0 license</string>
-
-    <string name="mvp_cl_064_1">Redesigned AI Commands borderless input bar with system Photo Picker image sending and auto-scroll</string>
-    <string name="mvp_cl_064_2">Failed tasks show readable reasons with one-tap retry; Library tag edits support 5-second undo</string>
-    <string name="mvp_cl_064_3">Live countdown for player sleep timer; one-tap continue when AI reaches step limit</string>
-
-    <string name="mvp_cl_063_1">Fixed invalid MP4 downloads on Bilibili by validating audio/video tracks before saving and fetching real cover art</string>
-    <string name="mvp_cl_063_2">Fixed invisible dark player top-bar icons; AI reply bubbles support text selection and one-tap copy</string>
-    <string name="mvp_cl_063_3">Improved sanitized error log ring buffer and self-check diagnostic accuracy</string>
-
-    <string name="mvp_cl_062_1">Local AI chat history persistence, on-demand native voice input/output, and controlled app management tools</string>
-    <string name="mvp_cl_062_2">Added read-only sanitized self-diagnostics, subtitle summaries, and chapter jump</string>
-
-    <string name="mvp_cl_060_1">Added System / Chalk / Obsidian themes, Chinese/English language switching, and half-sheet system share to Library</string>
-    <string name="mvp_cl_060_2">Unified bottom sheet interactions, reduced visual clutter, and added subtle tactile haptics</string>
+    <string name="mvp_cl_080_1">Introduced Chalk Light &amp; Obsidian Dark themes with unified management for videos, audio, images, PDFs, documents, and quick notes</string>
+    <string name="mvp_cl_080_2">Added standalone playlists and darkroom full-screen vertical player with speed control, sleep timer, and lock-screen media controls</string>
+    <string name="mvp_cl_080_3">Added audio/video transcription, summaries, video frame Q&amp;A, and built-in document and PDF viewers</string>
+    <string name="mvp_cl_080_4">Added personal WebDAV / NAS backup, Storage Audit, and first-launch Compliance &amp; Liability Notice</string>
 </resources>

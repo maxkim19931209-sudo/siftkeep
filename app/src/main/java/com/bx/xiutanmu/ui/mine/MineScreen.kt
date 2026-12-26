@@ -484,12 +484,13 @@ fun MineScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     com.bx.xiutanmu.ui.components.UserAvatarView(
-                        size = 54.dp,
+                        size = 72.dp,
                         onClick = {
                             SiftkeepHaptics.tick(view)
                             showAvatarSheet = true
                         },
                     )
+                    Spacer(Modifier.width(28.dp))
                 }
                 if (showAvatarSheet) {
                     val hasCustom = remember(showAvatarSheet) {

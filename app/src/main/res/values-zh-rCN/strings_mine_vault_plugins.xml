@@ -157,7 +157,7 @@
     <string name="mvp_author_no_stream">未能自动识别播放流，可点击条目「打开」在页面内播放后保存</string>
     <string name="mvp_author_invalid_link_short">无效链接</string>
     <string name="mvp_backup_sheet_title">本地备份导出与恢复</string>
-    <string name="mvp_backup_sheet_desc">包含库条目元数据、短笔记、播单、AI 记忆、书签、昨日回响足迹与外观偏好。默认严格不含密钥与登录信息 与登录态，绝不解密保险箱。</string>
+    <string name="mvp_backup_sheet_desc">包含库条目元数据、短笔记、播单、AI 记忆、书签、昨日回响足迹与外观偏好。默认严格不含密钥与登录信息，绝不解密保险箱。</string>
     <string name="mvp_backup_export_btn">导出本地备份 (.zip)</string>
     <string name="mvp_backup_restore_btn">选择备份文件校验并恢复</string>
     <string name="mvp_backup_confirm_title">确认合并恢复本地备份</string>
@@ -282,7 +282,7 @@
     <string name="mvp_plugin_dj_done">播单 DJ 已编排 %1$d 条媒体开始连播</string>
     <string name="mvp_plugin_audit_btn">打开空间与坏件体检</string>
     <string name="mvp_plugin_archiving">归档中...</string>
-    <string name="mvp_plugin_archive_btn">执行 云盘增量归档</string>
+    <string name="mvp_plugin_archive_btn">执行云盘增量归档</string>
     <string name="mvp_plugin_archive_need_cfg">请先在「设置 → NAS 与远程推送」配置 WebDAV</string>
     <string name="mvp_plugin_archive_empty">库内暂无可归档文件（保险箱已自动硬隔离跳过）</string>
     <string name="mvp_plugin_archive_done_err">增量归档完成：%1$d/%2$d 条（原因：%3$s）</string>
@@ -458,7 +458,7 @@
     <string name="mvp_comp_3_t">3. 严禁用途</string>
     <string name="mvp_comp_3_b">本软件严禁用于突破 DRM 数字版权保护、加密传输、付费墙或会员鉴权；对任何网站实施自动化高频请求、压测或干扰服务；未经权利人许可公开传播、二次销售受保护内容；以及其他任何违法用途。所有功能均需用户主动操作触发。</string>
     <string name="mvp_comp_4_t">4. 本地化与无监控</string>
-    <string name="mvp_comp_4_b">零统计 SDK、零广告 SDK、零开发者云端服务器；所有本地库索引、标签、文稿缓存、NAS 凭证与 AI AI 密钥 均仅保存在用户设备本地（敏感凭证经系统 Keystore 加密），开发者不具备远程审查或干预用户设备的能力。</string>
+    <string name="mvp_comp_4_b">零统计 SDK、零广告 SDK、零开发者云端服务器；所有本地库索引、标签、文稿缓存、NAS 凭证与 AI 密钥均仅保存在用户设备本地（敏感凭证经系统 Keystore 加密），开发者不具备远程审查或干预用户设备的能力。</string>
     <string name="mvp_comp_5_t">5. AI 处理边界与按原样提供（AS IS）</string>
     <string name="mvp_comp_5_b">AI 仅在用户主动发起时处理内置浏览器当前公开网页或用户主动导入本地「库」内的内容，绝不扫描手机其他目录与其他应用数据。依据 GPL-3.0 协议本软件按“原样”提供，不附带明示或默示担保。</string>
     <string name="mvp_comp_6_t">6. 第三方 AI 与插件源</string>
@@ -470,114 +470,71 @@
 
     <string name="mvp_guide_title">使用指南</string>
     <string name="mvp_guide_version">澄镜 · Siftkeep v1.0.0</string>
-    <string name="mvp_guide_ch1_t">1. 快速上手（三步用起来）</string>
-    <string name="mvp_guide_ch1_b1">浏览与保存：在「浏览」页打开公开网页，切换移动/桌面视图，点击右上角保存图标将常规公开媒体存入「库」；点「地址」可快速粘贴、清空、存书签、页内查找。</string>
-    <string name="mvp_guide_ch1_b2">导入本地素材：在「库」页点顶栏「+」，支持导入本地视频、音频、图片或 PDF，也可随时新建短笔记。</string>
-    <string name="mvp_guide_ch1_b3">搜索引擎切换：在「设置 → 1. 外观与浏览」自由切换默认搜索引擎（Bing / DuckDuckGo / 百度 / Google）。</string>
+    <string name="mvp_guide_ch1_t">1. 快速上手与全新视觉</string>
+    <string name="mvp_guide_ch1_b1">浏览与保存：在「浏览」页打开公开网页，左上角为坐姿品牌组合标，右上角提供轻量化媒体任务与纯净阅读盾牌入口，可将常规公开媒体存入「库」</string>
+    <string name="mvp_guide_ch1_b2">导入与速记：在「库」页点顶栏「+」，可导入本地视频、音频、图片或 PDF 文档，也能随时记一条短笔记</string>
+    <string name="mvp_guide_ch1_b3">本地快捷面板：未接入 AI 时轻点右下角悬浮球，直接展开「本地模式 · 点一下直接用」6 格纯本地面板（记一句、找资料、睡眠定时、昨日回响、导入文件、切换昼夜）</string>
     <string name="mvp_guide_go_browse">去浏览页</string>
     <string name="mvp_guide_go_library">前往媒体库</string>
 
-    <string name="mvp_guide_ch2_t">2. 媒体库、播单与呼吸光带播放器</string>
-    <string name="mvp_guide_ch2_b1">整理与多选：支持按类型筛选（视频 / 音频 / 图片 / 文档 / 笔记 / 收藏）、排序、标签管理、批量加标签与批量加播单。</string>
-    <string name="mvp_guide_ch2_b2">播单连播：在「播单」中点「▶ 播放全部」进入暗房全屏播放器，支持上下滑动切换连播，始终按视频原比例显示不变形。</string>
-    <string name="mvp_guide_ch2_b3">底部光带圆标：有在播或续播记录时，底栏右侧并排出现律动光带圆标；点一下弹出轻量控制卡，可快速续播、切下一条或关闭。</string>
-    <string name="mvp_guide_ch2_b4">安全承诺：移出「库」仅删除应用内索引记录，绝不删除手机相册或磁盘原文件。</string>
+    <string name="mvp_guide_ch2_t">2. 极简「库」、播单与个人头像</string>
+    <string name="mvp_guide_ch2_b1">精简顶栏与卡片：「库」顶栏仅保留「+ / 筛选 / … 更多菜单」，笔记卡片底部清晰展示记录时间（如「刚刚」「今天 09:45」），查找更轻松</string>
+    <string name="mvp_guide_ch2_b2">播单连播：在「播单」中点「▶ 播放全部」进入暗房全屏播放器，支持上下滑动切集与原比例播放</string>
+    <string name="mvp_guide_ch2_b3">动效虹彩用户头像：在「澄镜」页右上角点击头像，可通过系统照片选择器自设静态照片或 GIF 动图（无需相册全局读取权限），同步展示在对话气泡右侧</string>
+    <string name="mvp_guide_ch2_b4">安全承诺：移出「库」仅删除应用内索引记录，绝不删除手机相册或磁盘原文件</string>
 
-    <string name="mvp_guide_ch3_t">3. AI 指令、拟真语音与本地记忆</string>
-    <string name="mvp_guide_ch3_b1">AI 处理边界：可协助在内置浏览器打开公开网页或搜索页、识别当前页常规公开媒体、查看任务队列，以及分析你主动存入「库」内的文件；绝不扫描手机其他目录与其他应用数据，不碰 DRM/付费墙内容。</string>
-    <string name="mvp_guide_ch3_b2">常用模板：在「AI 指令」顶栏点「模板」，一键复用整理成行动清单、核心观点与金句、结构化笔记、对比库内素材等常用指令。</string>
-    <string name="mvp_guide_ch3_b3">情感语音（TTS）：默认关闭朗读；在「设置 → 6. AI 服务配置」可选系统本地语音，或自填 OpenAI 兼容接口 / Fish Audio 原生接口（Base URL 填 https://api.fish.audio，Model 可填 s3-pro-free，Voice 填音色 reference_id），失败时自动回落本地语音并显示脱敏错误码。</string>
-    <string name="mvp_guide_ch3_b4">本地 AI 记忆（模型是租的，记忆是你的）：在「AI 记忆」中添加偏好、规则与纠错，切换不同模型自动生效；支持复制 Markdown/JSON 及云盘备份（严格不含密钥与密码与保险箱数据）。</string>
+    <string name="mvp_guide_ch3_t">3. 「澄镜对话」双模式、语音与本地记忆</string>
+    <string name="mvp_guide_ch3_b1">助手 | 陪聊双模式：顶部极简胶囊一键切换；「助手」专注查库、总结、整理与公开网页协作，「陪聊」温和短句回应情绪；顶栏右上角支持太阳/月亮原地切换浅/深色、独立齿轮进设置</string>
+    <string name="mvp_guide_ch3_b2">透明底主形象与语音：主形象采用无白边透明底配合柔和呼吸微动效；朗读默认关闭，可在设置中配置系统语音或自选云端语音，点静音或退出页面立即停播</string>
+    <string name="mvp_guide_ch3_b3">可控本地 AI 记忆：在「AI 记忆」中添加偏好与规则，更换任意云端或本地模型均自动生效，支持导出与云盘备份（不含密钥与登录信息）</string>
+    <string name="mvp_guide_ch3_b4">心理安全提示：陪聊模式仅作日常轻量陪伴，非医疗或心理咨询服务；若情绪低落难以独自承受，请及时联系身边信任的人或拨打全国心理援助热线 12356</string>
     <string name="mvp_guide_cfg_ai">去配置 AI 服务</string>
     <string name="mvp_guide_fill_zhipu">一键填入智谱预设</string>
-    <string name="mvp_guide_zhipu_toast">已填入智谱 LLM 预设，请粘贴 AI 密钥 后保存</string>
-    <string name="mvp_guide_fill_asr">一键填入 ASR 预设</string>
-    <string name="mvp_guide_asr_toast">已填入硅基流动 ASR 预设，请粘贴 ASR Key 后保存</string>
+    <string name="mvp_guide_zhipu_toast">已填入智谱预设，请粘贴 AI 密钥后保存</string>
+    <string name="mvp_guide_fill_asr">一键填入语音转写预设</string>
+    <string name="mvp_guide_asr_toast">已填入语音转写预设，请粘贴密钥后保存</string>
 
-    <string name="mvp_guide_ch4_t">4. 本地加密保险箱（隐私硬隔离）</string>
-    <string name="mvp_guide_ch4_b1">硬件级加密：使用 Android Keystore + 流式分块 本机加密存储，支持指纹/面容与加盐 6 位 PIN 解锁，退后台自动上锁，全程开启防截屏/防录屏（FLAG_SECURE）。</string>
-    <string name="mvp_guide_ch4_b2">物理硬隔离：保险箱内任何文件与笔记绝不进入系统相册、AI 工具检索、AI 记忆、全文索引、播单或续播圆标；移入、移出与永久粉碎删除均须二次确认。</string>
+    <string name="mvp_guide_ch4_t">4. 本地加密保险箱（仅本机可见 · 防截屏）</string>
+    <string name="mvp_guide_ch4_b1">本机加密与防窥：全部加密存放在本机私有目录，支持指纹/面容与 6 位备用密码解锁，切后台自动上锁，全程开启防截屏与防录屏</string>
+    <string name="mvp_guide_ch4_b2">彻底物理隔离：保险箱内任何文件与笔记绝不进入系统相册、AI 对话检索、AI 记忆、昨日回响或云盘备份；移入、移出与删除均须二次确认</string>
 
-    <string name="mvp_guide_ch5_t">5. WebDAV / NAS 归档与空间体检</string>
-    <string name="mvp_guide_ch5_b1">NAS 归档：在「设置 → 5. NAS 与远程推送」配置 WebDAV（支持私有网段 HTTP 或公网 HTTPS），可将普通库文件单条推送，或在插件中心按规则增量归档至 NAS（物理隔离自动跳过保险箱）。</string>
-    <string name="mvp_guide_ch5_b2">两级空间体检：在「我的 → 两级空间体检」可安全清理临时缓存、失败残余碎片与孤立缩略图，并审阅大文件与疑似重复项（默认绝不自动删除原件）。</string>
-    <string name="mvp_guide_cfg_nas">去配置 WebDAV / NAS</string>
+    <string name="mvp_guide_ch5_t">5. 云盘备份、昨日回响与空间体检</string>
+    <string name="mvp_guide_ch5_b1">云盘备份：在「设置 → 5. NAS 与远程推送」配置个人云盘或 NAS 后，可单条推送或按规则增量归档（自动跳过保险箱）</string>
+    <string name="mvp_guide_ch5_b2">昨日回响与本地备份：在「澄镜 → 昨日回响」查看纯本地零追踪的听读足迹；支持一键导出本地备份包（默认不含密钥与登录信息）</string>
+    <string name="mvp_guide_cfg_nas">去配置云盘备份</string>
 
-    <string name="mvp_guide_ch6_t">6. 插件中心与开源说明</string>
-    <string name="mvp_guide_ch6_b1">三大分类：插件中心分为「内置工具」（5 项内置零 Token 确定性工具开关）、「离线模型」（按本机内存分档推荐，未接通推理引擎的条目明确标注「即将支持」）、「云端服务」（BYOK 热插拔接口）。</string>
-    <string name="mvp_guide_ch6_b2">开源承诺：澄镜 · Siftkeep 采用 GPL-3.0 开源免费，零统计、零广告、无开发者中心服务器，所有 AI 密钥 与凭据仅经系统 Keystore 加密存本机。</string>
+    <string name="mvp_guide_ch6_t">6. 扩展工具与开源隐私承诺</string>
+    <string name="mvp_guide_ch6_b1">扩展工具中心：内置零流量实用工具开关，并支持按设备内存选装开源离线模型，直连官方开源地址下载与完整性校验，无开发者中心服务器</string>
+    <string name="mvp_guide_ch6_b2">纯开源与隐私底线：澄镜 · Siftkeep 采用 GPL-3.0 协议 100% 开源，零统计与广告 SDK、零私有服务器、不信任用户 CA 证书，所有数据与密钥仅保存在本机</string>
 
-    <string name="mvp_guide_ch7_t">7. 常见问题与排错速查</string>
+    <string name="mvp_guide_ch7_t">7. 常见问题速查</string>
     <string name="mvp_guide_faq1_q">预览画面黑屏但进度条在走？</string>
-    <string name="mvp_guide_faq1_a">部分站点需携带网页请求头或编码不支持在线直放，请先保存至本地「库」后播放。</string>
+    <string name="mvp_guide_faq1_a">部分站点编码不支持在线直放，请先保存至本地「库」后播放</string>
     <string name="mvp_guide_faq2_q">点「摘要」提示未检测到外挂字幕？</string>
-    <string name="mvp_guide_faq2_a">部分短视频为画面硬字幕，不含外挂字幕轨；按第 3 章配置 ASR 语音转写接口后即可自动听写提炼。</string>
-    <string name="mvp_guide_faq3_q">Fish Audio 或 API 调用报 401 / 超时？</string>
-    <string name="mvp_guide_faq3_a">核对 Base URL 末尾无多余空格，确认 Key 复制完整（程序会自动去除误粘的 Bearer 前缀）且账号有可用额度。</string>
-    <string name="mvp_guide_faq4_q">切换浅色/深色桌面图标后没立刻变化？</string>
-    <string name="mvp_guide_faq4_a">Android 系统桌面图标缓存刷新需要数秒，属正常现象。</string>
+    <string name="mvp_guide_faq2_a">部分短视频无外挂字幕轨，可在设置中配置语音转写服务自动听写提炼</string>
+    <string name="mvp_guide_faq3_q">云端 AI 或语音调用报 401 / 超时？</string>
+    <string name="mvp_guide_faq3_a">请核对接口地址末尾无多余空格、AI 密钥完整且账号有可用额度</string>
+    <string name="mvp_guide_faq4_q">如何更换或恢复默认个人头像？</string>
+    <string name="mvp_guide_faq4_a">在「澄镜」页点击右上角虹彩框头像，可选择照片或 GIF 动图，也可随时恢复默认</string>
     <string name="mvp_guide_faq5_q">看视频画面提示不支持视觉？</string>
-    <string name="mvp_guide_faq5_a">当前模型为纯文本模型（如 deepseek-chat），请在设置中开启并填入支持视觉的 VLM 模型（如 glm-4v-flash）。</string>
+    <string name="mvp_guide_faq5_a">当前模型为纯文本模型，请在设置中开启并填入支持视觉理解的模型</string>
     <string name="mvp_guide_q_fmt">Q：%1$s</string>
     <string name="mvp_guide_a_fmt">A：%1$s</string>
 
     <!-- ChangelogOverlay -->
-    <string name="mvp_cl_100_1">跨媒体深加工：视频离线抽关键帧对齐转写生成带图步骤卡（高清长图 / Markdown 教程）</string>
-    <string name="mvp_cl_100_2">跨库素材二次创作：支持 2–5 条素材按综述 / 研究报告 / 结构化大纲 / CSV 台账生成并带时间戳引用</string>
-    <string name="mvp_cl_100_3">零服务器成本插件中心：硬件 RAM 自检分级、5 大内置工具、离线模型直连下载与 SHA-256 校验、云端服务扩展位</string>
-    <string name="mvp_cl_100_4">统一 GPL-3.0 许可证与开源发版终检，新增中英文 README 与自动分包 Release 工作流</string>
+    <string name="mvp_cl_100_1">全新品牌视觉与无黑边满铺桌面图标（澄镜 · Siftkeep），浏览首页升级坐姿组合标与轻量化双图标，对话主形象换用无白边真透明图与原生呼吸微动效</string>
+    <string name="mvp_cl_100_2">「澄镜对话」上线「助手 | 陪聊」双模式，顶栏支持太阳/月亮原地一键切换浅/深色与独立齿轮进设置，内置心理安全护栏（陪聊非医疗咨询，危急情况提示联系信任的人或 12356 热线）</string>
+    <string name="mvp_cl_100_3">重构「本地模式 · 点一下直接用」6 格纯本地快捷面板（记一句、找资料、睡眠定时、昨日回响、导入文件、切换昼夜），去掉假输入框</string>
+    <string name="mvp_cl_100_4">新增动效虹彩玻璃框用户头像（支持静态照片与 GIF 动图，走系统照片选择器零相册权限），同步显示在「澄镜」页与对话气泡右侧</string>
+    <string name="mvp_cl_100_5">精简「库」页顶栏与笔记时间卡片，全站替换为通俗中文表达（「仅本机可见 · 防截屏」「今日对话」「云盘备份」「扩展工具」「AI 密钥」）</string>
+    <string name="mvp_cl_100_6">100% 纯开源（GPL-3.0）、零统计/广告 SDK、零私有服务器、不信任用户 CA，移出库绝不删除相册与磁盘原文件</string>
 
-    <string name="mvp_cl_090_1">本地加密保险箱：Keystore + 流式分块 AES-256-GCM、生物识别/加盐 6 位 PIN、切后台自动上锁、全程防截屏且 AI 不可见</string>
-    <string name="mvp_cl_090_2">「模型是租的，记忆是你的」AI 记忆层：跨模型生效、≤800 tokens 注入、支持 Markdown/JSON 导出与一键 NAS 云盘备份恢复</string>
-    <string name="mvp_cl_090_3">个人技能模板（预置 4 个常用指令可增删改）与轻量本地 AI 用量看板（今日/本月/按模型分组，零上报）</string>
+    <string name="mvp_cl_090_1">上线本地加密保险箱（仅本机可见 · 防截屏）：指纹/面容与 6 位密码解锁、切后台自动上锁，与 AI 对话、记忆及云盘备份彻底物理隔离</string>
+    <string name="mvp_cl_090_2">上线可控本地 AI 记忆层与「昨日回响」听读足迹，换模型零失忆，支持本地备份导出（不含密钥与登录信息）</string>
+    <string name="mvp_cl_090_3">上线扩展工具中心，支持常用零流量工具开关与开源离线模型直连下载校验</string>
 
-    <string name="mvp_cl_081_1">库页顶栏瘦身为「+ / 多选 / 排序」三枚轻图标，新增独立「播单」横滑分区与多选批量加播单</string>
-    <string name="mvp_cl_081_2">短笔记升级纸感正文预览卡（无播放三角），支持二次确认删除；居中高反差呼吸律动微光续播光标</string>
-    <string name="mvp_cl_081_3">AI 指令对齐双层安全边界（支持内置浏览器公开搜索与库内文件，严禁扫手机其他目录）</string>
-    <string name="mvp_cl_081_4">喇叭朗读新增 Markdown 清洗、Fish Audio 原生 /v1/tts 适配与脱敏诊断提示</string>
-    <string name="mvp_cl_081_5">「关于澄镜 · Siftkeep」隐私承诺严格单行显示，合规声明补齐第 5 条 AI 处理边界</string>
-
-    <string name="mvp_cl_080_1">「滤光」视觉换骨：微冷雾纸白/暗房炭黑三层材质、封面低饱和动态情绪光、发丝进度条与 AI 纸面批注排版</string>
-    <string name="mvp_cl_080_2">独立播单与队列播放器：支持音视频混排、顺序/随机/列表循环/单曲循环及系统锁屏/通知栏媒体控制</string>
-    <string name="mvp_cl_080_3">生产力地基：通介质入库（视频/音频/图片/PDF/文档/短笔记）与 SQLite 本地全文搜索直跳秒数</string>
-    <string name="mvp_cl_080_4">新增「两级空间体检」与 docs/ROADMAP.md 开源路线图，WebDAV 私网白名单放行 Tailscale 100.64.0.0/10</string>
-
-    <string name="mvp_cl_070_1">支持本地音视频/录音导入（库页 + 按钮与系统分享直达），AI 提炼支持「学习要点 / 会议纪要 / 灵感速记」三种风格</string>
-    <string name="mvp_cl_070_2">新增「看视频画面问答」：离线智能抽帧（当前帧 / 整段均匀关键帧）+ VLM 视觉模型配置（含免费 glm-4v-flash 预设）+ 播放器「问画面」与 AI 工具 inspect_video_frames</string>
-    <string name="mvp_cl_070_3">新增「使用指南」（可折叠章节 + 一键填入免费预设 + FAQ）与首次安装一次性《使用须知与合规承诺》</string>
-    <string name="mvp_cl_070_4">多帧视觉问答内置跨帧防重数与不确定性诚实约束，关于页面与 README 同步补齐软件级合规与责任边界声明</string>
-
-    <string name="mvp_cl_068_1">三段式视频知识库与 AI 提炼：外挂字幕 → 抽音频 + 可选 ASR 转写 → 本地 Room 缓存，支持播放器一键提炼与去 AI 追问</string>
-    <string name="mvp_cl_068_2">库页支持逐字稿本地全文搜索（命中直跳对应秒数播放）与多选 2–5 条视频「AI 专题对比提炼」</string>
-    <string name="mvp_cl_068_3">NAS / AI / ASR 敏感输入框统一默认掩码 + 小眼睛显隐开关，设置页新增折叠 ASR 语音转写配置</string>
-    <string name="mvp_cl_068_4">修复抖音同域流媒体平铺重复、禁止回退 SEO 通用描述标题，预览播放器增加 3 秒首帧防黑屏提示与「保存后播放」</string>
-
-    <string name="mvp_cl_067_1">重做清透冷白 / 深邃钛黑弥散底图，全站卡片、底栏与抽屉改用高不透明实底 + 0.5dp 细边消除重影</string>
-    <string name="mvp_cl_067_2">真正接入「APP 图标」深色钛黑 / 浅色玻璃动态切换，补齐「我的」页 16 项语义圆头图标与 3dp 细轨仪表卡</string>
-    <string name="mvp_cl_067_3">瘦身无边框扁平开关、净化顶栏、统一首页 52dp 书签容器、库页 2 行标题与已识别媒体棱镜空态</string>
-    <string name="mvp_cl_067_4">升级 extract_page_links 区分创作者空间与视频列表、过滤广告链接，强化 AI 防幻觉约束与高清截图压缩</string>
-
-    <string name="mvp_cl_066_1">Design System v2.0 拟物毛玻璃：全局素白/曜黑弥散氛围底图、玻璃内描边卡片与微立体光学胶囊按钮</string>
-    <string name="mvp_cl_066_2">新增「澄镜 · Siftkeep 仪表卡」「更新日志」与「我的」分组架构，支持全局震动反馈与图标皮肤切换</string>
-    <string name="mvp_cl_066_3">库页升级 24dp 全出血继续观看精选卡、排序与网格/列表双视图抽屉、无封面唱片与棱镜空态插图</string>
-    <string name="mvp_cl_066_4">全站图标统一 1.75dp 圆头线性与棱镜媒体检测图标；AI 录音态升级 7 根呼吸声波条</string>
-
-    <string name="mvp_cl_065_1">修复已登录抖音批量保存需登录态报错，新增标准 Netscape Cookie 透传与会话内自动兜底</string>
-    <string name="mvp_cl_065_2">首页书签自动获取并缓存网站真实 Favicon 图标，自动清洗冗长默认标题</string>
-    <string name="mvp_cl_065_3">库页顶部重构为固定分类与「全部标签」搜索/管理抽屉，卡片展示自动隐藏文件后缀</string>
-    <string name="mvp_cl_065_4">全仓文案中性合规收口，统一单一版本号与 GPL-3.0 开源协议</string>
-
-    <string name="mvp_cl_064_1">AI 指令页重做浅凹槽无边框输入栏，支持系统 Photo Picker 选图发送与自动滚底</string>
-    <string name="mvp_cl_064_2">失败任务展示可读原因与一键重试，库内改标签支持 5 秒快捷撤销</string>
-    <string name="mvp_cl_064_3">播放器睡眠定时实时显示剩余倒计时，AI 达步数上限可一键继续执行</string>
-
-    <string name="mvp_cl_063_1">修复 B 站下载假 MP4 问题，入库前强制校验有效音视频轨并同步获取真实封面</string>
-    <string name="mvp_cl_063_2">修复深色播放器顶栏图标不可见，AI 回复气泡支持长按选字与一键复制</string>
-    <string name="mvp_cl_063_3">完善脱敏错误日志环形缓冲区与自检诊断准确率</string>
-
-    <string name="mvp_cl_062_1">AI 对话历史本地持久化、按需原生语音输入/播报与全套受控软件管家工具</string>
-    <string name="mvp_cl_062_2">新增只读脱敏自我体检、字幕摘要与章节跳转</string>
-
-    <string name="mvp_cl_060_1">支持跟随系统 / 素白 / 曜黑三段主题与中英文双语切换，系统分享面板半屏一键收进库</string>
-    <string name="mvp_cl_060_2">统一底部抽屉交互、按钮降噪与统一克制触感反馈</string>
+    <string name="mvp_cl_080_1">全站升级素白 / 曜黑双主题与冷雾层次排版，支持音视频、图片、PDF、文档与短笔记统一入库管理</string>
+    <string name="mvp_cl_080_2">新增独立播单与暗房全屏连播播放器，支持倍速、睡眠定时与系统锁屏媒体控制</string>
+    <string name="mvp_cl_080_3">支持音视频转写、要点摘要、视频抽帧问答与文档内置阅读器</string>
+    <string name="mvp_cl_080_4">新增个人云盘备份推送、空间体检与首次安装《使用须知与合规承诺》</string>
 </resources>

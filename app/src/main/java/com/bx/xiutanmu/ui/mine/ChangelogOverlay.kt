@@ -51,12 +51,14 @@ internal data class ReleaseNotes(
 internal val SIFTKEEP_CHANGELOG: List<ReleaseNotes> = listOf(
     ReleaseNotes(
         version = "v1.0.0",
-        date = "2026-12-25",
+        date = "2026-12-26",
         items = listOf(
             ChangeItem(ChangeKind.NEW, R.string.mvp_cl_100_1),
             ChangeItem(ChangeKind.NEW, R.string.mvp_cl_100_2),
             ChangeItem(ChangeKind.NEW, R.string.mvp_cl_100_3),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_100_4),
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_100_4),
+            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_100_5),
+            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_100_6),
         ),
     ),
     ReleaseNotes(
@@ -69,108 +71,13 @@ internal val SIFTKEEP_CHANGELOG: List<ReleaseNotes> = listOf(
         ),
     ),
     ReleaseNotes(
-        version = "v0.8.1",
-        date = "2026-12-24",
-        items = listOf(
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_081_1),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_081_2),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_081_3),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_081_4),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_081_5),
-        ),
-    ),
-    ReleaseNotes(
         version = "v0.8.0",
         date = "2026-12-24",
         items = listOf(
             ChangeItem(ChangeKind.NEW, R.string.mvp_cl_080_1),
             ChangeItem(ChangeKind.NEW, R.string.mvp_cl_080_2),
             ChangeItem(ChangeKind.NEW, R.string.mvp_cl_080_3),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_080_4),
-        ),
-    ),
-    ReleaseNotes(
-        version = "v0.7.0",
-        date = "2026-12-24",
-        items = listOf(
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_070_1),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_070_2),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_070_3),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_070_4),
-        ),
-    ),
-    ReleaseNotes(
-        version = "v0.6.8",
-        date = "2026-12-24",
-        items = listOf(
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_068_1),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_068_2),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_068_3),
-            ChangeItem(ChangeKind.FIX, R.string.mvp_cl_068_4),
-        ),
-    ),
-    ReleaseNotes(
-        version = "v0.6.7",
-        date = "2026-12-24",
-        items = listOf(
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_067_1),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_067_2),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_067_3),
-            ChangeItem(ChangeKind.FIX, R.string.mvp_cl_067_4),
-        ),
-    ),
-    ReleaseNotes(
-        version = "v0.6.6",
-        date = "2026-12-24",
-        items = listOf(
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_066_1),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_066_2),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_066_3),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_066_4),
-        ),
-    ),
-    ReleaseNotes(
-        version = "v0.6.5",
-        date = "2026-12-24",
-        items = listOf(
-            ChangeItem(ChangeKind.FIX, R.string.mvp_cl_065_1),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_065_2),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_065_3),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_065_4),
-        ),
-    ),
-    ReleaseNotes(
-        version = "v0.6.4",
-        date = "2026-12-23",
-        items = listOf(
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_064_1),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_064_2),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_064_3),
-        ),
-    ),
-    ReleaseNotes(
-        version = "v0.6.3",
-        date = "2026-12-23",
-        items = listOf(
-            ChangeItem(ChangeKind.FIX, R.string.mvp_cl_063_1),
-            ChangeItem(ChangeKind.FIX, R.string.mvp_cl_063_2),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_063_3),
-        ),
-    ),
-    ReleaseNotes(
-        version = "v0.6.2",
-        date = "2026-12-22",
-        items = listOf(
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_062_1),
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_062_2),
-        ),
-    ),
-    ReleaseNotes(
-        version = "v0.6.0",
-        date = "2026-12-21",
-        items = listOf(
-            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_060_1),
-            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_060_2),
+            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_080_4),
         ),
     ),
 )

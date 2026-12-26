@@ -116,13 +116,15 @@ class Siftkeep090Test {
 
     @Test
     fun aiUsageTrackerAggregatesTodayMonthAndByModel() {
+        // 显式指定 UTC 时区与固定时间点（2025-12-24 18:13:20 UTC），保证在任意 CI/本地时区下结果完全确定
+        val utc = java.util.TimeZone.getTimeZone("UTC")
         val now = 1_766_600_000_000L
         val logs = listOf(
             AiUsageLogEntity(id = 1, timestamp = now - 1_000L, model = "deepseek-chat", callType = AiUsageTracker.TYPE_CHAT, inputTokens = 400, outputTokens = 200, estimated = false),
             AiUsageLogEntity(id = 2, timestamp = now - 5_000L, model = "mimo-v2.5-asr", callType = AiUsageTracker.TYPE_ASR, inputTokens = 800, outputTokens = 100, estimated = true),
             AiUsageLogEntity(id = 3, timestamp = now - 2 * 86_400_000L, model = "deepseek-chat", callType = AiUsageTracker.TYPE_SUMMARY, inputTokens = 500, outputTokens = 300, estimated = false),
         )
-        val summary = AiUsageTracker.aggregate(logs, nowMs = now)
+        val summary = AiUsageTracker.aggregate(logs, nowMs = now, timeZone = utc)
         assertEquals(2, summary.todayCalls)
         assertEquals(1500L, summary.todayTokens)
         assertTrue(summary.todayEstimated)
@@ -130,7 +132,9 @@ class Siftkeep090Test {
         assertEquals(2300L, summary.monthTokens)
         assertEquals("deepseek-chat", summary.byModel.first().model)
         assertEquals(1400L, summary.byModel.first().totalTokens)
-        assertEquals("约 1.5K", AiUsageTracker.formatTokenCount(1500L, estimated = true))
-        assertEquals("1.4K", AiUsageTracker.formatTokenCount(1400L, estimated = false))
+        assertEquals("约 1.5K", AiUsageTracker.formatTokenCount(1500L, estimated = true, isEnglish = false))
+        assertEquals("~1.5K", AiUsageTracker.formatTokenCount(1500L, estimated = true, isEnglish = true))
+        assertEquals("1.4K", AiUsageTracker.formatTokenCount(1400L, estimated = false, isEnglish = false))
+        assertEquals("1.4K", AiUsageTracker.formatTokenCount(1400L, estimated = false, isEnglish = true))
     }
 }

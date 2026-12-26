@@ -66,9 +66,13 @@ class AiUsageTracker(private val dao: AiUsageLogDao) {
         const val TYPE_ASR = "ASR"
         const val TYPE_TTS = "TTS"
 
-        /** 纯 Kotlin 可单测：按今日 / 本月 / 按模型分组聚合用量 */
-        fun aggregate(logs: List<AiUsageLogEntity>, nowMs: Long = System.currentTimeMillis()): AiUsageDashboardSummary {
-            val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        /** 纯 Kotlin 可单测：按今日 / 本月 / 按模型分组聚合用量（支持显式指定时区以保证跨时区确定性） */
+        fun aggregate(
+            logs: List<AiUsageLogEntity>,
+            nowMs: Long = System.currentTimeMillis(),
+            timeZone: java.util.TimeZone = java.util.TimeZone.getDefault(),
+        ): AiUsageDashboardSummary {
+            val cal = Calendar.getInstance(timeZone).apply { timeInMillis = nowMs }
             cal.set(Calendar.HOUR_OF_DAY, 0)
             cal.set(Calendar.MINUTE, 0)
             cal.set(Calendar.SECOND, 0)
@@ -105,13 +109,17 @@ class AiUsageTracker(private val dao: AiUsageLogDao) {
             )
         }
 
-        fun formatTokenCount(tokens: Long, estimated: Boolean): String {
+        fun formatTokenCount(
+            tokens: Long,
+            estimated: Boolean,
+            isEnglish: Boolean = java.util.Locale.getDefault().language.equals("en", ignoreCase = true),
+        ): String {
             val base = when {
-                tokens >= 1_000_000L -> "%.2fM".format(tokens / 1_000_000.0)
-                tokens >= 1_000L -> "%.1fK".format(tokens / 1_000.0)
+                tokens >= 1_000_000L -> String.format(java.util.Locale.US, "%.2fM", tokens / 1_000_000.0)
+                tokens >= 1_000L -> String.format(java.util.Locale.US, "%.1fK", tokens / 1_000.0)
                 else -> tokens.toString()
             }
-            val prefix = if (java.util.Locale.getDefault().language.equals("en", ignoreCase = true)) "~" else "约 "
+            val prefix = if (isEnglish) "~" else "约 "
             return if (estimated && tokens > 0L) "$prefix$base" else base
         }
     }

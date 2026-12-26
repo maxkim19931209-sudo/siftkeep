@@ -1,6 +1,7 @@
 English link: [English](README.md)
 
 # 澄镜 · Siftkeep
+[![Android CI](https://github.com/maxkim19931209-sudo/siftkeep/actions/workflows/android.yml/badge.svg)](https://github.com/maxkim19931209-sudo/siftkeep/actions/workflows/android.yml)
 
 纯净、克制的本地媒体库与 AI 工作台（Android · GPL-3.0 纯开源）。
 
@@ -47,3 +48,4 @@ Siftkeep 100% 开源免费，采用 GPL-3.0。零广告、零统计 SDK、无私
 ## 反馈与联系
 - 官方反馈邮箱：siftkeep@gmail.com
 - 问题反馈请优先通过 GitHub Issues 提交。
+从源码构建：见 [BUILDING.md](BUILDING.md)。

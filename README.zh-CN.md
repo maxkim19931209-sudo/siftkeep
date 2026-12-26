@@ -7,16 +7,7 @@ English link: [English](README.md)
 
 ## 截图
 
-<p align="center">
-  <img src="docs/screenshots/01_home_browse_clean.png" width="220" alt="Siftkeep 首页与安静浏览" />
-  <img src="docs/screenshots/02_youtube_orb_glow_clean.png" width="220" alt="带 Siftkeep 悬浮球的安静浏览" />
-  <img src="docs/screenshots/03_proactive_panel_clean.png" width="220" alt="主动面板：保存、干净阅读、快捷笔记" />
-</p>
-<p align="center">
-  <img src="docs/screenshots/05_chat_english_and_menu_clean.png" width="220" alt="Siftkeep 英文对话" />
-  <img src="docs/screenshots/05b_chat_dark_menu_clean.png" width="220" alt="Siftkeep 对话深色主题" />
-  <img src="docs/screenshots/06b_library_dark_clean.png" width="220" alt="本地媒体库，深色主题" />
-</p>
+![澄镜 · Siftkeep 截图](docs/screenshots/showcase-zh-phones-3x2.png)
 
 ## 演示
 

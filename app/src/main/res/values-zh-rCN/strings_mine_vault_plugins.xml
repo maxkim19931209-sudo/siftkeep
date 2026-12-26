@@ -387,6 +387,7 @@
     <string name="mvp_echo_range_month">本月</string>
     <string name="mvp_echo_range_year">今年</string>
     <string name="mvp_echo_quiet_badge">安静留白</string>
+    <string name="mvp_echo_active_day_one">活跃 1 天</string>
     <string name="mvp_echo_active_days">活跃 %1$d 天</string>
     <string name="mvp_echo_quiet_yesterday">昨天很安静</string>
     <string name="mvp_echo_quiet_range">%1$s暂无足迹</string>
@@ -400,6 +401,7 @@
     <string name="mvp_echo_top_replayed">最常回放：《%1$s》（%2$d 次）</string>
     <string name="mvp_echo_latest_time">最晚陪伴时刻：%1$s</string>
     <string name="mvp_echo_ai_title">AI 晨间短评</string>
+    <string name="mvp_echo_ai_title_range">AI %1$s短评</string>
     <string name="mvp_echo_ai_cached">已按日缓存</string>
     <string name="mvp_echo_ai_limit">每日至多 1 次</string>
     <string name="mvp_echo_ai_loading">正在为你整理两三句短评…</string>
@@ -484,7 +486,7 @@
     <string name="mvp_guide_ch2_b4">安全承诺：移出「库」仅删除应用内索引记录，绝不删除手机相册或磁盘原文件</string>
 
     <string name="mvp_guide_ch3_t">3. 「澄镜对话」双模式、语音与本地记忆</string>
-    <string name="mvp_guide_ch3_b1">助手 | 陪聊双模式：顶部极简胶囊一键切换；「助手」专注查库、总结、整理与公开网页协作，「陪聊」温和短句回应情绪；顶栏右上角支持太阳/月亮原地切换浅/深色、独立齿轮进设置</string>
+    <string name="mvp_guide_ch3_b1">助手 | 陪聊双模式：顶部极简胶囊一键切换；「助手」专注查库、总结、整理与公开网页协作，「陪聊」温和短句回应情绪；顶栏右上角提供静音、太阳/月亮原地切换浅/深色，以及清空聊天记录（带二次确认）</string>
     <string name="mvp_guide_ch3_b2">透明底主形象与语音：主形象采用无白边透明底配合柔和呼吸微动效；朗读默认关闭，可在设置中配置系统语音或自选云端语音，点静音或退出页面立即停播</string>
     <string name="mvp_guide_ch3_b3">可控本地 AI 记忆：在「AI 记忆」中添加偏好与规则，更换任意云端或本地模型均自动生效，支持导出与云盘备份（不含密钥与登录信息）</string>
     <string name="mvp_guide_ch3_b4">心理安全提示：陪聊模式仅作日常轻量陪伴，非医疗或心理咨询服务；若情绪低落难以独自承受，请及时联系身边信任的人或拨打全国心理援助热线 12356</string>

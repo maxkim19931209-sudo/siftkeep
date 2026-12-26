@@ -30,6 +30,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -754,11 +756,9 @@ fun AiAssistantOverlay(
                     }
                     container.appScope.launch { container.settings.setThemeMode(nextTheme) }
                 },
-                onOpenSettings = {
+                onClearChat = {
                     SiftkeepHaptics.tick(view)
-                    voiceHelper.stopAndCancelAll()
-                    onClose()
-                    onOpenSettings()
+                    showClearDialog = true
                 },
             )
 
@@ -1163,7 +1163,17 @@ fun AiAssistantOverlay(
                                 .fillMaxWidth()
                                 .padding(top = 2.dp, bottom = 4.dp),
                         ) {
-                            val rendered = remember(m.content) { parseSimpleMarkdown(m.content) }
+                            val isNeedAiHint = remember(m.content) {
+                                m.content.contains("需要接上 AI") ||
+                                    m.content.contains("needs an AI connection", ignoreCase = true) ||
+                                    m.content.contains("requires AI", ignoreCase = true)
+                            }
+                            val localizedBody = if (isNeedAiHint) {
+                                stringResource(R.string.aim_need_ai_key_reply)
+                            } else {
+                                m.content
+                            }
+                            val rendered = remember(localizedBody) { parseSimpleMarkdown(localizedBody) }
                             var showMsgActions by remember(m.id) { mutableStateOf(false) }
                             val botBubbleBg = if (p.isDark) Color(0xFF1A222E).copy(alpha = 0.92f) else Color(0xFFF6FAFF).copy(alpha = 0.94f)
                             val botBubbleBorder = if (p.isDark) Color.White.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.95f)
@@ -1218,6 +1228,19 @@ fun AiAssistantOverlay(
                                                 fontSize = 14.sp,
                                                 lineHeight = 21.5.sp,
                                             )
+                                        }
+                                    }
+                                    if (isNeedAiHint) {
+                                        Row(
+                                            Modifier.padding(top = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            PillButton(stringResource(R.string.aim_go_connect_ai), filled = true) {
+                                                SiftkeepHaptics.tick(view)
+                                                voiceHelper.stopAndCancelAll()
+                                                onClose()
+                                                onOpenSettings()
+                                            }
                                         }
                                     }
                                     if (m.sources.isNotEmpty()) {
@@ -1834,7 +1857,7 @@ private fun SmallContextActionChip(label: String, onClick: () -> Unit) {
     }
 }
 
-/** 极简居中顶栏：左返回、中「澄镜对话 + 淡冰蓝状态圆点」、右静音 + 昼夜切换（太阳/月亮）+ 标准齿轮设置 */
+/** 极简居中顶栏：左返回、中「澄镜对话 + 淡冰蓝状态圆点」、右静音 + 昼夜切换（太阳/月亮）+ 清空聊天记录 */
 @Composable
 private fun CompanionTopBar(
     dotGlowAlpha: Float,
@@ -1843,7 +1866,7 @@ private fun CompanionTopBar(
     onBack: () -> Unit,
     onToggleMute: () -> Unit,
     onToggleTheme: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onClearChat: () -> Unit,
 ) {
     val p = Xiu.palette
     Box(
@@ -1935,17 +1958,17 @@ private fun CompanionTopBar(
                     modifier = Modifier.size(20.dp),
                 )
             }
-            // 标准齿轮图标进设置
+            // 清空聊天记录（触发二次确认弹窗防误触）
             Box(
                 Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onOpenSettings),
+                    .clickable(onClick = onClearChat),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_settings),
-                    contentDescription = stringResource(R.string.mine_settings),
+                    painter = painterResource(R.drawable.ic_trash),
+                    contentDescription = stringResource(R.string.ai_clear_chat),
                     tint = p.ink.copy(alpha = 0.78f),
                     modifier = Modifier.size(20.dp),
                 )
@@ -1984,6 +2007,7 @@ private fun CompanionBottomInputBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
                     .padding(bottom = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,

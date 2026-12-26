@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -136,12 +137,21 @@ fun ProcessOverlay(
         } else {
             if (!hasAnyTask) {
                 Box(Modifier.fillMaxSize().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        stringResource(R.string.coreui_tasks_empty_title),
-                        color = p.inkSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Normal,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(R.drawable.mascot_play),
+                            contentDescription = null,
+                            modifier = Modifier.size(88.dp),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            stringResource(R.string.coreui_tasks_empty_title),
+                            color = p.inkSecondary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Normal,
+                        )
+                    }
                 }
             } else {
                 LazyColumn(

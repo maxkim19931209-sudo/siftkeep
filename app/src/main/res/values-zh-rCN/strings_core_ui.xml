@@ -100,7 +100,7 @@
     <!-- 纯净盾牌 -->
     <string name="coreui_shield_cd">纯净盾牌</string>
     <string name="coreui_shield_master_switch">纯净阅读总开关</string>
-    <string name="coreui_shield_stats">内置规则 %1$d 条 · 已放行 %2$d 站</string>
+    <string name="coreui_shield_stats">内置规则 %1$s 条 · 已放行 %2$d 站</string>
     <string name="coreui_shield_cat_ads">广告与追踪</string>
     <string name="coreui_shield_cat_app_jump">App 唤起与跳转</string>
     <string name="coreui_shield_cat_overlay">弹窗遮罩</string>

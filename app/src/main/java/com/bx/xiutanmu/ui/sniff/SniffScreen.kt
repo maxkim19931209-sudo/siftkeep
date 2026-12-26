@@ -220,8 +220,10 @@ fun SniffScreen(
                 controller.rescan(force = true)
                 context.toast(context.getString(R.string.coreui_media_rescanned_toast))
             }
-            CircleIconButton(R.drawable.ic_close, stringResource(R.string.coreui_cd_clear), enabled = items.isNotEmpty()) {
-                container.sniffer.clear()
+            if (items.isNotEmpty()) {
+                CircleIconButton(R.drawable.ic_trash, stringResource(R.string.coreui_cd_clear)) {
+                    container.sniffer.clear()
+                }
             }
         }
         Text(
@@ -249,16 +251,25 @@ fun SniffScreen(
 
         if (currentEmpty) {
             Box(Modifier.fillMaxSize().padding(horizontal = 32.dp).padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
-                Text(
-                    when (bucket) {
-                        SniffBucket.VIDEO -> stringResource(R.string.media_detect_empty)
-                        SniffBucket.AUDIO -> stringResource(R.string.coreui_media_empty_audio)
-                        SniffBucket.OTHER_OR_SHORT -> stringResource(R.string.coreui_media_empty_other)
-                    },
-                    color = p.inkSecondary,
-                    fontSize = 14.sp,
-                    textAlign = TextAlign.Center,
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.mascot_play),
+                        contentDescription = null,
+                        modifier = Modifier.size(88.dp),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        when (bucket) {
+                            SniffBucket.VIDEO -> stringResource(R.string.media_detect_empty)
+                            SniffBucket.AUDIO -> stringResource(R.string.coreui_media_empty_audio)
+                            SniffBucket.OTHER_OR_SHORT -> stringResource(R.string.coreui_media_empty_other)
+                        },
+                        color = p.inkSecondary,
+                        fontSize = 14.sp,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         } else {
             LazyColumn(

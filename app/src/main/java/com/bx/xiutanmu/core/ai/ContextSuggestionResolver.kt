@@ -638,7 +638,7 @@ object ContextSuggestionResolver {
         )
         ACTION_CLEAN_CACHE -> ContextSuggestion(
             ACTION_CLEAN_CACHE,
-            if (isEn) "Cleanup check" else "清理检查",
+            if (isEn) "Cleanup" else "清理检查",
             if (isEn) "Clean leftovers" else "清理残留",
         )
         else -> null
@@ -694,7 +694,7 @@ object ContextSuggestionResolver {
         add(
             ContextSuggestion(
                 ACTION_CLEAN_CACHE,
-                if (isEn) "Cleanup check" else "清理检查",
+                if (isEn) "Cleanup" else "清理检查",
                 if (isEn) "Clean leftovers" else "清理残留",
             ),
         )

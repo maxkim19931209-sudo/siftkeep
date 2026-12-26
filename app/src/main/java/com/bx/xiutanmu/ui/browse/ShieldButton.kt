@@ -200,7 +200,10 @@ fun ShieldButton(
                     Spacer(Modifier.weight(1f))
                     XiuSwitch(checked = enabled, onCheckedChange = { v -> scope.launch { adBlocker.setEnabled(v) } })
                 }
-                Text(stringResource(R.string.coreui_shield_stats, rules, allowedHosts.size), color = p.inkSecondary, fontSize = 11.sp)
+                val formattedRules = remember(rules) {
+                    java.text.NumberFormat.getIntegerInstance(java.util.Locale.US).format(rules)
+                }
+                Text(stringResource(R.string.coreui_shield_stats, formattedRules, allowedHosts.size), color = p.inkSecondary, fontSize = 11.sp)
 
                 if (enabled) {
                     Spacer(Modifier.height(8.dp))

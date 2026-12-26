@@ -657,9 +657,9 @@ fun MineScreen(
                     if (aiEnabled && container.aiKeyStore.hasApiKey()) R.string.mine_ai_status_on else R.string.mine_ai_status_off,
                 )
                 MineGroupCard(stringResource(R.string.fin_mine_group_workspace)) {
-                    MineIconRow(R.drawable.ic_sparkles, stringResource(R.string.mine_ai_command), aiStatusLabel) { showAiAssistant = true }
-                    MineIconRow(R.drawable.ic_memory, stringResource(R.string.fin_mine_ai_memory), stringResource(R.string.fin_mine_items_count, aiMemoryList.size)) { showAiMemory = true }
-                    MineIconRow(R.drawable.ic_lock, stringResource(R.string.fin_mine_vault_title), stringResource(R.string.fin_mine_vault_sub)) { showVault = true }
+                    MineIconRow(R.drawable.icon_chat, stringResource(R.string.mine_ai_command), aiStatusLabel, fullColor = true) { showAiAssistant = true }
+                    MineIconRow(R.drawable.icon_memory, stringResource(R.string.fin_mine_ai_memory), stringResource(R.string.fin_mine_items_count, aiMemoryList.size), fullColor = true) { showAiMemory = true }
+                    MineIconRow(R.drawable.icon_vault, stringResource(R.string.fin_mine_vault_title), stringResource(R.string.fin_mine_vault_sub), fullColor = true) { showVault = true }
                     MineIconRow(R.drawable.ic_grid, stringResource(R.string.fin_mine_plugins_title), stringResource(R.string.fin_mine_plugins_sub)) { showPluginCenter = true }
                 }
             }
@@ -668,7 +668,7 @@ fun MineScreen(
             item {
                 val taskHint = if (taskBadge > 0) stringResource(R.string.fin_mine_task_pending, taskBadge) else stringResource(R.string.fin_mine_task_history)
                 MineGroupCard(stringResource(R.string.fin_mine_group_data)) {
-                    MineIconRow(R.drawable.ic_download, stringResource(R.string.fin_mine_tasks_title), taskHint) { onOpenTasks() }
+                    MineIconRow(R.drawable.icon_video_save, stringResource(R.string.fin_mine_tasks_title), taskHint, fullColor = true) { onOpenTasks() }
                     if (BuildConfig.IS_FULL) {
                         MineIconRow(R.drawable.ic_nav_library, stringResource(R.string.mine_author_batch), "") { showAuthorBatch = true }
                     }
@@ -710,9 +710,10 @@ fun MineScreen(
                         showStorageAudit = true
                     }
                     MineIconRow(
-                        R.drawable.ic_shield,
+                        R.drawable.icon_shield,
                         stringResource(R.string.mine_self_check),
                         if (checkingLibrary) stringResource(R.string.library_checking) else "",
+                        fullColor = true,
                     ) { runLibrarySelfCheck() }
                     MineIconRow(R.drawable.ic_lightbulb, stringResource(R.string.mine_issues_wish), "") { openFeedback() }
                 }
@@ -904,26 +905,31 @@ fun MineScreen(
                         }
                         Text(stringResource(R.string.ownership_line_3), color = p.inkMuted, fontSize = 11.sp, lineHeight = 16.sp)
                         Text(stringResource(R.string.setting_rules_builtin_hint), color = p.inkSecondary, fontSize = 11.sp)
-                        Row(
+                        Column(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            PillButton(
-                                text = stringResource(R.string.setting_domain_manager),
-                                modifier = Modifier.weight(1f),
-                            ) { showDomainManager = true }
-                            PillButton(
-                                text = stringResource(R.string.setting_import_rules),
-                                modifier = Modifier.weight(1f),
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                importRules.launch(arrayOf("text/plain", "application/octet-stream"))
+                                PillButton(
+                                    text = stringResource(R.string.setting_domain_manager),
+                                    modifier = Modifier.weight(1f),
+                                ) { showDomainManager = true }
+                                PillButton(
+                                    text = stringResource(R.string.setting_import_rules),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    importRules.launch(arrayOf("text/plain", "application/octet-stream"))
+                                }
                             }
                             if (BuildConfig.ALLOW_RULE_UPDATE) {
                                 var updatingRules by remember { mutableStateOf(false) }
                                 PillButton(
                                     text = if (updatingRules) stringResource(R.string.setting_updating_rules) else stringResource(R.string.setting_check_rules),
                                     enabled = !updatingRules,
-                                    modifier = Modifier.weight(1f),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
                                     updatingRules = true
                                     container.appScope.launch {
@@ -2353,6 +2359,7 @@ private fun MineIconRow(
     @androidx.annotation.DrawableRes icon: Int,
     title: String,
     trailing: String,
+    fullColor: Boolean = false,
     onClick: () -> Unit,
 ) {
     val p = Xiu.palette
@@ -2367,8 +2374,18 @@ private fun MineIconRow(
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        XiuIcon(icon, size = 20.dp, tint = p.inkSecondary, contentDescription = null)
-        Spacer(Modifier.width(12.dp))
+        if (fullColor) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(icon),
+                contentDescription = null,
+                modifier = Modifier.size(26.dp),
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            )
+            Spacer(Modifier.width(10.dp))
+        } else {
+            XiuIcon(icon, size = 20.dp, tint = p.inkSecondary, contentDescription = null)
+            Spacer(Modifier.width(12.dp))
+        }
         Text(
             title,
             color = p.ink,

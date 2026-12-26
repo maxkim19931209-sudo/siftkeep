@@ -100,7 +100,7 @@
     <!-- ShieldButton -->
     <string name="coreui_shield_cd">Clean Shield</string>
     <string name="coreui_shield_master_switch">Clean Reading Shield</string>
-    <string name="coreui_shield_stats">%1$d built-in rules · %2$d allowed sites</string>
+    <string name="coreui_shield_stats">%1$s built-in rules · %2$d allowed sites</string>
     <string name="coreui_shield_cat_ads">Ads &amp; Trackers</string>
     <string name="coreui_shield_cat_app_jump">App Redirects</string>
     <string name="coreui_shield_cat_overlay">Pop-ups &amp; Overlays</string>

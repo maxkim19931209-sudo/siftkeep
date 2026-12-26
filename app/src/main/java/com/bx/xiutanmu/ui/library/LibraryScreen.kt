@@ -637,6 +637,13 @@ fun LibraryScreen(
         if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 24.dp).padding(bottom = bottomReserve), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(R.drawable.mascot_library),
+                        contentDescription = null,
+                        modifier = Modifier.size(96.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                    Spacer(Modifier.height(12.dp))
                     Text(
                         if (doneItems.isEmpty()) stringResource(R.string.library_empty_tagline) else stringResource(R.string.library_no_match),
                         color = p.ink,

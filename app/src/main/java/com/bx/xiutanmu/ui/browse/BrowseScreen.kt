@@ -285,7 +285,7 @@ private fun HomePane(
                     ),
                     contentDescription = stringResource(R.string.app_name),
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                    modifier = Modifier.height(42.dp),
+                    modifier = Modifier.height(44.dp),
                 )
             }
             Spacer(Modifier.weight(1f))

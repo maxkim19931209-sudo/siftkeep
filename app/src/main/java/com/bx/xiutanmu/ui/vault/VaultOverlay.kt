@@ -327,16 +327,13 @@ fun VaultOverlay(
                 if (items.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(
-                                Modifier
-                                    .size(56.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(p.surfaceMuted),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                XiuIcon(R.drawable.ic_shield, size = 28.dp, tint = p.inkSecondary, contentDescription = null)
-                            }
-                            Spacer(Modifier.height(14.dp))
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(R.drawable.mascot_vault),
+                                contentDescription = null,
+                                modifier = Modifier.size(88.dp),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                            )
+                            Spacer(Modifier.height(12.dp))
                             Text(stringResource(R.string.mvp_vault_empty_title), color = p.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(6.dp))
                             Text(

@@ -39,7 +39,7 @@
 
     <!-- AI 对话覆盖层 -->
     <string name="aim_image_read_failed">图片读取失败</string>
-    <string name="aim_need_ai_key_reply">这句需要接上 AI 才能回答，随时可点右上角去「设置」填个 AI 密钥</string>
+    <string name="aim_need_ai_key_reply">这句需要接上 AI 才能回答，点击下方按钮即可随时配置 AI 密钥</string>
     <string name="aim_image_tag">[图片]</string>
     <string name="aim_image_tag_with_text">[图片] %1$s</string>
     <string name="aim_cloud_tts_fallback">云端语音失败（%1$s），已切回本地</string>

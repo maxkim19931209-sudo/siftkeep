@@ -170,6 +170,7 @@ fun DailyEchoOverlay(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
+                    modifier = Modifier.weight(1f).padding(end = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -178,17 +179,21 @@ fun DailyEchoOverlay(
                         contentDescription = stringResource(R.string.mvp_back),
                         onClick = onClose,
                     )
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.mvp_echo_title),
                             color = palette.ink,
-                            fontSize = 20.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = stringResource(R.string.mvp_echo_subtitle, companionDays),
                             color = palette.inkSecondary,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -286,6 +291,8 @@ fun DailyEchoOverlay(
                     Text(
                         text = if (stats.isQuiet) {
                             stringResource(R.string.mvp_echo_quiet_badge)
+                        } else if (stats.activeDaysCount == 1) {
+                            stringResource(R.string.mvp_echo_active_day_one)
                         } else {
                             stringResource(R.string.mvp_echo_active_days, stats.activeDaysCount)
                         },
@@ -420,7 +427,11 @@ fun DailyEchoOverlay(
                             contentDescription = null,
                         )
                         Text(
-                            text = stringResource(R.string.mvp_echo_ai_title),
+                            text = if (selectedRange == EchoRange.YESTERDAY) {
+                                stringResource(R.string.mvp_echo_ai_title)
+                            } else {
+                                stringResource(R.string.mvp_echo_ai_title_range, selectedRangeLabel)
+                            },
                             color = palette.ink,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -523,7 +534,7 @@ fun DailyEchoOverlay(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(stringResource(R.string.mvp_echo_notify_title), color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text(stringResource(R.string.mvp_echo_notify_desc), color = palette.inkSecondary, fontSize = 12.sp, maxLines = 1)
+                        Text(stringResource(R.string.mvp_echo_notify_desc), color = palette.inkSecondary, fontSize = 12.sp, maxLines = 2)
                     }
                     Switch(
                         checked = morningNotify,

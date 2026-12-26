@@ -187,7 +187,7 @@
     <string name="mvp_vault_title">Encrypted Vault</string>
     <string name="mvp_vault_import_desc">Move files into Vault</string>
     <string name="mvp_vault_settings_desc">Lock &amp; security settings</string>
-    <string name="mvp_vault_banner">AES-256-GCM local encryption · Anti-screenshot · Isolated from AI</string>
+    <string name="mvp_vault_banner">On-device encryption · Anti-screenshot · Isolated from AI</string>
     <string name="mvp_vault_imported_toast">Encrypted &amp; moved %1$d files (original gallery files unchanged)</string>
     <string name="mvp_vault_import_fail_toast">Failed to encrypt &amp; move files</string>
     <string name="mvp_vault_pin_set_toast">6-digit Vault PIN set</string>
@@ -251,7 +251,7 @@
 
     <!-- PluginCenterOverlay -->
     <string name="mvp_plugin_title">Plugin Center</string>
-    <string name="mvp_plugin_subtitle">Zero central server · Direct &amp; SHA-256 verified</string>
+    <string name="mvp_plugin_subtitle">Zero central server · Direct verified downloads</string>
     <string name="mvp_plugin_hw_title">Hardware Self-Check</string>
     <string name="mvp_plugin_hw_ram">%1$d GB tier (actual %2$.1f GB)</string>
     <string name="mvp_plugin_tier_16">16–24 GB Ultra tier: supports all light plugins and 8B–14B local models</string>
@@ -282,8 +282,8 @@
     <string name="mvp_plugin_dj_done">Playlist DJ queued %1$d items</string>
     <string name="mvp_plugin_audit_btn">Open Storage &amp; Integrity Audit</string>
     <string name="mvp_plugin_archiving">Archiving…</string>
-    <string name="mvp_plugin_archive_btn">Run WebDAV Incremental Archive</string>
-    <string name="mvp_plugin_archive_need_cfg">Configure WebDAV in Settings → NAS &amp; Remote Push first</string>
+    <string name="mvp_plugin_archive_btn">Run Cloud Incremental Archive</string>
+    <string name="mvp_plugin_archive_need_cfg">Configure your personal cloud drive in Settings → NAS &amp; Remote Push first</string>
     <string name="mvp_plugin_archive_empty">No archivable files in Library (Vault strictly skipped)</string>
     <string name="mvp_plugin_archive_done_err">Incremental archive done: %1$d/%2$d (reason: %3$s)</string>
     <string name="mvp_plugin_archive_done_ok">Incremental archive done: %1$d/%2$d (Vault skipped)</string>
@@ -339,44 +339,44 @@
     <string name="mvp_p_desc_hands_ffmpeg_editor">Lossless offline audio extraction, keyframe capture, illustrated step-card images, and Markdown tutorials.</string>
     <string name="mvp_p_name_hands_dedup_auditor">Dedup &amp; Integrity Auditor</string>
     <string name="mvp_p_desc_hands_dedup_auditor">Detect duplicate large files, broken entries, orphan thumbnails, and temp cache to safely reclaim space.</string>
-    <string name="mvp_p_name_hands_nas_archiver">NAS Auto-Archive Engine</string>
-    <string name="mvp_p_desc_hands_nas_archiver">Incrementally push library files to WebDAV by tag, type, or date while strictly skipping Encrypted Vault.</string>
+    <string name="mvp_p_name_hands_nas_archiver">Cloud Auto-Archive Engine</string>
+    <string name="mvp_p_desc_hands_nas_archiver">Incrementally back up library files to your personal cloud drive by tag, type, or date (Vault strictly skipped).</string>
     <string name="mvp_p_name_hands_web_reader">Web Reader Card</string>
     <string name="mvp_p_desc_hands_web_reader">Strip clutter from public articles and save clean offline reading cards and Markdown notes.</string>
     <string name="mvp_p_name_silero_vad">Silero VAD Voice Segmentation</string>
-    <string name="mvp_p_desc_silero_vad">Lightweight voice activity detection model (silero_vad.onnx) for splitting long silences (runtime integration in progress; model pre-downloadable).</string>
+    <string name="mvp_p_desc_silero_vad">Lightweight voice activity detection for trimming long silences (runtime integration in progress; pre-downloadable).</string>
     <string name="mvp_p_name_rapidocr_zh_lite">RapidOCR Offline Chinese OCR</string>
-    <string name="mvp_p_desc_rapidocr_zh_lite">PP-OCRv4 lightweight Chinese offline OCR package for scanned PDFs and images (strictly skips Encrypted Vault).</string>
-    <string name="mvp_p_name_sherpa_onnx_asr_zh">Sherpa-ONNX Offline Chinese ASR</string>
-    <string name="mvp_p_desc_sherpa_onnx_asr_zh">SenseVoice-small int8 quantized offline ASR model (runtime integration in progress; pre-downloadable) for timestamped [mm:ss] transcripts offline.</string>
-    <string name="mvp_p_name_bge_small_zh_embedding">BGE-small Chinese Embeddings</string>
-    <string name="mvp_p_desc_bge_small_zh_embedding">BGE-small-zh-v1.5 quantized ONNX embedding model for local semantic indexing of non-Vault library items.</string>
-    <string name="mvp_p_name_sherpa_onnx_tts_zh">Offline Chinese TTS (System TTS Built-in)</string>
-    <string name="mvp_p_desc_sherpa_onnx_tts_zh">Android native TextToSpeech is built in and ready offline; this MeloTTS neural voice pack is optional (runtime integration in progress).</string>
-    <string name="mvp_p_name_zh_text_normalizer">Chinese Punctuation &amp; Script Cleaner (Built-in)</string>
-    <string name="mvp_p_desc_zh_text_normalizer">Punctuation normalization, whitespace cleanup, and Traditional/Simplified conversion built in as pure local Kotlin—ready with zero download.</string>
-    <string name="mvp_p_name_local_whisper_tiny">Whisper Tiny Multilingual ASR</string>
-    <string name="mvp_p_desc_local_whisper_tiny">Lightweight multilingual on-device speech-to-text model (ggml-tiny.bin) for offline transcription of foreign or bilingual media.</string>
-    <string name="mvp_p_name_local_llm_3b_q4">Qwen2.5 1.5B On-Device Quantized LLM</string>
-    <string name="mvp_p_desc_local_llm_3b_q4">Qwen2.5-1.5B-Instruct Q4_K_M on-device quantized LLM; recommended for 8 GB+ RAM devices for offline inference.</string>
+    <string name="mvp_p_desc_rapidocr_zh_lite">Lightweight Chinese offline OCR package for scanned PDFs and images (strictly skips Encrypted Vault).</string>
+    <string name="mvp_p_name_sherpa_onnx_asr_zh">Offline Chinese Speech-to-Text</string>
+    <string name="mvp_p_desc_sherpa_onnx_asr_zh">Compact offline Chinese speech recognition model (runtime integration in progress; pre-downloadable) for timestamped transcripts.</string>
+    <string name="mvp_p_name_bge_small_zh_embedding">Chinese Semantic Index Model</string>
+    <string name="mvp_p_desc_bge_small_zh_embedding">Compact Chinese semantic model for local library search (strictly skips Encrypted Vault).</string>
+    <string name="mvp_p_name_sherpa_onnx_tts_zh">Offline Chinese Voice (Built-in)</string>
+    <string name="mvp_p_desc_sherpa_onnx_tts_zh">Android native voice is built in and ready offline; optional neural voice pack coming soon.</string>
+    <string name="mvp_p_name_zh_text_normalizer">Chinese Punctuation &amp; Script Cleaner</string>
+    <string name="mvp_p_desc_zh_text_normalizer">Punctuation cleanup and Traditional/Simplified conversion built in locally—ready with zero download.</string>
+    <string name="mvp_p_name_local_whisper_tiny">Whisper Tiny Multilingual Speech</string>
+    <string name="mvp_p_desc_local_whisper_tiny">Compact multilingual on-device speech-to-text model for offline transcription of foreign or bilingual media.</string>
+    <string name="mvp_p_name_local_llm_3b_q4">Qwen2.5 1.5B Local Model</string>
+    <string name="mvp_p_desc_local_llm_3b_q4">Compact Qwen2.5 1.5B on-device model for offline inference; recommended for 8 GB+ RAM devices.</string>
     <string name="mvp_p_name_local_vocal_denoise_flagship">Lightweight Vocal Separation &amp; Denoise</string>
     <string name="mvp_p_desc_local_vocal_denoise_flagship">Reserved in manifest · On-device vocal isolation and ambient noise reduction for 12 GB+ flagship devices.</string>
-    <string name="mvp_p_name_local_vlm_2b_flagship">2B–4B On-Device Vision Model (VLM)</string>
+    <string name="mvp_p_name_local_vlm_2b_flagship">2B–4B On-Device Vision Model</string>
     <string name="mvp_p_desc_local_vlm_2b_flagship">Reserved in manifest · Local multimodal vision understanding model for 12 GB+ flagship devices.</string>
-    <string name="mvp_p_name_local_llm_7b_flagship">4B–7B Mid-Size Local Reasoning LLM</string>
+    <string name="mvp_p_name_local_llm_7b_flagship">4B–7B Mid-Size Local Reasoning Model</string>
     <string name="mvp_p_desc_local_llm_7b_flagship">Reserved in manifest · Offline long-document synthesis and cross-library comparison for 12 GB+ flagship devices.</string>
-    <string name="mvp_p_name_local_llm_14b_ultra">8B–14B Ultra On-Device LLM</string>
+    <string name="mvp_p_name_local_llm_14b_ultra">8B–14B Ultra On-Device Model</string>
     <string name="mvp_p_desc_local_llm_14b_ultra">Reserved in manifest · Deep offline reasoning model for 16–24 GB ultra-flagship devices.</string>
-    <string name="mvp_p_name_cloud_openai_compat">OpenAI-Compatible Cloud Models (BYOK)</string>
-    <string name="mvp_p_desc_cloud_openai_compat">Hot-swap DeepSeek, Xiaomi MiMo, SiliconFlow, Zhipu, or LAN desktop inference nodes; keys stay encrypted in Keystore.</string>
-    <string name="mvp_p_name_cloud_fish_audio_tts">Fish Audio Expressive Voice Adapter</string>
-    <string name="mvp_p_desc_cloud_fish_audio_tts">Native /v1/tts protocol with custom voice reference_id; automatically falls back to local TTS on error or offline.</string>
+    <string name="mvp_p_name_cloud_openai_compat">OpenAI-Compatible Cloud Models</string>
+    <string name="mvp_p_desc_cloud_openai_compat">Connect DeepSeek, Xiaomi MiMo, SiliconFlow, Zhipu, or LAN desktop nodes; keys stay encrypted on your device.</string>
+    <string name="mvp_p_name_cloud_fish_audio_tts">Fish Audio Expressive Voice</string>
+    <string name="mvp_p_desc_cloud_fish_audio_tts">Expressive cloud voice with custom voice IDs; automatically falls back to device voice on error or offline.</string>
     <string name="mvp_p_name_cloud_gemini_native">Gemini Native Multimodal Slot</string>
     <string name="mvp_p_desc_cloud_gemini_native">Reserved interfaces for direct audio/video ingest, million-token ledger, Structured Output, and Context Caching.</string>
 
     <!-- DailyEchoOverlay -->
     <string name="mvp_echo_title">Siftkeep Footprint</string>
-    <string name="mvp_echo_subtitle">Day %1$d with Siftkeep · Local zero-tracking stats</string>
+    <string name="mvp_echo_subtitle">Day %1$d · Local stats</string>
     <string name="mvp_echo_generating_card">Generating…</string>
     <string name="mvp_echo_share_card">Share Card</string>
     <string name="mvp_echo_saved_card_toast">Vertical card saved to gallery</string>
@@ -387,6 +387,7 @@
     <string name="mvp_echo_range_month">Month</string>
     <string name="mvp_echo_range_year">Year</string>
     <string name="mvp_echo_quiet_badge">Quiet</string>
+    <string name="mvp_echo_active_day_one">Active 1 day</string>
     <string name="mvp_echo_active_days">Active %1$d days</string>
     <string name="mvp_echo_quiet_yesterday">Quiet yesterday</string>
     <string name="mvp_echo_quiet_range">No footprint for %1$s</string>
@@ -400,6 +401,7 @@
     <string name="mvp_echo_top_replayed">Most replayed: \"%1$s\" (%2$d times)</string>
     <string name="mvp_echo_latest_time">Latest active time: %1$s</string>
     <string name="mvp_echo_ai_title">AI Morning Reflection</string>
+    <string name="mvp_echo_ai_title_range">AI %1$s Reflection</string>
     <string name="mvp_echo_ai_cached">Cached daily</string>
     <string name="mvp_echo_ai_limit">Max once/day</string>
     <string name="mvp_echo_ai_loading">Drafting a brief reflection…</string>
@@ -408,8 +410,8 @@
     <string name="mvp_echo_ai_generate_btn">Generate %1$s Reflection</string>
     <string name="mvp_echo_auto_ai_title">Auto-generate morning AI reflection</string>
     <string name="mvp_echo_auto_ai_desc">Off by default · Max once/day when active</string>
-    <string name="mvp_echo_notify_title">Morning Yesterday\'s Echo reminder</string>
-    <string name="mvp_echo_notify_desc">Gentle local reminder at 08:30 next morning when active</string>
+    <string name="mvp_echo_notify_title">Daily Echo reminder</string>
+    <string name="mvp_echo_notify_desc">Next reminder at 08:30</string>
     <string name="mvp_echo_privacy_footer">Privacy promise: videos, audio, documents, and notes inside Encrypted Vault are never logged, summarized, or included in share cards</string>
 
     <!-- StorageAuditOverlay -->
@@ -484,7 +486,7 @@
     <string name="mvp_guide_ch2_b4">Safety Guarantee: Removing an item from Library only deletes the in-app index record and never deletes original files from your gallery or storage</string>
 
     <string name="mvp_guide_ch3_t">3. Siftkeep Chat Modes, Voice &amp; Local Memory</string>
-    <string name="mvp_guide_ch3_b1">Assistant | Chat Modes: Switch modes from the top pill—Assistant focuses on library search, summaries, and public web help, while Chat responds warmly in short lines; toggle Light/Dark right from the sun/moon icon or open Settings via the gear icon</string>
+    <string name="mvp_guide_ch3_b1">Assistant | Chat Modes: Switch modes from the top pill—Assistant focuses on library search, summaries, and public web help, while Chat responds warmly in short lines; the top-right bar provides mute, Light/Dark theme toggle, and clear chat history (with confirmation)</string>
     <string name="mvp_guide_ch3_b2">Seamless Hero &amp; Voice: The chat hero uses a seamless transparent portrait with gentle breathing motion; voice readout is off by default and stops immediately when muted or leaving the screen</string>
     <string name="mvp_guide_ch3_b3">Controllable Local AI Memory: Save preferences and rules in AI Memory so they stay active across any cloud or local model; export or back up to WebDAV (keys and cookies strictly excluded)</string>
     <string name="mvp_guide_ch3_b4">Well-being Notice: Chat mode is for light everyday companionship, not medical or professional counseling. If you are struggling, please reach out to someone you trust or contact your local crisis helpline (e.g. 988 in the US or 12356 in China)</string>

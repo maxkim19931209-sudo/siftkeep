@@ -156,13 +156,13 @@
     <string name="fin_mine_vault_title">Encrypted Vault</string>
     <string name="fin_mine_vault_sub">Device only · Anti-capture</string>
     <string name="fin_mine_plugins_title">Plugin Center</string>
-    <string name="fin_mine_plugins_sub">Built-in / Offline Models</string>
+    <string name="fin_mine_plugins_sub">Built-in tools</string>
     <string name="fin_mine_task_pending">%1$d pending</string>
     <string name="fin_mine_task_history">Queue &amp; history</string>
     <string name="fin_mine_group_data">Records &amp; Data</string>
     <string name="fin_mine_tasks_title">Download Tasks</string>
     <string name="fin_mine_backup_title">Local Backup</string>
-    <string name="fin_mine_backup_sub">Excludes Keys/Cookies</string>
+    <string name="fin_mine_backup_sub">Excludes keys &amp; logins</string>
     <string name="fin_mine_bookmarks_title">Import / Export Bookmarks</string>
     <string name="fin_mine_audit_title">Storage Audit</string>
     <string name="fin_mine_audit_sub">Cache cleanup / Large files</string>

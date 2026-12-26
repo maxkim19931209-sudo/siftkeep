@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +32,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,14 +42,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.ui.common.SiftkeepHaptics
-import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 
-/** 三栏主导航（中英双语资源支持）：浏览 | 库 | 我的 */
+/** 三栏主导航（中英双语资源支持）：浏览 | 库 | 澄镜 */
 enum class XiuTab(@StringRes val labelRes: Int, @DrawableRes val icon: Int) {
-    Browse(R.string.nav_browse, R.drawable.ic_nav_browse),
-    Library(R.string.nav_library, R.drawable.ic_nav_library),
-    Mine(R.string.nav_mine, R.drawable.ic_nav_mine),
+    Browse(R.string.nav_browse, R.drawable.nav_browse),
+    Library(R.string.nav_library, R.drawable.nav_library),
+    Mine(R.string.nav_mine, R.drawable.nav_siftkeep),
 }
 
 /** 悬浮胶囊导航为内容区预留的底部高度（不含系统导航栏） */
@@ -118,8 +121,14 @@ fun FloatingNavBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                XiuIcon(tab.icon, size = 21.dp, tint = color, contentDescription = label)
-                Spacer(Modifier.height(2.dp))
+                Image(
+                    painter = painterResource(tab.icon),
+                    contentDescription = label,
+                    modifier = Modifier.size(26.dp),
+                    contentScale = ContentScale.Fit,
+                    alpha = if (active) 1f else 0.72f,
+                )
+                Spacer(Modifier.height(1.dp))
                 Text(
                     text = label,
                     color = color,

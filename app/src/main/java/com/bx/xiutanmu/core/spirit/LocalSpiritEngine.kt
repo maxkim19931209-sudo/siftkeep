@@ -380,93 +380,140 @@ object LocalSpiritEngine {
 
             LocalQuickIntent.PausePlay -> {
                 withContext(Dispatchers.Main) { container.player.pause() }
-                LocalQuickActionResult(handled = true, replyText = "已暂停播放。")
+                val isEn = java.util.Locale.getDefault().language.startsWith("en")
+                LocalQuickActionResult(handled = true, replyText = if (isEn) "Playback paused." else "已暂停播放。")
             }
 
             is LocalQuickIntent.SeekBy -> {
                 withContext(Dispatchers.Main) { container.player.seekBy(intent.deltaSeconds * 1000L) }
-                val dir = if (intent.deltaSeconds >= 0) "快进 ${intent.deltaSeconds} 秒" else "快退 ${-intent.deltaSeconds} 秒"
-                LocalQuickActionResult(handled = true, replyText = "已为你$dir。")
+                val isEn = java.util.Locale.getDefault().language.startsWith("en")
+                val reply = if (isEn) {
+                    if (intent.deltaSeconds >= 0) "Forwarded ${intent.deltaSeconds}s." else "Rewound ${-intent.deltaSeconds}s."
+                } else {
+                    val dir = if (intent.deltaSeconds >= 0) "快进 ${intent.deltaSeconds} 秒" else "快退 ${-intent.deltaSeconds} 秒"
+                    "已为你$dir。"
+                }
+                LocalQuickActionResult(handled = true, replyText = reply)
             }
 
             is LocalQuickIntent.SleepTimer -> {
                 withContext(Dispatchers.Main) { container.player.setSleepTimer(intent.minutes) }
-                LocalQuickActionResult(handled = true, replyText = "已设好睡眠定时：${intent.minutes} 分钟后自动停止播放。")
+                val isEn = java.util.Locale.getDefault().language.startsWith("en")
+                val reply = if (isEn) {
+                    "Sleep timer set: playback will stop in ${intent.minutes} min."
+                } else {
+                    "已设好睡眠定时：${intent.minutes} 分钟后自动停止播放。"
+                }
+                LocalQuickActionResult(handled = true, replyText = reply)
             }
 
             is LocalQuickIntent.SaveNote -> {
-                val title = intent.content.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(22) ?: "随手短笔记"
-                val saved = container.downloads.saveQuickNote(title = title, body = intent.content, tag = "笔记")
+                val isEn = java.util.Locale.getDefault().language.startsWith("en")
+                val defaultTitle = if (isEn) "Quick Note" else "随手短笔记"
+                val tag = if (isEn) "Note" else "笔记"
+                val title = intent.content.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(22) ?: defaultTitle
+                val saved = container.downloads.saveQuickNote(title = title, body = intent.content, tag = tag)
                 runCatching {
-                    LibraryFtsIndex.upsert(container.database, saved.id, title, "笔记", intent.content)
+                    LibraryFtsIndex.upsert(container.database, saved.id, title, tag, intent.content)
                 }
                 container.dailyEcho.recordActivity(itemId = saved.id, itemType = "note", title = title, action = "note_created")
-                LocalQuickActionResult(handled = true, replyText = "已存入本地库短笔记「$title」，随时可离线搜索查看。")
+                val reply = if (isEn) {
+                    "Saved note \"$title\" to Library for offline search."
+                } else {
+                    "已存入本地库短笔记「$title」，随时可离线搜索查看。"
+                }
+                LocalQuickActionResult(handled = true, replyText = reply)
             }
 
             is LocalQuickIntent.OpenSharedUrl -> {
+                val isEn = java.util.Locale.getDefault().language.startsWith("en")
                 withContext(Dispatchers.Main) { controller.load(intent.url) }
                 LocalQuickActionResult(
                     handled = true,
-                    replyText = "已为你提取干净链接并在内置浏览器打开：\n${intent.url}",
+                    replyText = if (isEn) "Opened link in the built-in browser:\n${intent.url}" else "已为你提取干净链接并在内置浏览器打开：\n${intent.url}",
                     openUrlInBrowser = intent.url,
                 )
             }
 
             LocalQuickIntent.CleanOrphanCache -> {
+                val isEn = java.util.Locale.getDefault().language.startsWith("en")
                 val freed = container.plugins.clearOrphanPluginCache()
                 val reply = if (freed <= 0L) {
-                    "插件目录很干净，当前没有可清理的残留缓存。"
+                    if (isEn) "Plugin storage is clean with no leftover cache." else "插件目录很干净，当前没有可清理的残留缓存。"
                 } else {
                     val mb = ((freed + 524_288L) / (1024L * 1024L)).coerceAtLeast(1L)
-                    "已清理插件残留缓存，释放约 $mb MB 空间。"
+                    if (isEn) "Cleaned plugin leftovers and freed ~$mb MB." else "已清理插件残留缓存，释放约 $mb MB 空间。"
                 }
                 LocalQuickActionResult(handled = true, replyText = reply)
             }
 
             LocalQuickIntent.InspectFailedTasks -> {
+                val isEn = java.util.Locale.getDefault().language.startsWith("en")
                 val failed = container.downloads.records.first()
                     .filter { it.status == DownloadStatus.FAILED }
                     .take(5)
                 val reply = if (failed.isEmpty()) {
-                    "当前下载队列很干净，没有失败的任务。"
+                    if (isEn) "Download queue is clean with no failed tasks." else "当前下载队列很干净，没有失败的任务。"
                 } else {
                     val lines = failed.map { item ->
-                        val reason = item.error?.take(48)?.ifBlank { "网络或站点限制" } ?: "网络或站点限制"
-                        "· ${item.fileName}（$reason）"
+                        val fallback = if (isEn) "Network or site limit" else "网络或站点限制"
+                        val reason = item.error?.take(48)?.ifBlank { fallback } ?: fallback
+                        "· ${item.fileName} ($reason)"
                     }
-                    "当前有 ${failed.size} 条失败任务，可在右上角任务列表中一键重试：\n" + lines.joinToString("\n")
+                    val head = if (isEn) "Found ${failed.size} failed tasks. Retry from Download Tasks:\n" else "当前有 ${failed.size} 条失败任务，可在右上角任务列表中一键重试：\n"
+                    head + lines.joinToString("\n")
                 }
                 LocalQuickActionResult(handled = true, replyText = reply)
             }
 
             is LocalQuickIntent.SetSilentShield -> {
+                val isEn = java.util.Locale.getDefault().language.startsWith("en")
                 container.settings.setSilentInterceptNotice(intent.enabled)
-                val msg = if (intent.enabled) "已开启静音护盾，网页弹窗与唤起提示将静默拦截。" else "已关闭静默拦截提示。"
+                val msg = if (isEn) {
+                    if (intent.enabled) "Quiet Shield enabled. Popups and app redirects will be muted." else "Quiet Shield notice turned off."
+                } else {
+                    if (intent.enabled) "已开启静音护盾，网页弹窗与唤起提示将静默拦截。" else "已关闭静默拦截提示。"
+                }
                 LocalQuickActionResult(handled = true, replyText = msg)
             }
 
             LocalQuickIntent.ShowYesterdayEcho -> {
+                val isEn = java.util.Locale.getDefault().language.startsWith("en")
                 val stats = container.dailyEcho.loadStats(EchoRange.YESTERDAY)
                 val reply = if (stats.isQuiet) {
-                    "昨日回响（本地零 Token 统计）：昨天很安静，暂无听看读记录。"
+                    if (isEn) "Yesterday's Echo (local): quiet day with no logged activity." else "昨日回响（本地零 Token 统计）：昨天很安静，暂无听看读记录。"
                 } else {
                     val dur = DailyEchoRepository.formatDurationCompact(stats.totalDurationSeconds)
-                    buildString {
-                        append("昨日回响（${stats.startDate} · 纯本地统计）：\n")
-                        append("· 沉浸时长：$dur\n")
-                        append("· 视频 ${stats.videoCount} 条 / 音频 ${stats.audioCount} 条 / 文档 ${stats.documentCount} 份 / 笔记 ${stats.noteCount} 篇\n")
-                        if (stats.mutedPopupsCount > 0) append("· 静音弹窗与跳转：${stats.mutedPopupsCount} 次\n")
-                        if (!stats.topReplayedTitle.isNullOrBlank()) append("· 最常回放：《${stats.topReplayedTitle}》（${stats.topReplayedCount} 次）")
-                    }.trim()
+                    if (isEn) {
+                        buildString {
+                            append("Yesterday's Echo (${stats.startDate} · Local):\n")
+                            append("· Focus time: $dur\n")
+                            append("· ${stats.videoCount} videos / ${stats.audioCount} audio / ${stats.documentCount} docs / ${stats.noteCount} notes\n")
+                            if (stats.mutedPopupsCount > 0) append("· Muted popups & redirects: ${stats.mutedPopupsCount}\n")
+                            if (!stats.topReplayedTitle.isNullOrBlank()) append("· Most replayed: \"${stats.topReplayedTitle}\" (${stats.topReplayedCount})")
+                        }.trim()
+                    } else {
+                        buildString {
+                            append("昨日回响（${stats.startDate} · 纯本地统计）：\n")
+                            append("· 沉浸时长：$dur\n")
+                            append("· 视频 ${stats.videoCount} 条 / 音频 ${stats.audioCount} 条 / 文档 ${stats.documentCount} 份 / 笔记 ${stats.noteCount} 篇\n")
+                            if (stats.mutedPopupsCount > 0) append("· 静音弹窗与跳转：${stats.mutedPopupsCount} 次\n")
+                            if (!stats.topReplayedTitle.isNullOrBlank()) append("· 最常回放：《${stats.topReplayedTitle}》（${stats.topReplayedCount} 次）")
+                        }.trim()
+                    }
                 }
                 LocalQuickActionResult(handled = true, replyText = reply)
             }
 
             LocalQuickIntent.OpenBackupGuide -> {
+                val isEn = java.util.Locale.getDefault().language.startsWith("en")
                 LocalQuickActionResult(
                     handled = true,
-                    replyText = "你可以前往「我的 → 记录与数据 → 导出 / 恢复本地备份」一键导出 .zip 备份包（默认排除 API Key 与 Cookie，安全无忧）。",
+                    replyText = if (isEn) {
+                        "Go to Siftkeep → Records & Data → Export / Restore Local Backup to save a .zip backup (keys and logins excluded by default)."
+                    } else {
+                        "你可以前往「澄镜 → 记录与数据 → 导出 / 恢复本地备份」一键导出 .zip 备份包（默认不含 AI 密钥与登录信息，安全无忧）。"
+                    },
                 )
             }
 

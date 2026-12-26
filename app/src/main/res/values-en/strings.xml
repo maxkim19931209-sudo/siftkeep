@@ -6,8 +6,8 @@
     <string name="nav_mine">Siftkeep</string>
 
     <string name="theme_system">System</string>
-    <string name="theme_chalk">Chalk</string>
-    <string name="theme_obsidian">Obsidian</string>
+    <string name="theme_chalk">Light</string>
+    <string name="theme_obsidian">Dark</string>
 
     <string name="lang_label">Language</string>
     <string name="lang_system">System</string>
@@ -197,7 +197,7 @@
 
     <!-- Ownership & About -->
     <string name="ownership_line_1">Removing from Library only deletes the index record — never your gallery or folder files</string>
-    <string name="ownership_line_2">All data belongs locally to you: export JSON index or pick your own SAF folder anytime</string>
+    <string name="ownership_line_2">All data belongs locally to you: export JSON index or pick your own custom folder anytime</string>
     <string name="ownership_line_3">Privacy Shield only counts trackers and app-jumps muted locally, with zero uploads</string>
 
     <string name="about_license">License</string>
@@ -205,7 +205,7 @@
     <string name="about_build">Build</string>
     <string name="about_build_value">Independent</string>
     <string name="about_privacy">Privacy</string>
-    <string name="about_privacy_value">Zero analytics · Zero ads · No user CA · No DRM bypass</string>
+    <string name="about_privacy_value">Zero analytics · Zero ads · No user CA · Public media only</string>
 
     <!-- Feedback -->
     <string name="feedback_hint">Diagnostics below are sanitized (no cookies, tokens, or local paths). Editable before copying:</string>
@@ -293,7 +293,7 @@
     <string name="mine_muted_summary">Muted %1$d popups &amp; jumps</string>
     <string name="mine_group_tools">Tools</string>
     <string name="mine_group_preferences">Preferences</string>
-    <string name="mine_group_feedback">Feedback</string>
+    <string name="mine_group_feedback">Tools &amp; Feedback</string>
     <string name="mine_group_support">Support &amp; About</string>
     <string name="mine_theme_setting">Theme</string>
     <string name="mine_app_icon">App Icon</string>
@@ -316,7 +316,7 @@
     <string name="mine_latest_version_toast">Already on the latest version (%1$s)</string>
     <string name="mine_about_brand">About Siftkeep</string>
     <string name="about_brand_display">Siftkeep</string>
-    <string name="about_privacy_full">Zero analytics · No ads · No DRM bypass · Safe removal</string>
+    <string name="about_privacy_full">Zero analytics · No ads · Public media only · Safe removal</string>
     <string name="about_repo_support">Repository / Source</string>
     <string name="about_repo_placeholder">GitHub Open Source</string>
     <string name="changelog_badge_new">NEW</string>

@@ -397,7 +397,7 @@ fun PluginCenterOverlay(
                                             color = p.ink,
                                             fontSize = 14.sp,
                                             fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f, fill = false),
                                         )

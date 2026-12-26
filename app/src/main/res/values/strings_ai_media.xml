@@ -39,7 +39,7 @@
 
     <!-- AiAssistantOverlay -->
     <string name="aim_image_read_failed">Failed to read image</string>
-    <string name="aim_need_ai_key_reply">This needs an AI connection. Tap the gear icon in the top-right to add an AI key anytime</string>
+    <string name="aim_need_ai_key_reply">This needs an AI connection. Tap below to add an AI key anytime</string>
     <string name="aim_image_tag">[Image]</string>
     <string name="aim_image_tag_with_text">[Image] %1$s</string>
     <string name="aim_cloud_tts_fallback">%1$s, fell back to device TTS</string>

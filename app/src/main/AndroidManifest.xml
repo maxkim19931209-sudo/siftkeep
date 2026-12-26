@@ -3,6 +3,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 普通权限（不弹窗）：用于离线/Wi-Fi 连通性检测（昨日回响、音频转写、NAS 仅 Wi-Fi 归档） -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 普通权限（不弹窗）：用于本地加密保险箱系统原生 BiometricPrompt 生物识别解锁 -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- 前台下载服务必需权限（Android 14+ dataSync 类型）与进度通知权限（Android 13+） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />

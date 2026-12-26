@@ -461,11 +461,15 @@ class NasPusher(
         } ?: -1L
     }.getOrDefault(-1L)
 
-    private fun isWifiConnected(): Boolean = runCatching {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-    }.getOrDefault(false)
+    private fun isWifiConnected(): Boolean = try {
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+        caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    } catch (_: SecurityException) {
+        false
+    } catch (_: Throwable) {
+        false
+    }
 
     companion object {
         /**

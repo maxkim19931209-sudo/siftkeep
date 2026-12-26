@@ -517,13 +517,22 @@ object MediaKnowledgeEngine {
     }
 
     /** 检测当前是否具备有效外网连通性（同时要求 INTERNET 与 VALIDATED，避免无外网 Wi-Fi 误判在线） */
-    internal fun isNetworkAvailable(context: Context): Boolean = runCatching {
-        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
-        val net = cm.activeNetwork ?: return false
-        val caps = cm.getNetworkCapabilities(net) ?: return false
-        caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }.getOrDefault(true)
+    internal fun isNetworkAvailable(context: Context): Boolean = try {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+        if (cm == null) {
+            true
+        } else {
+            val net = cm.activeNetwork
+            val caps = if (net != null) cm.getNetworkCapabilities(net) else null
+            caps != null &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
+    } catch (_: SecurityException) {
+        true
+    } catch (_: Throwable) {
+        true
+    }
 
     /** 将分段转写文本中的 `[MM:SS]` 时间戳整体累加偏移秒数（无时间戳时在段首补 `[MM:SS]`，纯 Kotlin 可单测） */
     internal fun shiftTranscriptTimestamps(raw: String, offsetSec: Int): String {

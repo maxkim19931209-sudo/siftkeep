@@ -172,4 +172,67 @@ class BrowserSaveBridgeTest {
         assertEquals("偷欢", identity!!.bookTitle)
         assertEquals("第一章 费钱", identity.chapterTitle)
     }
+
+    @Test
+    fun autoAppendGateChecksEnabledMinCharsFingerprintAndAppendsCleanly() {
+        val longBodyCh1 = "秦军先锋沿着官道疾行，马蹄声震得碎石轻颤。".repeat(15)
+        val longBodyCh2 = "夜幕降临，咸阳城头灯火如星，捷报快马穿过城门。".repeat(15)
+        val existingMd = MarkdownAutoFormatter.formatBookMarkdown(
+            bookTitle = "大秦：我杀敌就能变强",
+            chapters = listOf(
+                BookChapter("第一章 伐魏", "https://h5.17k.com/chapter/3448211/1001.html", longBodyCh1),
+            ),
+            updatedAtMs = 1_766_800_000_000L,
+        )
+
+        // 1. 未开启 autoAppendEnabled 绝不触发
+        val disabled = BrowserSaveBridge.evaluateAutoAppendCandidate(
+            autoAppendEnabled = false,
+            existingMarkdown = existingMd,
+            bookTitle = "大秦：我杀敌就能变强",
+            chapterTitle = "第二章 捷报",
+            chapterUrl = "https://h5.17k.com/chapter/3448211/1002.html",
+            bodyText = longBodyCh2,
+        )
+        assertFalse(disabled.shouldAppend)
+        assertEquals("disabled", disabled.reason)
+
+        // 2. 字数不足 200 字（如目录页、付费墙短提示）不触发
+        val tooShort = BrowserSaveBridge.evaluateAutoAppendCandidate(
+            autoAppendEnabled = true,
+            existingMarkdown = existingMd,
+            bookTitle = "大秦：我杀敌就能变强",
+            chapterTitle = "第二章 捷报",
+            chapterUrl = "https://h5.17k.com/chapter/3448211/1002.html",
+            bodyText = "请登录后继续阅读本章完整内容。",
+        )
+        assertFalse(tooShort.shouldAppend)
+        assertEquals("body_too_short", tooShort.reason)
+
+        // 3. SPA DOM 未刷新（不同 URL 但正文 SHA-256 指纹相同）不触发
+        val staleDom = BrowserSaveBridge.evaluateAutoAppendCandidate(
+            autoAppendEnabled = true,
+            existingMarkdown = existingMd,
+            bookTitle = "大秦：我杀敌就能变强",
+            chapterTitle = "第二章 捷报",
+            chapterUrl = "https://h5.17k.com/chapter/3448211/1002.html",
+            bodyText = longBodyCh1,
+        )
+        assertFalse(staleDom.shouldAppend)
+        assertEquals("duplicate_body", staleDom.reason)
+
+        // 4. 新章节满足全部条件，自动追加成功并更新目录
+        val ok = BrowserSaveBridge.evaluateAutoAppendCandidate(
+            autoAppendEnabled = true,
+            existingMarkdown = existingMd,
+            bookTitle = "大秦：我杀敌就能变强",
+            chapterTitle = "第二章 捷报",
+            chapterUrl = "https://h5.17k.com/chapter/3448211/1002.html",
+            bodyText = longBodyCh2,
+        )
+        assertTrue(ok.shouldAppend)
+        assertEquals("ok", ok.reason)
+        assertEquals(2, ok.appendResult?.chapterCount)
+        assertTrue(ok.appendResult?.markdown?.contains("## 第二章 捷报") == true)
+    }
 }

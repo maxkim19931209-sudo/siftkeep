@@ -101,6 +101,13 @@
     <string name="coreui_book_chapters_count">已收 %1$d 章</string>
     <string name="coreui_book_toc_btn">目录（%1$d 章）</string>
     <string name="coreui_book_progress_chapter">第 %1$d/%2$d 章 · %3$d%%</string>
+    <string name="coreui_browse_merge_auto_append_opt">以后翻章自动收存（边读边收）</string>
+    <string name="coreui_browse_auto_append_short">边读边收</string>
+    <string name="coreui_browse_auto_append_on">边读边收：开</string>
+    <string name="coreui_browse_auto_append_off">边读边收</string>
+    <string name="coreui_browse_auto_append_turn_off">关闭</string>
+    <string name="coreui_browse_auto_append_enabled_toast">已为这本书开启「边读边收」</string>
+    <string name="coreui_browse_auto_append_disabled_toast">已关闭这本书的「边读边收」</string>
     <string name="coreui_browse_clear_site_cookie">清除当前站点 Cookie</string>
     <string name="coreui_browse_clear_cookie_title">清除站点 Cookie</string>
     <string name="coreui_browse_clear_cookie_desc">确认清除 %1$s 的本地 Cookie？清除后该站点的网页登录态将失效</string>

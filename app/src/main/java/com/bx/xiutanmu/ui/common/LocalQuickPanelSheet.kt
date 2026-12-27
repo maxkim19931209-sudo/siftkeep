@@ -737,6 +737,7 @@ fun LocalQuickPanelSheet(
     }
 
     pendingMergeBook?.let { book ->
+        var enableAutoAppendOnMerge by remember(book.bookKey) { mutableStateOf(false) }
         XiuBottomSheet(
             onDismiss = {
                 pendingMergeBook = null
@@ -750,6 +751,29 @@ fun LocalQuickPanelSheet(
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(p.surfaceMuted)
+                    .clickable { enableAutoAppendOnMerge = !enableAutoAppendOnMerge }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = if (enableAutoAppendOnMerge) "☑" else "☐",
+                    color = p.ink,
+                    fontSize = 14.sp,
+                )
+                Text(
+                    text = stringResource(R.string.coreui_browse_merge_auto_append_opt),
+                    color = p.ink,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(
@@ -769,6 +793,9 @@ fun LocalQuickPanelSheet(
                     modifier = Modifier.weight(1.2f),
                 ) {
                     val payload = pendingMergePayload
+                    if (enableAutoAppendOnMerge) {
+                        com.bx.xiutanmu.core.storage.BrowserSaveBridge.setAutoAppendEnabled(context, book.bookKey, true)
+                    }
                     pendingMergeBook = null
                     pendingMergePayload = null
                     if (payload != null && payload.size >= 4) {

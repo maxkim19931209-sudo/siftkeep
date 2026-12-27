@@ -23,6 +23,13 @@ data class BookIdentity(
     val urlPrefix: String = "",
 )
 
+/** 边读边收自动追加门禁判定结果（纯 Kotlin 可单测） */
+data class AutoAppendDecision(
+    val shouldAppend: Boolean,
+    val reason: String,
+    val appendResult: ChapterAppendResult? = null,
+)
+
 /** 浏览器重访微提示模型 */
 data class WebRevisitHint(
     val sourceKey: String,
@@ -43,6 +50,7 @@ data class BrowserSaveResult(
     val isDuplicate: Boolean = false,
     val needsMergeConfirm: Boolean = false,
     val mergeCandidateBook: BookIdentity? = null,
+    val isAutoAppended: Boolean = false,
     val savedMarkdown: String = "",
 )
 
@@ -58,7 +66,9 @@ object BrowserSaveBridge {
 
     const val SOURCE_UNKNOWN_WEB = "unknown_web"
     const val MIN_EFFECTIVE_ARTICLE_CHARS = 15
+    const val MIN_AUTO_APPEND_CHARS = 200
     private const val MERGE_PREFS_NAME = "siftkeep_book_merge_prefs"
+    private const val AUTO_APPEND_PREFIX = "auto_append_"
     private val BOOK_URL_PREFIX_REGEX = Regex("""^/(chapter|book|read|novel|xs|bookchapter|chapters)/([^/]+)/""", RegexOption.IGNORE_CASE)
     private val CHAPTER_HINT_REGEX = Regex("""(?:第[一二三四五六七八九十百千万零〇○\d]{1,8}[章节回卷集部篇]|Chapter\s+\d+|序章|楔子|尾声)""", RegexOption.IGNORE_CASE)
     private val CHAPTER_HEAD_LINE_REGEX = Regex("""^(?:第.{1,10}[章节回卷集部篇](?:[\s　：:、.-].*)?|Chapter\s+\d+.*|序章.*|楔子.*|尾声.*)$""", RegexOption.IGNORE_CASE)
@@ -199,6 +209,130 @@ object BrowserSaveBridge {
             .edit()
             .putBoolean(bookKey, merge)
             .apply()
+    }
+
+    /** 查询某本书是否开启「边读边收」（默认 false，严格按 bookKey 存储，不全局开启） */
+    fun isAutoAppendEnabled(context: Context, bookKey: String): Boolean {
+        if (bookKey.isBlank()) return false
+        return context.getSharedPreferences(MERGE_PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean("$AUTO_APPEND_PREFIX$bookKey", false)
+    }
+
+    /** 设置某本书的「边读边收」开关（开启时同步确保同书合并偏好为 true） */
+    fun setAutoAppendEnabled(context: Context, bookKey: String, enabled: Boolean) {
+        if (bookKey.isBlank()) return
+        val editor = context.getSharedPreferences(MERGE_PREFS_NAME, Context.MODE_PRIVATE).edit()
+        editor.putBoolean("$AUTO_APPEND_PREFIX$bookKey", enabled)
+        if (enabled) editor.putBoolean(bookKey, true)
+        editor.apply()
+    }
+
+    /**
+     * 纯 Kotlin「边读边收」触发门禁判定：
+     * 1. 必须已按书开启 `autoAppendEnabled`；
+     * 2. 有效正文必须 >= 200 字（跳过空页、目录页、登录墙/付费提示短页）；
+     * 3. 必须同时通过 URL 去重与正文 SHA-256 指纹去重（防 SPA DOM 未刷新重复追加）。
+     */
+    fun evaluateAutoAppendCandidate(
+        autoAppendEnabled: Boolean,
+        existingMarkdown: String,
+        bookTitle: String,
+        chapterTitle: String,
+        chapterUrl: String,
+        bodyText: String,
+        updatedAtMs: Long = System.currentTimeMillis(),
+    ): AutoAppendDecision {
+        if (!autoAppendEnabled) {
+            return AutoAppendDecision(shouldAppend = false, reason = "disabled")
+        }
+        val cleanBody = bodyText.trim()
+        val effectiveChars = cleanBody.count { it.isLetterOrDigit() || it in '\u4E00'..'\u9FFF' }
+        if (effectiveChars < MIN_AUTO_APPEND_CHARS) {
+            return AutoAppendDecision(shouldAppend = false, reason = "body_too_short")
+        }
+        val appendRes = MarkdownAutoFormatter.appendChapterIfAbsent(
+            existingMarkdown = existingMarkdown,
+            bookTitle = bookTitle,
+            newChapter = BookChapter(title = chapterTitle, sourceUrl = chapterUrl, body = cleanBody),
+            updatedAtMs = updatedAtMs,
+        )
+        if (appendRes.alreadyExists) {
+            return AutoAppendDecision(
+                shouldAppend = false,
+                reason = if (appendRes.isDuplicateBody) "duplicate_body" else "duplicate_url",
+                appendResult = appendRes,
+            )
+        }
+        return AutoAppendDecision(shouldAppend = true, reason = "ok", appendResult = appendRes)
+    }
+
+    /**
+     * 零点击「边读边收」静默追加入口：
+     * 仅当当前页命中已开启 `autoAppendEnabled` 的同书且满足 200 字与双重去重门禁时静默追加；
+     * 严禁发额外网络请求预拉取下一章，严禁自动翻页。
+     */
+    suspend fun tryAutoAppendChapter(
+        context: Context,
+        sourceUrl: String,
+        pageTitle: String,
+        headingH1: String,
+        bodyText: String,
+        readProgressPercent: Int,
+        downloadDao: DownloadDao,
+        smartFolders: SmartFolderRepository,
+        knowledgeDao: MediaKnowledgeDao?,
+        isEnglish: Boolean,
+    ): BrowserSaveResult? = withContext(Dispatchers.IO) {
+        val normalizedUrl = sourceUrl.trim()
+        val bookIdentity = detectBookIdentity(normalizedUrl, pageTitle, headingH1, bodyText) ?: return@withContext null
+        if (!isAutoAppendEnabled(context, bookIdentity.bookKey)) return@withContext null
+
+        val detected = detectWebSource(normalizedUrl)
+        val expectedBookFile = "${bookIdentity.bookTitle}.md"
+        val existingBook = downloadDao.listDoneBySourceKey(detected.sourceKey)
+            .filter { it.fileName.endsWith(".md", ignoreCase = true) && !SidecarMetadataWriter.isSidecarFileName(it.fileName) }
+            .firstOrNull { rec ->
+                rec.fileName.equals(expectedBookFile, ignoreCase = true) ||
+                    (bookIdentity.urlPrefix.isNotEmpty() && rec.url.lowercase(Locale.US).contains(bookIdentity.urlPrefix.lowercase(Locale.US)))
+            } ?: return@withContext null
+
+        val now = System.currentTimeMillis()
+        val existingMd = readExistingText(context, existingBook, knowledgeDao)
+        val decision = evaluateAutoAppendCandidate(
+            autoAppendEnabled = true,
+            existingMarkdown = existingMd,
+            bookTitle = bookIdentity.bookTitle,
+            chapterTitle = bookIdentity.chapterTitle,
+            chapterUrl = normalizedUrl,
+            bodyText = bodyText,
+            updatedAtMs = now,
+        )
+        if (!decision.shouldAppend || decision.appendResult == null) return@withContext null
+
+        val res = appendToExistingBook(
+            context = context,
+            existingBook = existingBook,
+            bookIdentity = bookIdentity,
+            chapterUrl = normalizedUrl,
+            cleanBody = bodyText.trim(),
+            readProgressPercent = readProgressPercent,
+            downloadDao = downloadDao,
+            smartFolders = smartFolders,
+            knowledgeDao = knowledgeDao,
+            isEnglish = isEnglish,
+            now = now,
+        )
+        if (!res.ok) return@withContext null
+        val shortMsg = if (isEnglish) {
+            "Auto-saved to \"${bookIdentity.bookTitle}\" · ${bookIdentity.chapterTitle}"
+        } else {
+            "已顺手收进《${bookIdentity.bookTitle}》· ${bookIdentity.chapterTitle}"
+        }
+        res.copy(
+            message = shortMsg,
+            mergeCandidateBook = bookIdentity,
+            isAutoAppended = true,
+        )
     }
 
     /** 结合页面 h1（如章节名）与页面标题生成去重文件名主干（供单篇/独立保存使用） */
@@ -520,6 +654,7 @@ object BrowserSaveBridge {
                 record = savedEntity,
                 sidecarUri = sidecarUri,
                 canUndo = !(overwriteDuplicate && existingRecord != null),
+                mergeCandidateBook = bookIdentity,
                 savedMarkdown = markdown,
             )
         } catch (t: Throwable) {
@@ -829,6 +964,7 @@ object BrowserSaveBridge {
                 record = updated,
                 sidecarUri = sidecarUri,
                 canUndo = false,
+                mergeCandidateBook = bookIdentity,
                 savedMarkdown = appendRes.markdown,
             )
         } catch (t: Throwable) {

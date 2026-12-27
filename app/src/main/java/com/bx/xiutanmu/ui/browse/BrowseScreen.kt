@@ -412,6 +412,20 @@ private fun WebPane(
     val currentHost = hostOf(state.url).ifEmpty { null }
     val isDouyinUserPage = state.url.contains("iesdouyin.com/share/user/", ignoreCase = true)
     val isDouyinSharePage = state.url.contains("iesdouyin.com/share/", ignoreCase = true)
+    var autoAppendUiTick by remember { mutableStateOf(0) }
+    var lastAutoAttemptUrl by remember { mutableStateOf("") }
+    val currentBookIdentity = remember(state.url, state.title) {
+        if (state.url.startsWith("http://", true) || state.url.startsWith("https://", true)) {
+            com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectBookIdentity(state.url, state.title, "")
+        } else {
+            null
+        }
+    }
+    val currentBookAutoAppend = remember(currentBookIdentity?.bookKey, autoAppendUiTick) {
+        currentBookIdentity?.let {
+            com.bx.xiutanmu.core.storage.BrowserSaveBridge.isAutoAppendEnabled(context, it.bookKey)
+        } == true
+    }
 
     LaunchedEffect(state.url) {
         val url = state.url
@@ -422,6 +436,40 @@ private fun WebPane(
             )
         } else {
             revisitHint = null
+        }
+    }
+
+    // 同书「边读边收」零点击静默追加：页面就绪或 SPA URL 变更后等待 1500ms DOM 稳定，绝不预拉取或自动翻页
+    LaunchedEffect(state.url, state.progress, currentBookAutoAppend) {
+        val url = state.url.trim()
+        if (!currentBookAutoAppend || state.progress < 95) return@LaunchedEffect
+        if (!(url.startsWith("http://", true) || url.startsWith("https://", true))) return@LaunchedEffect
+        if (url == lastAutoAttemptUrl || savingArticle) return@LaunchedEffect
+        kotlinx.coroutines.delay(1500L)
+        if (state.url.trim() != url) return@LaunchedEffect
+        lastAutoAttemptUrl = url
+        controller.extractArticleForSave { pageTitle, headingH1, pageBody, pct ->
+            webScope.launch {
+                val autoRes = com.bx.xiutanmu.core.storage.BrowserSaveBridge.tryAutoAppendChapter(
+                    context = context,
+                    sourceUrl = url,
+                    pageTitle = pageTitle,
+                    headingH1 = headingH1,
+                    bodyText = pageBody,
+                    readProgressPercent = pct,
+                    downloadDao = container.database.downloadDao(),
+                    smartFolders = container.smartFolders,
+                    knowledgeDao = container.database.mediaKnowledgeDao(),
+                    isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
+                )
+                if (autoRes != null && autoRes.ok) {
+                    saveReceipt = autoRes
+                    revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
+                        rawUrl = url,
+                        dao = container.database.downloadDao(),
+                    )
+                }
+            }
         }
     }
 
@@ -639,6 +687,28 @@ private fun WebPane(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
+                if (currentBookIdentity != null) {
+                    Spacer(Modifier.width(4.dp))
+                    PillButton(
+                        text = stringResource(
+                            if (currentBookAutoAppend) R.string.coreui_browse_auto_append_on else R.string.coreui_browse_auto_append_off,
+                        ),
+                        filled = currentBookAutoAppend,
+                    ) {
+                        val next = !currentBookAutoAppend
+                        com.bx.xiutanmu.core.storage.BrowserSaveBridge.setAutoAppendEnabled(
+                            context,
+                            currentBookIdentity.bookKey,
+                            next,
+                        )
+                        autoAppendUiTick++
+                        context.toast(
+                            context.getString(
+                                if (next) R.string.coreui_browse_auto_append_enabled_toast else R.string.coreui_browse_auto_append_disabled_toast,
+                            ),
+                        )
+                    }
+                }
                 CircleIconButton(R.drawable.ic_close, stringResource(R.string.coreui_browse_dismiss_tip), size = 28.dp, iconSize = 12.dp) {
                     dismissRevisitHint = true
                 }
@@ -662,22 +732,49 @@ private fun WebPane(
                     lineHeight = 16.sp,
                     modifier = Modifier.weight(1f),
                 )
-                if (activeReceipt.ok && activeReceipt.canUndo) {
+                if (activeReceipt.ok && activeReceipt.isAutoAppended && activeReceipt.mergeCandidateBook != null) {
                     Spacer(Modifier.width(6.dp))
-                    PillButton(stringResource(R.string.coreui_browse_save_undo)) {
-                        val toUndo = activeReceipt
+                    PillButton(stringResource(R.string.coreui_browse_auto_append_turn_off)) {
+                        com.bx.xiutanmu.core.storage.BrowserSaveBridge.setAutoAppendEnabled(
+                            context,
+                            activeReceipt.mergeCandidateBook.bookKey,
+                            false,
+                        )
+                        autoAppendUiTick++
                         saveReceipt = null
-                        webScope.launch {
-                            com.bx.xiutanmu.core.storage.BrowserSaveBridge.undoSavedArticle(
-                                result = toUndo,
-                                downloadDao = container.database.downloadDao(),
-                                smartFolders = container.smartFolders,
+                        context.toast(context.getString(R.string.coreui_browse_auto_append_disabled_toast))
+                    }
+                } else if (activeReceipt.ok) {
+                    val receiptBook = activeReceipt.mergeCandidateBook
+                    if (receiptBook != null && !com.bx.xiutanmu.core.storage.BrowserSaveBridge.isAutoAppendEnabled(context, receiptBook.bookKey)) {
+                        Spacer(Modifier.width(6.dp))
+                        PillButton(stringResource(R.string.coreui_browse_auto_append_short)) {
+                            com.bx.xiutanmu.core.storage.BrowserSaveBridge.setAutoAppendEnabled(
+                                context,
+                                receiptBook.bookKey,
+                                true,
                             )
-                            context.toast(context.getString(R.string.coreui_browse_save_undone))
-                            revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
-                                rawUrl = state.url,
-                                dao = container.database.downloadDao(),
-                            )
+                            autoAppendUiTick++
+                            context.toast(context.getString(R.string.coreui_browse_auto_append_enabled_toast))
+                        }
+                    }
+                    if (activeReceipt.canUndo) {
+                        Spacer(Modifier.width(4.dp))
+                        PillButton(stringResource(R.string.coreui_browse_save_undo)) {
+                            val toUndo = activeReceipt
+                            saveReceipt = null
+                            webScope.launch {
+                                com.bx.xiutanmu.core.storage.BrowserSaveBridge.undoSavedArticle(
+                                    result = toUndo,
+                                    downloadDao = container.database.downloadDao(),
+                                    smartFolders = container.smartFolders,
+                                )
+                                context.toast(context.getString(R.string.coreui_browse_save_undone))
+                                revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
+                                    rawUrl = state.url,
+                                    dao = container.database.downloadDao(),
+                                )
+                            }
                         }
                     }
                 } else if (activeReceipt.isDuplicate && activeReceipt.record != null) {
@@ -794,6 +891,7 @@ private fun WebPane(
     }
 
     pendingMergeBook?.let { book ->
+        var enableAutoAppendOnMerge by remember(book.bookKey) { mutableStateOf(false) }
         XiuBottomSheet(
             onDismiss = {
                 pendingMergeBook = null
@@ -807,6 +905,29 @@ private fun WebPane(
                 fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(p.surfaceMuted)
+                    .clickable { enableAutoAppendOnMerge = !enableAutoAppendOnMerge }
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (enableAutoAppendOnMerge) "☑" else "☐",
+                    color = p.ink,
+                    fontSize = 14.sp,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.coreui_browse_merge_auto_append_opt),
+                    color = p.ink,
+                    fontSize = 13.sp,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(
@@ -826,6 +947,10 @@ private fun WebPane(
                     modifier = Modifier.weight(1.2f),
                 ) {
                     val payload = pendingMergePayload
+                    if (enableAutoAppendOnMerge) {
+                        com.bx.xiutanmu.core.storage.BrowserSaveBridge.setAutoAppendEnabled(context, book.bookKey, true)
+                        autoAppendUiTick++
+                    }
                     pendingMergeBook = null
                     pendingMergePayload = null
                     if (payload != null && payload.size >= 4) {

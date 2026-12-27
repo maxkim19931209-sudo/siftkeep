@@ -85,6 +85,12 @@ class AppContainer(context: Context) {
     val smartFolders: com.bx.xiutanmu.core.storage.SmartFolderRepository by lazy {
         com.bx.xiutanmu.core.storage.SmartFolderRepository(app, database.folderRuleDao(), settings)
     }
+    /** 三档无感收存第 3 档：Wi-Fi 非计费临时媒体缓存（单条 ≤ 200MB、总量 ≤ 1GB、7 天自动清理） */
+    val tempMediaCache: com.bx.xiutanmu.core.storage.WifiTempMediaCache by lazy {
+        com.bx.xiutanmu.core.storage.WifiTempMediaCache(app).also { cache ->
+            appScope.launch(Dispatchers.IO) { runCatching { cache.pruneExpiredAndOverQuota() } }
+        }
+    }
     val downloads: DownloadRepository by lazy {
         DownloadRepository(
             app,

@@ -126,9 +126,17 @@ fun LocalQuickPanelSheet(
     var cleaningCache by remember { mutableStateOf(false) }
     var savingWebArticle by remember { mutableStateOf(false) }
     var pendingWebSource by remember { mutableStateOf<com.bx.xiutanmu.core.storage.DetectedSource?>(null) }
-    var pendingWebPayload by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
+    var pendingWebPayload by remember { mutableStateOf<Array<String>?>(null) }
+    var duplicateWebReceipt by remember { mutableStateOf<com.bx.xiutanmu.core.storage.BrowserSaveResult?>(null) }
 
-    fun runPanelWebSave(pageUrl: String, pageTitle: String, pageBody: String, pct: Int) {
+    fun runPanelWebSave(
+        pageUrl: String,
+        pageTitle: String,
+        headingH1: String,
+        pageBody: String,
+        pct: Int,
+        overwriteDuplicate: Boolean = false,
+    ) {
         if (savingWebArticle) return
         savingWebArticle = true
         container.appScope.launch(Dispatchers.IO) {
@@ -136,33 +144,42 @@ fun LocalQuickPanelSheet(
                 context = context,
                 sourceUrl = pageUrl,
                 title = pageTitle,
+                headingH1 = headingH1,
                 bodyText = pageBody,
                 readProgressPercent = pct,
                 downloadDao = container.database.downloadDao(),
                 smartFolders = container.smartFolders,
                 isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
+                knowledgeDao = container.database.mediaKnowledgeDao(),
+                overwriteDuplicate = overwriteDuplicate,
             )
             withContext(Dispatchers.Main) {
                 savingWebArticle = false
-                context.toast(res.message)
-                if (res.ok) onDismiss()
+                if (res.isDuplicate) {
+                    duplicateWebReceipt = res
+                    context.toast(res.message)
+                } else {
+                    duplicateWebReceipt = null
+                    context.toast(res.message)
+                    if (res.ok) onDismiss()
+                }
             }
         }
     }
 
-    fun triggerPanelWebSave() {
+    fun triggerPanelWebSave(overwriteDuplicate: Boolean = false) {
         val pageUrl = browserState.url
         if (savingWebArticle) return
-        controller.extractArticleForSave { pageTitle, pageBody, pct ->
+        controller.extractArticleForSave { pageTitle, headingH1, pageBody, pct ->
             scope.launch {
                 val detected = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectWebSource(pageUrl)
                 val hasSaf = container.smartFolders.getActiveSafTreeUri() != null
                 val existingRule = container.smartFolders.getRule(detected.sourceKey)
-                if (hasSaf && existingRule == null) {
-                    pendingWebPayload = Triple(pageTitle, pageBody, pct)
+                if (!overwriteDuplicate && hasSaf && existingRule == null) {
+                    pendingWebPayload = arrayOf(pageTitle, headingH1, pageBody, pct.toString())
                     pendingWebSource = detected
                 } else {
-                    runPanelWebSave(pageUrl, pageTitle, pageBody, pct)
+                    runPanelWebSave(pageUrl, pageTitle, headingH1, pageBody, pct, overwriteDuplicate)
                 }
             }
         }
@@ -314,6 +331,33 @@ fun LocalQuickPanelSheet(
                             modifier = Modifier.weight(1f),
                         )
                         Text("›", color = p.inkSecondary, fontSize = 16.sp)
+                    }
+                    if (duplicateWebReceipt != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(p.surfaceMuted)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = duplicateWebReceipt!!.message,
+                                color = p.ink,
+                                fontSize = 12.sp,
+                                modifier = Modifier.weight(1f),
+                            )
+                            PillButton(stringResource(R.string.coreui_browse_save_view)) {
+                                duplicateWebReceipt = null
+                                onDismiss()
+                                onJumpLibrarySearch()
+                            }
+                            PillButton(stringResource(R.string.coreui_browse_save_update), filled = true) {
+                                duplicateWebReceipt = null
+                                triggerPanelWebSave(overwriteDuplicate = true)
+                            }
+                        }
                     }
                 }
 
@@ -666,8 +710,14 @@ fun LocalQuickPanelSheet(
                         strategy = strategy,
                         isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
                     )
-                    if (payload != null) {
-                        runPanelWebSave(browserState.url, payload.first, payload.second, payload.third)
+                    if (payload != null && payload.size >= 4) {
+                        runPanelWebSave(
+                            pageUrl = browserState.url,
+                            pageTitle = payload[0],
+                            headingH1 = payload[1],
+                            pageBody = payload[2],
+                            pct = payload[3].toIntOrNull() ?: 0,
+                        )
                     }
                 }
             },

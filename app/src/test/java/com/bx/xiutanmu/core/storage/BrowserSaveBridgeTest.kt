@@ -81,4 +81,41 @@ class BrowserSaveBridgeTest {
         assertTrue(executedSql.any { it.contains("readProgressPercent") && it.contains("DEFAULT 0") })
         assertTrue(executedSql.any { it.contains("isOfflineAvailable") && it.contains("DEFAULT 0") })
     }
+
+    @Test
+    fun rejectsEmptyOrTooShortArticleBody() {
+        assertFalse(BrowserSaveBridge.isEffectiveArticleBody(""))
+        assertFalse(BrowserSaveBridge.isEffectiveArticleBody("   \n\t  "))
+        assertFalse(BrowserSaveBridge.isEffectiveArticleBody("首页 返回 目录"))
+        assertTrue(
+            BrowserSaveBridge.isEffectiveArticleBody(
+                "夜雨敲打着窗棂，书房里只剩一盏昏黄的台灯还亮着，桌上摊开着一页未写完的信。",
+            ),
+        )
+    }
+
+    @Test
+    fun buildArticleFileStemCombinesChapterH1AndBookTitleToAvoidDuplicates() {
+        val ch1 = BrowserSaveBridge.buildArticleFileStem(
+            pageTitle = "《示例小说》作者著-测试小说网",
+            headingH1 = "第一章 初遇",
+            sourceUrl = "https://h5.17k.com/chapter/1",
+        )
+        val ch2 = BrowserSaveBridge.buildArticleFileStem(
+            pageTitle = "《示例小说》作者著-测试小说网",
+            headingH1 = "第二章 重逢",
+            sourceUrl = "https://h5.17k.com/chapter/2",
+        )
+        assertTrue(ch1.contains("第一章 初遇"))
+        assertTrue(ch2.contains("第二章 重逢"))
+        assertFalse(ch1 == ch2)
+
+        // 当页面标题已包含 h1 时不重复拼接
+        val noDup = BrowserSaveBridge.buildArticleFileStem(
+            pageTitle = "第一章 初遇 - 《示例小说》",
+            headingH1 = "第一章 初遇",
+            sourceUrl = "https://h5.17k.com/chapter/1",
+        )
+        assertEquals("第一章 初遇 - 《示例小说》", noDup)
+    }
 }

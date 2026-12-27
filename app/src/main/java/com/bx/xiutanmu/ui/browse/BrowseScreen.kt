@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -379,8 +380,10 @@ private fun WebPane(
     var revisitHint by remember(state.url) { mutableStateOf<com.bx.xiutanmu.core.storage.WebRevisitHint?>(null) }
     var dismissRevisitHint by remember(state.url) { mutableStateOf(false) }
     var pendingSaveWebSource by remember { mutableStateOf<com.bx.xiutanmu.core.storage.DetectedSource?>(null) }
-    var pendingSavePayload by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
+    var pendingSavePayload by remember { mutableStateOf<Array<String>?>(null) }
     var saveReceipt by remember { mutableStateOf<com.bx.xiutanmu.core.storage.BrowserSaveResult?>(null) }
+    var previewSavedRecord by remember { mutableStateOf<com.bx.xiutanmu.core.database.DownloadEntity?>(null) }
+    var previewSavedText by remember { mutableStateOf("") }
     var savingArticle by remember { mutableStateOf(false) }
     val webScope = androidx.compose.runtime.rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
@@ -402,19 +405,28 @@ private fun WebPane(
         }
     }
 
-    fun executeWebArticleSave(title: String, body: String, pct: Int) {
+    fun executeWebArticleSave(
+        pageTitle: String,
+        headingH1: String,
+        body: String,
+        pct: Int,
+        overwriteDuplicate: Boolean = false,
+    ) {
         if (savingArticle) return
         savingArticle = true
         webScope.launch {
             val res = com.bx.xiutanmu.core.storage.BrowserSaveBridge.saveWebArticle(
                 context = context,
                 sourceUrl = state.url,
-                title = title,
+                title = pageTitle,
+                headingH1 = headingH1,
                 bodyText = body,
                 readProgressPercent = pct,
                 downloadDao = container.database.downloadDao(),
                 smartFolders = container.smartFolders,
                 isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
+                knowledgeDao = container.database.mediaKnowledgeDao(),
+                overwriteDuplicate = overwriteDuplicate,
             )
             savingArticle = false
             saveReceipt = res
@@ -427,18 +439,17 @@ private fun WebPane(
         }
     }
 
-    fun triggerSaveCurrentWebPage() {
-        controller.extractArticleForSave { pageTitle, pageBody, pct ->
+    fun triggerSaveCurrentWebPage(overwriteDuplicate: Boolean = false) {
+        controller.extractArticleForSave { pageTitle, headingH1, pageBody, pct ->
             webScope.launch {
                 val detected = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectWebSource(state.url)
                 val hasSaf = container.smartFolders.getActiveSafTreeUri() != null
                 val existingRule = container.smartFolders.getRule(detected.sourceKey)
-                if (hasSaf && existingRule == null) {
-                    // 新域名轻问一次，记住规则后同来源自动归档
-                    pendingSavePayload = Triple(pageTitle, pageBody, pct)
+                if (!overwriteDuplicate && hasSaf && existingRule == null) {
+                    pendingSavePayload = arrayOf(pageTitle, headingH1, pageBody, pct.toString())
                     pendingSaveWebSource = detected
                 } else {
-                    executeWebArticleSave(pageTitle, pageBody, pct)
+                    executeWebArticleSave(pageTitle, headingH1, pageBody, pct, overwriteDuplicate)
                 }
             }
         }
@@ -642,6 +653,35 @@ private fun WebPane(
                             )
                         }
                     }
+                } else if (activeReceipt.isDuplicate && activeReceipt.record != null) {
+                    Spacer(Modifier.width(6.dp))
+                    PillButton(stringResource(R.string.coreui_browse_save_view)) {
+                        val existing = activeReceipt.record
+                        saveReceipt = null
+                        webScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            val cached = container.database.mediaKnowledgeDao().getByDownloadId(existing.id)?.transcript.orEmpty()
+                            val textOut = cached.ifBlank {
+                                runCatching {
+                                    val u = android.net.Uri.parse(existing.contentUri.orEmpty())
+                                    val inp = if (u.scheme.equals("file", true)) {
+                                        u.path?.let { java.io.File(it).takeIf { f -> f.exists() }?.inputStream() }
+                                    } else {
+                                        context.contentResolver.openInputStream(u)
+                                    }
+                                    inp?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                                }.getOrDefault("")
+                            }
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                previewSavedText = textOut
+                                previewSavedRecord = existing
+                            }
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    PillButton(stringResource(R.string.coreui_browse_save_update), filled = true) {
+                        saveReceipt = null
+                        triggerSaveCurrentWebPage(overwriteDuplicate = true)
+                    }
                 } else if (!activeReceipt.ok) {
                     Spacer(Modifier.width(6.dp))
                     PillButton(stringResource(R.string.coreui_browse_save_retry)) {
@@ -714,8 +754,8 @@ private fun WebPane(
                         strategy = strategy,
                         isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
                     )
-                    if (payload != null) {
-                        executeWebArticleSave(payload.first, payload.second, payload.third)
+                    if (payload != null && payload.size >= 4) {
+                        executeWebArticleSave(payload[0], payload[1], payload[2], payload[3].toIntOrNull() ?: 0)
                     }
                 }
             },
@@ -724,6 +764,30 @@ private fun WebPane(
                 pendingSavePayload = null
             },
         )
+    }
+
+    previewSavedRecord?.let { rec ->
+        XiuBottomSheet(onDismiss = { previewSavedRecord = null }, title = rec.fileName.removeSuffix(".md")) {
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        previewSavedText.ifBlank { stringResource(R.string.fin_lib_empty_body) },
+                        color = p.ink,
+                        fontSize = 13.5.sp,
+                        lineHeight = 21.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            PillButton(stringResource(R.string.fin_close), filled = true, modifier = Modifier.fillMaxWidth()) {
+                previewSavedRecord = null
+            }
+        }
     }
 
     var confirmClearCookieHost by remember { mutableStateOf<String?>(null) }

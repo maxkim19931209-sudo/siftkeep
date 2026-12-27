@@ -61,9 +61,9 @@
     <string name="coreui_browse_save_failed">保存失败：%1$s</string>
     <string name="coreui_browse_no_clipboard_link">剪贴板中没有可识别的链接</string>
     <string name="coreui_browse_ua_desktop_toast">已切至桌面版并刷新</string>
-    <string name="coreui_browse_ua_mobile_toast">已切至移动版并刷新</string>
+    <string name="coreui_browse_ua_mobile_toast">已切至手机版并刷新</string>
     <string name="coreui_browse_ua_desktop">桌面</string>
-    <string name="coreui_browse_ua_mobile">移动</string>
+    <string name="coreui_browse_ua_mobile">手机</string>
     <string name="coreui_browse_find_in_page">页内查找</string>
     <string name="coreui_browse_find_prev">上</string>
     <string name="coreui_browse_find_next">下</string>
@@ -91,6 +91,8 @@
     <string name="coreui_browse_save_undo">撤销</string>
     <string name="coreui_browse_save_undone">已帮你撤回这条存入</string>
     <string name="coreui_browse_save_retry">重试</string>
+    <string name="coreui_browse_save_view">查看</string>
+    <string name="coreui_browse_save_update">更新</string>
     <string name="coreui_browse_clear_site_cookie">清除当前站点 Cookie</string>
     <string name="coreui_browse_clear_cookie_title">清除站点 Cookie</string>
     <string name="coreui_browse_clear_cookie_desc">确认清除 %1$s 的本地 Cookie？清除后该站点的网页登录态将失效</string>

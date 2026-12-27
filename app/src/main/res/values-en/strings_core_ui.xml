@@ -91,6 +91,8 @@
     <string name="coreui_browse_save_undo">Undo</string>
     <string name="coreui_browse_save_undone">Removed from library</string>
     <string name="coreui_browse_save_retry">Retry</string>
+    <string name="coreui_browse_save_view">View</string>
+    <string name="coreui_browse_save_update">Update</string>
     <string name="coreui_browse_clear_site_cookie">Clear Site Cookies</string>
     <string name="coreui_browse_clear_cookie_title">Clear Site Cookies</string>
     <string name="coreui_browse_clear_cookie_desc">Clear local cookies for %1$s? You will be signed out of this site</string>

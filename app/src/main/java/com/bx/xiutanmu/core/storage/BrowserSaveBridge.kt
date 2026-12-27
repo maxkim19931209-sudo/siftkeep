@@ -4,6 +4,8 @@ import android.content.Context
 import android.net.Uri
 import com.bx.xiutanmu.core.database.DownloadDao
 import com.bx.xiutanmu.core.database.DownloadEntity
+import com.bx.xiutanmu.core.database.MediaKnowledgeDao
+import com.bx.xiutanmu.core.database.MediaKnowledgeEntity
 import com.bx.xiutanmu.core.download.DownloadStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,13 +26,15 @@ data class WebRevisitHint(
     val latestRecordId: Long?,
 )
 
-/** 浏览器存入结果（含家人语气回执与可撤销凭据） */
+/** 浏览器存入结果（含家人语气回执、重复标记与可撤销凭据） */
 data class BrowserSaveResult(
     val ok: Boolean,
     val message: String,
     val record: DownloadEntity? = null,
     val sidecarUri: String? = null,
     val canUndo: Boolean = false,
+    val isDuplicate: Boolean = false,
+    val savedMarkdown: String = "",
 )
 
 /**
@@ -44,6 +48,38 @@ data class BrowserSaveResult(
 object BrowserSaveBridge {
 
     const val SOURCE_UNKNOWN_WEB = "unknown_web"
+    const val MIN_EFFECTIVE_ARTICLE_CHARS = 15
+
+    /** 校验提取到的正文是否具备有效可读长度，防止把空页或残缺导航词静默落盘 */
+    fun isEffectiveArticleBody(rawBody: String?): Boolean {
+        val text = rawBody?.trim().orEmpty()
+        if (text.isEmpty()) return false
+        val meaningful = text.count { it.isLetterOrDigit() || it in '\u4E00'..'\u9FFF' }
+        return meaningful >= MIN_EFFECTIVE_ARTICLE_CHARS
+    }
+
+    /**
+     * 结合页面 h1（如章节名）与页面标题生成去重文件名主干，避免同书不同章节撞名。
+     */
+    fun buildArticleFileStem(
+        pageTitle: String,
+        headingH1: String,
+        sourceUrl: String,
+    ): String {
+        val cleanH1 = headingH1.replace(Regex("""\s+"""), " ").trim()
+        val cleanTitle = pageTitle.replace(Regex("""\s+"""), " ").trim()
+        val combined = when {
+            cleanH1.length in 2..48 && cleanTitle.isNotEmpty() && !cleanTitle.contains(cleanH1, ignoreCase = true) ->
+                "$cleanH1 - $cleanTitle"
+            cleanH1.length in 2..48 && cleanTitle.isEmpty() ->
+                cleanH1
+            cleanTitle.isNotEmpty() ->
+                cleanTitle
+            else ->
+                extractNormalizedHost(sourceUrl) ?: "article"
+        }
+        return SmartFolderEngine.sanitizeSegment(combined).take(64).ifBlank { "article" }
+    }
 
     /**
      * 确定性域名 `sourceKey`：
@@ -138,47 +174,69 @@ object BrowserSaveBridge {
     }
 
     /**
-     * 将当前网页干净 Markdown 直通 [SafFolderWriter] 落盘，同步写入库索引与同目录 `.meta.md` 伴生层。
-     * - 已授权 SAF 时走 `folder_rules` 规则子目录；未授权 SAF 时安全落盘应用私有 `web_articles/`；
-     * - 返回家人语气回执与可撤销凭据。
+     * 将当前网页干净 Markdown 直通 [SafFolderWriter] 落盘，同步写入库索引、知识正文缓存与同目录 `.meta.md` 伴生层。
+     * - 空正文/过短正文严禁落盘，返回家人语气提示；
+     * - 同 URL 已有离线记录且 [overwriteDuplicate] 为 false 时，不重复新建卡片，返回 `isDuplicate = true` 供查看或更新。
      */
     suspend fun saveWebArticle(
         context: Context,
         sourceUrl: String,
         title: String,
+        headingH1: String = "",
         bodyText: String,
         readProgressPercent: Int,
         downloadDao: DownloadDao,
         smartFolders: SmartFolderRepository,
         isEnglish: Boolean,
+        knowledgeDao: MediaKnowledgeDao? = null,
+        overwriteDuplicate: Boolean = false,
         candidateTags: List<String> = emptyList(),
     ): BrowserSaveResult = withContext(Dispatchers.IO) {
         val cleanBody = bodyText.trim()
-        if (cleanBody.isEmpty()) {
+        if (!isEffectiveArticleBody(cleanBody)) {
             return@withContext BrowserSaveResult(
                 ok = false,
                 message = if (isEnglish) {
-                    "Couldn't read article text on this page yet. Wait a second and try again."
+                    "Couldn't read the main text on this page. Try browser reader view first."
                 } else {
-                    "这一页还没加载出正文内容，稍等一两秒再试试吧"
+                    "这一页的正文没读出来，可以先试试浏览器阅读模式"
+                },
+            )
+        }
+
+        val normalizedUrl = sourceUrl.trim()
+        val existingRecord = downloadDao.findLatestDoneByUrl(normalizedUrl)
+        if (existingRecord != null && existingRecord.isOfflineAvailable && !overwriteDuplicate) {
+            return@withContext BrowserSaveResult(
+                ok = false,
+                isDuplicate = true,
+                record = existingRecord,
+                message = if (isEnglish) {
+                    "This page is already saved in your library"
+                } else {
+                    "这页已经存过啦"
                 },
             )
         }
 
         val now = System.currentTimeMillis()
-        val detected = detectWebSource(sourceUrl)
+        val detected = detectWebSource(normalizedUrl)
         val matchedRule = smartFolders.getRule(detected.sourceKey)
         val safTree = smartFolders.getActiveSafTreeUri()
         val targetSubfolder = when {
+            existingRecord != null && existingRecord.folderPath.isNotBlank() -> existingRecord.folderPath
             matchedRule != null -> SmartFolderEngine.resolveFinalSubfolder(matchedRule, "DOCUMENT")
             safTree != null -> if (isEnglish) "Inbox" else "收件箱"
             else -> ""
         }
 
-        val safeStem = SmartFolderEngine.sanitizeSegment(title.ifBlank { detected.displayLabel(isEnglish) })
-            .ifBlank { "article_$now" }
-        val desiredFileName = "$safeStem.md"
-        val markdown = buildCleanArticleMarkdown(title, sourceUrl, cleanBody, now)
+        val displayTitle = buildArticleFileStem(title, headingH1, normalizedUrl)
+        val desiredFileName = if (overwriteDuplicate && existingRecord != null && existingRecord.fileName.endsWith(".md", true)) {
+            existingRecord.fileName
+        } else {
+            "$displayTitle.md"
+        }
+        val markdown = buildCleanArticleMarkdown(displayTitle, normalizedUrl, cleanBody, now)
 
         var createdSafUri: Uri? = null
         var createdLocalFile: File? = null
@@ -190,18 +248,26 @@ object BrowserSaveBridge {
                     desiredName = desiredFileName,
                     mimeType = "text/markdown",
                     content = markdown,
-                    overwriteExisting = false,
+                    overwriteExisting = overwriteDuplicate && existingRecord != null,
                 ) ?: error("SAF 文件夹写入未返回文件地址")
-                createdSafUri = safRes.uri
+                if (!(overwriteDuplicate && existingRecord != null)) {
+                    createdSafUri = safRes.uri
+                }
                 Quad(safRes.uri.toString(), safRes.finalFileName, safRes.folderPath, safRes.copiedBytes)
             } else {
                 val dir = File(context.filesDir, "web_articles").apply { mkdirs() }
-                val existingNames = dir.list()?.toSet().orEmpty()
-                val uniqueName = SmartFolderEngine.nextUniqueFileName(existingNames, desiredFileName)
-                val outFile = File(dir, uniqueName)
+                val targetName = if (overwriteDuplicate && existingRecord != null) {
+                    desiredFileName
+                } else {
+                    val existingNames = dir.list()?.toSet().orEmpty()
+                    SmartFolderEngine.nextUniqueFileName(existingNames, desiredFileName)
+                }
+                val outFile = File(dir, targetName)
                 outFile.writeText(markdown, Charsets.UTF_8)
-                createdLocalFile = outFile
-                Quad(Uri.fromFile(outFile).toString(), uniqueName, "", outFile.length())
+                if (!(overwriteDuplicate && existingRecord != null)) {
+                    createdLocalFile = outFile
+                }
+                Quad(Uri.fromFile(outFile).toString(), targetName, "", outFile.length())
             }
 
             // 归一化受控标签（优先复用库内已有词表，上限 5）
@@ -209,39 +275,67 @@ object BrowserSaveBridge {
             val defaultSeeds = buildList {
                 addAll(candidateTags)
                 add(if (isEnglish) "Web" else "网页")
-                extractNormalizedHost(sourceUrl)?.let { add(it) }
+                extractNormalizedHost(normalizedUrl)?.let { add(it) }
             }
             val controlledTags = SidecarMetadataWriter.normalizeAndCapTags(defaultSeeds, existingVocab)
             val primaryTag = controlledTags.firstOrNull().orEmpty()
 
-            val entity = DownloadEntity(
-                url = sourceUrl.trim(),
-                fileName = finalName,
-                mimeType = "text/markdown",
-                kind = "DOCUMENT",
-                status = DownloadStatus.DONE,
-                totalBytes = byteCount,
-                downloadedBytes = byteCount,
-                contentUri = finalUriStr,
-                createdAt = now,
-                referer = sourceUrl.trim(),
-                tag = primaryTag,
-                lastPlayedAt = now,
-                sourceKey = detected.sourceKey,
-                folderPath = finalFolder,
-                readProgressPercent = readProgressPercent.coerceIn(0, 100),
-                isOfflineAvailable = true,
-            )
-            val insertedId = downloadDao.insert(entity)
-            val savedEntity = entity.copy(id = insertedId)
+            val savedEntity = if (overwriteDuplicate && existingRecord != null) {
+                val updated = existingRecord.copy(
+                    fileName = finalName,
+                    totalBytes = byteCount,
+                    downloadedBytes = byteCount,
+                    contentUri = finalUriStr,
+                    lastPlayedAt = now,
+                    sourceKey = detected.sourceKey,
+                    folderPath = finalFolder,
+                    readProgressPercent = readProgressPercent.coerceIn(0, 100),
+                    isOfflineAvailable = true,
+                )
+                downloadDao.update(updated)
+                updated
+            } else {
+                val entity = DownloadEntity(
+                    url = normalizedUrl,
+                    fileName = finalName,
+                    mimeType = "text/markdown",
+                    kind = "DOCUMENT",
+                    status = DownloadStatus.DONE,
+                    totalBytes = byteCount,
+                    downloadedBytes = byteCount,
+                    contentUri = finalUriStr,
+                    createdAt = now,
+                    referer = normalizedUrl,
+                    tag = primaryTag,
+                    lastPlayedAt = now,
+                    sourceKey = detected.sourceKey,
+                    folderPath = finalFolder,
+                    readProgressPercent = readProgressPercent.coerceIn(0, 100),
+                    isOfflineAvailable = true,
+                )
+                val insertedId = downloadDao.insert(entity)
+                entity.copy(id = insertedId)
+            }
+
+            // 同步写入本地知识正文缓存，保障库卡片摘要与预览秒开
+            runCatching {
+                knowledgeDao?.upsert(
+                    MediaKnowledgeEntity(
+                        downloadId = savedEntity.id,
+                        transcript = markdown,
+                        sourceType = "web_markdown",
+                        updatedAt = now,
+                    ),
+                )
+            }
 
             // 同步写入同目录可见 .meta.md 伴生层（离线/无 LLM 走抽取式摘要兜底）
-            val extractive = SidecarMetadataWriter.buildExtractiveSummary(title, cleanBody)
+            val extractive = SidecarMetadataWriter.buildExtractiveSummary(displayTitle, cleanBody)
             val sidecarUri = SidecarMetadataWriter.writeSidecarForRecord(
                 record = savedEntity,
                 meta = SidecarMetaDocument(
                     sourceFileName = finalName,
-                    sourceUrl = sourceUrl.trim(),
+                    sourceUrl = normalizedUrl,
                     sourceKey = detected.sourceKey,
                     folderPath = finalFolder,
                     tags = controlledTags,
@@ -253,16 +347,20 @@ object BrowserSaveBridge {
                 smartFolders = smartFolders,
             )
 
-            val receipt = buildSuccessReceipt(finalFolder, isEnglish)
+            val receipt = if (overwriteDuplicate && existingRecord != null) {
+                if (isEnglish) "Updated offline copy in your library" else "已帮你更新这一页的离线正文啦"
+            } else {
+                buildSuccessReceipt(finalFolder, isEnglish)
+            }
             BrowserSaveResult(
                 ok = true,
                 message = receipt,
                 record = savedEntity,
                 sidecarUri = sidecarUri,
-                canUndo = true,
+                canUndo = !(overwriteDuplicate && existingRecord != null),
+                savedMarkdown = markdown,
             )
         } catch (t: Throwable) {
-            // 失败自动回滚残留空文件，给出人话提示
             createdSafUri?.let { runCatching { smartFolders.writer.deleteDocumentUri(it) } }
             createdLocalFile?.let { runCatching { it.delete() } }
             BrowserSaveResult(

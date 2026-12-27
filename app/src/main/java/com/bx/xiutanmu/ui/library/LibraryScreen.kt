@@ -26,7 +26,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -1560,16 +1562,62 @@ fun LibraryScreen(
         }
     }
 
-    // 短笔记 / 文本文档只读查看与编辑抽屉
+    // 短笔记 / 文本文档（含 SAF content:// .md/.txt）只读查看与编辑抽屉
     viewingNoteItem?.let { rec ->
-        val body = knowledgeMap[rec.id]?.transcript.orEmpty()
+        val cachedBody = knowledgeMap[rec.id]?.transcript.orEmpty()
+        var loadedFileBody by remember(rec.id, rec.contentUri) { mutableStateOf<String?>(null) }
+        var loadingFileBody by remember(rec.id, rec.contentUri) { mutableStateOf(cachedBody.isBlank() && !rec.contentUri.isNullOrBlank()) }
+        LaunchedEffect(rec.id, rec.contentUri, cachedBody) {
+            if (cachedBody.isNotBlank()) {
+                loadedFileBody = cachedBody
+                loadingFileBody = false
+                return@LaunchedEffect
+            }
+            val uriStr = rec.contentUri?.takeIf { it.isNotBlank() }
+            if (uriStr == null) {
+                loadedFileBody = ""
+                loadingFileBody = false
+                return@LaunchedEffect
+            }
+            loadingFileBody = true
+            loadedFileBody = withContext(Dispatchers.IO) {
+                runCatching {
+                    val uri = Uri.parse(uriStr)
+                    val input = if (uri.scheme.equals("file", ignoreCase = true)) {
+                        uri.path?.let { java.io.File(it).takeIf { f -> f.exists() }?.inputStream() }
+                    } else {
+                        context.contentResolver.openInputStream(uri)
+                    }
+                    input?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                        val buf = CharArray(120_000)
+                        val n = reader.read(buf)
+                        if (n > 0) String(buf, 0, n) else ""
+                    }.orEmpty()
+                }.getOrDefault("")
+            }
+            loadingFileBody = false
+        }
+        val body = cachedBody.ifBlank { loadedFileBody.orEmpty() }
         XiuBottomSheet(onDismiss = { viewingNoteItem = null }, title = stripMediaExtension(rec.fileName)) {
-            Text(
-                body.ifBlank { stringResource(R.string.fin_lib_empty_body) },
-                color = p.ink,
-                fontSize = 14.sp,
-                lineHeight = 22.sp,
-            )
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        when {
+                            loadingFileBody -> "…"
+                            body.isNotBlank() -> body
+                            else -> stringResource(R.string.fin_lib_empty_body)
+                        },
+                        color = p.ink,
+                        fontSize = 14.sp,
+                        lineHeight = 22.sp,
+                    )
+                }
+            }
             Spacer(Modifier.height(14.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (rec.kind == "NOTE") {

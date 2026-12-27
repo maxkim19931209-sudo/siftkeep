@@ -427,21 +427,58 @@ class BrowserController(
         return false
     }
 
-    /** 只读提取当前网页主正文、标题与滚动阅读进度百分比（0..100），供浏览器直通 SAF 落盘 */
-    fun extractArticleForSave(onResult: (title: String, body: String, scrollPercent: Int) -> Unit) {
+    /** 只读提取当前网页主正文、页面标题、h1 章节标题与滚动阅读进度（0..100），兼容无 <article> 的小说/资讯页 */
+    fun extractArticleForSave(
+        onResult: (pageTitle: String, headingH1: String, body: String, scrollPercent: Int) -> Unit,
+    ) {
         val script = """
             (function(){try{
-              var title = (document.querySelector('meta[property="og:title"]')?.content || document.querySelector('h1')?.innerText || document.title || '').trim();
-              var root = document.querySelector('article') || document.querySelector('main') || document.body;
-              var clone = root ? root.cloneNode(true) : null;
-              if (clone) {
-                clone.querySelectorAll('script,style,noscript,nav,header,footer,aside,iframe,button').forEach(function(n){ n.remove(); });
+              var pageTitle = (document.querySelector('meta[property="og:title"]')?.content || document.title || '').trim();
+              var hEl = document.querySelector('h1, .chapter-title, .chapter_title, .read-title, [class*="chapterName"], [class*="chapter-name"], h2');
+              var headingH1 = (hEl ? (hEl.innerText || hEl.textContent || '') : '').replace(/\s+/g, ' ').trim();
+              var noiseSel = 'script,style,noscript,nav,header,footer,aside,iframe,button,form,select,input,[class*="advert"],[id*="advert"],[class*="banner"],[class*="comment"],[class*="recommend"],[class*="download"],[class*="app-tip"]';
+              function cleanTextOf(node){
+                if(!node) return '';
+                var clone = node.cloneNode(true);
+                clone.querySelectorAll(noiseSel).forEach(function(n){ n.remove(); });
+                return (clone.innerText || clone.textContent || '')
+                  .replace(/\r\n?/g, '\n')
+                  .replace(/[ \t]+\n/g, '\n')
+                  .replace(/\n{3,}/g, '\n\n')
+                  .trim();
               }
-              var body = (clone ? (clone.innerText || clone.textContent || '') : '').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+              var body = '';
+              var preferred = document.querySelectorAll('article, main, [role="main"], #chapterContent, .chapter-content, .read-content, .readAreaBox, .content-body, .article-content, .post-content, .txt, .content');
+              for (var i = 0; i < preferred.length; i++) {
+                var t = cleanTextOf(preferred[i]);
+                if (t.length > body.length) body = t;
+              }
+              if (body.length < 80) {
+                var bestScore = 0;
+                var candidates = document.querySelectorAll('div, section');
+                for (var j = 0; j < candidates.length && j < 400; j++) {
+                  var el = candidates[j];
+                  var pCount = el.querySelectorAll('p').length;
+                  var rawLen = (el.innerText || '').trim().length;
+                  if (rawLen < 60 || rawLen > 200000) continue;
+                  var links = el.querySelectorAll('a').length;
+                  var score = rawLen + pCount * 40 - links * 35;
+                  if (score > bestScore) {
+                    var cleaned = cleanTextOf(el);
+                    if (cleaned.length >= 60) {
+                      bestScore = score;
+                      body = cleaned;
+                    }
+                  }
+                }
+              }
+              if (body.length < 40) {
+                body = cleanTextOf(document.body);
+              }
               var scrollH = Math.max(1, (document.documentElement.scrollHeight || document.body.scrollHeight || 1) - (window.innerHeight || 0));
               var pct = Math.max(0, Math.min(100, Math.round(((window.scrollY || 0) / scrollH) * 100)));
-              return JSON.stringify({ title: title, body: body, pct: pct });
-            }catch(e){ return JSON.stringify({ title: document.title || '', body: '', pct: 0 }); }})();
+              return JSON.stringify({ pageTitle: pageTitle, headingH1: headingH1, body: body, pct: pct });
+            }catch(e){ return JSON.stringify({ pageTitle: document.title || '', headingH1: '', body: '', pct: 0 }); }})();
         """.trimIndent()
         mainHandler.post {
             runCatching {
@@ -453,16 +490,17 @@ class BrowserController(
                             raw.orEmpty()
                         }
                         val obj = JSONObject(unquoted)
-                        Triple(
-                            obj.optString("title", ""),
+                        arrayOf(
+                            obj.optString("pageTitle", ""),
+                            obj.optString("headingH1", ""),
                             obj.optString("body", ""),
-                            obj.optInt("pct", 0).coerceIn(0, 100),
+                            obj.optInt("pct", 0).coerceIn(0, 100).toString(),
                         )
-                    }.getOrElse { Triple(webView.title.orEmpty(), "", 0) }
-                    onResult(parsed.first, parsed.second, parsed.third)
+                    }.getOrElse { arrayOf(webView.title.orEmpty(), "", "", "0") }
+                    onResult(parsed[0], parsed[1], parsed[2], parsed[3].toIntOrNull() ?: 0)
                 }
             }.onFailure {
-                onResult(webView.title.orEmpty(), "", 0)
+                onResult(webView.title.orEmpty(), "", "", 0)
             }
         }
     }

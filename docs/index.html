@@ -1,0 +1,1889 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>澄镜 · Siftkeep — 安静、整洁的本地优先文件家</title>
+  <meta name="description" content="澄镜 · Siftkeep 是一款开源（GPL-3.0-only）、零广告、零追踪的 Android 本地优先文件与媒体整理应用。">
+  <meta name="theme-color" content="#F7F6F2" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0F1114" media="(prefers-color-scheme: dark)">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231D5C63'/%3E%3Cpath d='M42 20H27a7 7 0 0 0 0 14h10a7 7 0 0 1 0 14H21' fill='none' stroke='%23FFFFFF' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpolygon points='45,15 51,20 45,25 39,20' fill='%23A8D8DC' opacity='0.9'/%3E%3C/svg%3E">
+  <style>
+    :root {
+      --bg: #F7F6F2;
+      --bg-subtle: #EFECE5;
+      --surface: #FFFFFF;
+      --surface-glass: rgba(247, 246, 242, 0.84);
+      --border: rgba(27, 28, 30, 0.09);
+      --border-strong: rgba(27, 28, 30, 0.16);
+      --ink: #1B1C1E;
+      --ink-muted: #565B63;
+      --ink-soft: #757A83;
+      --accent: #1D5C63;
+      --accent-hover: #17494F;
+      --accent-soft: #E6F1F2;
+      --accent-ink: #FFFFFF;
+      --ok: #1E6B45;
+      --ok-soft: #E5F4EC;
+      --code-bg: #F1EFE9;
+      --shadow-sm: 0 1px 2px rgba(27, 28, 30, 0.04);
+      --shadow-md: 0 12px 32px rgba(27, 28, 30, 0.07);
+      --shadow-phone: 0 28px 60px rgba(27, 28, 30, 0.14), 0 4px 12px rgba(27, 28, 30, 0.06);
+      --radius-sm: 10px;
+      --radius-md: 16px;
+      --radius-lg: 22px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans", sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    html[data-theme="dark"] {
+      --bg: #0F1114;
+      --bg-subtle: #15181D;
+      --surface: #171B21;
+      --surface-glass: rgba(15, 17, 20, 0.84);
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --ink: #ECEEF2;
+      --ink-muted: #A3AAB6;
+      --ink-soft: #7E8794;
+      --accent: #6EBAC1;
+      --accent-hover: #86C8CE;
+      --accent-soft: rgba(110, 186, 193, 0.14);
+      --accent-ink: #0B1214;
+      --ok: #6AD09D;
+      --ok-soft: rgba(106, 208, 157, 0.13);
+      --code-bg: #111419;
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+      --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.35);
+      --shadow-phone: 0 32px 72px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background-color: var(--bg);
+      color: var(--ink);
+      line-height: 1.65;
+      transition: background-color 0.22s ease, color 0.22s ease;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    a {
+      color: var(--accent);
+      text-decoration: none;
+      transition: color 0.18s ease, opacity 0.18s ease;
+    }
+
+    a:hover {
+      color: var(--accent-hover);
+    }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    /* Sticky slim topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--surface-glass);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 60px;
+      gap: 12px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--ink);
+      font-weight: 650;
+      font-size: 0.98rem;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .brand:hover {
+      color: var(--ink);
+      opacity: 0.88;
+    }
+
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      display: block;
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      margin-left: auto;
+      margin-right: 12px;
+    }
+
+    .nav-links a {
+      color: var(--ink-muted);
+      font-size: 0.9rem;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .nav-links a:hover {
+      color: var(--ink);
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .ctrl-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 0.82rem;
+      font-weight: 550;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.12s ease;
+    }
+
+    .ctrl-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-subtle);
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.97);
+    }
+
+    .ctrl-btn.icon-only {
+      width: 34px;
+      padding: 0;
+    }
+
+    .ctrl-btn svg {
+      width: 16px;
+      height: 16px;
+    }
+
+    /* Hero section */
+    .hero {
+      padding: 58px 0 68px;
+      position: relative;
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.82fr);
+      gap: 48px;
+      align-items: center;
+    }
+
+    .release-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.82rem;
+      font-weight: 600;
+      margin-bottom: 20px;
+      letter-spacing: 0.01em;
+    }
+
+    .release-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
+    h1 {
+      margin: 0 0 18px;
+      font-size: clamp(2rem, 4.1vw, 3.05rem);
+      line-height: 1.18;
+      letter-spacing: -0.025em;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .hero-sub {
+      margin: 0 0 28px;
+      font-size: clamp(1rem, 1.5vw, 1.12rem);
+      color: var(--ink-muted);
+      max-width: 52ch;
+      line-height: 1.72;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 22px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 22px;
+      border-radius: 999px;
+      font-size: 0.94rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+      transition: transform 0.14s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+      white-space: nowrap;
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+      box-shadow: 0 6px 18px rgba(29, 92, 99, 0.22);
+    }
+
+    html[data-theme="dark"] .btn-primary {
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+      color: var(--accent-ink);
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink);
+      border-color: var(--border-strong);
+    }
+
+    .btn-secondary:hover {
+      background: var(--bg-subtle);
+      color: var(--ink);
+    }
+
+    .btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    .trust-badges {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 16px;
+      font-size: 0.84rem;
+      color: var(--ink-soft);
+      font-weight: 500;
+    }
+
+    .trust-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .trust-item svg {
+      width: 14px;
+      height: 14px;
+      color: var(--accent);
+    }
+
+    /* Strictly vertical smartphone CSS preview mockup */
+    .phone-stage {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 8px 0;
+    }
+
+    .phone-frame {
+      width: 100%;
+      max-width: 274px;
+      aspect-ratio: 9 / 19.2;
+      background: var(--surface);
+      border-radius: 36px;
+      padding: 10px;
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-phone);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+    }
+
+    .phone-screen {
+      flex: 1;
+      border-radius: 27px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      padding: 14px 13px 12px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .phone-notch {
+      width: 58px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      margin: 0 auto 12px;
+      opacity: 0.55;
+    }
+
+    .phone-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+      padding: 0 2px;
+    }
+
+    .phone-title {
+      font-size: 0.96rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--ink);
+    }
+
+    .phone-badge {
+      font-size: 0.68rem;
+      font-weight: 600;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 2px 7px;
+      border-radius: 999px;
+    }
+
+    .phone-search {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 0.74rem;
+      color: var(--ink-soft);
+      margin-bottom: 10px;
+    }
+
+    .phone-chips {
+      display: flex;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      margin-bottom: 12px;
+      padding-bottom: 2px;
+    }
+
+    .phone-chips::-webkit-scrollbar {
+      display: none;
+    }
+
+    .p-chip {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-muted);
+      font-size: 0.7rem;
+      font-weight: 550;
+      padding: 4px 9px;
+      border-radius: 999px;
+      white-space: nowrap;
+      transition: all 0.16s ease;
+    }
+
+    .p-chip.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .phone-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    .p-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 9px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+
+    .p-item.hidden {
+      display: none;
+    }
+
+    .p-thumb {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .p-thumb.warm {
+      background: rgba(186, 132, 76, 0.14);
+      color: #9A6630;
+    }
+
+    html[data-theme="dark"] .p-thumb.warm {
+      color: #E0B27A;
+    }
+
+    .p-thumb.slate {
+      background: rgba(88, 101, 122, 0.14);
+      color: #465368;
+    }
+
+    html[data-theme="dark"] .p-thumb.slate {
+      color: #A8B5C9;
+    }
+
+    .p-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .p-name {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      line-height: 1.3;
+    }
+
+    .p-desc {
+      font-size: 0.65rem;
+      color: var(--ink-soft);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .phone-footer {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.66rem;
+      color: var(--ink-soft);
+    }
+
+    /* Sections */
+    .section {
+      padding: 64px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .section-head {
+      max-width: 640px;
+      margin-bottom: 34px;
+    }
+
+    .section-eyebrow {
+      font-size: 0.78rem;
+      font-weight: 650;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--accent);
+      margin-bottom: 8px;
+    }
+
+    .section-head h2 {
+      margin: 0 0 10px;
+      font-size: clamp(1.45rem, 2.6vw, 1.95rem);
+      line-height: 1.25;
+      letter-spacing: -0.02em;
+    }
+
+    .section-head p {
+      margin: 0;
+      color: var(--ink-muted);
+      font-size: 0.98rem;
+    }
+
+    /* Feature cards */
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 26px;
+      box-shadow: var(--shadow-sm);
+      transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .card:hover {
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-md);
+      transform: translateY(-2px);
+    }
+
+    .card-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 16px;
+    }
+
+    .card-icon svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.08rem;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--ink-muted);
+      font-size: 0.93rem;
+      line-height: 1.66;
+    }
+
+    /* Install & Update section */
+    .install-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr);
+      gap: 20px;
+      align-items: start;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .panel h3 {
+      margin: 0 0 6px;
+      font-size: 1.05rem;
+      font-weight: 650;
+    }
+
+    .panel-lead {
+      margin: 0 0 18px;
+      font-size: 0.9rem;
+      color: var(--ink-muted);
+    }
+
+    .abi-tabs {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .abi-tab {
+      padding: 10px 8px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--ink-muted);
+      font-size: 0.82rem;
+      font-weight: 600;
+      text-align: center;
+      transition: all 0.16s ease;
+    }
+
+    .abi-tab:hover {
+      border-color: var(--border-strong);
+      color: var(--ink);
+    }
+
+    .abi-tab.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .abi-tab span {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 450;
+      opacity: 0.85;
+      margin-top: 2px;
+    }
+
+    .selected-apk-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+
+    .apk-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .apk-name {
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--ink);
+      word-break: break-all;
+    }
+
+    .apk-meta {
+      font-size: 0.84rem;
+      color: var(--ink-muted);
+      margin-top: 3px;
+    }
+
+    .hash-label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--ink-soft);
+      margin-bottom: 5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .copy-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+    }
+
+    .copy-box code {
+      flex: 1;
+      min-width: 0;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--ink);
+      overflow-x: auto;
+      white-space: nowrap;
+      scrollbar-width: thin;
+    }
+
+    .copy-btn {
+      flex-shrink: 0;
+      height: 28px;
+      padding: 0 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 0.76rem;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+
+    .copy-btn:hover {
+      border-color: var(--border-strong);
+      background: var(--bg-subtle);
+    }
+
+    .copy-btn.copied {
+      background: var(--ok-soft);
+      border-color: var(--ok);
+      color: var(--ok);
+    }
+
+    details.checksum-drawer {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      margin-top: 4px;
+    }
+
+    details.checksum-drawer summary {
+      cursor: pointer;
+      font-size: 0.87rem;
+      font-weight: 600;
+      color: var(--accent);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+
+    details.checksum-drawer summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.checksum-drawer summary::after {
+      content: "+";
+      font-size: 1.05rem;
+      font-weight: 500;
+      transition: transform 0.18s ease;
+    }
+
+    details.checksum-drawer[open] summary::after {
+      content: "−";
+    }
+
+    .checksum-list {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .side-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .step-list {
+      margin: 12px 0 0;
+      padding-left: 18px;
+      color: var(--ink-muted);
+      font-size: 0.88rem;
+      line-height: 1.65;
+    }
+
+    .step-list li {
+      margin-bottom: 5px;
+    }
+
+    .fdroid-note {
+      border-left: 3px solid var(--accent);
+      background: var(--bg);
+      padding: 14px 16px;
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      font-size: 0.89rem;
+      color: var(--ink-muted);
+      line-height: 1.62;
+    }
+
+    .fdroid-note strong {
+      color: var(--ink);
+    }
+
+    /* Privacy band */
+    .privacy-band {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 30px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
+      gap: 28px;
+      align-items: center;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .privacy-band h3 {
+      margin: 0 0 10px;
+      font-size: 1.2rem;
+      font-weight: 650;
+    }
+
+    .privacy-band p {
+      margin: 0 0 12px;
+      color: var(--ink-muted);
+      font-size: 0.94rem;
+    }
+
+    .privacy-meta {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--ink-soft);
+      margin-top: 8px;
+    }
+
+    .doc-links {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .doc-link-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      border-radius: var(--radius-md);
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      transition: border-color 0.16s ease, transform 0.14s ease;
+    }
+
+    .doc-link-card:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      transform: translateX(2px);
+    }
+
+    .doc-link-title {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      font-weight: 600;
+      display: block;
+    }
+
+    .doc-link-sub {
+      font-size: 0.78rem;
+      color: var(--ink-soft);
+      display: block;
+      margin-top: 2px;
+    }
+
+    /* FAQ */
+    .faq-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-width: 780px;
+    }
+
+    details.faq-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 16px 20px;
+    }
+
+    details.faq-item summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.96rem;
+      color: var(--ink);
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    details.faq-item summary::-webkit-details-marker {
+      display: none;
+    }
+
+    details.faq-item summary::after {
+      content: "+";
+      color: var(--accent);
+      font-size: 1.15rem;
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+
+    details.faq-item[open] summary::after {
+      content: "−";
+    }
+
+    details.faq-item p {
+      margin: 12px 0 0;
+      color: var(--ink-muted);
+      font-size: 0.92rem;
+      line-height: 1.68;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 42px;
+      color: var(--ink-soft);
+      font-size: 0.86rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .footer-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+      align-items: center;
+    }
+
+    .footer-links a {
+      color: var(--ink-muted);
+      font-weight: 500;
+    }
+
+    .footer-links a:hover {
+      color: var(--accent);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%) translateY(16px);
+      background: var(--ink);
+      color: var(--bg);
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 0.83rem;
+      font-weight: 550;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      z-index: 100;
+      box-shadow: var(--shadow-md);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Responsive */
+    @media (max-width: 900px) {
+      .hero-grid,
+      .install-layout,
+      .privacy-band {
+        grid-template-columns: 1fr;
+      }
+
+      .hero {
+        padding: 40px 0 48px;
+      }
+
+      .phone-stage {
+        margin-top: 10px;
+      }
+
+      .nav-links {
+        display: none;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .features-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .abi-tabs {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .section {
+        padding: 48px 0;
+      }
+
+      .privacy-band,
+      .panel,
+      .card {
+        padding: 20px;
+      }
+
+      .cta-row .btn {
+        width: 100%;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        transition: none !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="#top" aria-label="澄镜 · Siftkeep">
+        <svg class="brand-mark" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect width="64" height="64" rx="16" fill="var(--accent)"/>
+          <path d="M42 20H27a7 7 0 0 0 0 14h10a7 7 0 0 1 0 14H21" stroke="var(--accent-ink)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <polygon points="46,15 51,20 46,25 41,20" fill="var(--accent-ink)" fill-opacity="0.72"/>
+        </svg>
+        <span>澄镜 · Siftkeep</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary navigation">
+        <a href="#features" data-i18n="nav_features">核心特性</a>
+        <a href="#install" data-i18n="nav_install">安装与校验</a>
+        <a href="#privacy" data-i18n="nav_privacy">隐私与权限</a>
+        <a href="#faq" data-i18n="nav_faq">常见问题</a>
+      </nav>
+
+      <div class="topbar-controls">
+        <button id="themeToggle" class="ctrl-btn icon-only" type="button" aria-label="切换浅色与深色模式" title="切换纸白 / 暗房">
+          <svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path>
+          </svg>
+          <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+        <button id="langToggle" class="ctrl-btn" type="button" aria-label="Switch language">EN</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="release-pill">
+            <span class="release-dot" aria-hidden="true"></span>
+            <span data-i18n="hero_pill">当前版本 v1.0.1 · versionCode 41</span>
+          </div>
+          <h1 data-i18n="hero_title">你手机里另一个安静、整洁的文件家</h1>
+          <p class="hero-sub" data-i18n="hero_sub">澄镜 · Siftkeep 是一款本地优先的 Android 个人文件与媒体整理工具。无弹窗、无推荐流、不上传你的目录；把分散的影像、资料与私密片段，安安稳稳收在只属于你的设备里。</p>
+
+          <div class="cta-row">
+            <a class="btn btn-primary" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.0.1/Siftkeep-v1.0.1-arm64.apk" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span data-i18n="cta_primary">下载 v1.0.1 (arm64)</span>
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/tag/v1.0.1" target="_blank" rel="noopener">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"></path>
+              </svg>
+              <span data-i18n="cta_secondary">GitHub Releases</span>
+            </a>
+          </div>
+
+          <div class="trust-badges" aria-label="Trust guarantees">
+            <span class="trust-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              <span data-i18n="trust_1">GPL-3.0 开源</span>
+            </span>
+            <span class="trust-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              <span data-i18n="trust_2">零广告</span>
+            </span>
+            <span class="trust-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              <span data-i18n="trust_3">零追踪</span>
+            </span>
+            <span class="trust-item">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>
+              <span data-i18n="trust_4">纯本地优先</span>
+            </span>
+          </div>
+        </div>
+
+        <!-- Strictly vertical smartphone preview mockup -->
+        <div class="phone-stage" aria-label="Siftkeep mobile interface preview">
+          <div class="phone-frame">
+            <div class="phone-screen">
+              <div class="phone-notch" aria-hidden="true"></div>
+              <div class="phone-header">
+                <span class="phone-title" data-i18n="mock_title">我的馆藏</span>
+                <span class="phone-badge" data-i18n="mock_offline">本地</span>
+              </div>
+              <div class="phone-search" aria-hidden="true">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <span data-i18n="mock_search">搜索本地标题与备注…</span>
+              </div>
+              <div class="phone-chips" role="tablist" aria-label="Preview category filter">
+                <button class="p-chip active" type="button" data-filter="all" data-i18n="chip_all">全部</button>
+                <button class="p-chip" type="button" data-filter="media" data-i18n="chip_media">影像</button>
+                <button class="p-chip" type="button" data-filter="docs" data-i18n="chip_docs">文档</button>
+                <button class="p-chip" type="button" data-filter="vault" data-i18n="chip_vault">保险箱</button>
+              </div>
+              <div class="phone-list" id="mockList">
+                <div class="p-item" data-cat="media">
+                  <div class="p-thumb">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
+                  </div>
+                  <div class="p-meta">
+                    <div class="p-name" data-i18n="item1_t">秋日胶片 · 山野光影</div>
+                    <div class="p-desc" data-i18n="item1_d">影像 · 42 项 · 已归档</div>
+                  </div>
+                </div>
+                <div class="p-item" data-cat="docs">
+                  <div class="p-thumb warm">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+                  </div>
+                  <div class="p-meta">
+                    <div class="p-name" data-i18n="item2_t">家庭保单与票据清单</div>
+                    <div class="p-desc" data-i18n="item2_d">文档 · 18 份 · 仅本机</div>
+                  </div>
+                </div>
+                <div class="p-item" data-cat="media">
+                  <div class="p-thumb">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                  </div>
+                  <div class="p-meta">
+                    <div class="p-name" data-i18n="item3_t">日常剪辑素材与配音</div>
+                    <div class="p-desc" data-i18n="item3_d">影像 · 12 项 · 离线可用</div>
+                  </div>
+                </div>
+                <div class="p-item" data-cat="docs">
+                  <div class="p-thumb warm">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+                  </div>
+                  <div class="p-meta">
+                    <div class="p-name" data-i18n="item4_t">长文摘录与阅读笔记</div>
+                    <div class="p-desc" data-i18n="item4_d">文档 · 31 篇 · 结构清晰</div>
+                  </div>
+                </div>
+                <div class="p-item" data-cat="vault">
+                  <div class="p-thumb slate">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                  </div>
+                  <div class="p-meta">
+                    <div class="p-name" data-i18n="item5_t">独立加密保险箱</div>
+                    <div class="p-desc" data-i18n="item5_d">已锁定 · 禁止系统录屏</div>
+                  </div>
+                </div>
+              </div>
+              <div class="phone-footer">
+                <span data-i18n="mock_foot_l">示意界面 · 无联网上传</span>
+                <span id="mockCount">5 / 5</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Features -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-eyebrow" data-i18n="feat_eyebrow">核心设计</div>
+          <h2 data-i18n="feat_title">少一点打扰，多一份秩序与安心</h2>
+          <p data-i18n="feat_sub">澄镜 · Siftkeep 把克制写在底层：不追求花哨的社交属性，只把“找得到、放得稳、守得住”做好。</p>
+        </div>
+
+        <div class="features-grid">
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              </svg>
+            </div>
+            <h3 data-i18n="f1_title">本地优先，井井有条</h3>
+            <p data-i18n="f1_desc">所有馆藏与分类索引默认保存在手机本地，离线也能顺畅浏览与检索。后续版本将持续演进对系统真实 SAF 文件夹的原生联动，让目录结构始终由你掌控。</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+            </div>
+            <h3 data-i18n="f2_title">独立加密保险箱</h3>
+            <p data-i18n="f2_desc">提供独立于普通目录的加密保险箱，并启用系统级防截屏与防录屏保护。需要坦诚说明的是：由于采用纯本地边界，没有任何云端或服务器代管密钥，若遗忘口令将无法代为找回。</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                <polyline points="9 12 11 14 15 10"></polyline>
+              </svg>
+            </div>
+            <h3 data-i18n="f3_title">零广告、零追踪、开源透明</h3>
+            <p data-i18n="f3_desc">以 GPL-3.0-only 协议完全开源。不包含广告 SDK、统计遥测 SDK，也不依赖 Google Play 服务。每一行权限声明与行为边界都可以被公开审阅。</p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+              </svg>
+            </div>
+            <h3 data-i18n="f4_title">可扩展智能体验</h3>
+            <p data-i18n="f4_desc">默认状态下完全离线运行，不向任何外部接口发送你的资料。如果你有需要，可选填入自有 AI 模型配置以辅助整理，但该能力默认保持关闭。</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install & Update -->
+    <section class="section" id="install">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-eyebrow" data-i18n="inst_eyebrow">安装与更新</div>
+          <h2 data-i18n="inst_title">直接从 GitHub Releases 获取官方签名包</h2>
+          <p data-i18n="inst_sub">提供四种架构的安装包，附带完整 SHA-256 校验值与签名证书指纹，方便随时核验来源一致性。</p>
+        </div>
+
+        <div class="install-layout">
+          <div class="panel">
+            <h3 data-i18n="dl_panel_title">选择你的设备架构 (v1.0.1)</h3>
+            <p class="panel-lead" data-i18n="dl_panel_lead">绝大多数近五年的 Android 手机请选择 arm64。</p>
+
+            <div class="abi-tabs" role="tablist" aria-label="APK Architecture Selector">
+              <button class="abi-tab active" type="button" data-abi="arm64" role="tab" aria-selected="true">
+                arm64
+                <span data-i18n="abi_rec">推荐 · 65.37 MB</span>
+              </button>
+              <button class="abi-tab" type="button" data-abi="armeabi-v7a" role="tab" aria-selected="false">
+                armeabi-v7a
+                <span>59.02 MB</span>
+              </button>
+              <button class="abi-tab" type="button" data-abi="x86_64" role="tab" aria-selected="false">
+                x86_64
+                <span>68.22 MB</span>
+              </button>
+              <button class="abi-tab" type="button" data-abi="universal" role="tab" aria-selected="false">
+                universal
+                <span>204.02 MB</span>
+              </button>
+            </div>
+
+            <div class="selected-apk-box">
+              <div class="apk-top">
+                <div>
+                  <div class="apk-name" id="selectedApkName">Siftkeep-v1.0.1-arm64.apk</div>
+                  <div class="apk-meta" id="selectedApkMeta">65.37 MB · 现代 64 位 Android 手机首选</div>
+                </div>
+                <a class="btn btn-primary" id="selectedApkLink" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.0.1/Siftkeep-v1.0.1-arm64.apk" rel="noopener">
+                  <span data-i18n="btn_download_selected">下载此包</span>
+                </a>
+              </div>
+
+              <div class="hash-label">
+                <span>SHA-256</span>
+                <a href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.0.1/SHA256SUMS.txt" target="_blank" rel="noopener">SHA256SUMS.txt ↗</a>
+              </div>
+              <div class="copy-box">
+                <code id="selectedApkHash">534fb4769aca6d581f8e370b1e4b01ade0e65751ea244f60940954c9b2119967</code>
+                <button class="copy-btn" type="button" data-copy-target="selectedApkHash" data-i18n="btn_copy">复制</button>
+              </div>
+            </div>
+
+            <details class="checksum-drawer">
+              <summary data-i18n="drawer_summary">查看全部安装包 SHA-256 与签名证书指纹</summary>
+              <div class="checksum-list">
+                <div>
+                  <div class="hash-label"><span>arm64 (65.37 MB)</span></div>
+                  <div class="copy-box">
+                    <code id="hash-arm64">534fb4769aca6d581f8e370b1e4b01ade0e65751ea244f60940954c9b2119967</code>
+                    <button class="copy-btn" type="button" data-copy-target="hash-arm64" data-i18n="btn_copy">复制</button>
+                  </div>
+                </div>
+                <div>
+                  <div class="hash-label"><span>armeabi-v7a (59.02 MB)</span></div>
+                  <div class="copy-box">
+                    <code id="hash-v7a">896d7f8c107c0348c7d2dd12d4ff41877a17db00947b2bf8b36b79fe55c0f541</code>
+                    <button class="copy-btn" type="button" data-copy-target="hash-v7a" data-i18n="btn_copy">复制</button>
+                  </div>
+                </div>
+                <div>
+                  <div class="hash-label"><span>x86_64 (68.22 MB)</span></div>
+                  <div class="copy-box">
+                    <code id="hash-x86">56c0206d871eaae9e7b958cab1d196a0de486a9cb7d0a8ac4074e711fa1ccf04</code>
+                    <button class="copy-btn" type="button" data-copy-target="hash-x86" data-i18n="btn_copy">复制</button>
+                  </div>
+                </div>
+                <div>
+                  <div class="hash-label"><span>universal (204.02 MB)</span></div>
+                  <div class="copy-box">
+                    <code id="hash-uni">db3c6485cfd65cd46674e9f51b7a99f5d73ab58876617be3953b416091cf5c1e</code>
+                    <button class="copy-btn" type="button" data-copy-target="hash-uni" data-i18n="btn_copy">复制</button>
+                  </div>
+                </div>
+                <div>
+                  <div class="hash-label"><span data-i18n="cert_label">APK 签名证书 SHA-256</span></div>
+                  <div class="copy-box">
+                    <code id="hash-cert">274fac1c360f28a24a080b8312a4e276078742d78182ae65dd58a80b70291146</code>
+                    <button class="copy-btn" type="button" data-copy-target="hash-cert" data-i18n="btn_copy">复制</button>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+
+          <div class="side-stack">
+            <div class="panel">
+              <h3 data-i18n="obt_title">使用 Obtainium 自动跟踪更新</h3>
+              <p class="panel-lead" data-i18n="obt_lead">无需应用商店账号，直接从 GitHub 获取后续版本提醒。</p>
+              <div class="copy-box">
+                <code id="repoUrlCode">https://github.com/maxkim19931209-sudo/siftkeep</code>
+                <button class="copy-btn" type="button" data-copy-target="repoUrlCode" data-i18n="btn_copy">复制</button>
+              </div>
+              <ol class="step-list">
+                <li data-i18n="obt_s1">在 Obtainium 中点击“添加应用”。</li>
+                <li data-i18n="obt_s2">粘贴上方 GitHub 仓库地址。</li>
+                <li data-i18n="obt_s3">按提示识别最新版本并安装，之后即可在本地接收更新。</li>
+              </ol>
+            </div>
+
+            <div class="fdroid-note">
+              <strong data-i18n="fdroid_title">关于 F-Droid 上架计划</strong><br>
+              <span data-i18n="fdroid_desc">我们计划在保持 6 个月持续公开维护后（2027 年 6 月）重新提交 F-Droid 收录申请。在此之前，GitHub Releases 与 Obtainium 是最直接可靠的官方获取渠道。</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Privacy & Permissions -->
+    <section class="section" id="privacy">
+      <div class="container">
+        <div class="privacy-band">
+          <div>
+            <div class="section-eyebrow" data-i18n="priv_eyebrow">隐私与权限透明</div>
+            <h3 data-i18n="priv_title">每一项权限都有清楚的用途，没有暗箱操作</h3>
+            <p data-i18n="priv_p1">澄镜 · Siftkeep 只申请完成本地文件管理、归档展示与保险箱保护所必需的系统权限。我们不收集设备标识符、使用时长或行为日志，也没有任何需要登录的云端账户。</p>
+            <p data-i18n="priv_p2">如果你想在安装前核对细节，或发现了安全问题，可以直接查阅仓库中的公开说明文档。</p>
+            <div class="privacy-meta">Package ID: com.bx.xiutanmu · v1.0.1 (versionCode 41) · GPL-3.0-only</div>
+          </div>
+          <div class="doc-links">
+            <a class="doc-link-card" href="https://github.com/maxkim19931209-sudo/siftkeep/blob/main/docs/PERMISSIONS.md" target="_blank" rel="noopener">
+              <span>
+                <span class="doc-link-title">docs/PERMISSIONS.md</span>
+                <span class="doc-link-sub" data-i18n="doc_perm_sub">逐项说明权限用途与可选边界</span>
+              </span>
+              <span aria-hidden="true">↗</span>
+            </a>
+            <a class="doc-link-card" href="https://github.com/maxkim19931209-sudo/siftkeep/blob/main/SECURITY.md" target="_blank" rel="noopener">
+              <span>
+                <span class="doc-link-title">SECURITY.md</span>
+                <span class="doc-link-sub" data-i18n="doc_sec_sub">安全模型与漏洞反馈方式</span>
+              </span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-eyebrow" data-i18n="faq_eyebrow">常见问题</div>
+          <h2 data-i18n="faq_title">安装前你可能想知道的事</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary data-i18n="q1">不确定手机该选哪个 APK？</summary>
+            <p data-i18n="a1">近五年上市的大多数 Android 手机都使用 arm64 架构，推荐优先下载 65.37 MB 的 arm64 安装包。如果是较旧的 32 位设备，可以选择 armeabi-v7a；电脑模拟器通常使用 x86_64；若仍不确定，universal 通用包兼容所有常见架构，但体积较大（204.02 MB）。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="q2">如何确认下载到的安装包确实来自官方发布？</summary>
+            <p data-i18n="a2">你可以在上方“查看全部安装包 SHA-256 与签名证书指纹”中复制对应文件的校验值，或核对 SHA256SUMS.txt 与 APK 签名证书 SHA-256：274fac1c360f28a24a080b8312a4e276078742d78182ae65dd58a80b70291146。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="q3">如果忘记了保险箱口令怎么办？</summary>
+            <p data-i18n="a3">由于保险箱采用纯本地加密边界，没有云端服务器保存你的密钥或副本，开发者也无法代为重置或解密。建议在设置时将口令记录在自己信任的密码管理器中。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="q4">不联网也能正常使用全部核心功能吗？</summary>
+            <p data-i18n="a4">可以。澄镜 · Siftkeep 默认完全离线运行，本地归档、检索与保险箱均不依赖外部网络；可选的自有 AI 模型配置默认关闭，只有由你主动开启并填写接口后才会生效。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong>澄镜 · Siftkeep</strong> · GPL-3.0-only
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/maxkim19931209-sudo/siftkeep" target="_blank" rel="noopener" data-i18n="foot_repo">GitHub 仓库</a>
+        <a href="https://github.com/maxkim19931209-sudo/siftkeep/issues" target="_blank" rel="noopener" data-i18n="foot_issues">问题反馈</a>
+        <a href="mailto:siftkeep@gmail.com">siftkeep@gmail.com</a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const APK_DATA = {
+        "arm64": {
+          file: "Siftkeep-v1.0.1-arm64.apk",
+          size: "65.37 MB",
+          url: "https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.0.1/Siftkeep-v1.0.1-arm64.apk",
+          sha256: "534fb4769aca6d581f8e370b1e4b01ade0e65751ea244f60940954c9b2119967",
+          noteZh: "65.37 MB · 现代 64 位 Android 手机首选",
+          noteEn: "65.37 MB · Best for modern 64-bit Android phones"
+        },
+        "armeabi-v7a": {
+          file: "Siftkeep-v1.0.1-armeabi-v7a.apk",
+          size: "59.02 MB",
+          url: "https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.0.1/Siftkeep-v1.0.1-armeabi-v7a.apk",
+          sha256: "896d7f8c107c0348c7d2dd12d4ff41877a17db00947b2bf8b36b79fe55c0f541",
+          noteZh: "59.02 MB · 适用于较旧的 32 位 ARM 设备",
+          noteEn: "59.02 MB · For older 32-bit ARM devices"
+        },
+        "x86_64": {
+          file: "Siftkeep-v1.0.1-x86_64.apk",
+          size: "68.22 MB",
+          url: "https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.0.1/Siftkeep-v1.0.1-x86_64.apk",
+          sha256: "56c0206d871eaae9e7b958cab1d196a0de486a9cb7d0a8ac4074e711fa1ccf04",
+          noteZh: "68.22 MB · 适用于模拟器与 x86_64 设备",
+          noteEn: "68.22 MB · For emulators and x86_64 devices"
+        },
+        "universal": {
+          file: "Siftkeep-v1.0.1-universal.apk",
+          size: "204.02 MB",
+          url: "https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.0.1/Siftkeep-v1.0.1-universal.apk",
+          sha256: "db3c6485cfd65cd46674e9f51b7a99f5d73ab58876617be3953b416091cf5c1e",
+          noteZh: "204.02 MB · 包含全部常见架构的通用包",
+          noteEn: "204.02 MB · Universal build covering all common ABIs"
+        }
+      };
+
+      const I18N = {
+        zh: {
+          page_title: "澄镜 · Siftkeep — 安静、整洁的本地优先文件家",
+          meta_desc: "澄镜 · Siftkeep 是一款开源（GPL-3.0-only）、零广告、零追踪的 Android 本地优先文件与媒体整理应用。",
+          nav_features: "核心特性",
+          nav_install: "安装与校验",
+          nav_privacy: "隐私与权限",
+          nav_faq: "常见问题",
+          hero_pill: "当前版本 v1.0.1 · versionCode 41",
+          hero_title: "你手机里另一个安静、整洁的文件家",
+          hero_sub: "澄镜 · Siftkeep 是一款本地优先的 Android 个人文件与媒体整理工具。无弹窗、无推荐流、不上传你的目录；把分散的影像、资料与私密片段，安安稳稳收在只属于你的设备里。",
+          cta_primary: "下载 v1.0.1 (arm64)",
+          cta_secondary: "GitHub Releases",
+          trust_1: "GPL-3.0 开源",
+          trust_2: "零广告",
+          trust_3: "零追踪",
+          trust_4: "纯本地优先",
+          mock_title: "我的馆藏",
+          mock_offline: "本地",
+          mock_search: "搜索本地标题与备注…",
+          chip_all: "全部",
+          chip_media: "影像",
+          chip_docs: "文档",
+          chip_vault: "保险箱",
+          item1_t: "秋日胶片 · 山野光影",
+          item1_d: "影像 · 42 项 · 已归档",
+          item2_t: "家庭保单与票据清单",
+          item2_d: "文档 · 18 份 · 仅本机",
+          item3_t: "日常剪辑素材与配音",
+          item3_d: "影像 · 12 项 · 离线可用",
+          item4_t: "长文摘录与阅读笔记",
+          item4_d: "文档 · 31 篇 · 结构清晰",
+          item5_t: "独立加密保险箱",
+          item5_d: "已锁定 · 禁止系统录屏",
+          mock_foot_l: "示意界面 · 无联网上传",
+          feat_eyebrow: "核心设计",
+          feat_title: "少一点打扰，多一份秩序与安心",
+          feat_sub: "澄镜 · Siftkeep 把克制写在底层：不追求花哨的社交属性，只把“找得到、放得稳、守得住”做好。",
+          f1_title: "本地优先，井井有条",
+          f1_desc: "所有馆藏与分类索引默认保存在手机本地，离线也能顺畅浏览与检索。后续版本将持续演进对系统真实 SAF 文件夹的原生联动，让目录结构始终由你掌控。",
+          f2_title: "独立加密保险箱",
+          f2_desc: "提供独立于普通目录的加密保险箱，并启用系统级防截屏与防录屏保护。需要坦诚说明的是：由于采用纯本地边界，没有任何云端或服务器代管密钥，若遗忘口令将无法代为找回。",
+          f3_title: "零广告、零追踪、开源透明",
+          f3_desc: "以 GPL-3.0-only 协议完全开源。不包含广告 SDK、统计遥测 SDK，也不依赖 Google Play 服务。每一行权限声明与行为边界都可以被公开审阅。",
+          f4_title: "可扩展智能体验",
+          f4_desc: "默认状态下完全离线运行，不向任何外部接口发送你的资料。如果你有需要，可选填入自有 AI 模型配置以辅助整理，但该能力默认保持关闭。",
+          inst_eyebrow: "安装与更新",
+          inst_title: "直接从 GitHub Releases 获取官方签名包",
+          inst_sub: "提供四种架构的安装包，附带完整 SHA-256 校验值与签名证书指纹，方便随时核验来源一致性。",
+          dl_panel_title: "选择你的设备架构 (v1.0.1)",
+          dl_panel_lead: "绝大多数近五年的 Android 手机请选择 arm64。",
+          abi_rec: "推荐 · 65.37 MB",
+          btn_download_selected: "下载此包",
+          btn_copy: "复制",
+          btn_copied: "已复制",
+          drawer_summary: "查看全部安装包 SHA-256 与签名证书指纹",
+          cert_label: "APK 签名证书 SHA-256",
+          obt_title: "使用 Obtainium 自动跟踪更新",
+          obt_lead: "无需应用商店账号，直接从 GitHub 获取后续版本提醒。",
+          obt_s1: "在 Obtainium 中点击“添加应用”。",
+          obt_s2: "粘贴上方 GitHub 仓库地址。",
+          obt_s3: "按提示识别最新版本并安装，之后即可在本地接收更新。",
+          fdroid_title: "关于 F-Droid 上架计划",
+          fdroid_desc: "我们计划在保持 6 个月持续公开维护后（2027 年 6 月）重新提交 F-Droid 收录申请。在此之前，GitHub Releases 与 Obtainium 是最直接可靠的官方获取渠道。",
+          priv_eyebrow: "隐私与权限透明",
+          priv_title: "每一项权限都有清楚的用途，没有暗箱操作",
+          priv_p1: "澄镜 · Siftkeep 只申请完成本地文件管理、归档展示与保险箱保护所必需的系统权限。我们不收集设备标识符、使用时长或行为日志，也没有任何需要登录的云端账户。",
+          priv_p2: "如果你想在安装前核对细节，或发现了安全问题，可以直接查阅仓库中的公开说明文档。",
+          doc_perm_sub: "逐项说明权限用途与可选边界",
+          doc_sec_sub: "安全模型与漏洞反馈方式",
+          faq_eyebrow: "常见问题",
+          faq_title: "安装前你可能想知道的事",
+          q1: "不确定手机该选哪个 APK？",
+          a1: "近五年上市的大多数 Android 手机都使用 arm64 架构，推荐优先下载 65.37 MB 的 arm64 安装包。如果是较旧的 32 位设备，可以选择 armeabi-v7a；电脑模拟器通常使用 x86_64；若仍不确定，universal 通用包兼容所有常见架构，但体积较大（204.02 MB）。",
+          q2: "如何确认下载到的安装包确实来自官方发布？",
+          a2: "你可以在上方“查看全部安装包 SHA-256 与签名证书指纹”中复制对应文件的校验值，或核对 SHA256SUMS.txt 与 APK 签名证书 SHA-256：274fac1c360f28a24a080b8312a4e276078742d78182ae65dd58a80b70291146。",
+          q3: "如果忘记了保险箱口令怎么办？",
+          a3: "由于保险箱采用纯本地加密边界，没有云端服务器保存你的密钥或副本，开发者也无法代为重置或解密。建议在设置时将口令记录在自己信任的密码管理器中。",
+          q4: "不联网也能正常使用全部核心功能吗？",
+          a4: "可以。澄镜 · Siftkeep 默认完全离线运行，本地归档、检索与保险箱均不依赖外部网络；可选的自有 AI 模型配置默认关闭，只有由你主动开启并填写接口后才会生效。",
+          foot_repo: "GitHub 仓库",
+          foot_issues: "问题反馈",
+          toast_copied: "已复制到剪贴板",
+          toast_copy_fail: "请长按或手动选择复制",
+          theme_aria: "切换浅色与深色模式",
+          theme_title: "切换纸白 / 暗房",
+          lang_btn: "EN"
+        },
+        en: {
+          page_title: "澄镜 · Siftkeep — A Quiet, Tidy Local-First File Home",
+          meta_desc: "澄镜 · Siftkeep is an open-source (GPL-3.0-only), ad-free, zero-tracking local-first file and media organizer for Android.",
+          nav_features: "Features",
+          nav_install: "Install & Verify",
+          nav_privacy: "Privacy",
+          nav_faq: "FAQ",
+          hero_pill: "Release v1.0.1 · versionCode 41",
+          hero_title: "A quiet, tidy second home for files on your phone",
+          hero_sub: "Siftkeep is a local-first Android organizer for personal files and media. No pop-ups, no algorithmic feed, no cloud uploads—just a calm place to keep everything neatly on your own device.",
+          cta_primary: "Download v1.0.1 (arm64)",
+          cta_secondary: "GitHub Releases",
+          trust_1: "GPL-3.0 Open Source",
+          trust_2: "Zero Ads",
+          trust_3: "Zero Tracking",
+          trust_4: "Local-First",
+          mock_title: "My Library",
+          mock_offline: "Local",
+          mock_search: "Search local titles & notes…",
+          chip_all: "All",
+          chip_media: "Media",
+          chip_docs: "Docs",
+          chip_vault: "Vault",
+          item1_t: "Autumn Film · Field Light",
+          item1_d: "Media · 42 items · Archived",
+          item2_t: "Policies & Household Receipts",
+          item2_d: "Docs · 18 files · Local only",
+          item3_t: "Everyday Clips & Voice Notes",
+          item3_d: "Media · 12 items · Offline ready",
+          item4_t: "Long-form Excerpts & Notes",
+          item4_d: "Docs · 31 notes · Organized",
+          item5_t: "Encrypted Private Vault",
+          item5_d: "Locked · Screen capture blocked",
+          mock_foot_l: "UI preview · No cloud sync",
+          feat_eyebrow: "Core Design",
+          feat_title: "Less noise, more order and peace of mind",
+          feat_sub: "Siftkeep is restrained by design—skipping noisy extras to focus on keeping your local files easy to find, neatly stored, and genuinely private.",
+          f1_title: "Local-first & orderly",
+          f1_desc: "Your library and indexes live directly on your phone for smooth offline browsing and search. Upcoming releases continue evolving toward native SAF folder integration so you stay in control of real directories.",
+          f2_title: "Independent encrypted Vault",
+          f2_desc: "A separate encrypted Vault protected by system-level screenshot and screen-recording blocking. Because it is strictly local-only, no server stores your key—a forgotten password cannot be recovered.",
+          f3_title: "Zero ads, zero tracking, open source",
+          f3_desc: "Licensed under GPL-3.0-only with zero advertising SDKs, zero analytics or telemetry SDKs, and zero Google Play Services dependencies. Every permission and boundary is open for inspection.",
+          f4_title: "Optional smart helpers",
+          f4_desc: "Fully offline by default, sending nothing to external services. When you want extra help organizing, you can optionally connect your own AI model configuration—it stays off until you enable it.",
+          inst_eyebrow: "Install & Update",
+          inst_title: "Official signed APKs directly from GitHub Releases",
+          inst_sub: "Choose your architecture below. Full SHA-256 checksums and the signing certificate fingerprint are listed for quick verification.",
+          dl_panel_title: "Select your architecture (v1.0.1)",
+          dl_panel_lead: "Most Android phones made in the last five years use arm64.",
+          abi_rec: "Recommended · 65.37 MB",
+          btn_download_selected: "Download APK",
+          btn_copy: "Copy",
+          btn_copied: "Copied",
+          drawer_summary: "View all APK SHA-256 checksums & signing certificate",
+          cert_label: "APK Signing Cert SHA-256",
+          obt_title: "Track updates with Obtainium",
+          obt_lead: "No app store account required—follow releases directly from GitHub.",
+          obt_s1: "Open Obtainium and tap Add App.",
+          obt_s2: "Paste the GitHub repository URL above.",
+          obt_s3: "Detect the latest release, install, and receive local update alerts.",
+          fdroid_title: "F-Droid submission plan",
+          fdroid_desc: "We plan to resubmit Siftkeep to F-Droid after 6 months of active public maintenance (June 2027). Until then, GitHub Releases and Obtainium are the official channels.",
+          priv_eyebrow: "Privacy & Permissions",
+          priv_title: "Clear purpose for every permission, zero black boxes",
+          priv_p1: "Siftkeep only requests the permissions required for local file organization, library display, and Vault protection. We do not collect device identifiers, usage metrics, or logs, and there is no account login.",
+          priv_p2: "Review the public documentation in the repository before installing or when reporting a security issue.",
+          doc_perm_sub: "Permission breakdown and optional boundaries",
+          doc_sec_sub: "Security model and vulnerability reporting",
+          faq_eyebrow: "FAQ",
+          faq_title: "Good to know before you install",
+          q1: "Which APK should I download?",
+          a1: "Most Android phones from the past five years run arm64, so pick the 65.37 MB arm64 build first. Older 32-bit devices can use armeabi-v7a, emulators typically use x86_64, and the 204.02 MB universal build works across common ABIs if you are unsure.",
+          q2: "How do I verify an APK is authentic?",
+          a2: "Expand the checksum section above to copy the SHA-256 hash for your file, or compare against SHA256SUMS.txt and the signing certificate SHA-256: 274fac1c360f28a24a080b8312a4e276078742d78182ae65dd58a80b70291146.",
+          q3: "What happens if I forget my Vault password?",
+          a3: "Because the Vault uses a strictly local encryption boundary with no cloud escrow or server backup, neither the app nor the developer can reset or recover a lost password. Store it safely in a password manager you trust.",
+          q4: "Does Siftkeep work completely offline?",
+          a4: "Yes. Core local library browsing, search, and the encrypted Vault run fully offline. Optional user-supplied AI model settings remain disabled by default unless you configure them yourself.",
+          foot_repo: "GitHub Repo",
+          foot_issues: "Issues",
+          toast_copied: "Copied to clipboard",
+          toast_copy_fail: "Please copy manually",
+          theme_aria: "Toggle light and dark theme",
+          theme_title: "Switch Paper / Darkroom",
+          lang_btn: "中文"
+        }
+      };
+
+      const htmlEl = document.documentElement;
+      const themeToggle = document.getElementById("themeToggle");
+      const iconSun = document.getElementById("iconSun");
+      const iconMoon = document.getElementById("iconMoon");
+      const langToggle = document.getElementById("langToggle");
+      const toastEl = document.getElementById("toast");
+
+      let currentLang = "zh";
+      let currentAbi = "arm64";
+      let toastTimer = null;
+
+      function safeGetStorage(key) {
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+      }
+
+      function safeSetStorage(key, val) {
+        try { localStorage.setItem(key, val); } catch (e) {}
+      }
+
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toastEl.classList.remove("show");
+        }, 2000);
+      }
+
+      function applyTheme(theme) {
+        htmlEl.setAttribute("data-theme", theme);
+        const isDark = theme === "dark";
+        iconSun.style.display = isDark ? "none" : "block";
+        iconMoon.style.display = isDark ? "block" : "none";
+      }
+
+      function initTheme() {
+        const saved = safeGetStorage("siftkeep-theme");
+        if (saved === "light" || saved === "dark") {
+          applyTheme(saved);
+        } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+          applyTheme("dark");
+        } else {
+          applyTheme("light");
+        }
+      }
+
+      function renderAbiSelection() {
+        const data = APK_DATA[currentAbi];
+        if (!data) return;
+        document.getElementById("selectedApkName").textContent = data.file;
+        document.getElementById("selectedApkMeta").textContent = currentLang === "zh" ? data.noteZh : data.noteEn;
+        document.getElementById("selectedApkLink").setAttribute("href", data.url);
+        document.getElementById("selectedApkHash").textContent = data.sha256;
+        document.querySelectorAll(".abi-tab").forEach(function (btn) {
+          const active = btn.getAttribute("data-abi") === currentAbi;
+          btn.classList.toggle("active", active);
+          btn.setAttribute("aria-selected", active ? "true" : "false");
+        });
+      }
+
+      function applyLang(lang) {
+        currentLang = lang === "en" ? "en" : "zh";
+        const dict = I18N[currentLang];
+        htmlEl.setAttribute("lang", currentLang === "zh" ? "zh-CN" : "en");
+        document.title = dict.page_title;
+        const metaDesc = document.querySelector('meta[name="description"]');
+        if (metaDesc) metaDesc.setAttribute("content", dict.meta_desc);
+
+        document.querySelectorAll("[data-i18n]").forEach(function (el) {
+          const key = el.getAttribute("data-i18n");
+          if (dict[key]) el.textContent = dict[key];
+        });
+
+        langToggle.textContent = dict.lang_btn;
+        themeToggle.setAttribute("aria-label", dict.theme_aria);
+        themeToggle.setAttribute("title", dict.theme_title);
+        renderAbiSelection();
+      }
+
+      function copyText(text, btn) {
+        function onSuccess() {
+          const dict = I18N[currentLang];
+          if (btn) {
+            const orig = dict.btn_copy;
+            btn.textContent = dict.btn_copied;
+            btn.classList.add("copied");
+            setTimeout(function () {
+              btn.textContent = orig;
+              btn.classList.remove("copied");
+            }, 1600);
+          }
+          showToast(dict.toast_copied);
+        }
+
+        function fallbackCopy() {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            const ok = document.execCommand("copy");
+            document.body.removeChild(ta);
+            if (ok) onSuccess();
+            else showToast(I18N[currentLang].toast_copy_fail);
+          } catch (e) {
+            document.body.removeChild(ta);
+            showToast(I18N[currentLang].toast_copy_fail);
+          }
+        }
+
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(onSuccess).catch(fallbackCopy);
+        } else {
+          fallbackCopy();
+        }
+      }
+
+      // Event listeners
+      themeToggle.addEventListener("click", function () {
+        const next = htmlEl.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        applyTheme(next);
+        safeSetStorage("siftkeep-theme", next);
+      });
+
+      if (window.matchMedia) {
+        const mq = window.matchMedia("(prefers-color-scheme: dark)");
+        const onSchemeChange = function (e) {
+          if (!safeGetStorage("siftkeep-theme")) {
+            applyTheme(e.matches ? "dark" : "light");
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener("change", onSchemeChange);
+      }
+
+      langToggle.addEventListener("click", function () {
+        const next = currentLang === "zh" ? "en" : "zh";
+        applyLang(next);
+        safeSetStorage("siftkeep-lang", next);
+      });
+
+      document.querySelectorAll(".abi-tab").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          currentAbi = btn.getAttribute("data-abi");
+          renderAbiSelection();
+        });
+      });
+
+      document.querySelectorAll("[data-copy-target]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const targetId = btn.getAttribute("data-copy-target");
+          const target = document.getElementById(targetId);
+          if (target) copyText(target.textContent.trim(), btn);
+        });
+      });
+
+      // Interactive phone mockup filter chips
+      const mockItems = Array.prototype.slice.call(document.querySelectorAll("#mockList .p-item"));
+      const mockCount = document.getElementById("mockCount");
+      document.querySelectorAll(".p-chip").forEach(function (chip) {
+        chip.addEventListener("click", function () {
+          const filter = chip.getAttribute("data-filter");
+          document.querySelectorAll(".p-chip").forEach(function (c) {
+            c.classList.toggle("active", c === chip);
+          });
+          let shown = 0;
+          mockItems.forEach(function (item) {
+            const match = filter === "all" || item.getAttribute("data-cat") === filter;
+            item.classList.toggle("hidden", !match);
+            if (match) shown += 1;
+          });
+          if (mockCount) mockCount.textContent = shown + " / " + mockItems.length;
+        });
+      });
+
+      // Init
+      initTheme();
+      const savedLang = safeGetStorage("siftkeep-lang");
+      if (savedLang === "en" || savedLang === "zh") {
+        applyLang(savedLang);
+      } else {
+        applyLang("zh");
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -720,118 +720,121 @@ object BrowserSaveBridge {
         var createdSafUri: Uri? = null
         var createdLocalFile: File? = null
         try {
-            val (finalUriStr, finalName, finalFolder, byteCount) = writeMarkdownFile(
-                context = context,
-                safTree = safTree,
-                targetSubfolder = targetSubfolder,
-                desiredFileName = desiredFileName,
-                markdown = markdown,
-                overwrite = overwriteDuplicate && existingRecord != null,
-                writer = smartFolders.writer,
-                onCreatedSaf = { createdSafUri = it },
-                onCreatedLocal = { createdLocalFile = it },
-            )
-
-            val existingVocab = runCatching { downloadDao.listExistingTags() }.getOrDefault(emptyList())
-            val defaultSeeds = buildList {
-                addAll(candidateTags)
-                add(if (isEnglish) "Web" else "网页")
-                extractNormalizedHost(normalizedUrl)?.let { add(it) }
-            }
-            val controlledTags = SidecarMetadataWriter.normalizeAndCapTags(defaultSeeds, existingVocab)
-            val primaryTag = controlledTags.firstOrNull().orEmpty()
-
-            val savedEntity = if (overwriteDuplicate && existingRecord != null) {
-                val updated = existingRecord.copy(
-                    fileName = finalName,
-                    totalBytes = byteCount,
-                    downloadedBytes = byteCount,
-                    contentUri = finalUriStr,
-                    lastPlayedAt = now,
-                    sourceKey = detected.sourceKey,
-                    folderPath = finalFolder,
-                    readProgressPercent = readProgressPercent.coerceIn(0, 100),
-                    isOfflineAvailable = true,
+            bookWriteMutex.withLock {
+                val (finalUriStr, finalName, finalFolder, byteCount) = writeMarkdownFile(
+                    context = context,
+                    safTree = safTree,
+                    targetSubfolder = targetSubfolder,
+                    desiredFileName = desiredFileName,
+                    markdown = markdown,
+                    overwrite = overwriteDuplicate && existingRecord != null,
+                    writer = smartFolders.writer,
+                    onCreatedSaf = { createdSafUri = it },
+                    onCreatedLocal = { createdLocalFile = it },
                 )
-                downloadDao.update(updated)
-                updated
-            } else {
-                val entity = DownloadEntity(
-                    url = normalizedUrl,
-                    fileName = finalName,
-                    mimeType = "text/markdown",
-                    kind = "DOCUMENT",
-                    status = DownloadStatus.DONE,
-                    totalBytes = byteCount,
-                    downloadedBytes = byteCount,
-                    contentUri = finalUriStr,
-                    createdAt = now,
-                    referer = normalizedUrl,
-                    tag = primaryTag,
-                    lastPlayedAt = now,
-                    sourceKey = detected.sourceKey,
-                    folderPath = finalFolder,
-                    readProgressPercent = readProgressPercent.coerceIn(0, 100),
-                    isOfflineAvailable = true,
-                )
-                val insertedId = downloadDao.insert(entity)
-                entity.copy(id = insertedId)
-            }
 
-            runCatching {
-                knowledgeDao?.upsert(
-                    MediaKnowledgeEntity(
-                        downloadId = savedEntity.id,
-                        transcript = markdown,
-                        sourceType = "web_markdown",
-                        updatedAt = now,
+                val existingVocab = runCatching { downloadDao.listExistingTags() }.getOrDefault(emptyList())
+                val defaultSeeds = buildList {
+                    addAll(candidateTags)
+                    add(if (isEnglish) "Web" else "网页")
+                    extractNormalizedHost(normalizedUrl)?.let { add(it) }
+                }
+                val controlledTags = SidecarMetadataWriter.normalizeAndCapTags(defaultSeeds, existingVocab)
+                val primaryTag = controlledTags.firstOrNull().orEmpty()
+
+                val savedEntity = if (overwriteDuplicate && existingRecord != null) {
+                    val updated = existingRecord.copy(
+                        fileName = finalName,
+                        totalBytes = byteCount,
+                        downloadedBytes = byteCount,
+                        contentUri = finalUriStr,
+                        lastPlayedAt = now,
+                        sourceKey = detected.sourceKey,
+                        folderPath = finalFolder,
+                        readProgressPercent = readProgressPercent.coerceIn(0, 100),
+                        isOfflineAvailable = true,
+                    )
+                    downloadDao.update(updated)
+                    updated
+                } else {
+                    val entity = DownloadEntity(
+                        url = normalizedUrl,
+                        fileName = finalName,
+                        mimeType = "text/markdown",
+                        kind = "DOCUMENT",
+                        status = DownloadStatus.DONE,
+                        totalBytes = byteCount,
+                        downloadedBytes = byteCount,
+                        contentUri = finalUriStr,
+                        createdAt = now,
+                        referer = normalizedUrl,
+                        tag = primaryTag,
+                        lastPlayedAt = now,
+                        sourceKey = detected.sourceKey,
+                        folderPath = finalFolder,
+                        readProgressPercent = readProgressPercent.coerceIn(0, 100),
+                        isOfflineAvailable = true,
+                    )
+                    val insertedId = downloadDao.insert(entity)
+                    entity.copy(id = insertedId)
+                }
+
+                // 在同一互斥锁内串行写入 .meta.md（与 .md 共享完全一致的章数、时间戳与完整章节目录）
+                val finalBookChapters = if (isNewBook) MarkdownAutoFormatter.parseBookChapters(markdown) else emptyList()
+                val extractive = SidecarMetadataWriter.buildExtractiveSummary(fileStem, cleanBody)
+                val metaOneLiner = if (finalBookChapters.isNotEmpty()) {
+                    if (isEnglish) "$fileStem (${finalBookChapters.size} chapters)"
+                    else "《$fileStem》已收 ${finalBookChapters.size} 章"
+                } else {
+                    extractive.oneLiner
+                }
+                val metaBullets = if (finalBookChapters.isNotEmpty()) {
+                    finalBookChapters.mapIndexed { idx, ch -> "${idx + 1}. ${ch.title}" }
+                } else {
+                    extractive.bullets
+                }
+                val sidecarUri = SidecarMetadataWriter.writeSidecarForRecord(
+                    record = savedEntity,
+                    meta = SidecarMetaDocument(
+                        sourceFileName = finalName,
+                        sourceUrl = normalizedUrl,
+                        sourceKey = detected.sourceKey,
+                        folderPath = finalFolder,
+                        tags = controlledTags,
+                        summaryMode = "extractive",
+                        oneLiner = metaOneLiner,
+                        bullets = metaBullets,
+                        updatedAtMs = now,
                     ),
+                    smartFolders = smartFolders,
+                )
+
+                runCatching {
+                    knowledgeDao?.upsert(
+                        MediaKnowledgeEntity(
+                            downloadId = savedEntity.id,
+                            transcript = markdown,
+                            sourceType = "web_markdown",
+                            updatedAt = now,
+                        ),
+                    )
+                }
+
+                val receipt = if (overwriteDuplicate && existingRecord != null) {
+                    if (isEnglish) "Updated offline copy in your library" else "已帮你更新这一页的离线正文啦"
+                } else {
+                    buildSuccessReceipt(finalFolder, isEnglish)
+                }
+                BrowserSaveResult(
+                    ok = true,
+                    message = receipt,
+                    record = savedEntity,
+                    sidecarUri = sidecarUri,
+                    canUndo = !(overwriteDuplicate && existingRecord != null),
+                    mergeCandidateBook = bookIdentity,
+                    savedMarkdown = markdown,
                 )
             }
-
-            val finalBookChapters = if (isNewBook) MarkdownAutoFormatter.parseBookChapters(markdown) else emptyList()
-            val extractive = SidecarMetadataWriter.buildExtractiveSummary(fileStem, cleanBody)
-            val metaOneLiner = if (finalBookChapters.isNotEmpty()) {
-                if (isEnglish) "$fileStem (${finalBookChapters.size} chapters)"
-                else "《$fileStem》已收 ${finalBookChapters.size} 章"
-            } else {
-                extractive.oneLiner
-            }
-            val metaBullets = if (finalBookChapters.isNotEmpty()) {
-                finalBookChapters.mapIndexed { idx, ch -> "${idx + 1}. ${ch.title}" }
-            } else {
-                extractive.bullets
-            }
-            val sidecarUri = SidecarMetadataWriter.writeSidecarForRecord(
-                record = savedEntity,
-                meta = SidecarMetaDocument(
-                    sourceFileName = finalName,
-                    sourceUrl = normalizedUrl,
-                    sourceKey = detected.sourceKey,
-                    folderPath = finalFolder,
-                    tags = controlledTags,
-                    summaryMode = "extractive",
-                    oneLiner = metaOneLiner,
-                    bullets = metaBullets,
-                    updatedAtMs = now,
-                ),
-                smartFolders = smartFolders,
-            )
-
-            val receipt = if (overwriteDuplicate && existingRecord != null) {
-                if (isEnglish) "Updated offline copy in your library" else "已帮你更新这一页的离线正文啦"
-            } else {
-                buildSuccessReceipt(finalFolder, isEnglish)
-            }
-            BrowserSaveResult(
-                ok = true,
-                message = receipt,
-                record = savedEntity,
-                sidecarUri = sidecarUri,
-                canUndo = !(overwriteDuplicate && existingRecord != null),
-                mergeCandidateBook = bookIdentity,
-                savedMarkdown = markdown,
-            )
         } catch (t: Throwable) {
             createdSafUri?.let { runCatching { smartFolders.writer.deleteDocumentUri(it) } }
             createdLocalFile?.let { runCatching { it.delete() } }

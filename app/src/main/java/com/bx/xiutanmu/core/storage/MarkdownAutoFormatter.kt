@@ -171,39 +171,57 @@ object MarkdownAutoFormatter {
             .trimEnd() + "\n"
     }
 
-    /** 排版整本合集 Markdown（唯一 `# 书名`，超过 1 章自动在顶部维护目录，每章 `## 章节标题` + 来源 URL） */
+    /** 排版整本合集 Markdown（唯一 `# 书名`，过滤简介页、按章号升序排列、超过 1 章自动维护顶部目录） */
     fun formatBookMarkdown(
         bookTitle: String,
         chapters: List<BookChapter>,
         updatedAtMs: Long = System.currentTimeMillis(),
     ): String {
         val safeBook = cleanHeadingTitle(bookTitle).ifBlank { "未命名合集" }
+        val safeBookNorm = normalizeForCompare(safeBook)
         val iso = formatIsoUtc(updatedAtMs)
         val deduped = ArrayList<BookChapter>(chapters.size)
         for (ch in chapters) {
             val cleanTitle = cleanHeadingTitle(ch.title).ifBlank { "第 ${deduped.size + 1} 章" }
             val cleanBody = stripDuplicateLeadingTitle(cleanTitle, cleanBodyParagraphs(ch.body))
             if (isCatalogOrIntroOnly(cleanBody)) continue
+            // 若该条标题就是书名（非「第X章/序章/楔子/尾声」）且已有正式章节存在，视为书本简介页跳过
+            val chNum = extractNormalizedChapterNumber(cleanTitle)
+            val isPrologueLike = cleanTitle.startsWith("序章") || cleanTitle.startsWith("楔子") || cleanTitle.startsWith("尾声")
+            if (chNum == null && !isPrologueLike && safeBookNorm.isNotEmpty() && normalizeForCompare(cleanTitle) == safeBookNorm && chapters.size > 1) {
+                continue
+            }
             val candidate = BookChapter(title = cleanTitle, sourceUrl = ch.sourceUrl.trim(), body = cleanBody)
             if (deduped.any { isDuplicateChapter(it, candidate) }) continue
             deduped += candidate
         }
 
+        // 按解析出的章节序号升序排列（无序号如序章/楔子排最前，保留同级稳定顺序）
+        val ordered = deduped
+            .withIndex()
+            .sortedWith(
+                compareBy<IndexedValue<BookChapter>>(
+                    { extractNormalizedChapterNumber(it.value.title) ?: Int.MIN_VALUE },
+                    { it.index },
+                ),
+            )
+            .map { it.value }
+
         return buildString {
             appendLine("# $safeBook")
             appendLine()
-            appendLine("- 已收章节：${deduped.size} 章")
+            appendLine("- 已收章节：${ordered.size} 章")
             appendLine("- 更新时间：$iso")
-            if (deduped.size > 1) {
+            if (ordered.size > 1) {
                 appendLine()
                 appendLine("## 目录")
                 appendLine()
-                deduped.forEach { ch ->
+                ordered.forEach { ch ->
                     val anchor = toMarkdownAnchor(ch.title)
                     appendLine("- [${ch.title}](#$anchor)")
                 }
             }
-            deduped.forEach { ch ->
+            ordered.forEach { ch ->
                 appendLine()
                 appendLine("## ${ch.title}")
                 appendLine()

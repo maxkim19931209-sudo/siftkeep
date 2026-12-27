@@ -529,22 +529,38 @@ class BrowserController(
                 }
                 return '';
               }
+              function countChapterHeadings(scope){
+                if(!scope) return 0;
+                var hs = scope.querySelectorAll('h1, h2, h3, .chapter-title, .chapter_title, .read-title, [class*="chapterName"], [class*="chapter-name"], [class*="chapTitle"]');
+                var cnt = 0;
+                for(var m=0;m<hs.length;m++){
+                  var t = (hs[m].innerText || '').replace(/\s+/g, ' ').trim();
+                  if(t.length >= 2 && t.length <= 48 && chapterRx.test(t)) cnt++;
+                }
+                return cnt;
+              }
               var activeContainer = null;
-              var centerEl = document.elementFromPoint(Math.floor(vw / 2), Math.floor(vh / 2));
-              var cur = centerEl;
-              while(cur && cur !== document.body && cur !== document.documentElement){
-                if(isVisible(cur)){
-                  var cls = ((cur.className || '') + ' ' + (cur.id || '')).toLowerCase();
-                  var isChapNode = /chapter|read|content|article|section|txt|book/.test(cls) || cur.tagName === 'ARTICLE' || cur.tagName === 'MAIN' || cur.tagName === 'SECTION';
-                  if(isChapNode){
-                    var txtLen = (cur.innerText || '').trim().length;
-                    if(txtLen >= 120 && txtLen <= 120000){
-                      activeContainer = cur;
-                      break;
+              // 优先从视口真实阅读中心线（水平居中、距顶 40% 与 50%）锁定最内层单章正文容器，绝不抓多章外层父容器
+              var probeYs = [Math.floor(vh * 0.42), Math.floor(vh * 0.55), Math.floor(vh * 0.28)];
+              for(var pi=0;pi<probeYs.length && !activeContainer;pi++){
+                var centerEl = document.elementFromPoint(Math.floor(vw / 2), probeYs[pi]);
+                var cur = centerEl;
+                while(cur && cur !== document.body && cur !== document.documentElement){
+                  if(isVisible(cur)){
+                    var cls = ((cur.className || '') + ' ' + (cur.id || '')).toLowerCase();
+                    var isIntroOrToc = /intro|catalog|directory|chapter-list|book-info|book-detail|popup|modal/.test(cls);
+                    var isChapNode = !isIntroOrToc && (/chapter|read|content|article|section|txt|book/.test(cls) || cur.tagName === 'ARTICLE' || cur.tagName === 'MAIN' || cur.tagName === 'SECTION');
+                    if(isChapNode){
+                      var txtLen = (cur.innerText || '').trim().length;
+                      // 若包含 >= 2 个章节头，说明是外层多章合集父容器，跳过继续找单章容器
+                      if(txtLen >= 120 && txtLen <= 80000 && countChapterHeadings(cur) <= 1){
+                        activeContainer = cur;
+                        break;
+                      }
                     }
                   }
+                  cur = cur.parentElement;
                 }
-                cur = cur.parentElement;
               }
               if(!activeContainer){
                 var sel = 'article, main, [role="main"], #chapterContent, .chapter-content, .read-content, .readAreaBox, .content-body, .article-content, .post-content, [class*="chapter"], .txt, .content';

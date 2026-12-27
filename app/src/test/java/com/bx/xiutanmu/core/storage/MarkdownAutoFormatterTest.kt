@@ -216,4 +216,41 @@ class MarkdownAutoFormatterTest {
         assertTrue(metaMd.contains("- 1. 第1章 三个不够，我要五个"))
         assertTrue(metaMd.contains("- 2. 第2章 暗流涌动"))
     }
+
+    @Test
+    fun sortsOutOfOrderChaptersAscendingFiltersBookIntroAndSyncsSidecarSnapshot() {
+        val url = "https://m.qimao.com/shuku/12647139/?hasNavBar=false&full_screen=3"
+        val now = 1_766_800_123_000L
+        val unordered = listOf(
+            // 简介节点（标题为书名、无章号）应被过滤
+            BookChapter("让你当个替身，你咋君临天下", url, "这是一段书本简介内容，介绍主角穿越成替身的故事。"),
+            BookChapter("第5章 破局", url, "第五章正文内容，局势逆转。"),
+            BookChapter("序章 缘起", url, "序章正文内容，一切从那夜开始。"),
+            BookChapter("第1章 三个不够，我要五个", url, "第一章正文内容，大殿之上。"),
+            BookChapter("第6章 登临", url, "第六章正文内容，剑指苍穹。"),
+            BookChapter("第3章 暗流", url, "第三章正文内容，夜雨长街。"),
+        )
+        val bookMd = MarkdownAutoFormatter.formatBookMarkdown("让你当个替身，你咋君临天下", unordered, now)
+        val parsed = MarkdownAutoFormatter.parseBookChapters(bookMd)
+        assertEquals(5, parsed.size)
+        // 无章号序章排最前，有章号严格升序（1 -> 3 -> 5 -> 6），简介已被过滤
+        assertEquals(
+            listOf("序章 缘起", "第1章 三个不够，我要五个", "第3章 暗流", "第5章 破局", "第6章 登临"),
+            parsed.map { it.title },
+        )
+
+        // 使用同一快照同步生成 .meta.md，章数、时间戳、目录完全一致
+        val metaMd = SidecarMetadataWriter.renderMetaMarkdown(
+            SidecarMetaDocument(
+                sourceFileName = "让你当个替身，你咋君临天下.md",
+                sourceUrl = url,
+                oneLiner = "《让你当个替身，你咋君临天下》已收 ${parsed.size} 章",
+                bullets = parsed.mapIndexed { i, c -> "${i + 1}. ${c.title}" },
+                updatedAtMs = now,
+            ),
+        )
+        assertTrue(metaMd.contains("已收 5 章"))
+        assertTrue(metaMd.contains("- 3. 第3章 暗流"))
+        assertTrue(metaMd.contains("- 5. 第6章 登临"))
+    }
 }

@@ -476,7 +476,7 @@ class BrowserController(
               var pageTitle = [metaBook, metaOgTitle, crumbBook, (document.title || '').trim()]
                 .filter(function(x){ return x && !pureSites.test(x); })[0] || (document.title || '').trim();
               var chapterRx = /^(?:第.{1,10}[章节回卷集部篇](?:[\s　：:、.-].*)?|Chapter\s+\d+.*|序章.*|楔子.*|尾声.*)$/i;
-              var noiseSel = 'script,style,noscript,nav,header,footer,aside,iframe,button,form,select,input,[class*="advert"],[id*="advert"],[class*="banner"],[class*="comment"],[class*="recommend"],[class*="download"],[class*="app-tip"]';
+              var noiseSel = 'script,style,noscript,nav,header,footer,aside,iframe,button,form,select,input,[class*="advert"],[id*="advert"],[class*="banner"],[class*="comment"],[class*="recommend"],[class*="download"],[class*="app-tip"],[class*="intro"],[class*="catalog"],[class*="directory"],[class*="chapter-list"],[class*="book-info"],[class*="book-detail"],[class*="guide"],[class*="popup"],[class*="modal"],[class*="dialog"]';
               var blockTags = {P:1,DIV:1,SECTION:1,ARTICLE:1,LI:1,BLOCKQUOTE:1,H1:1,H2:1,H3:1,H4:1,H5:1,H6:1,TR:1,PRE:1};
               function isVisible(el){
                 if(!el || el.nodeType !== 1) return false;

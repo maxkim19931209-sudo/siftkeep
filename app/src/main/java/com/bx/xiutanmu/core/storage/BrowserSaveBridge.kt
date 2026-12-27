@@ -8,6 +8,8 @@ import com.bx.xiutanmu.core.database.MediaKnowledgeDao
 import com.bx.xiutanmu.core.database.MediaKnowledgeEntity
 import com.bx.xiutanmu.core.download.DownloadStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -80,6 +82,7 @@ object BrowserSaveBridge {
     const val SOURCE_UNKNOWN_WEB = "unknown_web"
     const val MIN_EFFECTIVE_ARTICLE_CHARS = 15
     const val MIN_AUTO_APPEND_CHARS = 200
+    private val bookWriteMutex = Mutex()
     private const val MERGE_PREFS_NAME = "siftkeep_book_merge_prefs"
     private const val AUTO_APPEND_PREFIX = "auto_append_"
     private val BOOK_URL_PREFIX_REGEX = Regex("""^/(chapter|book|read|novel|xs|bookchapter|chapters|shuku)/([^/]+)/?""", RegexOption.IGNORE_CASE)
@@ -681,8 +684,23 @@ object BrowserSaveBridge {
             else -> ""
         }
 
-        // 首次遇到连载书籍且尚未选择不合并时，默认以 `<书名>.md` 作为书卡文件名，写入规范章节结构
+        // 首次遇到连载书籍且尚未选择不合并时，默认以 `<书名>.md` 作为书卡文件名，写入规范章节结构（自动多章拆分与跳过纯目录/简介）
         val isNewBook = bookIdentity != null && mergeBookDecision != false
+        val splitNewBookChapters = if (isNewBook) {
+            MarkdownAutoFormatter.splitMultiChapterBody(bookIdentity!!.chapterTitle, normalizedUrl, cleanBody)
+        } else {
+            emptyList()
+        }
+        if (isNewBook && splitNewBookChapters.isEmpty()) {
+            return@withContext BrowserSaveResult(
+                ok = false,
+                message = if (isEnglish) {
+                    "This looks like a table of contents or intro page — open a chapter first"
+                } else {
+                    "这页像是书本简介或目录列表，先点进正文第一章再收存吧"
+                },
+            )
+        }
         val fileStem = if (isNewBook) bookIdentity!!.bookTitle else buildArticleFileStem(title, headingH1, normalizedUrl)
         val desiredFileName = if (overwriteDuplicate && existingRecord != null && existingRecord.fileName.endsWith(".md", true)) {
             existingRecord.fileName
@@ -692,7 +710,7 @@ object BrowserSaveBridge {
         val markdown = if (isNewBook) {
             MarkdownAutoFormatter.formatBookMarkdown(
                 bookTitle = bookIdentity!!.bookTitle,
-                chapters = listOf(BookChapter(title = bookIdentity.chapterTitle, sourceUrl = normalizedUrl, body = cleanBody)),
+                chapters = splitNewBookChapters,
                 updatedAtMs = now,
             )
         } else {
@@ -771,7 +789,19 @@ object BrowserSaveBridge {
                 )
             }
 
+            val finalBookChapters = if (isNewBook) MarkdownAutoFormatter.parseBookChapters(markdown) else emptyList()
             val extractive = SidecarMetadataWriter.buildExtractiveSummary(fileStem, cleanBody)
+            val metaOneLiner = if (finalBookChapters.isNotEmpty()) {
+                if (isEnglish) "$fileStem (${finalBookChapters.size} chapters)"
+                else "《$fileStem》已收 ${finalBookChapters.size} 章"
+            } else {
+                extractive.oneLiner
+            }
+            val metaBullets = if (finalBookChapters.isNotEmpty()) {
+                finalBookChapters.mapIndexed { idx, ch -> "${idx + 1}. ${ch.title}" }
+            } else {
+                extractive.bullets
+            }
             val sidecarUri = SidecarMetadataWriter.writeSidecarForRecord(
                 record = savedEntity,
                 meta = SidecarMetaDocument(
@@ -781,8 +811,8 @@ object BrowserSaveBridge {
                     folderPath = finalFolder,
                     tags = controlledTags,
                     summaryMode = "extractive",
-                    oneLiner = extractive.oneLiner,
-                    bullets = extractive.bullets,
+                    oneLiner = metaOneLiner,
+                    bullets = metaBullets,
                     updatedAtMs = now,
                 ),
                 smartFolders = smartFolders,
@@ -1007,8 +1037,9 @@ object BrowserSaveBridge {
         knowledgeDao: MediaKnowledgeDao?,
         isEnglish: Boolean,
         now: Long,
-    ): BrowserSaveResult {
-        val existingMd = readExistingText(context, existingBook, knowledgeDao)
+    ): BrowserSaveResult = bookWriteMutex.withLock {
+        val latestBook = downloadDao.getById(existingBook.id) ?: existingBook
+        val existingMd = readExistingText(context, latestBook, knowledgeDao)
         val appendRes = MarkdownAutoFormatter.appendChapterIfAbsent(
             existingMarkdown = existingMd,
             bookTitle = bookIdentity.bookTitle,
@@ -1020,10 +1051,10 @@ object BrowserSaveBridge {
             updatedAtMs = now,
         )
         if (appendRes.alreadyExists) {
-            return BrowserSaveResult(
+            return@withLock BrowserSaveResult(
                 ok = false,
                 isDuplicate = !appendRes.isDuplicateBody,
-                record = existingBook,
+                record = latestBook,
                 message = when {
                     appendRes.isDuplicateBody && isEnglish ->
                         "Page text hasn't updated yet — wait a moment and try saving again"
@@ -1038,19 +1069,19 @@ object BrowserSaveBridge {
         }
 
         val safTree = smartFolders.getActiveSafTreeUri()
-        return try {
+        return@withLock try {
             val (finalUriStr, finalName, finalFolder, byteCount) = writeMarkdownFile(
                 context = context,
                 safTree = safTree,
-                targetSubfolder = existingBook.folderPath,
-                desiredFileName = existingBook.fileName,
+                targetSubfolder = latestBook.folderPath,
+                desiredFileName = latestBook.fileName,
                 markdown = appendRes.markdown,
                 overwrite = true,
                 writer = smartFolders.writer,
                 onCreatedSaf = {},
                 onCreatedLocal = {},
             )
-            val updated = existingBook.copy(
+            val updated = latestBook.copy(
                 fileName = finalName,
                 totalBytes = byteCount,
                 downloadedBytes = byteCount,
@@ -1073,12 +1104,13 @@ object BrowserSaveBridge {
                 )
             }
 
+            // 原子同步 .meta.md：使用同一时间戳、同一章数与完整章节目录
+            val finalChapters = MarkdownAutoFormatter.parseBookChapters(appendRes.markdown)
             val existingVocab = runCatching { downloadDao.listExistingTags() }.getOrDefault(emptyList())
             val controlledTags = SidecarMetadataWriter.normalizeAndCapTags(
                 listOf(updated.tag.ifBlank { if (isEnglish) "Web" else "网页" }, bookIdentity.bookTitle),
                 existingVocab,
             )
-            val extractive = SidecarMetadataWriter.buildExtractiveSummary(bookIdentity.bookTitle, appendRes.markdown)
             val sidecarUri = SidecarMetadataWriter.writeSidecarForRecord(
                 record = updated,
                 meta = SidecarMetaDocument(
@@ -1089,11 +1121,11 @@ object BrowserSaveBridge {
                     tags = controlledTags,
                     summaryMode = "extractive",
                     oneLiner = if (isEnglish) {
-                        "${bookIdentity.bookTitle} (${appendRes.chapterCount} chapters)"
+                        "${bookIdentity.bookTitle} (${finalChapters.size} chapters)"
                     } else {
-                        "《${bookIdentity.bookTitle}》已收 ${appendRes.chapterCount} 章"
+                        "《${bookIdentity.bookTitle}》已收 ${finalChapters.size} 章"
                     },
-                    bullets = extractive.bullets,
+                    bullets = finalChapters.mapIndexed { idx, ch -> "${idx + 1}. ${ch.title}" },
                     updatedAtMs = now,
                 ),
                 smartFolders = smartFolders,
@@ -1102,9 +1134,9 @@ object BrowserSaveBridge {
             BrowserSaveResult(
                 ok = true,
                 message = if (isEnglish) {
-                    "Appended to \"${bookIdentity.bookTitle}\" (${appendRes.chapterCount} chapters)"
+                    "Appended to \"${bookIdentity.bookTitle}\" (${finalChapters.size} chapters)"
                 } else {
-                    "已追加到《${bookIdentity.bookTitle}》（共 ${appendRes.chapterCount} 章）"
+                    "已追加到《${bookIdentity.bookTitle}》（共 ${finalChapters.size} 章）"
                 },
                 record = updated,
                 sidecarUri = sidecarUri,

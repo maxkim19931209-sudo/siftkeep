@@ -151,4 +151,69 @@ class MarkdownAutoFormatterTest {
         assertFalse(dupSameUrl.isDuplicateBody)
         assertEquals(2, dupSameUrl.chapterCount)
     }
+
+    @Test
+    fun qimaoMultiChapterSplitDedupsRepeatedChapter1CleansNoiseAndSyncsSidecarToc() {
+        val url = "https://m.qimao.com/shuku/12647139/?hasNavBar=false&full_screen=3"
+        val rawQimaoBlob = """
+            作品评分
+            9.4分
+            正在阅读
+            12.3万人阅读
+            累计人气
+            更新字数
+            128.5万字
+            作品简介
+            下载【七猫免费小说】
+            下载并打开七猫免费小说App
+            取消
+            去阅读
+            第1章 三个不够，我要五个
+            殿中烛火摇曳，陆沉抬头望向高台，语气平静却字字铿锵，说出的条件令满座皆惊，众人纷纷侧目低声议论起来。
+            第2章 暗流涌动
+            夜雨打湿长街青石，府中暗卫悄然回报城外动静，一场围绕王位的较量已经悄然拉开了序幕。
+        """.trimIndent()
+
+        val split = MarkdownAutoFormatter.splitMultiChapterBody("让你当个替身，你咋君临天下", url, rawQimaoBlob)
+        assertEquals(2, split.size)
+        assertEquals("第1章 三个不够，我要五个", split[0].title)
+        assertEquals("第2章 暗流涌动", split[1].title)
+
+        val now = 1_766_800_000_000L
+        val bookMd = MarkdownAutoFormatter.formatBookMarkdown("让你当个替身，你咋君临天下", split, now)
+        assertFalse(bookMd.contains("作品评分"))
+        assertFalse(bookMd.contains("下载【七猫免费小说】"))
+        assertFalse(bookMd.contains("\uE615"))
+        assertEquals(2, MarkdownAutoFormatter.extractChapterCount(bookMd))
+
+        // 1. 再次传入纯目录列表（第2～50章）必须被拦截跳过
+        val catalogNoise = (2..15).joinToString("\n") { "第${it}章 章节名$it" }
+        assertTrue(MarkdownAutoFormatter.isCatalogOrIntroOnly(catalogNoise))
+
+        // 2. 再次传入重复的第1章（哪怕正文稍有不同或章号写成「第一章」），严格按章号/标题去重拦截
+        val dupCh1 = BookChapter(
+            title = "第一章 三个不够，我要五个",
+            sourceUrl = url,
+            body = "殿中烛火摇曳，陆沉抬头望向高台，语气平静却字字铿锵，说出的条件令满座皆惊，众人纷纷侧目低声议论起来。",
+        )
+        val afterDup = MarkdownAutoFormatter.appendChapterIfAbsent(bookMd, "让你当个替身，你咋君临天下", dupCh1, now + 1000L)
+        assertTrue(afterDup.alreadyExists)
+        assertEquals(2, afterDup.chapterCount)
+
+        // 3. 验证 .md 与 .meta.md 章数、完整章节目录与时间戳严格一致
+        val parsedChapters = MarkdownAutoFormatter.parseBookChapters(bookMd)
+        val metaMd = SidecarMetadataWriter.renderMetaMarkdown(
+            SidecarMetaDocument(
+                sourceFileName = "让你当个替身，你咋君临天下.md",
+                sourceUrl = url,
+                sourceKey = "web_qimao.com",
+                oneLiner = "《让你当个替身，你咋君临天下》已收 ${parsedChapters.size} 章",
+                bullets = parsedChapters.mapIndexed { idx, c -> "${idx + 1}. ${c.title}" },
+                updatedAtMs = now,
+            ),
+        )
+        assertTrue(metaMd.contains("已收 2 章"))
+        assertTrue(metaMd.contains("- 1. 第1章 三个不够，我要五个"))
+        assertTrue(metaMd.contains("- 2. 第2章 暗流涌动"))
+    }
 }

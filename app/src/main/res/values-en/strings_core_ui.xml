@@ -83,6 +83,8 @@
     <string name="coreui_browse_no_visible_works">No visible post links found on this page</string>
     <string name="coreui_browse_extract_works">Extract Visible Posts</string>
     <string name="coreui_browse_save_article">Save Page as Markdown</string>
+    <string name="coreui_browse_save_short">Save</string>
+    <string name="coreui_browse_saving_short">Saving…</string>
     <string name="coreui_browse_revisit_saved_count">%1$d saved from this site</string>
     <string name="coreui_browse_revisit_offline">Offline ready</string>
     <string name="coreui_browse_revisit_progress">Last read %1$d%%</string>

@@ -124,6 +124,49 @@ fun LocalQuickPanelSheet(
     var showSleepPicker by remember { mutableStateOf(false) }
     var showEchoPreview by remember { mutableStateOf(false) }
     var cleaningCache by remember { mutableStateOf(false) }
+    var savingWebArticle by remember { mutableStateOf(false) }
+    var pendingWebSource by remember { mutableStateOf<com.bx.xiutanmu.core.storage.DetectedSource?>(null) }
+    var pendingWebPayload by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
+
+    fun runPanelWebSave(pageUrl: String, pageTitle: String, pageBody: String, pct: Int) {
+        if (savingWebArticle) return
+        savingWebArticle = true
+        container.appScope.launch(Dispatchers.IO) {
+            val res = com.bx.xiutanmu.core.storage.BrowserSaveBridge.saveWebArticle(
+                context = context,
+                sourceUrl = pageUrl,
+                title = pageTitle,
+                bodyText = pageBody,
+                readProgressPercent = pct,
+                downloadDao = container.database.downloadDao(),
+                smartFolders = container.smartFolders,
+                isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
+            )
+            withContext(Dispatchers.Main) {
+                savingWebArticle = false
+                context.toast(res.message)
+                if (res.ok) onDismiss()
+            }
+        }
+    }
+
+    fun triggerPanelWebSave() {
+        val pageUrl = browserState.url
+        if (savingWebArticle) return
+        controller.extractArticleForSave { pageTitle, pageBody, pct ->
+            scope.launch {
+                val detected = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectWebSource(pageUrl)
+                val hasSaf = container.smartFolders.getActiveSafTreeUri() != null
+                val existingRule = container.smartFolders.getRule(detected.sourceKey)
+                if (hasSaf && existingRule == null) {
+                    pendingWebPayload = Triple(pageTitle, pageBody, pct)
+                    pendingWebSource = detected
+                } else {
+                    runPanelWebSave(pageUrl, pageTitle, pageBody, pct)
+                }
+            }
+        }
+    }
 
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
@@ -176,8 +219,10 @@ fun LocalQuickPanelSheet(
                 CircleIconButton(R.drawable.ic_close, stringResource(R.string.aim_close), size = 32.dp, iconSize = 16.dp, onClick = onDismiss)
             }
 
-            // 网页浏览态顶置「当前页主动卡片」：媒体发现 + 纯净护航（可展开开关）+ 接 AI 后「3 句总结当前页」
+            // 网页浏览态顶置「当前页主动卡片」：正文收存 + 媒体发现 + 纯净护航（可展开开关）+ 接 AI 后「3 句总结当前页」
             if (isBrowseTabActive && browserState.active) {
+                val isNormalWeb = browserState.url.startsWith("http://", ignoreCase = true) ||
+                    browserState.url.startsWith("https://", ignoreCase = true)
                 val mediaFound = detectedMediaCount > 0
                 val highlightBg = if (mediaFound) {
                     if (p.isDark) androidx.compose.ui.graphics.Color(0xFF17273A) else androidx.compose.ui.graphics.Color(0xFFEAF4FF)
@@ -189,42 +234,87 @@ fun LocalQuickPanelSheet(
                 } else {
                     p.hairline
                 }
-                // 卡片 1：发现 X 个可存媒体 · 点击查看 / 保存
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(highlightBg)
-                        .border(if (mediaFound) 1.dp else 0.5.dp, highlightBorder, RoundedCornerShape(16.dp))
-                        .clickable {
-                            SiftkeepHaptics.tick(view)
-                            onDismiss()
-                            onOpenProcessDetect()
-                        }
-                        .padding(horizontal = 13.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    androidx.compose.foundation.Image(
-                        painter = androidx.compose.ui.res.painterResource(R.drawable.icon_video_save),
-                        contentDescription = null,
-                        modifier = Modifier.size(28.dp),
-                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                    )
-                    Text(
-                        text = if (mediaFound) {
-                            stringResource(R.string.local_panel_found_media, detectedMediaCount)
-                        } else {
-                            stringResource(R.string.aim_detect_save_page)
-                        },
-                        color = p.ink,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text("›", color = p.inkSecondary, fontSize = 16.sp)
+                // 有检测到音视频时优先展示媒体卡片；无音视频（文章/小说页）时直接置顶「收存本页正文」
+                if (mediaFound) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(highlightBg)
+                            .border(1.dp, highlightBorder, RoundedCornerShape(16.dp))
+                            .clickable {
+                                SiftkeepHaptics.tick(view)
+                                onDismiss()
+                                onOpenProcessDetect()
+                            }
+                            .padding(horizontal = 13.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(R.drawable.icon_video_save),
+                            contentDescription = null,
+                            modifier = Modifier.size(28.dp),
+                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        )
+                        Text(
+                            text = stringResource(R.string.local_panel_found_media, detectedMediaCount),
+                            color = p.ink,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("›", color = p.inkSecondary, fontSize = 16.sp)
+                    }
+                }
+                if (isNormalWeb) {
+                    val articleBg = if (!mediaFound) {
+                        if (p.isDark) androidx.compose.ui.graphics.Color(0xFF17273A) else androidx.compose.ui.graphics.Color(0xFFEAF4FF)
+                    } else {
+                        p.surface
+                    }
+                    val articleBorder = if (!mediaFound) {
+                        androidx.compose.ui.graphics.Color(0xFF60B6FF).copy(alpha = if (p.isDark) 0.55f else 0.72f)
+                    } else {
+                        p.hairline
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(articleBg)
+                            .border(if (!mediaFound) 1.dp else 0.5.dp, articleBorder, RoundedCornerShape(16.dp))
+                            .clickable(enabled = !savingWebArticle) {
+                                SiftkeepHaptics.tick(view)
+                                triggerPanelWebSave()
+                            }
+                            .padding(horizontal = 13.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        XiuIcon(
+                            R.drawable.ic_article,
+                            size = 22.dp,
+                            tint = p.ink,
+                            contentDescription = null,
+                        )
+                        Text(
+                            text = if (savingWebArticle) {
+                                stringResource(R.string.coreui_browse_saving_short)
+                            } else {
+                                stringResource(R.string.coreui_browse_save_article)
+                            },
+                            color = p.ink,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text("›", color = p.inkSecondary, fontSize = 16.sp)
+                    }
                 }
 
                 // 卡片 2：纯净护航 · 本页已拦 Y 次（点击展开纯净护航 / 强力净化 / 单站放行并刷新）
@@ -560,6 +650,32 @@ fun LocalQuickPanelSheet(
                 )
             }
         }
+    }
+
+    pendingWebSource?.let { src ->
+        SmartFolderAskSourceSheet(
+            source = src,
+            remainingCount = 1,
+            onSelect = { strategy ->
+                val payload = pendingWebPayload
+                pendingWebSource = null
+                pendingWebPayload = null
+                scope.launch {
+                    container.smartFolders.saveRule(
+                        source = src,
+                        strategy = strategy,
+                        isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
+                    )
+                    if (payload != null) {
+                        runPanelWebSave(browserState.url, payload.first, payload.second, payload.third)
+                    }
+                }
+            },
+            onDismiss = {
+                pendingWebSource = null
+                pendingWebPayload = null
+            },
+        )
     }
 }
 

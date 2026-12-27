@@ -478,6 +478,30 @@ private fun WebPane(
                 )
             }
             Spacer(Modifier.width(4.dp))
+            val isNormalTopWebPage = state.url.startsWith("http://", ignoreCase = true) ||
+                state.url.startsWith("https://", ignoreCase = true)
+            if (isNormalTopWebPage) {
+                Box(
+                    Modifier
+                        .height(30.dp)
+                        .xiuSurface(p, RoundedCornerShape(15.dp), elevation = 1.dp)
+                        .clickable(enabled = !savingArticle) { triggerSaveCurrentWebPage() }
+                        .padding(horizontal = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        stringResource(
+                            if (savingArticle) R.string.coreui_browse_saving_short else R.string.coreui_browse_save_short,
+                        ),
+                        color = p.ink,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+            }
             Box(
                 Modifier
                     .height(30.dp)

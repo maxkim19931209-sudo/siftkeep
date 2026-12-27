@@ -3,6 +3,7 @@ package com.bx.xiutanmu.core.storage
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.StatFs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -119,7 +120,9 @@ class WifiTempMediaCache(
 ) {
     constructor(
         context: Context,
-        policy: TempCachePolicy = TempCachePolicy(),
+        policy: TempCachePolicy = TempCachePolicy(
+            maxTotalBytes = resolveMaxTempCacheBytes(context.applicationContext),
+        ),
     ) : this(
         cacheRootProvider = { File(context.applicationContext.cacheDir, "siftkeep_temp_media").apply { mkdirs() } },
         unmeteredWifiProvider = { isOnUnmeteredWifi(context.applicationContext) },
@@ -186,6 +189,48 @@ class WifiTempMediaCache(
         cacheRoot.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
 
     companion object {
+        const val DEFAULT_MIN_TEMP_CACHE_BYTES = 1L * 1024 * 1024 * 1024 // 下限 1 GB
+        const val DEFAULT_MAX_TEMP_CACHE_BYTES = 5L * 1024 * 1024 * 1024 // 上限 5 GB
+
+        /** 纯 Kotlin 可单测：按可用空间比例动态计算临时缓存上限并钳位到 [minBytes, maxBytes] */
+        fun computeMaxTempCacheBytes(
+            availableBytes: Long,
+            userOverrideBytes: Long? = null,
+            freeSpaceRatio: Double = 0.05,
+            minBytes: Long = DEFAULT_MIN_TEMP_CACHE_BYTES,
+            maxBytes: Long = DEFAULT_MAX_TEMP_CACHE_BYTES,
+        ): Long {
+            if (userOverrideBytes != null && userOverrideBytes > 0L) {
+                return userOverrideBytes
+            }
+            if (availableBytes <= 0L) return minBytes
+            val computed = (availableBytes * freeSpaceRatio).toLong()
+            return computed.coerceIn(minBytes, maxBytes)
+        }
+
+        /** 按本机 cacheDir 剩余空间动态解析临时缓存上限（默认 5%，钳位 1 GB ~ 5 GB） */
+        fun resolveMaxTempCacheBytes(
+            context: Context,
+            userOverrideBytes: Long? = null,
+            freeSpaceRatio: Double = 0.05,
+            minBytes: Long = DEFAULT_MIN_TEMP_CACHE_BYTES,
+            maxBytes: Long = DEFAULT_MAX_TEMP_CACHE_BYTES,
+        ): Long {
+            if (userOverrideBytes != null && userOverrideBytes > 0L) {
+                return userOverrideBytes
+            }
+            return runCatching {
+                val stat = StatFs(context.cacheDir.absolutePath)
+                computeMaxTempCacheBytes(
+                    availableBytes = stat.availableBytes,
+                    userOverrideBytes = null,
+                    freeSpaceRatio = freeSpaceRatio,
+                    minBytes = minBytes,
+                    maxBytes = maxBytes,
+                )
+            }.getOrDefault(minBytes)
+        }
+
         internal fun isOnUnmeteredWifi(context: Context): Boolean = runCatching {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 ?: return false

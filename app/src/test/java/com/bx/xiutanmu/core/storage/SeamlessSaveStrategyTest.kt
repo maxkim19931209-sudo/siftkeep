@@ -147,4 +147,17 @@ class SeamlessSaveStrategyTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun computeMaxTempCacheBytesClampsBetweenOneAndFiveGbAndHonorsOverride() {
+        val gb = 1024L * 1024L * 1024L
+        // 剩余 10 GB -> 5% = 0.5 GB -> 钳位下限 1 GB
+        assertEquals(1L * gb, WifiTempMediaCache.computeMaxTempCacheBytes(availableBytes = 10L * gb))
+        // 剩余 60 GB -> 5% = 3 GB
+        assertEquals(3L * gb, WifiTempMediaCache.computeMaxTempCacheBytes(availableBytes = 60L * gb))
+        // 剩余 200 GB -> 5% = 10 GB -> 钳位上限 5 GB
+        assertEquals(5L * gb, WifiTempMediaCache.computeMaxTempCacheBytes(availableBytes = 200L * gb))
+        // 用户手动覆盖优先
+        assertEquals(2L * gb, WifiTempMediaCache.computeMaxTempCacheBytes(availableBytes = 200L * gb, userOverrideBytes = 2L * gb))
+    }
 }

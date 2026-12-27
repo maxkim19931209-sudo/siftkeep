@@ -165,6 +165,13 @@ fun PdfReaderOverlay(
                     pfdRef = pfd
                     rendererRef = renderer
                     pageCount = count
+                    if (!isVault && item != null && item.readProgressPercent > 0) {
+                        val targetIdx = com.bx.xiutanmu.core.storage.LibrarySearchEngine.resolveResumeIndex(
+                            item.readProgressPercent,
+                            count,
+                        )
+                        if (targetIdx > 0) listState.scrollToItem(targetIdx)
+                    }
                 }
             },
             onFailure = { err ->

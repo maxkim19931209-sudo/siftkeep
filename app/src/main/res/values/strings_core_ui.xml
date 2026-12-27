@@ -350,4 +350,10 @@
     <string name="v11_skvault_restore_title">Restore from .skvault?</string>
     <string name="v11_skvault_restore_desc">SHA-256 verified (v%1$d): %2$d records, %3$d folder rules, %4$d annotations, %5$d reading prefs. Merges safely without overwriting newer local records.</string>
     <string name="v11_skvault_restore_result">Restored %1$d new records, %2$d updated, %3$d rules, and %4$d progress entries</string>
+    <string name="v12_match_highlight">Highlight</string>
+    <string name="v12_match_tag">Tag</string>
+    <string name="v12_match_body">Body</string>
+    <string name="v12_match_domain">Source</string>
+    <string name="v12_resume_progress">Last read %1$d%%</string>
+    <string name="v12_resume_btn">Resume</string>
 </resources>

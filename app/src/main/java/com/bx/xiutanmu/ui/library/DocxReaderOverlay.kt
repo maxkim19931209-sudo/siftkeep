@@ -170,6 +170,7 @@ fun DocxReaderOverlay(
     sourceFile: File? = null,
     isVault: Boolean = false,
     container: AppContainer? = null,
+    initialProgressPercent: Int = 0,
     onOpenExternal: (() -> Unit)? = null,
     onOpenPluginCenter: (() -> Unit)? = null,
     onClose: () -> Unit,
@@ -212,7 +213,15 @@ fun DocxReaderOverlay(
         res.fold(
             onSuccess = { list ->
                 blocks = list
-                if (list.isEmpty()) errorMsg = context.getString(R.string.aim_docx_no_readable_text)
+                if (list.isEmpty()) {
+                    errorMsg = context.getString(R.string.aim_docx_no_readable_text)
+                } else if (!isVault && initialProgressPercent > 0) {
+                    val targetIdx = com.bx.xiutanmu.core.storage.LibrarySearchEngine.resolveResumeIndex(
+                        initialProgressPercent,
+                        list.size,
+                    )
+                    if (targetIdx > 0) listState.scrollToItem(targetIdx)
+                }
             },
             onFailure = { err -> errorMsg = context.getString(R.string.aim_docx_read_failed, err.message?.take(80).orEmpty()) },
         )

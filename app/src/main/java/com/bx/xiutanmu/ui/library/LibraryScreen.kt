@@ -439,11 +439,12 @@ fun LibraryScreen(
             val matchTag = selectedTag == null || normalizeComplianceTag(rec.tag) == selectedTag
             val k = knowledgeMap[rec.id]
             val matchQuery = q.isEmpty() ||
-                rec.id in ftsMatchedIds ||
-                rec.fileName.lowercase().contains(q) ||
-                rec.tag.lowercase().contains(q) ||
-                rec.folderPath.lowercase().contains(q) ||
-                (k != null && (k.transcript.lowercase().contains(q) || k.summaryJson.lowercase().contains(q)))
+                com.bx.xiutanmu.core.storage.LibrarySearchEngine.matchRecord(
+                    record = rec,
+                    knowledge = k,
+                    query = query,
+                    ftsMatched = rec.id in ftsMatchedIds,
+                ) != null
             matchFilter && matchTag && matchQuery
         }
         val activeSort = if (perspective == LibraryPerspective.TIME) LibrarySort.TIME else sort
@@ -948,6 +949,30 @@ fun LibraryScreen(
                         if (query.isBlank() || tr.isBlank()) null
                         else com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.findTranscriptMatch(tr, query)
                     }
+                    val searchHit = remember(query, rec, knowledgeMap[rec.id], ftsMatchedIds) {
+                        if (query.isBlank()) null
+                        else com.bx.xiutanmu.core.storage.LibrarySearchEngine.matchRecord(
+                            record = rec,
+                            knowledge = knowledgeMap[rec.id],
+                            query = query,
+                            ftsMatched = rec.id in ftsMatchedIds,
+                        )
+                    }
+                    val openRecord: () -> Unit = {
+                        if (rec.kind == "NOTE") {
+                            viewingNoteItem = rec
+                        } else if (rec.mimeType.startsWith("text/") || rec.fileName.endsWith(".md", true) || rec.fileName.endsWith(".txt", true)) {
+                            viewingTextBookItem = rec
+                        } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
+                            withExistingFile(rec) { viewingPdfItem = rec }
+                        } else if (rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)) {
+                            withExistingFile(rec) { viewingDocxItem = rec }
+                        } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/")) {
+                            withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
+                        } else {
+                            withExistingFile(rec) { onPlayItem(rec) }
+                        }
+                    }
                     if (viewMode == "list") {
                         AssetListRow(
                             rec = rec,
@@ -955,24 +980,16 @@ fun LibraryScreen(
                             selected = checked,
                             noteExcerpt = if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/")) knowledgeMap[rec.id]?.transcript else null,
                             transcriptMatch = tMatch,
+                            searchHit = searchHit,
                             onJumpSec = { sec ->
                                 withExistingFile(rec) { onPlayItem(rec.copy(lastPositionMs = sec * 1000L)) }
                             },
+                            onResumeRead = openRecord,
                             onClick = {
                                 if (multiSelect) {
                                     selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
-                                } else if (rec.kind == "NOTE") {
-                                    viewingNoteItem = rec
-                                } else if (rec.mimeType.startsWith("text/") || rec.fileName.endsWith(".md", true) || rec.fileName.endsWith(".txt", true)) {
-                                    viewingTextBookItem = rec
-                                } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
-                                    withExistingFile(rec) { viewingPdfItem = rec }
-                                } else if (rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)) {
-                                    withExistingFile(rec) { viewingDocxItem = rec }
-                                } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/")) {
-                                    withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
                                 } else {
-                                    withExistingFile(rec) { onPlayItem(rec) }
+                                    openRecord()
                                 }
                             },
                             onLongClick = {
@@ -988,24 +1005,16 @@ fun LibraryScreen(
                             missing = false,
                             noteExcerpt = if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/")) knowledgeMap[rec.id]?.transcript else null,
                             transcriptMatch = tMatch,
+                            searchHit = searchHit,
                             onJumpSec = { sec ->
                                 withExistingFile(rec) { onPlayItem(rec.copy(lastPositionMs = sec * 1000L)) }
                             },
+                            onResumeRead = openRecord,
                             onClick = {
                                 if (multiSelect) {
                                     selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
-                                } else if (rec.kind == "NOTE") {
-                                    viewingNoteItem = rec
-                                } else if (rec.mimeType.startsWith("text/") || rec.fileName.endsWith(".md", true) || rec.fileName.endsWith(".txt", true)) {
-                                    viewingTextBookItem = rec
-                                } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
-                                    withExistingFile(rec) { viewingPdfItem = rec }
-                                } else if (rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)) {
-                                    withExistingFile(rec) { viewingDocxItem = rec }
-                                } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/")) {
-                                    withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
                                 } else {
-                                    withExistingFile(rec) { onPlayItem(rec) }
+                                    openRecord()
                                 }
                             },
                             onLongClick = {
@@ -2000,6 +2009,7 @@ fun LibraryScreen(
                     contentUri = uri,
                     isVault = false,
                     container = container,
+                    initialProgressPercent = rec.readProgressPercent,
                     onOpenExternal = {
                         viewingDocxItem = null
                         ExternalShare.openFile(context, uri, resolvedExternalMime(rec))
@@ -2254,7 +2264,9 @@ private fun AssetGridCard(
     missing: Boolean = false,
     noteExcerpt: String? = null,
     transcriptMatch: com.bx.xiutanmu.core.ai.TranscriptMatch? = null,
+    searchHit: com.bx.xiutanmu.core.storage.LibrarySearchHit? = null,
     onJumpSec: (Int) -> Unit = {},
+    onResumeRead: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onMore: () -> Unit,
@@ -2429,6 +2441,68 @@ private fun AssetGridCard(
                     modifier = Modifier.weight(1f),
                 )
             }
+        } else if (searchHit != null && searchHit.source != com.bx.xiutanmu.core.storage.LibraryMatchSource.FILENAME) {
+            val badgeLabel = when (searchHit.source) {
+                com.bx.xiutanmu.core.storage.LibraryMatchSource.HIGHLIGHT -> stringResource(R.string.v12_match_highlight)
+                com.bx.xiutanmu.core.storage.LibraryMatchSource.TAG -> stringResource(R.string.v12_match_tag)
+                com.bx.xiutanmu.core.storage.LibraryMatchSource.DOMAIN -> stringResource(R.string.v12_match_domain)
+                else -> stringResource(R.string.v12_match_body)
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(p.surfaceMuted)
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    badgeLabel,
+                    color = p.ink,
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    searchHit.snippet,
+                    color = p.inkSecondary,
+                    fontSize = 10.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        if (com.bx.xiutanmu.core.storage.LibrarySearchEngine.isResumableDocument(rec)) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, bottom = 9.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(p.surfaceMuted)
+                    .clickable(onClick = onResumeRead)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.v12_resume_progress, rec.readProgressPercent),
+                    color = p.inkSecondary,
+                    fontSize = 10.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    stringResource(R.string.v12_resume_btn),
+                    color = p.ink,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
     }
 }
@@ -2442,7 +2516,9 @@ private fun AssetListRow(
     selected: Boolean,
     noteExcerpt: String? = null,
     transcriptMatch: com.bx.xiutanmu.core.ai.TranscriptMatch? = null,
+    searchHit: com.bx.xiutanmu.core.storage.LibrarySearchHit? = null,
     onJumpSec: (Int) -> Unit = {},
+    onResumeRead: () -> Unit = {},
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onMore: () -> Unit,
@@ -2547,6 +2623,62 @@ private fun AssetListRow(
                         .clickable { onJumpSec(transcriptMatch.timeSec) }
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 )
+            } else if (searchHit != null && searchHit.source != com.bx.xiutanmu.core.storage.LibraryMatchSource.FILENAME) {
+                val badgeLabel = when (searchHit.source) {
+                    com.bx.xiutanmu.core.storage.LibraryMatchSource.HIGHLIGHT -> stringResource(R.string.v12_match_highlight)
+                    com.bx.xiutanmu.core.storage.LibraryMatchSource.TAG -> stringResource(R.string.v12_match_tag)
+                    com.bx.xiutanmu.core.storage.LibraryMatchSource.DOMAIN -> stringResource(R.string.v12_match_domain)
+                    else -> stringResource(R.string.v12_match_body)
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(p.surfaceMuted)
+                        .clickable(onClick = onClick)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        badgeLabel,
+                        color = p.ink,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        searchHit.snippet,
+                        color = p.inkSecondary,
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (com.bx.xiutanmu.core.storage.LibrarySearchEngine.isResumableDocument(rec)) {
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(p.surfaceMuted)
+                        .clickable(onClick = onResumeRead)
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.v12_resume_progress, rec.readProgressPercent),
+                        color = p.inkSecondary,
+                        fontSize = 10.5.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        stringResource(R.string.v12_resume_btn),
+                        color = p.ink,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
         Text(

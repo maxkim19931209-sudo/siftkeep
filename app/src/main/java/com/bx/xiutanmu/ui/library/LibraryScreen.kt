@@ -140,11 +140,74 @@ fun LibraryScreen(
     val view = LocalView.current
     val uiScope = rememberCoroutineScope()
     val storageGate = rememberStorageGate()
+    var pendingImportUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var showSafGuide by remember { mutableStateOf(false) }
+    var safGuideSkippedThisSession by rememberSaveable { mutableStateOf(false) }
+    var pendingUnknownSources by remember { mutableStateOf<List<com.bx.xiutanmu.core.storage.DetectedSource>>(emptyList()) }
+
+    fun executePendingImport(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        uiScope.launch {
+            val list = container.downloads.importLocalMedia(uris, fromSystemShare = false)
+            val hasSaf = container.smartFolders.getActiveSafTreeUri() != null
+            val msg = when {
+                list.isEmpty() -> context.getString(R.string.fin_lib_import_failed)
+                hasSaf -> context.getString(R.string.sf_imported_organized_toast, list.size)
+                else -> context.getString(R.string.fin_lib_imported_count, list.size)
+            }
+            context.toast(msg)
+        }
+    }
+
+    fun inspectAndRunImport(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        uiScope.launch {
+            val unknown = container.smartFolders.findUnknownSources(uris, fromSystemShare = false)
+            if (unknown.isNotEmpty()) {
+                pendingImportUris = uris
+                pendingUnknownSources = unknown
+            } else {
+                pendingImportUris = emptyList()
+                executePendingImport(uris)
+            }
+        }
+    }
+
+    val pickSafRootLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri: Uri? ->
+        showSafGuide = false
+        val urisToProcess = pendingImportUris
+        if (uri != null) {
+            runCatching {
+                val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                context.contentResolver.takePersistableUriPermission(uri, flags)
+                val docId = android.provider.DocumentsContract.getTreeDocumentId(uri)
+                val label = docId.substringAfterLast(':', docId).substringAfterLast('/', docId)
+                    .ifBlank { context.getString(R.string.fin_mine_custom_dir) }
+                uiScope.launch {
+                    container.settings.setCustomStorage(uri.toString(), label)
+                    context.toast(context.getString(R.string.fin_mine_storage_set, label))
+                    if (urisToProcess.isNotEmpty()) inspectAndRunImport(urisToProcess)
+                }
+            }.onFailure {
+                context.toast(context.getString(R.string.fin_mine_storage_failed, it.message.orEmpty()))
+                if (urisToProcess.isNotEmpty()) inspectAndRunImport(urisToProcess)
+            }
+        } else {
+            safGuideSkippedThisSession = true
+            if (urisToProcess.isNotEmpty()) inspectAndRunImport(urisToProcess)
+        }
+    }
+
     val importLocalLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         uiScope.launch {
-            val list = container.downloads.importLocalMedia(uris, fromSystemShare = false)
-            context.toast(if (list.isNotEmpty()) context.getString(R.string.fin_lib_imported_count, list.size) else context.getString(R.string.fin_lib_import_failed))
+            val activeSaf = container.smartFolders.getActiveSafTreeUri()
+            if (activeSaf == null && !safGuideSkippedThisSession) {
+                pendingImportUris = uris
+                showSafGuide = true
+            } else {
+                inspectAndRunImport(uris)
+            }
         }
     }
 
@@ -1023,6 +1086,55 @@ fun LibraryScreen(
     }
 
     // 顶栏「+」新增/导入菜单
+    if (showSafGuide) {
+        com.bx.xiutanmu.ui.common.SafFolderGuideSheet(
+            onChooseFolder = {
+                showSafGuide = false
+                pickSafRootLauncher.launch(null)
+            },
+            onSkipUseDefault = {
+                showSafGuide = false
+                safGuideSkippedThisSession = true
+                val uris = pendingImportUris
+                if (uris.isNotEmpty()) inspectAndRunImport(uris)
+            },
+            onDismiss = {
+                showSafGuide = false
+                safGuideSkippedThisSession = true
+                val uris = pendingImportUris
+                if (uris.isNotEmpty()) inspectAndRunImport(uris)
+            },
+        )
+    }
+
+    pendingUnknownSources.firstOrNull()?.let { nextSource ->
+        com.bx.xiutanmu.ui.common.SmartFolderAskSourceSheet(
+            source = nextSource,
+            remainingCount = pendingUnknownSources.size,
+            onSelect = { strategy ->
+                val rest = pendingUnknownSources.drop(1)
+                pendingUnknownSources = rest
+                val uris = pendingImportUris
+                uiScope.launch {
+                    container.smartFolders.saveRule(
+                        source = nextSource,
+                        strategy = strategy,
+                        isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
+                    )
+                    if (rest.isEmpty() && uris.isNotEmpty()) {
+                        pendingImportUris = emptyList()
+                        executePendingImport(uris)
+                    }
+                }
+            },
+            onDismiss = {
+                // 取消轻问时对该来源不写入规则，直接终止本批导入以免无提示落盘
+                pendingUnknownSources = emptyList()
+                pendingImportUris = emptyList()
+            },
+        )
+    }
+
     if (showAddMenuSheet) {
         XiuBottomSheet(onDismiss = { showAddMenuSheet = false }, title = stringResource(R.string.fin_lib_add_menu_title)) {
             SheetAction(stringResource(R.string.fin_lib_menu_note)) {

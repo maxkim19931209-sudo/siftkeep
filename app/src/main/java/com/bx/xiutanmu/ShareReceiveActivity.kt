@@ -195,12 +195,45 @@ private fun LocalMediaShareSheet(
     onDismiss: () -> Unit,
 ) {
     val p = Xiu.palette
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var importing by remember { mutableStateOf(true) }
+    var unknownSources by remember { mutableStateOf<List<com.bx.xiutanmu.core.storage.DetectedSource>>(emptyList()) }
     var imported by remember { mutableStateOf<List<com.bx.xiutanmu.core.database.DownloadEntity>>(emptyList()) }
 
     LaunchedEffect(uris) {
-        imported = container.downloads.importLocalMedia(uris, fromSystemShare = true)
-        importing = false
+        val unknown = container.smartFolders.findUnknownSources(uris, fromSystemShare = true)
+        if (unknown.isNotEmpty()) {
+            unknownSources = unknown
+            importing = false
+        } else {
+            imported = container.downloads.importLocalMedia(uris, fromSystemShare = true)
+            importing = false
+        }
+    }
+
+    unknownSources.firstOrNull()?.let { nextSource ->
+        com.bx.xiutanmu.ui.common.SmartFolderAskSourceSheet(
+            source = nextSource,
+            remainingCount = unknownSources.size,
+            onSelect = { strategy ->
+                val rest = unknownSources.drop(1)
+                unknownSources = rest
+                scope.launch {
+                    container.smartFolders.saveRule(
+                        source = nextSource,
+                        strategy = strategy,
+                        isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
+                    )
+                    if (rest.isEmpty()) {
+                        importing = true
+                        imported = container.downloads.importLocalMedia(uris, fromSystemShare = true)
+                        importing = false
+                    }
+                }
+            },
+            onDismiss = onDismiss,
+        )
+        return
     }
 
     XiuBottomSheet(onDismiss = onDismiss, title = "已导入本地媒体") {

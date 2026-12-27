@@ -166,6 +166,8 @@ fun MineScreen(
     val autoExtract by container.settings.autoExtractAudio.collectAsStateWithLifecycle(initialValue = false)
     val namingRule by container.settings.namingRule.collectAsStateWithLifecycle(initialValue = "{title}")
     val customStorageLabel by container.settings.customStorageLabel.collectAsStateWithLifecycle(initialValue = "")
+    val smartFolderRules by container.smartFolders.rules.collectAsStateWithLifecycle(initialValue = emptyList())
+    var showSmartFolderRulesSheet by remember { mutableStateOf(false) }
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
     val aiAutoOrganize by container.settings.aiAutoOrganize.collectAsStateWithLifecycle(initialValue = false)
     val aiSuggestionsEnabled by container.settings.aiSuggestionsEnabled.collectAsStateWithLifecycle(initialValue = true)
@@ -1003,6 +1005,23 @@ fun MineScreen(
                                 }
                             }
                         }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.sf_rules_entry_title), color = p.ink, fontSize = 13.sp)
+                                Text(
+                                    stringResource(R.string.sf_rules_entry_sub, smartFolderRules.size),
+                                    color = p.inkSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            PillButton(stringResource(R.string.sf_rules_manage_btn)) { showSmartFolderRulesSheet = true }
+                        }
                     }
 
                     // 4. 库与播放
@@ -1654,7 +1673,16 @@ fun MineScreen(
             }
         }
 
-        if (showChangelog) {
+        if (showSmartFolderRulesSheet) {
+        com.bx.xiutanmu.ui.common.SmartFolderRulesSheet(
+            container = container,
+            customStorageLabel = customStorageLabel,
+            onPickStorageDir = { pickStorageDir.launch(null) },
+            onDismiss = { showSmartFolderRulesSheet = false },
+        )
+    }
+
+    if (showChangelog) {
             ChangelogOverlay(onClose = { showChangelog = false })
         }
 

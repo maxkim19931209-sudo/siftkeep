@@ -28,6 +28,15 @@ data class SidecarMetaDocument(
     val updatedAtMs: Long = System.currentTimeMillis(),
 )
 
+/** 单条划线/批注记录（原子写回同目录 `<原件>.meta.md` 的「划线与批注」区块，绝不改动原正文） */
+data class HighlightEntry(
+    val quote: String,
+    val chapterTitle: String = "",
+    val paragraphNo: Int = 1,
+    val note: String = "",
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
 /**
  * 同目录可见 `.meta.md` 伴生元数据写入器（纯 Kotlin 逻辑可单测）。
  *
@@ -259,6 +268,227 @@ object SidecarMetadataWriter {
             }
         }
         return deleted
+    }
+
+    /** 纯 Kotlin 可单测：将单条划线与批注格式化为统一 Markdown 引用块 */
+    fun formatHighlightBlock(entry: HighlightEntry): String {
+        val cleanQuote = entry.quote.replace(Regex("""\s+"""), " ").trim()
+        val locParts = ArrayList<String>()
+        if (entry.chapterTitle.isNotBlank()) locParts += entry.chapterTitle.trim()
+        if (entry.paragraphNo > 0) locParts += "§${entry.paragraphNo}"
+        val dateStr = formatDateOnlyUtc(entry.createdAtMs)
+        val metaLine = buildString {
+            append("— ")
+            if (locParts.isNotEmpty()) append(locParts.joinToString(" · ")) else append("正文")
+            if (entry.note.isNotBlank()) {
+                append(" · 批注：")
+                append(entry.note.replace(Regex("""\s+"""), " ").trim())
+            }
+            append("（$dateStr）")
+        }
+        return "> $cleanQuote\n> $metaLine"
+    }
+
+    /**
+     * 纯 Kotlin 可单测：将新划线原子合并至已有 `.meta.md` 的「## 划线与批注」区块（不触碰原正文文件）。
+     * 若尚无 `.meta.md`，自动生成规范 frontmatter 与划线区块。
+     */
+    fun appendHighlightToMetaMarkdown(
+        existingMeta: String?,
+        originalFileName: String,
+        entry: HighlightEntry,
+        sourceUrl: String = "",
+        sourceKey: String = "",
+        folderPath: String = "",
+        tags: List<String> = emptyList(),
+    ): String {
+        val block = formatHighlightBlock(entry)
+        val base = existingMeta?.takeIf { it.isNotBlank() }
+        if (base == null) {
+            return renderMetaMarkdown(
+                SidecarMetaDocument(
+                    sourceFileName = originalFileName,
+                    sourceUrl = sourceUrl,
+                    sourceKey = sourceKey,
+                    folderPath = folderPath,
+                    tags = tags,
+                    highlights = listOf(block.removePrefix("> ")),
+                    updatedAtMs = entry.createdAtMs,
+                ),
+            ).replace("> > ", "> ")
+        }
+
+        val cleanedBase = base
+            .replace("（暂无划线批注）\r\n", "")
+            .replace("（暂无划线批注）\n", "")
+            .replace("（暂无划线批注）", "")
+            .trimEnd()
+
+        return if (cleanedBase.contains("## 划线与批注")) {
+            "$cleanedBase\n\n$block\n"
+        } else {
+            "$cleanedBase\n\n## 划线与批注\n\n$block\n"
+        }
+    }
+
+    /**
+     * 读取已有同目录 `.meta.md`、原子追加新划线并覆写 `.meta.md`（严禁改动原正文 `.md`），
+     * 同时同步更新 Room `media_knowledge.summaryJson` 中的 `highlights` 数组，确保库内检索立即可搜到。
+     */
+    suspend fun appendHighlightForRecord(
+        context: android.content.Context,
+        record: DownloadEntity,
+        entry: HighlightEntry,
+        smartFolders: SmartFolderRepository?,
+        knowledgeDao: com.bx.xiutanmu.core.database.MediaKnowledgeDao? = null,
+    ): String? {
+        val sidecarName = sidecarFileNameFor(record.fileName)
+        val existingMeta = readExistingSidecarText(context, record, sidecarName, smartFolders)
+        val updatedMeta = appendHighlightToMetaMarkdown(
+            existingMeta = existingMeta,
+            originalFileName = record.fileName,
+            entry = entry,
+            sourceUrl = record.url,
+            sourceKey = record.sourceKey,
+            folderPath = record.folderPath,
+            tags = if (record.tag.isNotBlank()) listOf(record.tag) else emptyList(),
+        )
+
+        var writtenUri: String? = null
+        val safTree = smartFolders?.getActiveSafTreeUri()
+        if (safTree != null && record.folderPath.isNotBlank()) {
+            writtenUri = runCatching {
+                smartFolders.writer.writeUtf8TextToSubfolder(
+                    treeUri = safTree,
+                    relativeSubfolder = record.folderPath,
+                    desiredName = sidecarName,
+                    mimeType = "text/markdown",
+                    content = updatedMeta,
+                    overwriteExisting = true,
+                )?.uri?.toString()
+            }.getOrNull()
+        }
+        if (writtenUri == null) {
+            val contentUri = record.contentUri?.takeIf { it.isNotBlank() }
+            val parsed = contentUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            if (parsed?.scheme.equals("file", ignoreCase = true)) {
+                val origFile = parsed?.path?.let { File(it) }
+                val parent = origFile?.parentFile
+                if (origFile != null && parent != null) {
+                    if (!parent.exists()) parent.mkdirs()
+                    val sidecarFile = File(parent, sidecarFileNameFor(origFile.name))
+                    writtenUri = runCatching {
+                        sidecarFile.writeText(updatedMeta, Charsets.UTF_8)
+                        Uri.fromFile(sidecarFile).toString()
+                    }.getOrNull()
+                }
+            }
+        }
+
+        // 同步记录至 media_knowledge.summaryJson.highlights，供库内划线检索与引用问答即时命中
+        if (knowledgeDao != null) {
+            runCatching {
+                val cur = knowledgeDao.getByDownloadId(record.id)
+                val obj = cur?.summaryJson?.trim()?.takeIf { it.startsWith("{") }
+                    ?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+                    ?: org.json.JSONObject()
+                val arr = obj.optJSONArray("highlights") ?: org.json.JSONArray()
+                val compactHighlight = buildString {
+                    append(entry.quote.replace(Regex("""\s+"""), " ").trim())
+                    if (entry.note.isNotBlank()) append("（批注：${entry.note.trim()}）")
+                }
+                arr.put(compactHighlight)
+                obj.put("highlights", arr)
+                knowledgeDao.upsert(
+                    com.bx.xiutanmu.core.database.MediaKnowledgeEntity(
+                        downloadId = record.id,
+                        transcript = cur?.transcript.orEmpty(),
+                        summaryJson = obj.toString(),
+                        sourceType = cur?.sourceType?.ifBlank { "highlight" } ?: "highlight",
+                        updatedAt = entry.createdAtMs,
+                    ),
+                )
+            }
+        }
+        return writtenUri
+    }
+
+    private suspend fun readExistingSidecarText(
+        context: android.content.Context,
+        record: DownloadEntity,
+        sidecarName: String,
+        smartFolders: SmartFolderRepository?,
+    ): String? {
+        val safTree = smartFolders?.getActiveSafTreeUri()
+        if (safTree != null && record.folderPath.isNotBlank()) {
+            val fromSaf = runCatching {
+                val resolver = context.contentResolver
+                var docId = android.provider.DocumentsContract.getTreeDocumentId(safTree)
+                val segments = record.folderPath.split('/').map { it.trim() }.filter { it.isNotBlank() }
+                for (seg in segments) {
+                    val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(safTree, docId)
+                    var nextId: String? = null
+                    resolver.query(
+                        childrenUri,
+                        arrayOf(
+                            android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                        ),
+                        null,
+                        null,
+                        null,
+                    )?.use { c ->
+                        while (c.moveToNext()) {
+                            if (c.getString(1) == seg) {
+                                nextId = c.getString(0)
+                                break
+                            }
+                        }
+                    }
+                    docId = nextId ?: return@runCatching null
+                }
+                val childrenUri = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(safTree, docId)
+                var targetId: String? = null
+                resolver.query(
+                    childrenUri,
+                    arrayOf(
+                        android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    ),
+                    null,
+                    null,
+                    null,
+                )?.use { c ->
+                    while (c.moveToNext()) {
+                        if (c.getString(1) == sidecarName) {
+                            targetId = c.getString(0)
+                            break
+                        }
+                    }
+                }
+                val docUri = targetId?.let { android.provider.DocumentsContract.buildDocumentUriUsingTree(safTree, it) }
+                    ?: return@runCatching null
+                resolver.openInputStream(docUri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            }.getOrNull()
+            if (!fromSaf.isNullOrBlank()) return fromSaf
+        }
+
+        val contentUri = record.contentUri?.takeIf { it.isNotBlank() } ?: return null
+        val parsed = runCatching { Uri.parse(contentUri) }.getOrNull() ?: return null
+        if (parsed.scheme.equals("file", ignoreCase = true)) {
+            val origFile = parsed.path?.let { File(it) } ?: return null
+            val sidecarFile = File(origFile.parentFile ?: return null, sidecarFileNameFor(origFile.name))
+            if (sidecarFile.isFile) {
+                return runCatching { sidecarFile.readText(Charsets.UTF_8) }.getOrNull()
+            }
+        }
+        return null
+    }
+
+    private fun formatDateOnlyUtc(ms: Long): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        sdf.timeZone = TimeZone.getTimeZone("UTC")
+        return sdf.format(Date(ms))
     }
 
     private fun cleanTagToken(raw: String): String =

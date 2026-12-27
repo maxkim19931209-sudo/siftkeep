@@ -377,4 +377,27 @@
     <string name="v12_rules_status_on">On</string>
     <string name="v12_rules_status_off">Paused</string>
     <string name="v12_rules_edit">Edit</string>
+    <string name="v13_reader_style_btn">Style</string>
+    <string name="v13_reader_font_size">Font Size</string>
+    <string name="v13_reader_line_height">Line Spacing</string>
+    <string name="v13_reader_paper_theme">Paper Theme</string>
+    <string name="v13_reader_paper_white">White</string>
+    <string name="v13_reader_paper_warm">Warm Paper</string>
+    <string name="v13_reader_paper_dark">Dark</string>
+    <string name="v13_reader_mode_scroll">Continuous Scroll</string>
+    <string name="v13_reader_mode_paged">Paged</string>
+    <string name="v13_reader_prev_page">Prev</string>
+    <string name="v13_reader_next_page">Next</string>
+    <string name="v13_reader_copy_all">Copy Full Text</string>
+    <string name="v13_reader_copy_para">Copy §%1$d</string>
+    <string name="v13_reader_note_btn">Highlight &amp; Note</string>
+    <string name="v13_reader_note_dialog_title">Save Highlight to .meta.md</string>
+    <string name="v13_reader_note_hint">Add a note (optional; written to .meta.md only, original text untouched)</string>
+    <string name="v13_reader_note_saved">Saved highlight to .meta.md</string>
+    <string name="v13_reader_copied">Copied</string>
+    <string name="v13_rules_export_tpl">Export Template</string>
+    <string name="v13_rules_import_tpl">Import Template</string>
+    <string name="v13_rules_tpl_exported">Rule template exported (JSON)</string>
+    <string name="v13_rules_tpl_imported">Imported %1$d new general rules</string>
+    <string name="v13_rules_tpl_failed">Template check failed: %1$s</string>
 </resources>

@@ -226,9 +226,46 @@ fun TextBookReaderOverlay(
     var readerItems by remember(record.id) { mutableStateOf<List<ReaderItem>>(emptyList()) }
     var chapterAnchors by remember(record.id) { mutableStateOf<List<ReaderChapterAnchor>>(emptyList()) }
     var showTocSheet by remember(record.id) { mutableStateOf(false) }
+    var showStyleSheet by remember(record.id) { mutableStateOf(false) }
+    var selectedParaIndex by remember(record.id) { mutableStateOf<Int?>(null) }
+    var showHighlightDialog by remember(record.id) { mutableStateOf(false) }
+    var highlightNoteInput by remember(record.id) { mutableStateOf("") }
     var initialRestored by remember(record.id) { mutableStateOf(false) }
     var restoredAnchorIndex by remember(record.id) { mutableStateOf(0) }
     var userScrolled by remember(record.id) { mutableStateOf(false) }
+    var currentPageIdx by remember(record.id) { mutableStateOf(0) }
+
+    // 沉浸阅读器偏好（按本机全局记住字号、行距、纸张主题与滚动/翻页模式）
+    val readerPrefs = remember { context.getSharedPreferences("siftkeep_reader_prefs", android.content.Context.MODE_PRIVATE) }
+    var fontSizeSp by remember { mutableStateOf(readerPrefs.getFloat("font_size_sp", 16f)) }
+    var lineSpacingMul by remember { mutableStateOf(readerPrefs.getFloat("line_spacing_mul", 1.65f)) }
+    var paperTheme by remember { mutableStateOf(readerPrefs.getString("paper_theme", "SYSTEM") ?: "SYSTEM") }
+    var pagedMode by remember { mutableStateOf(readerPrefs.getBoolean("paged_mode", false)) }
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+
+    val readerBg = when (paperTheme) {
+        "WHITE" -> androidx.compose.ui.graphics.Color(0xFFF9FAFB)
+        "WARM" -> androidx.compose.ui.graphics.Color(0xFFF6F1E7)
+        "DARK" -> androidx.compose.ui.graphics.Color(0xFF141821)
+        else -> p.background
+    }
+    val readerInk = when (paperTheme) {
+        "WHITE" -> androidx.compose.ui.graphics.Color(0xFF1E293B)
+        "WARM" -> androidx.compose.ui.graphics.Color(0xFF3B3126)
+        "DARK" -> androidx.compose.ui.graphics.Color(0xFFE2E8F0)
+        else -> p.ink
+    }
+    val readerInkMuted = when (paperTheme) {
+        "WHITE" -> androidx.compose.ui.graphics.Color(0xFF64748B)
+        "WARM" -> androidx.compose.ui.graphics.Color(0xFF7C6B57)
+        "DARK" -> androidx.compose.ui.graphics.Color(0xFF94A3B8)
+        else -> p.inkMuted
+    }
+    val readerHighlightBg = when (paperTheme) {
+        "DARK" -> androidx.compose.ui.graphics.Color(0xFF253248)
+        "WARM" -> androidx.compose.ui.graphics.Color(0xFFECE2CE)
+        else -> p.surfaceMuted
+    }
 
     LaunchedEffect(record.id, record.contentUri) {
         loading = true
@@ -339,11 +376,11 @@ fun TextBookReaderOverlay(
     Column(
         Modifier
             .fillMaxSize()
-            .background(p.background)
+            .background(readerBg)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // 顶部阅读栏（返回 + 书名 + 目录 + 用其他应用打开）
+        // 顶部阅读栏（返回 + 书名 + 排版 + 目录 + 用其他应用打开）
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -353,7 +390,7 @@ fun TextBookReaderOverlay(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = record.fileName.removeSuffix(".md").removeSuffix(".MD").removeSuffix(".txt").removeSuffix(".TXT"),
-                    color = p.ink,
+                    color = readerInk,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -372,11 +409,15 @@ fun TextBookReaderOverlay(
                     }
                     Text(
                         text = progressLabel,
-                        color = p.inkSecondary,
+                        color = readerInkMuted,
                         fontSize = 11.sp,
                         maxLines = 1,
                     )
                 }
+            }
+            Spacer(Modifier.width(6.dp))
+            PillButton(stringResource(R.string.v13_reader_style_btn), filled = showStyleSheet) {
+                showStyleSheet = true
             }
             if (chapterAnchors.size > 1) {
                 Spacer(Modifier.width(6.dp))
@@ -390,12 +431,23 @@ fun TextBookReaderOverlay(
             }
         }
 
+        val pageSize = 8
+        val totalPages = ((readerItems.size + pageSize - 1) / pageSize).coerceAtLeast(1)
+        val safePageIdx = currentPageIdx.coerceIn(0, totalPages - 1)
+        val visibleRange = if (pagedMode) {
+            val start = safePageIdx * pageSize
+            val end = (start + pageSize).coerceAtMost(readerItems.size)
+            start until end
+        } else {
+            readerItems.indices
+        }
+
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             when {
-                loading -> CircularProgressIndicator(color = p.ink, strokeWidth = 2.dp)
+                loading -> CircularProgressIndicator(color = readerInk, strokeWidth = 2.dp)
                 readerItems.isEmpty() -> Text(
                     text = stringResource(R.string.fin_lib_empty_body),
-                    color = p.inkSecondary,
+                    color = readerInkMuted,
                     fontSize = 14.sp,
                 )
                 else -> SelectionContainer {
@@ -405,40 +457,52 @@ fun TextBookReaderOverlay(
                         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        itemsIndexed(readerItems, key = { idx, _ -> idx }) { idx, item ->
+                        val slice = visibleRange.map { i -> i to readerItems[i] }
+                        items(slice.size, key = { pos -> slice[pos].first }) { pos ->
+                            val (idx, item) = slice[pos]
+                            val isSelected = selectedParaIndex == idx
+                            val lineHeightSp = (fontSizeSp * lineSpacingMul).sp
                             when (item) {
                                 is ReaderItem.H1 -> Text(
                                     text = item.text,
-                                    color = p.ink,
-                                    fontSize = 19.sp,
+                                    color = readerInk,
+                                    fontSize = (fontSizeSp + 4f).sp,
                                     fontWeight = FontWeight.Bold,
-                                    lineHeight = 27.sp,
+                                    lineHeight = ((fontSizeSp + 4f) * 1.4f).sp,
                                     modifier = Modifier.padding(bottom = 4.dp),
                                 )
                                 is ReaderItem.H2 -> Text(
                                     text = item.text,
-                                    color = p.ink,
-                                    fontSize = 16.sp,
+                                    color = readerInk,
+                                    fontSize = (fontSizeSp + 1.5f).sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    lineHeight = 24.sp,
+                                    lineHeight = ((fontSizeSp + 1.5f) * 1.45f).sp,
                                     modifier = Modifier.padding(top = if (idx == 0) 0.dp else 10.dp, bottom = 2.dp),
                                 )
                                 is ReaderItem.MetaLink -> Text(
                                     text = "原文链接：${item.hostLabel}",
-                                    color = p.inkMuted,
+                                    color = readerInkMuted,
                                     fontSize = 11.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 is ReaderItem.Paragraph -> Text(
                                     text = item.text,
-                                    color = p.ink,
-                                    fontSize = 15.sp,
-                                    lineHeight = 25.sp,
+                                    color = readerInk,
+                                    fontSize = fontSizeSp.sp,
+                                    lineHeight = lineHeightSp,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (isSelected) readerHighlightBg else androidx.compose.ui.graphics.Color.Transparent)
+                                        .clickable {
+                                            selectedParaIndex = if (isSelected) null else idx
+                                        }
+                                        .padding(horizontal = if (isSelected) 8.dp else 0.dp, vertical = if (isSelected) 6.dp else 0.dp),
                                 )
                             }
                         }
-                        if (relatedItems.isNotEmpty() && onOpenRelated != null) {
+                        if (!pagedMode && relatedItems.isNotEmpty() && onOpenRelated != null) {
                             item(key = "related_section_header") {
                                 Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp)) {
                                     Box(Modifier.fillMaxWidth().height(1.dp).background(p.hairline))
@@ -492,6 +556,187 @@ fun TextBookReaderOverlay(
                                     Text("›", color = p.inkMuted, fontSize = 16.sp)
                                 }
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 底部阅读工具栏：翻页控制（翻页模式）+ 单按钮复制（未选「复制全部原文」，选中「复制第 §N 段」）+ 「记一句 / 加批注」
+        if (!loading && readerItems.isNotEmpty()) {
+            val selIdx = selectedParaIndex
+            val selParaNo = remember(selIdx, readerItems) {
+                if (selIdx == null) null
+                else readerItems.take(selIdx + 1).count { it is ReaderItem.Paragraph }.coerceAtLeast(1)
+            }
+            val copiedToast = stringResource(R.string.v13_reader_copied)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                if (pagedMode) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        PillButton(stringResource(R.string.v13_reader_prev_page), enabled = safePageIdx > 0) {
+                            currentPageIdx = (safePageIdx - 1).coerceAtLeast(0)
+                            userScrolled = true
+                        }
+                        Text(
+                            "${safePageIdx + 1} / $totalPages",
+                            color = readerInkMuted,
+                            fontSize = 12.sp,
+                        )
+                        PillButton(stringResource(R.string.v13_reader_next_page), enabled = safePageIdx < totalPages - 1) {
+                            currentPageIdx = (safePageIdx + 1).coerceAtMost(totalPages - 1)
+                            userScrolled = true
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val copyLabel = if (selParaNo != null) {
+                        stringResource(R.string.v13_reader_copy_para, selParaNo)
+                    } else {
+                        stringResource(R.string.v13_reader_copy_all)
+                    }
+                    PillButton(copyLabel, modifier = Modifier.weight(1f)) {
+                        val copyText = if (selIdx != null && selIdx in readerItems.indices) {
+                            when (val it = readerItems[selIdx]) {
+                                is ReaderItem.Paragraph -> it.text
+                                is ReaderItem.H1 -> it.text
+                                is ReaderItem.H2 -> it.text
+                                is ReaderItem.MetaLink -> it.hostLabel
+                            }
+                        } else {
+                            readerItems.joinToString("\n\n") {
+                                when (it) {
+                                    is ReaderItem.H1 -> it.text
+                                    is ReaderItem.H2 -> it.text
+                                    is ReaderItem.Paragraph -> it.text
+                                    is ReaderItem.MetaLink -> it.hostLabel
+                                }
+                            }
+                        }
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(copyText))
+                        android.widget.Toast.makeText(context, copiedToast, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    if (selIdx != null && selParaNo != null) {
+                        PillButton(stringResource(R.string.v13_reader_note_btn), filled = true, modifier = Modifier.weight(1f)) {
+                            highlightNoteInput = ""
+                            showHighlightDialog = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showStyleSheet) {
+        XiuBottomSheet(
+            onDismiss = { showStyleSheet = false },
+            title = stringResource(R.string.v13_reader_style_btn),
+        ) {
+            Text(stringResource(R.string.v13_reader_font_size), color = p.inkSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(14f to "14", 16f to "16", 18f to "18", 20f to "20").forEach { (sz, label) ->
+                    PillButton(label, filled = fontSizeSp == sz, modifier = Modifier.weight(1f)) {
+                        fontSizeSp = sz
+                        readerPrefs.edit().putFloat("font_size_sp", sz).apply()
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.v13_reader_line_height), color = p.inkSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(1.45f to "1.45×", 1.65f to "1.65×", 1.85f to "1.85×").forEach { (lh, label) ->
+                    PillButton(label, filled = lineSpacingMul == lh, modifier = Modifier.weight(1f)) {
+                        lineSpacingMul = lh
+                        readerPrefs.edit().putFloat("line_spacing_mul", lh).apply()
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.v13_reader_paper_theme), color = p.inkSecondary, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(stringResource(R.string.v13_reader_paper_white), filled = paperTheme == "WHITE", modifier = Modifier.weight(1f)) {
+                    paperTheme = "WHITE"
+                    readerPrefs.edit().putString("paper_theme", "WHITE").apply()
+                }
+                PillButton(stringResource(R.string.v13_reader_paper_warm), filled = paperTheme == "WARM", modifier = Modifier.weight(1f)) {
+                    paperTheme = "WARM"
+                    readerPrefs.edit().putString("paper_theme", "WARM").apply()
+                }
+                PillButton(stringResource(R.string.v13_reader_paper_dark), filled = paperTheme == "DARK", modifier = Modifier.weight(1f)) {
+                    paperTheme = "DARK"
+                    readerPrefs.edit().putString("paper_theme", "DARK").apply()
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(stringResource(R.string.v13_reader_mode_scroll), filled = !pagedMode, modifier = Modifier.weight(1f)) {
+                    pagedMode = false
+                    readerPrefs.edit().putBoolean("paged_mode", false).apply()
+                }
+                PillButton(stringResource(R.string.v13_reader_mode_paged), filled = pagedMode, modifier = Modifier.weight(1f)) {
+                    pagedMode = true
+                    readerPrefs.edit().putBoolean("paged_mode", true).apply()
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            com.bx.xiutanmu.ui.common.SheetAction(stringResource(R.string.action_close), secondary = true) { showStyleSheet = false }
+        }
+    }
+
+    if (showHighlightDialog) {
+        val selIdx = selectedParaIndex
+        val quoteText = selIdx?.let { readerItems.getOrNull(it) as? ReaderItem.Paragraph }?.text.orEmpty()
+        val paraNo = selIdx?.let { readerItems.take(it + 1).count { item -> item is ReaderItem.Paragraph }.coerceAtLeast(1) } ?: 1
+        val chapterName = chapterAnchors.lastOrNull { selIdx != null && it.itemIndex <= selIdx }?.title.orEmpty()
+        val savedToast = stringResource(R.string.v13_reader_note_saved)
+        com.bx.xiutanmu.ui.common.XiuDialog(
+            onDismiss = { showHighlightDialog = false },
+            title = stringResource(R.string.v13_reader_note_dialog_title),
+        ) {
+            Text(
+                quoteText.take(140),
+                color = p.inkSecondary,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            com.bx.xiutanmu.ui.common.XiuTextField(
+                value = highlightNoteInput,
+                onValueChange = { highlightNoteInput = it },
+                label = stringResource(R.string.v13_reader_note_hint),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PillButton(stringResource(R.string.fin_cancel), textOnly = true) { showHighlightDialog = false }
+                PillButton(stringResource(R.string.action_save), filled = true) {
+                    val noteText = highlightNoteInput.trim()
+                    showHighlightDialog = false
+                    selectedParaIndex = null
+                    scope.launch(Dispatchers.IO) {
+                        com.bx.xiutanmu.core.storage.SidecarMetadataWriter.appendHighlightForRecord(
+                            context = context,
+                            record = record,
+                            entry = com.bx.xiutanmu.core.storage.HighlightEntry(
+                                quote = quoteText,
+                                chapterTitle = chapterName,
+                                paragraphNo = paraNo,
+                                note = noteText,
+                            ),
+                            smartFolders = container.smartFolders,
+                            knowledgeDao = container.database.mediaKnowledgeDao(),
+                        )
+                        withContext(Dispatchers.Main) {
+                            android.widget.Toast.makeText(context, savedToast, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                 }

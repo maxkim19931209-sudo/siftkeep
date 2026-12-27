@@ -380,6 +380,61 @@ fun MineScreen(
             }
         }
     }
+    val exportRuleTemplate = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        container.appScope.launch(Dispatchers.IO) {
+            val msg = runCatching {
+                val rules = container.database.folderRuleDao().getAll().map { r ->
+                    com.bx.xiutanmu.core.storage.DeclarativeRuleTemplateItem(
+                        sourceKey = r.sourceKey,
+                        sourceLabel = r.sourceLabel,
+                        targetSubfolder = r.targetSubfolder,
+                        autoAppendEnabled = false,
+                    )
+                }
+                val json = com.bx.xiutanmu.core.storage.ReadingRuleTemplateCodec.exportJson(rules)
+                context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                    ?: error(context.getString(R.string.fin_mine_cannot_write))
+            }.fold(
+                { context.getString(R.string.v13_rules_tpl_exported) },
+                { context.getString(R.string.fin_mine_export_failed, it.message.orEmpty()) },
+            )
+            context.toastOnMain(msg)
+        }
+    }
+    val importRuleTemplate = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        container.appScope.launch(Dispatchers.IO) {
+            val raw = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+            }.getOrNull()
+            if (raw.isNullOrBlank()) {
+                context.toastOnMain(context.getString(R.string.fin_mine_cannot_read_backup))
+                return@launch
+            }
+            com.bx.xiutanmu.core.storage.ReadingRuleTemplateCodec.importAndValidateJson(raw).fold(
+                onSuccess = { incoming ->
+                    val existingKeys = container.database.folderRuleDao().getAll().map { it.sourceKey }.toSet()
+                    val toInsert = com.bx.xiutanmu.core.storage.ReadingRuleTemplateCodec.mergeWithExisting(existingKeys, incoming)
+                    toInsert.forEach { item ->
+                        container.database.folderRuleDao().upsert(
+                            com.bx.xiutanmu.core.database.FolderRuleEntity(
+                                sourceKey = item.sourceKey,
+                                sourceLabel = item.sourceLabel,
+                                strategy = "SOURCE_FOLDER",
+                                targetSubfolder = item.targetSubfolder,
+                                updatedAt = System.currentTimeMillis(),
+                            ),
+                        )
+                    }
+                    context.toastOnMain(context.getString(R.string.v13_rules_tpl_imported, toInsert.size))
+                },
+                onFailure = { e ->
+                    context.toastOnMain(context.getString(R.string.v13_rules_tpl_failed, e.message.orEmpty()))
+                },
+            )
+        }
+    }
     val exportLibraryIndex = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         container.appScope.launch(Dispatchers.IO) {
@@ -2127,6 +2182,16 @@ fun MineScreen(
                 }
             }
             Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(stringResource(R.string.v13_rules_export_tpl), modifier = Modifier.weight(1f)) {
+                    val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
+                    exportRuleTemplate.launch("Siftkeep-Rules-$date.json")
+                }
+                PillButton(stringResource(R.string.v13_rules_import_tpl), modifier = Modifier.weight(1f)) {
+                    importRuleTemplate.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
             SheetAction(stringResource(R.string.action_close), secondary = true) { showReadingRulesSheet = false }
         }
     }

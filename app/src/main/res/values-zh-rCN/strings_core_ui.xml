@@ -377,4 +377,27 @@
     <string name="v12_rules_status_on">开启</string>
     <string name="v12_rules_status_off">暂停</string>
     <string name="v12_rules_edit">修改</string>
+    <string name="v13_reader_style_btn">排版</string>
+    <string name="v13_reader_font_size">字号</string>
+    <string name="v13_reader_line_height">行距</string>
+    <string name="v13_reader_paper_theme">纸张主题</string>
+    <string name="v13_reader_paper_white">素白</string>
+    <string name="v13_reader_paper_warm">暖纸</string>
+    <string name="v13_reader_paper_dark">深色</string>
+    <string name="v13_reader_mode_scroll">连续滚动</string>
+    <string name="v13_reader_mode_paged">翻页模式</string>
+    <string name="v13_reader_prev_page">上一页</string>
+    <string name="v13_reader_next_page">下一页</string>
+    <string name="v13_reader_copy_all">复制全部原文</string>
+    <string name="v13_reader_copy_para">复制第 §%1$d 段</string>
+    <string name="v13_reader_note_btn">记一句 / 加批注</string>
+    <string name="v13_reader_note_dialog_title">记一句 · 写入 .meta.md</string>
+    <string name="v13_reader_note_hint">写点想法（可选，只写入同目录 .meta.md，不改动原正文）</string>
+    <string name="v13_reader_note_saved">已记入同目录 .meta.md</string>
+    <string name="v13_reader_copied">已复制</string>
+    <string name="v13_rules_export_tpl">导出模板</string>
+    <string name="v13_rules_import_tpl">导入模板</string>
+    <string name="v13_rules_tpl_exported">规则模板已导出（JSON）</string>
+    <string name="v13_rules_tpl_imported">导入完成：新增 %1$d 条通用规则</string>
+    <string name="v13_rules_tpl_failed">模板校验未通过：%1$s</string>
 </resources>

@@ -161,3 +161,132 @@ object ReadingRulesStore {
         editor.apply()
     }
 }
+
+/** 单条纯声明式通用阅读/订阅规则模板项（严格白名单，严禁任何可执行脚本） */
+data class DeclarativeRuleTemplateItem(
+    val sourceKey: String,
+    val sourceLabel: String,
+    val targetSubfolder: String,
+    val autoAppendEnabled: Boolean = false,
+    val rssUrl: String = "",
+)
+
+/**
+ * 沙盒化通用阅读规则模板编解码器（纯 Kotlin，零重依赖，可单测）：
+ * - 仅允许声明式 JSON 字段白名单，严格拦截 `script`/`js`/`eval`/`code`/`hook`/`command` 等非法字段与脚本载荷；
+ * - 校验版本号（`schemaVersion = 1`），绝不执行任何外部脚本。
+ */
+object ReadingRuleTemplateCodec {
+
+    const val FORMAT = "siftkeep_reading_rules"
+    const val SCHEMA_VERSION = 1
+
+    private val ALLOWED_TOP_KEYS = setOf("format", "schemaVersion", "exportedAtMs", "rules")
+    private val ALLOWED_RULE_KEYS = setOf("sourceKey", "sourceLabel", "targetSubfolder", "autoAppendEnabled", "rssUrl")
+    private val FORBIDDEN_VALUE_PATTERNS = listOf(
+        "<script",
+        "javascript:",
+        "data:text/html",
+        "eval(",
+        "function(",
+        "new function",
+    )
+
+    /** 导出为纯声明式 JSON 模板文本 */
+    fun exportJson(
+        items: List<DeclarativeRuleTemplateItem>,
+        exportedAtMs: Long = System.currentTimeMillis(),
+    ): String {
+        val arr = org.json.JSONArray()
+        for (item in items) {
+            val key = ReadingRuleLogic.normalizeSourceOrHost(item.sourceKey)
+            val path = ReadingRuleLogic.normalizeSubfolder(item.targetSubfolder)
+            if (key.isEmpty() || path.isEmpty()) continue
+            arr.put(
+                org.json.JSONObject()
+                    .put("sourceKey", key)
+                    .put("sourceLabel", item.sourceLabel.trim().ifBlank { key }.take(40))
+                    .put("targetSubfolder", path.take(80))
+                    .put("autoAppendEnabled", item.autoAppendEnabled)
+                    .put("rssUrl", sanitizeSafeHttpUrl(item.rssUrl)),
+            )
+        }
+        return org.json.JSONObject()
+            .put("format", FORMAT)
+            .put("schemaVersion", SCHEMA_VERSION)
+            .put("exportedAtMs", exportedAtMs)
+            .put("rules", arr)
+            .toString(2)
+    }
+
+    /** 导入并执行严格白名单 + 版本号 + 防脚本安全校验 */
+    fun importAndValidateJson(rawJson: String): Result<List<DeclarativeRuleTemplateItem>> = runCatching {
+        val root = org.json.JSONObject(rawJson.trim())
+        val topKeys = root.keys()
+        while (topKeys.hasNext()) {
+            val k = topKeys.next()
+            if (k !in ALLOWED_TOP_KEYS) {
+                error("模板包含未授权顶层字段：$k")
+            }
+        }
+        val fmt = root.optString("format")
+        if (fmt != FORMAT) {
+            error("不支持的规则模板格式（format=$fmt）")
+        }
+        val ver = root.optInt("schemaVersion", -1)
+        if (ver !in 1..SCHEMA_VERSION) {
+            error("不支持的模板版本（v$ver）")
+        }
+        val arr = root.optJSONArray("rules") ?: error("模板缺少 rules 列表")
+        val out = ArrayList<DeclarativeRuleTemplateItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: error("第 ${i + 1} 条规则格式无效")
+            val rKeys = obj.keys()
+            while (rKeys.hasNext()) {
+                val rk = rKeys.next()
+                if (rk !in ALLOWED_RULE_KEYS) {
+                    error("第 ${i + 1} 条规则包含非法字段：$rk（已拒绝导入）")
+                }
+                val rawVal = obj.opt(rk)?.toString().orEmpty()
+                if (containsForbiddenScript(rawVal)) {
+                    error("第 ${i + 1} 条规则包含疑似脚本内容，已拦截")
+                }
+            }
+            val key = ReadingRuleLogic.normalizeSourceOrHost(obj.optString("sourceKey"))
+            val path = ReadingRuleLogic.normalizeSubfolder(obj.optString("targetSubfolder"))
+            if (key.isEmpty() || path.isEmpty()) continue
+            val rssRaw = obj.optString("rssUrl", "").trim()
+            val rssSafe = sanitizeSafeHttpUrl(rssRaw)
+            if (rssRaw.isNotEmpty() && rssSafe.isEmpty()) {
+                error("第 ${i + 1} 条规则的 rssUrl 仅允许 http/https 链接")
+            }
+            out += DeclarativeRuleTemplateItem(
+                sourceKey = key,
+                sourceLabel = obj.optString("sourceLabel", key).trim().ifBlank { key }.take(40),
+                targetSubfolder = path.take(80),
+                autoAppendEnabled = obj.optBoolean("autoAppendEnabled", false),
+                rssUrl = rssSafe,
+            )
+        }
+        out
+    }
+
+    /** 冲突合并：保留已有规则，新增缺失来源，返回待写入的规则列表 */
+    fun mergeWithExisting(
+        existingSourceKeys: Set<String>,
+        incoming: List<DeclarativeRuleTemplateItem>,
+    ): List<DeclarativeRuleTemplateItem> =
+        incoming.filter { it.sourceKey.isNotBlank() && it.sourceKey !in existingSourceKeys }
+
+    private fun containsForbiddenScript(value: String): Boolean {
+        val lower = value.lowercase(Locale.US)
+        return FORBIDDEN_VALUE_PATTERNS.any { lower.contains(it) }
+    }
+
+    private fun sanitizeSafeHttpUrl(url: String): String {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return ""
+        val lower = trimmed.lowercase(Locale.US)
+        return if (lower.startsWith("https://") || lower.startsWith("http://")) trimmed.take(300) else ""
+    }
+}

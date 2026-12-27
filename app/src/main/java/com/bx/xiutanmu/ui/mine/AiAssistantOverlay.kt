@@ -108,6 +108,8 @@ import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.ai.AiAssistantClient
 import com.bx.xiutanmu.core.ai.AiChatMessage
+import com.bx.xiutanmu.core.ai.AiChatSource
+import kotlinx.coroutines.flow.first
 import com.bx.xiutanmu.core.ai.CompanionGreetingEngine
 import com.bx.xiutanmu.core.ai.CompanionMode
 import com.bx.xiutanmu.core.ai.CompanionQuickChip
@@ -363,15 +365,34 @@ fun AiAssistantOverlay(
                 return
             }
         }
-        // 未命中本地确定性指令时，若无 Key 或未启用 AI，温柔引导去接 AI（不吐一长串命令词）
+        // 未命中本地确定性指令时，若无 Key 或未启用 AI：先走严格基于本地库的「摘录回响卡片」（绝不编造）
         if (!aiEnabled || !container.aiKeyStore.hasApiKey()) {
             input = ""
             messages += AiChatMessage(role = "user", content = trimmed)
-            messages += AiChatMessage(
-                role = "assistant",
-                content = context.getString(R.string.aim_need_ai_key_reply),
-            )
             persistMessages()
+            container.appScope.launch(Dispatchers.IO) {
+                val allRecs = container.database.downloadDao().observeAll().first()
+                val kMap = container.database.mediaKnowledgeDao().observeAll().first().associateBy { it.downloadId }
+                val evidences = com.bx.xiutanmu.core.ai.LocalCitedQaEngine.searchEvidence(trimmed, allRecs, kMap, topK = 4)
+                val isEn = com.bx.xiutanmu.core.ai.AiLocale.isEnglish()
+                val replyText = if (evidences.isNotEmpty()) {
+                    com.bx.xiutanmu.core.ai.LocalCitedQaEngine.buildOfflineEchoReply(trimmed, evidences, isEnglish = isEn)
+                } else {
+                    "${if (isEn) com.bx.xiutanmu.core.ai.LocalCitedQaEngine.NO_EVIDENCE_EN else com.bx.xiutanmu.core.ai.LocalCitedQaEngine.NO_EVIDENCE_ZH}\n${context.getString(R.string.aim_need_ai_key_reply)}"
+                }
+                val sources = evidences.map { ev ->
+                    val loc = if (ev.chapterTitle.isNotBlank()) "${ev.chapterTitle} · §${ev.paragraphNo}" else "§${ev.paragraphNo}"
+                    AiChatSource(
+                        itemId = ev.downloadId,
+                        title = "[${ev.index}] ${ev.fileName.substringBeforeLast('.', ev.fileName)}",
+                        locator = loc,
+                    )
+                }
+                withContext(Dispatchers.Main) {
+                    messages += AiChatMessage(role = "assistant", content = replyText, sources = sources)
+                    persistMessages()
+                }
+            }
             return
         }
         val priorHistory = messages.toList()
@@ -401,8 +422,17 @@ fun AiAssistantOverlay(
                         withContext(Dispatchers.Main) { autoMemorySaved = savedMem }
                     }
                 }
-                // 按需注入精简启用记忆（硬上限 ≤800 tokens，严禁含 Key/密码/保险箱）
-                val memBlock = withContext(Dispatchers.IO) { container.aiMemories.getEnabledPromptBlock() }
+                // 按需注入精简启用记忆 + 本地库 Top-K 引用证据（硬上限 ≤800 tokens，严禁含 Key/密码/保险箱）
+                val (memBlock, citedEvidences) = withContext(Dispatchers.IO) {
+                    val baseMem = container.aiMemories.getEnabledPromptBlock()
+                    val allRecs = container.database.downloadDao().observeAll().first()
+                    val kMap = container.database.mediaKnowledgeDao().observeAll().first().associateBy { it.downloadId }
+                    val evs = com.bx.xiutanmu.core.ai.LocalCitedQaEngine.searchEvidence(trimmed, allRecs, kMap, topK = 4)
+                    val isEn = com.bx.xiutanmu.core.ai.AiLocale.isEnglish()
+                    val citeBlock = com.bx.xiutanmu.core.ai.LocalCitedQaEngine.buildLlmCitationPromptBlock(evs, isEnglish = isEn)
+                    val merged = listOfNotNull(baseMem?.takeIf { it.isNotBlank() }, citeBlock.takeIf { it.isNotBlank() }).joinToString("\n\n")
+                    merged to evs
+                }
                 val res = container.aiClient.runInstruction(
                     baseUrl = aiBaseUrl,
                     model = aiModel,
@@ -444,10 +474,24 @@ fun AiAssistantOverlay(
                 )
                 res.fold(
                     onSuccess = { runRes ->
+                        val citedIndices = com.bx.xiutanmu.core.ai.LocalCitedQaEngine.parseCitationIndices(
+                            runRes.reply,
+                            citedEvidences.size,
+                        )
+                        val citedSources = citedIndices.mapNotNull { idx ->
+                            val ev = citedEvidences.getOrNull(idx - 1) ?: return@mapNotNull null
+                            val loc = if (ev.chapterTitle.isNotBlank()) "${ev.chapterTitle} · §${ev.paragraphNo}" else "§${ev.paragraphNo}"
+                            AiChatSource(
+                                itemId = ev.downloadId,
+                                title = "[${ev.index}] ${ev.fileName.substringBeforeLast('.', ev.fileName)}",
+                                locator = loc,
+                            )
+                        }
+                        val mergedSources = (runRes.sources + citedSources).distinctBy { "${it.itemId}|${it.locator}" }
                         val replyMsg = AiChatMessage(
                             role = "assistant",
                             content = runRes.reply,
-                            sources = runRes.sources,
+                            sources = mergedSources,
                         )
                         val snap: List<AiChatMessage> = synchronized(workingHistory) {
                             workingHistory += replyMsg

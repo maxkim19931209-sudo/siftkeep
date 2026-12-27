@@ -43,6 +43,82 @@ object SmartFolderEngine {
     const val LEGACY_GROUP_KEY = "__legacy__"
 
     private val ILLEGAL_SEGMENT_CHARS = Regex("""[\\/:*?"<>|\u0000-\u001F]""")
+    private val VIDEO_EXTS = setOf("mp4", "mkv", "mov", "webm", "avi", "m4v", "flv", "3gp", "ts")
+    private val AUDIO_EXTS = setOf("m4a", "mp3", "wav", "aac", "flac", "ogg", "opus", "wma", "amr")
+    private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "svg")
+    private val DOC_EXTS = setOf("doc", "docx", "pdf", "xls", "xlsx", "csv", "ppt", "pptx", "txt", "md", "markdown", "json", "rtf", "epub")
+
+    /** 库卡片无实际缩略图时的占位类型（绝不将未知文件兜底为视频） */
+    enum class LibraryPlaceholderType { VIDEO, AUDIO, IMAGE, DOCUMENT, GENERIC }
+
+    /** 文档格式角标色系 */
+    enum class DocumentBadgeStyle { WORD, PDF, SHEET, SLIDE, TEXT, OTHER }
+
+    /** 库卡片占位图规格 */
+    data class LibraryPlaceholderSpec(
+        val type: LibraryPlaceholderType,
+        val docBadgeLabel: String? = null,
+        val docBadgeStyle: DocumentBadgeStyle = DocumentBadgeStyle.OTHER,
+    )
+
+    /**
+     * 严格按 kind / mimeType / 文件扩展名判定库卡片占位类型与文档角标。
+     * 仅明确为视频时才返回 VIDEO；未知扩展名一律返回 GENERIC。
+     */
+    fun resolvePlaceholderSpec(
+        kind: String?,
+        mimeType: String?,
+        fileName: String?,
+    ): LibraryPlaceholderSpec {
+        val upperKind = kind?.trim()?.uppercase(Locale.US).orEmpty()
+        val cleanMime = mimeType?.substringBefore(';')?.trim()?.lowercase(Locale.US).orEmpty()
+        val ext = fileName?.substringAfterLast('.', "")?.trim()?.lowercase(Locale.US).orEmpty()
+
+        // 明确扩展名属于办公/文本文档时优先判定为文档，避免旧记录 kind/mime 异常误显示视频图标
+        if (ext in DOC_EXTS ||
+            upperKind == "DOCUMENT" ||
+            upperKind == "NOTE" ||
+            cleanMime == "application/pdf" ||
+            cleanMime.startsWith("text/") ||
+            cleanMime.contains("word") ||
+            cleanMime.contains("excel") ||
+            cleanMime.contains("spreadsheet") ||
+            cleanMime.contains("powerpoint") ||
+            cleanMime.contains("presentation")
+        ) {
+            val (label, style) = when {
+                ext == "docx" || cleanMime.contains("wordprocessingml") -> "DOCX" to DocumentBadgeStyle.WORD
+                ext == "doc" || cleanMime == "application/msword" -> "DOC" to DocumentBadgeStyle.WORD
+                ext == "pdf" || cleanMime == "application/pdf" -> "PDF" to DocumentBadgeStyle.PDF
+                ext == "xlsx" || cleanMime.contains("spreadsheetml") -> "XLSX" to DocumentBadgeStyle.SHEET
+                ext == "xls" || cleanMime == "application/vnd.ms-excel" -> "XLS" to DocumentBadgeStyle.SHEET
+                ext == "csv" || cleanMime == "text/csv" -> "CSV" to DocumentBadgeStyle.SHEET
+                ext == "pptx" || cleanMime.contains("presentationml") -> "PPTX" to DocumentBadgeStyle.SLIDE
+                ext == "ppt" || cleanMime == "application/vnd.ms-powerpoint" -> "PPT" to DocumentBadgeStyle.SLIDE
+                ext == "md" || ext == "markdown" || cleanMime == "text/markdown" -> "MD" to DocumentBadgeStyle.TEXT
+                ext == "txt" || cleanMime == "text/plain" -> "TXT" to DocumentBadgeStyle.TEXT
+                ext == "json" || cleanMime == "application/json" -> "JSON" to DocumentBadgeStyle.TEXT
+                ext.length in 2..5 -> ext.uppercase(Locale.US) to DocumentBadgeStyle.OTHER
+                else -> "DOC" to DocumentBadgeStyle.OTHER
+            }
+            return LibraryPlaceholderSpec(
+                type = LibraryPlaceholderType.DOCUMENT,
+                docBadgeLabel = label,
+                docBadgeStyle = style,
+            )
+        }
+
+        if (upperKind == "VIDEO" || cleanMime.startsWith("video/") || ext in VIDEO_EXTS) {
+            return LibraryPlaceholderSpec(type = LibraryPlaceholderType.VIDEO)
+        }
+        if (upperKind == "AUDIO" || cleanMime.startsWith("audio/") || ext in AUDIO_EXTS) {
+            return LibraryPlaceholderSpec(type = LibraryPlaceholderType.AUDIO)
+        }
+        if (upperKind == "IMAGE" || cleanMime.startsWith("image/") || ext in IMAGE_EXTS) {
+            return LibraryPlaceholderSpec(type = LibraryPlaceholderType.IMAGE)
+        }
+        return LibraryPlaceholderSpec(type = LibraryPlaceholderType.GENERIC)
+    }
     private val MULTI_SPACES = Regex("""\s+""")
 
     /** 确定性来源识别（零黑盒自动猜测） */

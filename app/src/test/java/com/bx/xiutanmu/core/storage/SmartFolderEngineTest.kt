@@ -141,4 +141,50 @@ class SmartFolderEngineTest {
         assertEquals("text/markdown", mdMime)
         assertEquals("DOCUMENT", mdKind)
     }
+
+    @Test
+    fun resolvePlaceholderSpecDistinguishesDocBadgesAndNeverFallsBackToVideo() {
+        val docx = SmartFolderEngine.resolvePlaceholderSpec("DOCUMENT", "application/octet-stream", "项目方案.docx")
+        assertEquals(SmartFolderEngine.LibraryPlaceholderType.DOCUMENT, docx.type)
+        assertEquals("DOCX", docx.docBadgeLabel)
+        assertEquals(SmartFolderEngine.DocumentBadgeStyle.WORD, docx.docBadgeStyle)
+
+        val doc = SmartFolderEngine.resolvePlaceholderSpec("DOCUMENT", "application/msword", "合同.doc")
+        assertEquals(SmartFolderEngine.LibraryPlaceholderType.DOCUMENT, doc.type)
+        assertEquals("DOC", doc.docBadgeLabel)
+        assertEquals(SmartFolderEngine.DocumentBadgeStyle.WORD, doc.docBadgeStyle)
+
+        val pdf = SmartFolderEngine.resolvePlaceholderSpec("DOCUMENT", "application/pdf", "白皮书.pdf")
+        assertEquals(SmartFolderEngine.LibraryPlaceholderType.DOCUMENT, pdf.type)
+        assertEquals("PDF", pdf.docBadgeLabel)
+        assertEquals(SmartFolderEngine.DocumentBadgeStyle.PDF, pdf.docBadgeStyle)
+
+        val xlsx = SmartFolderEngine.resolvePlaceholderSpec("DOCUMENT", "application/octet-stream", "预算.xlsx")
+        assertEquals(SmartFolderEngine.LibraryPlaceholderType.DOCUMENT, xlsx.type)
+        assertEquals("XLSX", xlsx.docBadgeLabel)
+        assertEquals(SmartFolderEngine.DocumentBadgeStyle.SHEET, xlsx.docBadgeStyle)
+
+        val pptx = SmartFolderEngine.resolvePlaceholderSpec("DOCUMENT", "application/octet-stream", "路演.pptx")
+        assertEquals(SmartFolderEngine.LibraryPlaceholderType.DOCUMENT, pptx.type)
+        assertEquals("PPTX", pptx.docBadgeLabel)
+        assertEquals(SmartFolderEngine.DocumentBadgeStyle.SLIDE, pptx.docBadgeStyle)
+
+        val md = SmartFolderEngine.resolvePlaceholderSpec("DOCUMENT", "text/markdown", "说明.md")
+        assertEquals(SmartFolderEngine.LibraryPlaceholderType.DOCUMENT, md.type)
+        assertEquals("MD", md.docBadgeLabel)
+        assertEquals(SmartFolderEngine.DocumentBadgeStyle.TEXT, md.docBadgeStyle)
+
+        val img = SmartFolderEngine.resolvePlaceholderSpec("IMAGE", "image/png", "photo.png")
+        assertEquals(SmartFolderEngine.LibraryPlaceholderType.IMAGE, img.type)
+
+        val audio = SmartFolderEngine.resolvePlaceholderSpec("AUDIO", "audio/mp4", "voice.m4a")
+        assertEquals(SmartFolderEngine.LibraryPlaceholderType.AUDIO, audio.type)
+
+        val video = SmartFolderEngine.resolvePlaceholderSpec("VIDEO", "video/mp4", "clip.mp4")
+        assertEquals(SmartFolderEngine.LibraryPlaceholderType.VIDEO, video.type)
+
+        // 未知类型文件严禁兜底成 VIDEO
+        val unknown = SmartFolderEngine.resolvePlaceholderSpec("", "application/octet-stream", "archive.bin")
+        assertEquals(SmartFolderEngine.LibraryPlaceholderType.GENERIC, unknown.type)
+    }
 }

@@ -931,7 +931,7 @@ fun LibraryScreen(
                                 } else if (rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)) {
                                     withExistingFile(rec) { viewingDocxItem = rec }
                                 } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/")) {
-                                    withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
+                                    withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
                                 } else {
                                     withExistingFile(rec) { onPlayItem(rec) }
                                 }
@@ -962,7 +962,7 @@ fun LibraryScreen(
                                 } else if (rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)) {
                                     withExistingFile(rec) { viewingDocxItem = rec }
                                 } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/")) {
-                                    withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
+                                    withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
                                 } else {
                                     withExistingFile(rec) { onPlayItem(rec) }
                                 }
@@ -1012,7 +1012,7 @@ fun LibraryScreen(
                     when {
                         isPdf -> withExistingFile(rec) { viewingPdfItem = rec }
                         isDocx -> withExistingFile(rec) { viewingDocxItem = rec }
-                        else -> withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
+                        else -> withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
                     }
                 }
             }
@@ -1027,11 +1027,11 @@ fun LibraryScreen(
             }
             SheetAction(stringResource(R.string.library_action_open_external)) {
                 actionItem = null
-                withExistingFile(rec) { ExternalShare.openFile(context, it, rec.mimeType) }
+                withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
             }
             SheetAction(stringResource(R.string.library_action_share_file)) {
                 actionItem = null
-                withExistingFile(rec) { ExternalShare.shareFile(context, it, rec.mimeType) }
+                withExistingFile(rec) { ExternalShare.shareFile(context, it, resolvedExternalMime(rec)) }
             }
             if (!isNoteOrText) {
                 if (rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")) {
@@ -1604,7 +1604,7 @@ fun LibraryScreen(
                     },
                     onOpenExternal = {
                         viewingPdfItem = null
-                        ExternalShare.openFile(context, uri, rec.mimeType)
+                        ExternalShare.openFile(context, uri, resolvedExternalMime(rec))
                     },
                     onClose = { viewingPdfItem = null },
                 )
@@ -1631,7 +1631,7 @@ fun LibraryScreen(
                     container = container,
                     onOpenExternal = {
                         viewingDocxItem = null
-                        ExternalShare.openFile(context, uri, rec.mimeType)
+                        ExternalShare.openFile(context, uri, resolvedExternalMime(rec))
                     },
                     onClose = { viewingDocxItem = null },
                 )
@@ -1889,14 +1889,23 @@ private fun AssetGridCard(
     onMore: () -> Unit,
 ) {
     val p = Xiu.palette
-    val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+    val placeholderSpec = remember(rec.kind, rec.mimeType, rec.fileName) {
+        com.bx.xiutanmu.core.storage.SmartFolderEngine.resolvePlaceholderSpec(rec.kind, rec.mimeType, rec.fileName)
+    }
+    val isAudio = placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.AUDIO
     val isNote = rec.kind == "NOTE"
+    val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
+    val shouldLoadThumb = !isNote && (
+        placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.VIDEO ||
+            placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.AUDIO ||
+            placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.IMAGE ||
+            isPdf
+        )
     var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(rec.id, rec.contentUri) {
-        if (isNote) return@LaunchedEffect
+    LaunchedEffect(rec.id, rec.contentUri, shouldLoadThumb) {
+        if (!shouldLoadThumb) return@LaunchedEffect
         val uri = rec.contentUri ?: return@LaunchedEffect
-        val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
         thumb = container.thumbnails.load(rec.id, uri, isAudio, isPdf = isPdf)
     }
 
@@ -1949,15 +1958,8 @@ private fun AssetGridCard(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-            } else if (isAudio) {
-                Image(
-                    painter = painterResource(R.drawable.cover_audio_disc),
-                    contentDescription = stripMediaExtension(rec.fileName),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
             } else {
-                XiuIcon(R.drawable.ic_video, size = 26.dp, tint = p.inkMuted, contentDescription = null)
+                LibraryPlaceholderCover(rec = rec, spec = placeholderSpec, compact = false)
             }
             // 右下角半透明毛玻璃黑底（#99000000 + tnum + 8dp 圆角）
             val durLabel = formatDuration(rec.durationMs / 1000.0)
@@ -2072,13 +2074,23 @@ private fun AssetListRow(
     onMore: () -> Unit,
 ) {
     val p = Xiu.palette
-    val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
-    val isNoteOrDoc = rec.kind == "NOTE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("text/") || rec.mimeType == "application/pdf"
+    val placeholderSpec = remember(rec.kind, rec.mimeType, rec.fileName) {
+        com.bx.xiutanmu.core.storage.SmartFolderEngine.resolvePlaceholderSpec(rec.kind, rec.mimeType, rec.fileName)
+    }
+    val isAudio = placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.AUDIO
+    val isNote = rec.kind == "NOTE"
+    val isNoteOrDoc = isNote || placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.DOCUMENT
+    val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
+    val shouldLoadThumb = !isNote && (
+        placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.VIDEO ||
+            placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.AUDIO ||
+            placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.IMAGE ||
+            isPdf
+        )
     var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(rec.id, rec.contentUri) {
-        if (isNoteOrDoc) return@LaunchedEffect
+    LaunchedEffect(rec.id, rec.contentUri, shouldLoadThumb) {
+        if (!shouldLoadThumb) return@LaunchedEffect
         val uri = rec.contentUri ?: return@LaunchedEffect
-        val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
         thumb = container.thumbnails.load(rec.id, uri, isAudio, isPdf = isPdf)
     }
     Row(
@@ -2094,11 +2106,11 @@ private fun AssetListRow(
             Modifier
                 .size(width = 76.dp, height = 52.dp)
                 .clip(RoundedCornerShape(XiuRadius.Cover))
-                .background(if (isNoteOrDoc) p.surface else p.surfaceMuted),
+                .background(if (isNote) p.surface else p.surfaceMuted),
             contentAlignment = Alignment.Center,
         ) {
             val bmp = thumb
-            if (isNoteOrDoc) {
+            if (isNote) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -2107,7 +2119,7 @@ private fun AssetListRow(
                     XiuIcon(R.drawable.ic_article, size = 18.dp, tint = p.inkSecondary, contentDescription = null)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        stringResource(if (rec.kind == "NOTE") R.string.fin_lib_badge_note else R.string.fin_lib_badge_doc),
+                        stringResource(R.string.fin_lib_badge_note),
                         color = p.inkMuted,
                         fontSize = 9.5.sp,
                         maxLines = 1,
@@ -2115,10 +2127,8 @@ private fun AssetListRow(
                 }
             } else if (bmp != null) {
                 Image(bmp.asImageBitmap(), contentDescription = stripMediaExtension(rec.fileName), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            } else if (isAudio) {
-                Image(painterResource(R.drawable.cover_audio_disc), contentDescription = stripMediaExtension(rec.fileName), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else {
-                XiuIcon(R.drawable.ic_video, size = 20.dp, tint = p.inkMuted, contentDescription = null)
+                LibraryPlaceholderCover(rec = rec, spec = placeholderSpec, compact = true)
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -2233,15 +2243,11 @@ internal fun FloatingMiniPlayerBar(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
-                } else if (isAudio) {
-                    Image(
-                        painter = painterResource(R.drawable.cover_audio_disc),
-                        contentDescription = stripMediaExtension(rec.fileName),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
                 } else {
-                    XiuIcon(R.drawable.ic_video, size = 18.dp, tint = p.inkMuted, contentDescription = null)
+                    val tinySpec = remember(rec.kind, rec.mimeType, rec.fileName) {
+                        com.bx.xiutanmu.core.storage.SmartFolderEngine.resolvePlaceholderSpec(rec.kind, rec.mimeType, rec.fileName)
+                    }
+                    LibraryPlaceholderCover(rec = rec, spec = tinySpec, compact = true, tiny = true)
                 }
             }
             Spacer(Modifier.width(10.dp))
@@ -2392,4 +2398,109 @@ private fun formatNoteRelativeTime(createdAtMs: Long): String {
         sameYear && dayDiff == 1 -> if (isEn) "Yesterday $hhmm" else "昨天 $hhmm"
         else -> java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(createdAtMs))
     }
+}
+
+/** 外部应用打开/分享时的规范 MIME 兜底，防止旧记录存了 octet-stream 导致无法拉起 Word/WPS */
+private fun resolvedExternalMime(rec: DownloadEntity): String =
+    com.bx.xiutanmu.core.storage.SmartFolderEngine.resolveMimeAndKind(rec.mimeType, rec.fileName).first
+
+/**
+ * 库卡片统一无缩略图占位封面：
+ * 严格按 kind / mimeType / 文件扩展名分支渲染，绝不统一兜底成视频播放图标。
+ */
+@Composable
+private fun LibraryPlaceholderCover(
+    rec: DownloadEntity,
+    spec: com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderSpec,
+    compact: Boolean = false,
+    tiny: Boolean = false,
+) {
+    val p = Xiu.palette
+    val iconSize = when {
+        tiny -> 18.dp
+        compact -> 20.dp
+        else -> 26.dp
+    }
+    when (spec.type) {
+        com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.VIDEO -> {
+            XiuIcon(R.drawable.ic_video, size = iconSize, tint = p.inkMuted, contentDescription = null)
+        }
+        com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.AUDIO -> {
+            Image(
+                painter = painterResource(R.drawable.cover_audio_disc),
+                contentDescription = stripMediaExtension(rec.fileName),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.IMAGE -> {
+            XiuIcon(R.drawable.ic_image, size = iconSize, tint = p.inkMuted, contentDescription = null)
+        }
+        com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.DOCUMENT -> {
+            val (badgeBg, badgeFg) = documentBadgeColors(spec.docBadgeStyle, p.isDark)
+            val label = spec.docBadgeLabel
+            if (tiny) {
+                XiuIcon(R.drawable.ic_article, size = 18.dp, tint = badgeFg, contentDescription = null)
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(if (compact) 4.dp else 8.dp),
+                ) {
+                    XiuIcon(
+                        R.drawable.ic_article,
+                        size = if (compact) 18.dp else 24.dp,
+                        tint = badgeFg,
+                        contentDescription = null,
+                    )
+                    if (!label.isNullOrBlank()) {
+                        Spacer(Modifier.height(if (compact) 3.dp else 6.dp))
+                        Box(
+                            Modifier
+                                .clip(RoundedCornerShape(if (compact) 4.dp else 6.dp))
+                                .background(badgeBg)
+                                .padding(
+                                    horizontal = if (compact) 5.dp else 7.dp,
+                                    vertical = if (compact) 1.dp else 2.dp,
+                                ),
+                        ) {
+                            Text(
+                                text = label,
+                                color = badgeFg,
+                                fontSize = if (compact) 8.5.sp else 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.GENERIC -> {
+            XiuIcon(R.drawable.ic_file, size = iconSize, tint = p.inkMuted, contentDescription = null)
+        }
+    }
+}
+
+/** 文档角标淡色配色（温润纸白 / 暗房双主题协调） */
+private fun documentBadgeColors(
+    style: com.bx.xiutanmu.core.storage.SmartFolderEngine.DocumentBadgeStyle,
+    isDark: Boolean,
+): Pair<Color, Color> = when (style) {
+    // DOC / DOCX：蓝灰
+    com.bx.xiutanmu.core.storage.SmartFolderEngine.DocumentBadgeStyle.WORD ->
+        if (isDark) Color(0xFF243242) to Color(0xFF9BB8D8) else Color(0xFFE8EEF5) to Color(0xFF3F5D7D)
+    // PDF：砖红
+    com.bx.xiutanmu.core.storage.SmartFolderEngine.DocumentBadgeStyle.PDF ->
+        if (isDark) Color(0xFF3E2624) to Color(0xFFE29990) else Color(0xFFF5E9E7) to Color(0xFF9E473E)
+    // XLS / XLSX / CSV：墨绿
+    com.bx.xiutanmu.core.storage.SmartFolderEngine.DocumentBadgeStyle.SHEET ->
+        if (isDark) Color(0xFF21362B) to Color(0xFF8EC7A9) else Color(0xFFE7F1EB) to Color(0xFF346B50)
+    // PPT / PPTX：暖橙
+    com.bx.xiutanmu.core.storage.SmartFolderEngine.DocumentBadgeStyle.SLIDE ->
+        if (isDark) Color(0xFF3F2D20) to Color(0xFFE4AA7D) else Color(0xFFF6EDE4) to Color(0xFFA65E2E)
+    // TXT / MD / 其他：素灰
+    com.bx.xiutanmu.core.storage.SmartFolderEngine.DocumentBadgeStyle.TEXT,
+    com.bx.xiutanmu.core.storage.SmartFolderEngine.DocumentBadgeStyle.OTHER,
+    -> if (isDark) Color(0xFF2C2C2A) to Color(0xFFB7B7B2) else Color(0xFFECECE9) to Color(0xFF5E5E5A)
 }

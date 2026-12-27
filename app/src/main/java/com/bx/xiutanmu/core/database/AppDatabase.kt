@@ -67,6 +67,10 @@ data class DownloadEntity(
     val lastPositionMs: Long = 0L,
     /** 上次观看时间戳（>0 表示已进入观看历史） */
     val lastPlayedAt: Long = 0L,
+    /** v9 智能文件夹：确定性来源标识（如 wechat / bilibili / recorder / other_local；旧数据为空串） */
+    val sourceKey: String = "",
+    /** v9 智能文件夹：实际落盘的相对子目录路径（如 来源/微信、主题/音频、收件箱；旧数据为空串） */
+    val folderPath: String = "",
 )
 
 @Dao
@@ -432,6 +436,42 @@ interface DailyActivityDao {
     suspend fun deleteAllComments()
 }
 
+/** v9 智能文件夹规则表（仅记忆「来源 -> 分类」明确规则，零黑盒猜测，持久化目录防语言切换分裂） */
+@Entity(tableName = "folder_rules")
+data class FolderRuleEntity(
+    /** 来源唯一键（如 wechat / bilibili / recorder / other_local） */
+    @PrimaryKey val sourceKey: String,
+    /** 用户可读来源名称（如 微信 / B 站 / 录音） */
+    val sourceLabel: String,
+    /** 策略：SOURCE_FOLDER | TOPIC_FOLDER | INBOX */
+    val strategy: String,
+    /** 持久化的目标相对子目录（如 来源/微信、主题、收件箱），切换界面语言不分裂真实目录 */
+    val targetSubfolder: String,
+    /** 最近更新时间戳 */
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
+@Dao
+interface FolderRuleDao {
+    @Query("SELECT * FROM folder_rules ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<FolderRuleEntity>>
+
+    @Query("SELECT * FROM folder_rules ORDER BY updatedAt DESC")
+    suspend fun getAll(): List<FolderRuleEntity>
+
+    @Query("SELECT * FROM folder_rules WHERE sourceKey = :sourceKey LIMIT 1")
+    suspend fun getBySourceKey(sourceKey: String): FolderRuleEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(rule: FolderRuleEntity)
+
+    @Query("DELETE FROM folder_rules WHERE sourceKey = :sourceKey")
+    suspend fun deleteBySourceKey(sourceKey: String)
+
+    @Query("DELETE FROM folder_rules")
+    suspend fun deleteAll()
+}
+
 @Database(
     entities = [
         BookmarkEntity::class,
@@ -445,8 +485,9 @@ interface DailyActivityDao {
         AiUsageLogEntity::class,
         DailyActivityEntity::class,
         DailyEchoCacheEntity::class,
+        FolderRuleEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -459,6 +500,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun aiSkillDao(): AiSkillDao
     abstract fun aiUsageLogDao(): AiUsageLogDao
     abstract fun dailyActivityDao(): DailyActivityDao
+    abstract fun folderRuleDao(): FolderRuleDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -621,6 +663,25 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN sourceKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN folderPath TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `folder_rules` (
+                        `sourceKey` TEXT NOT NULL,
+                        `sourceLabel` TEXT NOT NULL,
+                        `strategy` TEXT NOT NULL,
+                        `targetSubfolder` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`sourceKey`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "xiutanmu.db")
                 .addMigrations(
@@ -631,6 +692,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

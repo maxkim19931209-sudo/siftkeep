@@ -149,6 +149,13 @@ class AppSettings(private val context: Context) {
         it[KEY_STORAGE_TREE_URI] = ""
         it[KEY_STORAGE_LABEL] = ""
     }
+    /** 智能文件夹：存入真实子目录后是否尝试删除原文件（默认关闭，保护原文件） */
+    val deleteSourceAfterImport: Flow<Boolean> =
+        context.appSettingsStore.data.map { it[KEY_DELETE_SOURCE_AFTER_IMPORT] ?: false }
+
+    suspend fun setDeleteSourceAfterImport(enabled: Boolean) = edit {
+        it[KEY_DELETE_SOURCE_AFTER_IMPORT] = enabled
+    }
     suspend fun setAiEnabled(enabled: Boolean) = edit { it[KEY_AI_ENABLED] = enabled }
     suspend fun setAiBaseUrl(url: String) = edit { it[KEY_AI_BASE_URL] = url.trim().trimEnd('/') }
     suspend fun setAiModel(model: String) = edit { it[KEY_AI_MODEL] = model.trim() }
@@ -228,6 +235,7 @@ class AppSettings(private val context: Context) {
         val KEY_THEME = stringPreferencesKey("theme_mode")
         val KEY_SEARCH_ENGINE = stringPreferencesKey("search_engine")
         val KEY_DESKTOP_UA = booleanPreferencesKey("desktop_ua")
+        val KEY_DELETE_SOURCE_AFTER_IMPORT = booleanPreferencesKey("delete_source_after_import")
         val KEY_SILENT_NOTICE = booleanPreferencesKey("silent_intercept_notice")
         val KEY_PLAYBACK_SPEED = floatPreferencesKey("default_playback_speed")
         val KEY_WIFI_ONLY_DL = booleanPreferencesKey("wifi_only_download")

@@ -1,0 +1,251 @@
+package com.bx.xiutanmu.core.storage
+
+import com.bx.xiutanmu.core.database.FolderRuleEntity
+import java.net.URI
+import java.net.URLDecoder
+import java.util.Locale
+
+/** 智能文件夹整理策略（本期仅做「来源 -> 分类」明确规则记忆，零黑盒猜测） */
+enum class FolderStrategy(val code: String) {
+    /** ① 单独建「<来源>」文件夹 */
+    SOURCE_FOLDER("SOURCE_FOLDER"),
+
+    /** ② 按内容主题分类（视频 / 音频 / 图片 / 文档） */
+    TOPIC_FOLDER("TOPIC_FOLDER"),
+
+    /** ③ 先放「收件箱」 */
+    INBOX("INBOX");
+
+    companion object {
+        fun fromCode(code: String?): FolderStrategy =
+            entries.firstOrNull { it.code.equals(code?.trim(), ignoreCase = true) } ?: INBOX
+    }
+}
+
+/** 来源识别结果（确定性特征提取，未知一律归入 other_local） */
+data class DetectedSource(
+    val sourceKey: String,
+    val labelZh: String,
+    val labelEn: String,
+) {
+    fun displayLabel(isEnglish: Boolean): String = if (isEnglish) labelEn else labelZh
+}
+
+/**
+ * 澄镜 · Siftkeep v1.1「智能文件夹」纯 Kotlin 规则与路径引擎：
+ * - 确定性来源识别：结合网页域名、URI authority/路径特征与文件名特征；无明确特征时兜底 `other_local` 交由用户轻问一次，绝不硬猜。
+ * - 防语言切换分裂目录：用户选定策略后将固定 `targetSubfolder` 写入 `folder_rules`，后续同来源严格沿用持久化路径，切换界面语言绝不产生中英文两套真实目录。
+ * - 旧数据兼容：既有记录 `sourceKey` / `folderPath` 为空时统一归入「早期导入」兜底分组。
+ */
+object SmartFolderEngine {
+
+    const val SOURCE_OTHER_LOCAL = "other_local"
+    const val LEGACY_GROUP_KEY = "__legacy__"
+
+    private val ILLEGAL_SEGMENT_CHARS = Regex("""[\\/:*?"<>|\u0000-\u001F]""")
+    private val MULTI_SPACES = Regex("""\s+""")
+
+    /** 确定性来源识别（零黑盒自动猜测） */
+    fun detectSource(
+        uriString: String? = null,
+        mimeType: String? = null,
+        fileName: String? = null,
+        referer: String? = null,
+        fromSystemShare: Boolean = false,
+    ): DetectedSource {
+        // 1. 网页/公开链接保存来源（优先按主域名确定）
+        val host = extractHost(referer) ?: extractHost(uriString?.takeIf { it.startsWith("http", ignoreCase = true) })
+        if (!host.isNullOrBlank()) {
+            return when {
+                host.endsWith("bilibili.com") || host.endsWith("b23.tv") ->
+                    DetectedSource("bilibili", "B 站", "Bilibili")
+                host.endsWith("douyin.com") || host.endsWith("iesdouyin.com") ->
+                    DetectedSource("douyin", "抖音", "Douyin")
+                host.endsWith("youtube.com") || host.endsWith("youtu.be") ->
+                    DetectedSource("youtube", "YouTube", "YouTube")
+                host.endsWith("xiaohongshu.com") || host.endsWith("xhslink.com") ->
+                    DetectedSource("xiaohongshu", "小红书", "Xiaohongshu")
+                else -> {
+                    val cleanHost = host.removePrefix("www.").removePrefix("m.")
+                    val safeKey = "web_${cleanHost.replace(Regex("[^a-z0-9._-]"), "_")}"
+                    DetectedSource(safeKey, cleanHost, cleanHost)
+                }
+            }
+        }
+
+        // 2. 结合解码后的 URI 路径特征与文件名特征识别本地常见来源
+        val decodedUri = decodeSafely(uriString.orEmpty()).lowercase(Locale.US)
+        val lowerName = fileName.orEmpty().trim().lowercase(Locale.US)
+        val combined = "$decodedUri $lowerName"
+
+        return when {
+            containsAny(combined, "weixin", "micromsg", "wechat", "wx_camera", "mmexport") ->
+                DetectedSource("wechat", "微信", "WeChat")
+            containsAny(combined, "qqfile_recv", "tencent/qq", "mobileqq", "qq_images", "timfile_recv") ->
+                DetectedSource("qq", "QQ", "QQ")
+            containsAny(combined, "telegram", "org.telegram") ->
+                DetectedSource("telegram", "Telegram", "Telegram")
+            containsAny(combined, "bilibili", "tv.danmaku.bili") ->
+                DetectedSource("bilibili", "B 站", "Bilibili")
+            containsAny(combined, "douyin", "aweme", "ss.android.ugc.aweme") ->
+                DetectedSource("douyin", "抖音", "Douyin")
+            containsAny(combined, "screenshots", "screenshot", "截屏", "截图") ->
+                DetectedSource("screenshots", "截屏", "Screenshots")
+            containsAny(combined, "recordings", "soundrecorder", "callrecord", "voice_recorder", "录音", "语音 ") ->
+                DetectedSource("recorder", "录音", "Recordings")
+            containsAny(combined, "dcim/camera", "/camera/", "pxl_") ||
+                Regex("""^(img|vid|mvimg)_\d{8}_""").containsMatchIn(lowerName) ->
+                DetectedSource("camera", "相机", "Camera")
+            containsAny(decodedUri, "/download/", "/downloads/", "primary:download") ->
+                DetectedSource("downloads_dir", "系统下载", "Downloads")
+            fromSystemShare ->
+                DetectedSource("system_share", "系统分享", "Shared")
+            else ->
+                DetectedSource(SOURCE_OTHER_LOCAL, "本地导入", "Local Imports")
+        }
+    }
+
+    /**
+     * 首次为某来源创建规则时生成固定 `targetSubfolder`（存入 `folder_rules` 后永久锁定，切语言不再分裂真实目录）。
+     * - SOURCE_FOLDER：中文 `来源/<来源>` / 英文 `Sources/<Source>`
+     * - TOPIC_FOLDER：中文 `主题` / 英文 `Topics`（实际写入时按该前缀追加子主题目录）
+     * - INBOX：中文 `收件箱` / 英文 `Inbox`
+     */
+    fun buildInitialTargetSubfolder(
+        source: DetectedSource,
+        strategy: FolderStrategy,
+        isEnglish: Boolean,
+    ): String {
+        return when (strategy) {
+            FolderStrategy.SOURCE_FOLDER -> {
+                val root = if (isEnglish) "Sources" else "来源"
+                val leaf = sanitizeSegment(source.displayLabel(isEnglish)).ifBlank { "Other" }
+                "$root/$leaf"
+            }
+            FolderStrategy.TOPIC_FOLDER -> if (isEnglish) "Topics" else "主题"
+            FolderStrategy.INBOX -> if (isEnglish) "Inbox" else "收件箱"
+        }
+    }
+
+    /**
+     * 根据已持久化的规则与文件类型（VIDEO / AUDIO / IMAGE / DOCUMENT / NOTE）计算最终真实子目录。
+     * 严格遵循 `rule.targetSubfolder` 既定语言前缀，不受后续 UI 语言切换影响！
+     */
+    fun resolveFinalSubfolder(rule: FolderRuleEntity, kind: String): String {
+        val strategy = FolderStrategy.fromCode(rule.strategy)
+        val base = sanitizeRelativePath(rule.targetSubfolder)
+        return when (strategy) {
+            FolderStrategy.SOURCE_FOLDER -> base.ifBlank { "来源/${sanitizeSegment(rule.sourceLabel).ifBlank { "其他" }}" }
+            FolderStrategy.INBOX -> base.ifBlank { "收件箱" }
+            FolderStrategy.TOPIC_FOLDER -> {
+                val topicRoot = base.ifBlank { "主题" }
+                val useEnglishLeaf = topicRoot.startsWith("Topics", ignoreCase = true)
+                val leaf = topicLeafForKind(kind, useEnglishLeaf)
+                // 若用户已手动填了二级路径（如 "主题/学习"），直接尊重用户自定义路径
+                if (topicRoot.contains('/')) topicRoot else "$topicRoot/$leaf"
+            }
+        }
+    }
+
+    /** 构造按内容主题分类的子目录名 */
+    fun topicLeafForKind(kind: String, isEnglish: Boolean): String = when (kind.uppercase(Locale.US)) {
+        "VIDEO" -> if (isEnglish) "Videos" else "视频"
+        "AUDIO" -> if (isEnglish) "Audio" else "音频"
+        "IMAGE" -> if (isEnglish) "Images" else "图片"
+        else -> if (isEnglish) "Documents" else "文档"
+    }
+
+    /** 清洗单个目录段/文件名段，避免非法字符与路径穿越 */
+    fun sanitizeSegment(raw: String): String {
+        val cleaned = raw
+            .replace(ILLEGAL_SEGMENT_CHARS, "_")
+            .replace("..", "_")
+            .replace(MULTI_SPACES, " ")
+            .trim()
+            .trim('.')
+        return cleaned.take(48)
+    }
+
+    /** 清洗相对子目录路径（如 `来源/微信`），返回规范 `/` 分隔路径 */
+    fun sanitizeRelativePath(raw: String): String {
+        return raw.split('/', '\\')
+            .map { sanitizeSegment(it) }
+            .filter { it.isNotBlank() }
+            .joinToString("/")
+    }
+
+    /** 防重名文件命名：若目标目录已有同名文件，自动追加 ` (1)`、` (2)`，绝不覆盖 */
+    fun nextUniqueFileName(existingNames: Set<String>, desiredName: String): String {
+        val safeDesired = sanitizeFileName(desiredName)
+        val lowerExisting = existingNames.map { it.lowercase(Locale.US) }.toSet()
+        if (safeDesired.lowercase(Locale.US) !in lowerExisting) return safeDesired
+        val dot = safeDesired.lastIndexOf('.')
+        val stem = if (dot > 0) safeDesired.substring(0, dot) else safeDesired
+        val ext = if (dot > 0) safeDesired.substring(dot) else ""
+        var idx = 1
+        while (idx < 10_000) {
+            val candidate = "$stem ($idx)$ext"
+            if (candidate.lowercase(Locale.US) !in lowerExisting) return candidate
+            idx++
+        }
+        return "${stem}_${System.currentTimeMillis()}$ext"
+    }
+
+    /** 清洗文件名（保留扩展名点号） */
+    fun sanitizeFileName(raw: String): String {
+        val cleaned = raw
+            .replace(ILLEGAL_SEGMENT_CHARS, "_")
+            .replace(MULTI_SPACES, " ")
+            .trim()
+            .trimStart('.')
+        return cleaned.ifBlank { "file_${System.currentTimeMillis()}" }.take(120)
+    }
+
+    /** 旧数据兼容：空 folderPath 统一归入「早期导入」分组 */
+    fun displayFolderGroup(folderPath: String?, legacyLabel: String): String =
+        folderPath?.trim()?.takeIf { it.isNotEmpty() } ?: legacyLabel
+
+    /** 旧数据兼容：空 sourceKey 统一归入「早期导入」分组 */
+    fun displaySourceGroup(
+        sourceKey: String?,
+        knownRuleLabel: String?,
+        isEnglish: Boolean,
+        legacyLabel: String,
+    ): String {
+        val key = sourceKey?.trim().orEmpty()
+        if (key.isEmpty()) return legacyLabel
+        if (!knownRuleLabel.isNullOrBlank()) return knownRuleLabel
+        return knownSourceLabel(key, isEnglish)
+    }
+
+    /** 根据 sourceKey 映射友好的内置显示名 */
+    fun knownSourceLabel(sourceKey: String, isEnglish: Boolean): String = when (sourceKey) {
+        "wechat" -> if (isEnglish) "WeChat" else "微信"
+        "qq" -> "QQ"
+        "telegram" -> "Telegram"
+        "bilibili" -> if (isEnglish) "Bilibili" else "B 站"
+        "douyin" -> if (isEnglish) "Douyin" else "抖音"
+        "youtube" -> "YouTube"
+        "xiaohongshu" -> if (isEnglish) "Xiaohongshu" else "小红书"
+        "screenshots" -> if (isEnglish) "Screenshots" else "截屏"
+        "recorder" -> if (isEnglish) "Recordings" else "录音"
+        "camera" -> if (isEnglish) "Camera" else "相机"
+        "downloads_dir" -> if (isEnglish) "Downloads" else "系统下载"
+        "system_share" -> if (isEnglish) "Shared" else "系统分享"
+        SOURCE_OTHER_LOCAL -> if (isEnglish) "Local Imports" else "本地导入"
+        else -> sourceKey.removePrefix("web_")
+    }
+
+    private fun extractHost(rawUrl: String?): String? {
+        if (rawUrl.isNullOrBlank()) return null
+        return runCatching {
+            URI(rawUrl.trim()).host?.lowercase(Locale.US)?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
+
+    private fun decodeSafely(raw: String): String =
+        runCatching { URLDecoder.decode(raw, "UTF-8") }.getOrDefault(raw)
+
+    private fun containsAny(haystack: String, vararg needles: String): Boolean =
+        needles.any { haystack.contains(it) }
+}

@@ -1,0 +1,117 @@
+package com.bx.xiutanmu.core.storage
+
+import com.bx.xiutanmu.core.database.FolderRuleEntity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SmartFolderEngineTest {
+
+    @Test
+    fun detectSourceRecognizesKnownAppsAndFallsBackToOtherLocal() {
+        val wechat = SmartFolderEngine.detectSource(
+            uriString = "content://com.android.externalstorage.documents/document/primary%3ADownload%2FWeiXin%2Freport.pdf",
+            fileName = "report.pdf",
+        )
+        assertEquals("wechat", wechat.sourceKey)
+        assertEquals("微信", wechat.labelZh)
+
+        val recorder = SmartFolderEngine.detectSource(
+            uriString = "content://com.android.providers.media.documents/document/audio%3A1042",
+            fileName = "语音 261225_104227.m4a",
+        )
+        assertEquals("recorder", recorder.sourceKey)
+
+        val screenshot = SmartFolderEngine.detectSource(
+            uriString = "content://com.android.externalstorage.documents/document/primary%3APictures%2FScreenshots%2Fshot1.png",
+            fileName = "shot1.png",
+        )
+        assertEquals("screenshots", screenshot.sourceKey)
+
+        val bili = SmartFolderEngine.detectSource(
+            referer = "https://www.bilibili.com/video/BV1xx411c7mD",
+            fileName = "demo.mp4",
+        )
+        assertEquals("bilibili", bili.sourceKey)
+
+        // 通用选择器无明确路径/文件名特征时，绝不硬猜，统一兜底 other_local
+        val unknown = SmartFolderEngine.detectSource(
+            uriString = "content://com.android.providers.media.documents/document/document%3A8821",
+            fileName = "季度汇总.pdf",
+        )
+        assertEquals(SmartFolderEngine.SOURCE_OTHER_LOCAL, unknown.sourceKey)
+    }
+
+    @Test
+    fun persistedRulePreventsDirectorySplitAcrossLanguageSwitch() {
+        val wechat = DetectedSource("wechat", "微信", "WeChat")
+        val zhSubfolder = SmartFolderEngine.buildInitialTargetSubfolder(wechat, FolderStrategy.SOURCE_FOLDER, isEnglish = false)
+        assertEquals("来源/微信", zhSubfolder)
+
+        val rule = FolderRuleEntity(
+            sourceKey = "wechat",
+            sourceLabel = "微信",
+            strategy = FolderStrategy.SOURCE_FOLDER.code,
+            targetSubfolder = zhSubfolder,
+        )
+        // 即便之后切到英文界面，仍严格落入已持久化的 "来源/微信"，绝不分裂出 "Sources/WeChat"
+        assertEquals("来源/微信", SmartFolderEngine.resolveFinalSubfolder(rule, "DOCUMENT"))
+        assertEquals("来源/微信", SmartFolderEngine.resolveFinalSubfolder(rule, "VIDEO"))
+
+        // TOPIC_FOLDER 同样按持久化前缀决定子目录语言
+        val topicRuleZh = FolderRuleEntity(
+            sourceKey = "recorder",
+            sourceLabel = "录音",
+            strategy = FolderStrategy.TOPIC_FOLDER.code,
+            targetSubfolder = SmartFolderEngine.buildInitialTargetSubfolder(
+                DetectedSource("recorder", "录音", "Recordings"),
+                FolderStrategy.TOPIC_FOLDER,
+                isEnglish = false,
+            ),
+        )
+        assertEquals("主题/音频", SmartFolderEngine.resolveFinalSubfolder(topicRuleZh, "AUDIO"))
+        assertEquals("主题/文档", SmartFolderEngine.resolveFinalSubfolder(topicRuleZh, "DOCUMENT"))
+
+        val topicRuleEn = topicRuleZh.copy(targetSubfolder = "Topics")
+        assertEquals("Topics/Audio", SmartFolderEngine.resolveFinalSubfolder(topicRuleEn, "AUDIO"))
+    }
+
+    @Test
+    fun uniqueFileNameAndLegacyFallbackWorkCorrectly() {
+        val existing = setOf("demo.mp4", "demo (1).mp4")
+        assertEquals("demo (2).mp4", SmartFolderEngine.nextUniqueFileName(existing, "demo.mp4"))
+        assertEquals("fresh.pdf", SmartFolderEngine.nextUniqueFileName(existing, "fresh.pdf"))
+
+        // MIGRATION_8_9 旧记录空字段归入「早期导入」兜底分组
+        assertEquals("早期导入", SmartFolderEngine.displayFolderGroup("", "早期导入"))
+        assertEquals("早期导入", SmartFolderEngine.displaySourceGroup("", null, false, "早期导入"))
+        assertEquals("来源/微信", SmartFolderEngine.displayFolderGroup("来源/微信", "早期导入"))
+    }
+
+    @Test
+    fun twentyMixedFilesRouteDeterministicallyByRules() {
+        val rules = mapOf(
+            "wechat" to FolderRuleEntity("wechat", "微信", FolderStrategy.SOURCE_FOLDER.code, "来源/微信"),
+            "recorder" to FolderRuleEntity("recorder", "录音", FolderStrategy.TOPIC_FOLDER.code, "主题"),
+            "screenshots" to FolderRuleEntity("screenshots", "截屏", FolderStrategy.SOURCE_FOLDER.code, "来源/截屏"),
+            "other_local" to FolderRuleEntity("other_local", "本地导入", FolderStrategy.INBOX.code, "收件箱"),
+        )
+        val batch = buildList {
+            repeat(6) { i -> add(Triple("content://doc/primary%3ADownload%2FWeiXin%2Fw$i.pdf", "w$i.pdf", "DOCUMENT")) }
+            repeat(4) { i -> add(Triple("content://media/audio/$i", "录音_$i.m4a", "AUDIO")) }
+            repeat(6) { i -> add(Triple("content://doc/primary%3APictures%2FScreenshots%2Fs$i.png", "s$i.png", "IMAGE")) }
+            repeat(4) { i -> add(Triple("content://media/doc/$i", "misc_$i.mp4", "VIDEO")) }
+        }
+        assertEquals(20, batch.size)
+        val routed = batch.map { (uri, name, kind) ->
+            val src = SmartFolderEngine.detectSource(uriString = uri, fileName = name)
+            val rule = rules.getValue(src.sourceKey)
+            SmartFolderEngine.resolveFinalSubfolder(rule, kind)
+        }
+        assertEquals(6, routed.count { it == "来源/微信" })
+        assertEquals(4, routed.count { it == "主题/音频" })
+        assertEquals(6, routed.count { it == "来源/截屏" })
+        assertEquals(4, routed.count { it == "收件箱" })
+        assertTrue(routed.all { it.isNotBlank() })
+    }
+}

@@ -6,6 +6,9 @@
 <paths>
     <cache-path name="share" path="share/" />
     <cache-path name="shared_clean" path="shared_clean/" />
+    <files-path name="imported" path="imported/" />
+    <files-path name="books" path="books/" />
+    <files-path name="web_articles" path="web_articles/" />
     <external-path name="movies" path="Movies/Xiutanmu/" />
     <external-path name="music" path="Music/Xiutanmu/" />
     <external-path name="pictures" path="Pictures/Xiutanmu/" />

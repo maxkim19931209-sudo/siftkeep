@@ -1050,28 +1050,22 @@ class DownloadRepository(
                         }
                         safCopied.uri.toString()
                     } else {
-                        val persisted = if (!fromSystemShare) {
-                            runCatching {
-                                context.contentResolver.takePersistableUriPermission(
-                                    uri,
-                                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                                )
-                                true
-                            }.getOrDefault(false)
-                        } else {
-                            false
+                        // 无论是否拿到外部 URI 持久权限，均完整复制字节流到库内独立副本目录，
+                        // 确保用户删除手机相册/文件管理器里的原件后，库内文件依然完整可读。
+                        val dir = File(context.filesDir, "imported").apply { mkdirs() }
+                        val dst = context.contentResolver.openInputStream(uri)?.use { input ->
+                            com.bx.xiutanmu.core.storage.IndependentCopyHelper.copyStreamToIndependentFile(
+                                input = input,
+                                destDir = dir,
+                                desiredName = safeName,
+                            )
+                        } ?: error(context.getString(R.string.coreui_dl_err_unreadable_shared))
+                        finalFileName = dst.name
+                        if (sizeBytes <= 0L) sizeBytes = dst.length()
+                        if (deleteOriginal && dst.length() > 0L) {
+                            smartFolders?.writer?.tryDeleteSourceOriginal(uri)
                         }
-                        if (persisted) {
-                            uri.toString()
-                        } else {
-                            val dir = File(context.filesDir, "imported").apply { mkdirs() }
-                            val dst = File(dir, "${System.currentTimeMillis()}_${safeName.replace(Regex("[\\\\/:*?\"<>|]"), "_")}")
-                            context.contentResolver.openInputStream(uri)?.use { input ->
-                                dst.outputStream().use { output -> input.copyTo(output) }
-                            } ?: error(context.getString(R.string.coreui_dl_err_unreadable_shared))
-                            if (sizeBytes <= 0L) sizeBytes = dst.length()
-                            Uri.fromFile(dst).toString()
-                        }
+                        Uri.fromFile(dst).toString()
                     }
 
                     val durationMs = if (isAudio || isVideo) {
@@ -1136,6 +1130,50 @@ class DownloadRepository(
             }
             imported
         }
+
+    /** 重新定位缺失的库内副本：将新选文件完整复制进 SAF 目录或独立副本目录，更新 Room 指向新副本 */
+    suspend fun relocateRecordFile(recordId: Long, newSourceUri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val rec = dao.getById(recordId) ?: return@withContext false
+        val safTree = smartFolders?.getActiveSafTreeUri()
+        val folderPath = rec.folderPath.ifBlank {
+            if (com.bx.xiutanmu.core.ai.AiLocale.isEnglish()) "Inbox" else "收件箱"
+        }
+        val safCopied = if (safTree != null) {
+            runCatching {
+                smartFolders.writer.copyUriToSubfolder(
+                    treeUri = safTree,
+                    relativeSubfolder = folderPath,
+                    desiredName = rec.fileName,
+                    mimeType = rec.mimeType.ifBlank { "application/octet-stream" },
+                    sourceUri = newSourceUri,
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
+        val (newUriStr, newSize) = if (safCopied != null) {
+            safCopied.uri.toString() to safCopied.copiedBytes
+        } else {
+            val dir = File(context.filesDir, "imported").apply { mkdirs() }
+            val dst = context.contentResolver.openInputStream(newSourceUri)?.use { inp ->
+                com.bx.xiutanmu.core.storage.IndependentCopyHelper.copyStreamToIndependentFile(
+                    input = inp,
+                    destDir = dir,
+                    desiredName = rec.fileName,
+                )
+            } ?: return@withContext false
+            Uri.fromFile(dst).toString() to dst.length()
+        }
+        dao.update(
+            rec.copy(
+                contentUri = newUriStr,
+                totalBytes = if (newSize > 0L) newSize else rec.totalBytes,
+                downloadedBytes = if (newSize > 0L) newSize else rec.downloadedBytes,
+                deletedAtMs = 0L,
+            ),
+        )
+        true
+    }
 
     /** 将 AI 生成的导出文档（如 `.xlsx` / `.csv`）写入系统文档目录并自动入库，支持即时分享与检索 */
     suspend fun saveExportedDocument(

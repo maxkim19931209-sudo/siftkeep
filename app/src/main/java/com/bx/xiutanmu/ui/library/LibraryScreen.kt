@@ -317,6 +317,21 @@ fun LibraryScreen(
     var showSynthesisSheet by remember { mutableStateOf(false) }
     var tagDialogIds by remember { mutableStateOf<List<Long>?>(null) }
     var missingRecord by remember { mutableStateOf<DownloadEntity?>(null) }
+    var inTrashPromptRecord by remember { mutableStateOf<Pair<DownloadEntity, (Uri) -> Unit>?>(null) }
+    var relocatingRecordId by remember { mutableStateOf<Long?>(null) }
+    val relocatePicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? ->
+        val targetId = relocatingRecordId
+        relocatingRecordId = null
+        if (uri == null || targetId == null) return@rememberLauncherForActivityResult
+        uiScope.launch {
+            val ok = container.downloads.relocateRecordFile(targetId, uri)
+            if (ok) {
+                context.toast(context.getString(R.string.v13_missing_relocated_ok))
+            }
+        }
+    }
     var extractingId by remember { mutableStateOf<Long?>(null) }
     var nasPushLabel by remember { mutableStateOf<String?>(null) }
     val nasProtocol by container.settings.nasProtocol.collectAsStateWithLifecycle(initialValue = com.bx.xiutanmu.core.settings.NasProtocol.WEBHOOK)
@@ -457,6 +472,10 @@ fun LibraryScreen(
     }
 
     fun withExistingFile(rec: DownloadEntity, action: (Uri) -> Unit) {
+        if (rec.deletedAtMs > 0L) {
+            inTrashPromptRecord = rec to action
+            return
+        }
         val uriStr = rec.contentUri
         if (uriStr == null) {
             missingRecord = rec
@@ -465,10 +484,16 @@ fun LibraryScreen(
         uiScope.launch {
             val uri = Uri.parse(uriStr)
             val exists = withContext(Dispatchers.IO) { ExternalShare.fileExists(context, uri) }
-            if (exists) {
-                runCatching { action(uri) }.onFailure { context.toast(context.getString(R.string.fin_lib_op_failed, it.javaClass.simpleName)) }
-            } else {
-                missingRecord = rec
+            when (com.bx.xiutanmu.core.storage.IndependentCopyHelper.resolveAvailability(rec, exists)) {
+                com.bx.xiutanmu.core.storage.LibraryFileAvailability.IN_TRASH -> {
+                    inTrashPromptRecord = rec to action
+                }
+                com.bx.xiutanmu.core.storage.LibraryFileAvailability.AVAILABLE -> {
+                    runCatching { action(uri) }.onFailure { context.toast(context.getString(R.string.fin_lib_op_failed, it.javaClass.simpleName)) }
+                }
+                com.bx.xiutanmu.core.storage.LibraryFileAvailability.MISSING_COPY -> {
+                    missingRecord = rec
+                }
             }
         }
     }
@@ -2064,13 +2089,44 @@ fun LibraryScreen(
         }
     }
 
-    // 文件缺失提示
+    // 条目在 30 天回收站中：绝不报错「文件已删除或移动」，直接提示可恢复
+    inTrashPromptRecord?.let { (rec, pendingAction) ->
+        XiuDialog(
+            onDismiss = { inTrashPromptRecord = null },
+            title = stringResource(R.string.v13_in_trash_title),
+        ) {
+            Text(
+                stringResource(R.string.v13_in_trash_desc, stripMediaExtension(rec.fileName)),
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PillButton(stringResource(R.string.fin_cancel), textOnly = true) { inTrashPromptRecord = null }
+                PillButton(stringResource(R.string.v13_in_trash_restore_open), filled = true) {
+                    inTrashPromptRecord = null
+                    container.downloads.restoreFromTrash(listOf(rec.id))
+                    rec.contentUri?.let { u ->
+                        runCatching { pendingAction(Uri.parse(u)) }
+                    }
+                }
+            }
+        }
+    }
+
+    // 文件缺失提示（区分已确实缺失的库内副本：提供保留 / 重新定位 / 移除）
     missingRecord?.let { rec ->
         XiuDialog(onDismiss = { missingRecord = null }, title = stringResource(R.string.library_missing_title)) {
             Text(stringResource(R.string.library_missing_desc, stripMediaExtension(rec.fileName)), color = p.inkSecondary, fontSize = 13.sp)
             Spacer(Modifier.height(14.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 PillButton(stringResource(R.string.library_keep_record), textOnly = true) { missingRecord = null }
+                PillButton(stringResource(R.string.v13_missing_relocate_btn)) {
+                    relocatingRecordId = rec.id
+                    missingRecord = null
+                    relocatePicker.launch(arrayOf("*/*"))
+                }
                 PillButton(stringResource(R.string.library_delete_record), filled = true) {
                     container.downloads.deleteRecord(rec.id)
                     missingRecord = null

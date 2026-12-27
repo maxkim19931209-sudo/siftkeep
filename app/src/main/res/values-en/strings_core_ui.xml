@@ -400,4 +400,9 @@
     <string name="v13_rules_tpl_exported">Rule template exported (JSON)</string>
     <string name="v13_rules_tpl_imported">Imported %1$d new general rules</string>
     <string name="v13_rules_tpl_failed">Template check failed: %1$s</string>
+    <string name="v13_in_trash_title">In Recycle Bin (Restorable)</string>
+    <string name="v13_in_trash_desc">“%1$s” is in your 30-day Recycle Bin and can be restored anytime.</string>
+    <string name="v13_in_trash_restore_open">Restore &amp; Open</string>
+    <string name="v13_missing_relocate_btn">Relocate File</string>
+    <string name="v13_missing_relocated_ok">File copied back into Library</string>
 </resources>

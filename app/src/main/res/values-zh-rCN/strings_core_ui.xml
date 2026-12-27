@@ -400,4 +400,9 @@
     <string name="v13_rules_tpl_exported">规则模板已导出（JSON）</string>
     <string name="v13_rules_tpl_imported">导入完成：新增 %1$d 条通用规则</string>
     <string name="v13_rules_tpl_failed">模板校验未通过：%1$s</string>
+    <string name="v13_in_trash_title">已在回收站中（可恢复）</string>
+    <string name="v13_in_trash_desc">《%1$s》目前在 30 天回收站里，原件与副本还在，可以随时恢复后继续查看。</string>
+    <string name="v13_in_trash_restore_open">恢复并打开</string>
+    <string name="v13_missing_relocate_btn">重新定位</string>
+    <string name="v13_missing_relocated_ok">已将新文件重新复制入库</string>
 </resources>

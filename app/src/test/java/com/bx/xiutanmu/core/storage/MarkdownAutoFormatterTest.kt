@@ -97,4 +97,29 @@ class MarkdownAutoFormatterTest {
         assertTrue(preview.contains("## 第一章 费钱"))
         assertTrue(preview.contains("## 第二章 夜雨"))
     }
+
+    @Test
+    fun blocksDuplicateBodyAcrossDifferentUrlsAndStripsLeadingRepeatedTitle() {
+        val ch1 = BookChapter(
+            title = "第一章 伐魏",
+            sourceUrl = "https://h5.17k.com/chapter/3448211/1001.html",
+            // 正文第一行故意重复章节标题
+            body = "第一章 伐魏\n\n大秦铁骑整装待发，旗帜猎猎作响。",
+        )
+        val initial = MarkdownAutoFormatter.formatBookMarkdown("大秦：我杀敌就能变强", listOf(ch1), 1_766_800_000_000L)
+        // 章首重复标题已被自动剔除（正文不再紧跟一行相同的「第一章 伐魏」）
+        val occurrences = Regex("""第一章 伐魏""").findAll(initial).count()
+        assertEquals(1, occurrences)
+
+        // 模拟 SPA URL 已变但 DOM 正文未刷新：不同 URL 但正文完全相同，禁止重复追加
+        val staleSpaChapter = BookChapter(
+            title = "第二章 新URL但旧正文",
+            sourceUrl = "https://h5.17k.com/chapter/3448211/1002.html",
+            body = "大秦铁骑整装待发，旗帜猎猎作响。",
+        )
+        val res = MarkdownAutoFormatter.appendChapterIfAbsent(initial, "大秦：我杀敌就能变强", staleSpaChapter)
+        assertTrue(res.alreadyExists)
+        assertTrue(res.isDuplicateBody)
+        assertEquals(1, res.chapterCount)
+    }
 }

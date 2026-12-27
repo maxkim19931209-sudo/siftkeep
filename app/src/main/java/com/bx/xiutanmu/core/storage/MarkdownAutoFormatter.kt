@@ -17,6 +17,7 @@ data class ChapterAppendResult(
     val alreadyExists: Boolean,
     val chapterCount: Int,
     val markdown: String,
+    val isDuplicateBody: Boolean = false,
 )
 
 /**
@@ -137,11 +138,14 @@ object MarkdownAutoFormatter {
         val iso = formatIsoUtc(updatedAtMs)
         val deduped = ArrayList<BookChapter>(chapters.size)
         val seenUrls = HashSet<String>()
+        val seenFingerprints = HashSet<String>()
         for (ch in chapters) {
             val normUrl = normalizeChapterUrl(ch.sourceUrl)
             if (normUrl.isNotEmpty() && !seenUrls.add(normUrl)) continue
             val cleanTitle = cleanHeadingTitle(ch.title).ifBlank { "第 ${deduped.size + 1} 章" }
-            val cleanBody = cleanBodyParagraphs(ch.body)
+            val cleanBody = stripDuplicateLeadingTitle(cleanTitle, cleanBodyParagraphs(ch.body))
+            val fp = bodyFingerprint(cleanBody)
+            if (fp.isNotEmpty() && !seenFingerprints.add(fp)) continue
             deduped += BookChapter(title = cleanTitle, sourceUrl = ch.sourceUrl.trim(), body = cleanBody)
         }
 
@@ -261,7 +265,12 @@ object MarkdownAutoFormatter {
         return chapters
     }
 
-    /** 向已有同书 Markdown 追加新章节（按章节 URL 去重；自动重新排版与更新顶部目录） */
+    /**
+     * 向已有同书 Markdown 追加新章节：
+     * 1. 按章节 URL 去重；
+     * 2. 按规范化正文 SHA-256 指纹去重（拦截 SPA DOM 未刷新导致不同 URL 存进相同正文）；
+     * 3. 自动剔除与章节标题重复的正文首行并重新排版、维护顶部目录。
+     */
     fun appendChapterIfAbsent(
         existingMarkdown: String,
         bookTitle: String,
@@ -275,16 +284,65 @@ object MarkdownAutoFormatter {
                 alreadyExists = true,
                 chapterCount = existingChapters.size,
                 markdown = existingMarkdown,
+                isDuplicateBody = false,
             )
         }
-        val merged = existingChapters + newChapter
+        val cleanNewTitle = cleanHeadingTitle(newChapter.title)
+        val cleanNewBody = stripDuplicateLeadingTitle(cleanNewTitle, cleanBodyParagraphs(newChapter.body))
+        val newFp = bodyFingerprint(cleanNewBody)
+        if (newFp.isNotEmpty() && existingChapters.any { ex ->
+                val exBody = stripDuplicateLeadingTitle(cleanHeadingTitle(ex.title), cleanBodyParagraphs(ex.body))
+                bodyFingerprint(exBody) == newFp
+            }
+        ) {
+            return ChapterAppendResult(
+                alreadyExists = true,
+                chapterCount = existingChapters.size,
+                markdown = existingMarkdown,
+                isDuplicateBody = true,
+            )
+        }
+        val merged = existingChapters + newChapter.copy(title = cleanNewTitle.ifBlank { newChapter.title }, body = cleanNewBody)
         val formatted = formatBookMarkdown(bookTitle, merged, updatedAtMs)
         return ChapterAppendResult(
             alreadyExists = false,
             chapterCount = merged.size,
             markdown = formatted,
+            isDuplicateBody = false,
         )
     }
+
+    /** 剔除与 `## 章节标题` 完全一致（忽略空白与前导 `#`）的正文首行，避免章首标题重复 */
+    fun stripDuplicateLeadingTitle(chapterTitle: String, cleanBody: String): String {
+        if (chapterTitle.isBlank() || cleanBody.isBlank()) return cleanBody
+        val normTitle = normalizeForCompare(chapterTitle)
+        if (normTitle.isEmpty()) return cleanBody
+        val lines = cleanBody.replace("\r\n", "\n").replace("\r", "\n").lines()
+        val firstNonBlankIdx = lines.indexOfFirst { it.isNotBlank() }
+        if (firstNonBlankIdx < 0) return cleanBody
+        val firstLineNorm = normalizeForCompare(lines[firstNonBlankIdx])
+        if (firstLineNorm != normTitle) return cleanBody
+        return lines
+            .drop(firstNonBlankIdx + 1)
+            .joinToString("\n")
+            .trimStart('\n', ' ', '\t', '\u3000')
+            .trimEnd()
+    }
+
+    /** 计算规范化正文 SHA-256 指纹（去所有空白后哈希，用于检测 SPA DOM 未刷新导致的同正文重复） */
+    fun bodyFingerprint(cleanBody: String): String {
+        val compact = cleanBody.replace(Regex("""[\s\u3000\u00A0]+"""), "")
+        if (compact.isEmpty()) return ""
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(compact.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun normalizeForCompare(raw: String): String =
+        raw.trim()
+            .replace(Regex("""^#{1,6}\s*"""), "")
+            .replace(Regex("""[\s\u3000\u00A0]+"""), "")
+            .lowercase(Locale.US)
 
     /** 统计 Markdown 合集中的章节数量（排除 `## 目录`） */
     fun extractChapterCount(markdown: String?): Int {

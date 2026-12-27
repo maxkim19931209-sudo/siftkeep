@@ -100,6 +100,7 @@
     <string name="coreui_browse_book_downloading">正在收存书籍：%1$s</string>
     <string name="coreui_book_chapters_count">已收 %1$d 章</string>
     <string name="coreui_book_toc_btn">目录（%1$d 章）</string>
+    <string name="coreui_book_progress_chapter">第 %1$d/%2$d 章 · %3$d%%</string>
     <string name="coreui_browse_clear_site_cookie">清除当前站点 Cookie</string>
     <string name="coreui_browse_clear_cookie_title">清除站点 Cookie</string>
     <string name="coreui_browse_clear_cookie_desc">确认清除 %1$s 的本地 Cookie？清除后该站点的网页登录态将失效</string>

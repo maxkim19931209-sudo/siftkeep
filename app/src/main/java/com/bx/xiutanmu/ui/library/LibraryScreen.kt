@@ -290,6 +290,7 @@ fun LibraryScreen(
     var noteTitleDraft by remember { mutableStateOf("") }
     var noteBodyDraft by remember { mutableStateOf("") }
     var viewingNoteItem by remember { mutableStateOf<DownloadEntity?>(null) }
+    var viewingTextBookItem by remember { mutableStateOf<DownloadEntity?>(null) }
     var viewingPdfItem by remember { mutableStateOf<DownloadEntity?>(null) }
     var viewingDocxItem by remember { mutableStateOf<DownloadEntity?>(null) }
 
@@ -931,8 +932,10 @@ fun LibraryScreen(
                             onClick = {
                                 if (multiSelect) {
                                     selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
-                                } else if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/")) {
+                                } else if (rec.kind == "NOTE") {
                                     viewingNoteItem = rec
+                                } else if (rec.mimeType.startsWith("text/") || rec.fileName.endsWith(".md", true) || rec.fileName.endsWith(".txt", true)) {
+                                    viewingTextBookItem = rec
                                 } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
                                     withExistingFile(rec) { viewingPdfItem = rec }
                                 } else if (rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)) {
@@ -962,8 +965,10 @@ fun LibraryScreen(
                             onClick = {
                                 if (multiSelect) {
                                     selectedIds = if (checked) selectedIds - rec.id else selectedIds + rec.id
-                                } else if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/")) {
+                                } else if (rec.kind == "NOTE") {
                                     viewingNoteItem = rec
+                                } else if (rec.mimeType.startsWith("text/") || rec.fileName.endsWith(".md", true) || rec.fileName.endsWith(".txt", true)) {
+                                    viewingTextBookItem = rec
                                 } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
                                     withExistingFile(rec) { viewingPdfItem = rec }
                                 } else if (rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)) {
@@ -996,7 +1001,7 @@ fun LibraryScreen(
             if (isNoteOrText) {
                 SheetAction(stringResource(R.string.fin_lib_action_view_edit_note)) {
                     actionItem = null
-                    viewingNoteItem = rec
+                    if (rec.kind == "NOTE") viewingNoteItem = rec else viewingTextBookItem = rec
                 }
             } else if (isPlayableMedia) {
                 SheetAction(stringResource(R.string.library_action_play)) { actionItem = null; withExistingFile(rec) { onPlayItem(rec) } }
@@ -1762,6 +1767,27 @@ fun LibraryScreen(
                     viewingNoteItem = null
                 }
             }
+        }
+    }
+
+    viewingTextBookItem?.let { rec ->
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { viewingTextBookItem = null },
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            TextBookReaderOverlay(
+                record = rec,
+                cachedText = knowledgeMap[rec.id]?.transcript.orEmpty(),
+                container = container,
+                onOpenExternal = {
+                    viewingTextBookItem = null
+                    withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
+                },
+                onClose = { viewingTextBookItem = null },
+            )
         }
     }
 

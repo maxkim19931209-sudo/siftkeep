@@ -742,12 +742,17 @@ object BrowserSaveBridge {
         if (appendRes.alreadyExists) {
             return BrowserSaveResult(
                 ok = false,
-                isDuplicate = true,
+                isDuplicate = !appendRes.isDuplicateBody,
                 record = existingBook,
-                message = if (isEnglish) {
-                    "This chapter is already in \"${bookIdentity.bookTitle}\""
-                } else {
-                    "这一章已经在《${bookIdentity.bookTitle}》里啦"
+                message = when {
+                    appendRes.isDuplicateBody && isEnglish ->
+                        "Page text hasn't updated yet — wait a moment and try saving again"
+                    appendRes.isDuplicateBody ->
+                        "页面正文还没刷新，稍后再收存试试"
+                    isEnglish ->
+                        "This chapter is already in \"${bookIdentity.bookTitle}\""
+                    else ->
+                        "这一章已经在《${bookIdentity.bookTitle}》里啦"
                 },
             )
         }

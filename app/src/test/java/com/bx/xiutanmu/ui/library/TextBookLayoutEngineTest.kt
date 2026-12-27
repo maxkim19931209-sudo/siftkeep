@@ -1,0 +1,47 @@
+package com.bx.xiutanmu.ui.library
+
+import com.bx.xiutanmu.core.storage.BookChapter
+import com.bx.xiutanmu.core.storage.MarkdownAutoFormatter
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TextBookLayoutEngineTest {
+
+    @Test
+    fun parsesLazyItemsAndComputesStableProgressAndChapterSwitching() {
+        val md = MarkdownAutoFormatter.formatBookMarkdown(
+            bookTitle = "大秦：我杀敌就能变强",
+            chapters = listOf(
+                BookChapter("第一章 启程", "https://example.com/book/1/1", "第一段内容。\n\n第二段内容。"),
+                BookChapter("第二章 交锋", "https://example.com/book/1/2", "第三段内容。\n\n第四段内容。"),
+                BookChapter("第三章 凯旋", "https://example.com/book/1/3", "第五段内容。\n\n第六段内容。"),
+            ),
+            updatedAtMs = 1_766_800_000_000L,
+        )
+
+        val (items, anchors) = TextBookLayoutEngine.parseItems(md)
+        assertEquals(3, anchors.size)
+        assertTrue(items.size >= 9)
+
+        // 顶部起始严格为 0% 且第 1/3 章
+        val start = TextBookLayoutEngine.computeProgress(0, items.size, anchors)
+        assertEquals(0, start.percent)
+        assertEquals(1, start.chapterNo)
+        assertEquals(3, start.totalChapters)
+
+        // 滚到第 2 章锚点位置时，章节号精准切换为第 2 章
+        val ch2 = TextBookLayoutEngine.computeProgress(anchors[1].itemIndex, items.size, anchors)
+        assertEquals(2, ch2.chapterNo)
+        assertTrue(ch2.percent in 1..99)
+
+        // 滚到末尾严格为 100% 且第 3 章
+        val end = TextBookLayoutEngine.computeProgress(items.size - 1, items.size, anchors)
+        assertEquals(100, end.percent)
+        assertEquals(3, end.chapterNo)
+
+        // 百分比恢复位置反算稳定
+        assertEquals(0, TextBookLayoutEngine.itemIndexForPercent(0, items.size))
+        assertEquals(items.size - 1, TextBookLayoutEngine.itemIndexForPercent(100, items.size))
+    }
+}

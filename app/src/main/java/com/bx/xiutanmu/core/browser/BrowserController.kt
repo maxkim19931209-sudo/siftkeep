@@ -461,7 +461,20 @@ class BrowserController(
             (function(){try{
               var vw = window.innerWidth || 360;
               var vh = window.innerHeight || 640;
-              var pageTitle = (document.querySelector('meta[property="og:title"]')?.content || document.title || '').trim();
+              var pureSites = /^(七猫中文网|七猫免费小说|纵横中文网|17k小说网|起点中文网|晋江文学城|番茄小说|笔趣阁)$/i;
+              var metaBook = (document.querySelector('meta[property="og:novel:book_name"]')?.content || '').trim();
+              var metaOgTitle = (document.querySelector('meta[property="og:title"]')?.content || '').trim();
+              var crumbBook = '';
+              var crumbNodes = document.querySelectorAll('.breadcrumb a, .crumb a, [class*="book-name"], [class*="bookName"]');
+              for(var ci=0;ci<crumbNodes.length;ci++){
+                var ct = (crumbNodes[ci].innerText || '').replace(/\s+/g, ' ').trim();
+                if(ct.length >= 2 && ct.length <= 36 && !pureSites.test(ct) && !/首页|书库|分类|排行榜/.test(ct)){
+                  crumbBook = ct;
+                  break;
+                }
+              }
+              var pageTitle = [metaBook, metaOgTitle, crumbBook, (document.title || '').trim()]
+                .filter(function(x){ return x && !pureSites.test(x); })[0] || (document.title || '').trim();
               var chapterRx = /^(?:第.{1,10}[章节回卷集部篇](?:[\s　：:、.-].*)?|Chapter\s+\d+.*|序章.*|楔子.*|尾声.*)$/i;
               var noiseSel = 'script,style,noscript,nav,header,footer,aside,iframe,button,form,select,input,[class*="advert"],[id*="advert"],[class*="banner"],[class*="comment"],[class*="recommend"],[class*="download"],[class*="app-tip"]';
               var blockTags = {P:1,DIV:1,SECTION:1,ARTICLE:1,LI:1,BLOCKQUOTE:1,H1:1,H2:1,H3:1,H4:1,H5:1,H6:1,TR:1,PRE:1};

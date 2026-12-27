@@ -137,15 +137,19 @@ object MarkdownAutoFormatter {
         val safeBook = cleanHeadingTitle(bookTitle).ifBlank { "未命名合集" }
         val iso = formatIsoUtc(updatedAtMs)
         val deduped = ArrayList<BookChapter>(chapters.size)
-        val seenUrls = HashSet<String>()
         val seenFingerprints = HashSet<String>()
+        val seenFallbackKeys = HashSet<String>()
         for (ch in chapters) {
-            val normUrl = normalizeChapterUrl(ch.sourceUrl)
-            if (normUrl.isNotEmpty() && !seenUrls.add(normUrl)) continue
             val cleanTitle = cleanHeadingTitle(ch.title).ifBlank { "第 ${deduped.size + 1} 章" }
             val cleanBody = stripDuplicateLeadingTitle(cleanTitle, cleanBodyParagraphs(ch.body))
             val fp = bodyFingerprint(cleanBody)
-            if (fp.isNotEmpty() && !seenFingerprints.add(fp)) continue
+            if (fp.isNotEmpty()) {
+                // 正文指纹优先：单 URL 小说站（如 m.qimao.com）多章共用同一 URL，绝不按 URL 误杀
+                if (!seenFingerprints.add(fp)) continue
+            } else {
+                val fallbackKey = "${normalizeChapterUrl(ch.sourceUrl)}|$cleanTitle"
+                if (!seenFallbackKeys.add(fallbackKey)) continue
+            }
             deduped += BookChapter(title = cleanTitle, sourceUrl = ch.sourceUrl.trim(), body = cleanBody)
         }
 
@@ -266,10 +270,11 @@ object MarkdownAutoFormatter {
     }
 
     /**
-     * 向已有同书 Markdown 追加新章节：
-     * 1. 按章节 URL 去重；
-     * 2. 按规范化正文 SHA-256 指纹去重（拦截 SPA DOM 未刷新导致不同 URL 存进相同正文）；
-     * 3. 自动剔除与章节标题重复的正文首行并重新排版、维护顶部目录。
+     * 向已有同书 Markdown 追加新章节（正文指纹优先）：
+     * 1. 先计算规范化正文 SHA-256 指纹：
+     *    - 若指纹已存在于任意已存章：同 URL 判为「已收过」（isDuplicateBody=false），不同 URL 判为 SPA DOM 未刷新（isDuplicateBody=true）；
+     *    - 若指纹全新：哪怕 URL 完全相同（如 m.qimao.com 单 URL 阅读器），也视为新章节正常追加！
+     * 2. 自动剔除与章节标题重复的正文首行并重新排版、维护顶部目录。
      */
     fun appendChapterIfAbsent(
         existingMarkdown: String,
@@ -279,7 +284,25 @@ object MarkdownAutoFormatter {
     ): ChapterAppendResult {
         val existingChapters = parseBookChapters(existingMarkdown)
         val newNormUrl = normalizeChapterUrl(newChapter.sourceUrl)
-        if (newNormUrl.isNotEmpty() && existingChapters.any { normalizeChapterUrl(it.sourceUrl) == newNormUrl }) {
+        val cleanNewTitle = cleanHeadingTitle(newChapter.title)
+        val cleanNewBody = stripDuplicateLeadingTitle(cleanNewTitle, cleanBodyParagraphs(newChapter.body))
+        val newFp = bodyFingerprint(cleanNewBody)
+
+        if (newFp.isNotEmpty()) {
+            val matchedByBody = existingChapters.firstOrNull { ex ->
+                val exBody = stripDuplicateLeadingTitle(cleanHeadingTitle(ex.title), cleanBodyParagraphs(ex.body))
+                bodyFingerprint(exBody) == newFp
+            }
+            if (matchedByBody != null) {
+                val sameUrl = newNormUrl.isNotEmpty() && normalizeChapterUrl(matchedByBody.sourceUrl) == newNormUrl
+                return ChapterAppendResult(
+                    alreadyExists = true,
+                    chapterCount = existingChapters.size,
+                    markdown = existingMarkdown,
+                    isDuplicateBody = !sameUrl,
+                )
+            }
+        } else if (newNormUrl.isNotEmpty() && existingChapters.any { normalizeChapterUrl(it.sourceUrl) == newNormUrl }) {
             return ChapterAppendResult(
                 alreadyExists = true,
                 chapterCount = existingChapters.size,
@@ -287,21 +310,7 @@ object MarkdownAutoFormatter {
                 isDuplicateBody = false,
             )
         }
-        val cleanNewTitle = cleanHeadingTitle(newChapter.title)
-        val cleanNewBody = stripDuplicateLeadingTitle(cleanNewTitle, cleanBodyParagraphs(newChapter.body))
-        val newFp = bodyFingerprint(cleanNewBody)
-        if (newFp.isNotEmpty() && existingChapters.any { ex ->
-                val exBody = stripDuplicateLeadingTitle(cleanHeadingTitle(ex.title), cleanBodyParagraphs(ex.body))
-                bodyFingerprint(exBody) == newFp
-            }
-        ) {
-            return ChapterAppendResult(
-                alreadyExists = true,
-                chapterCount = existingChapters.size,
-                markdown = existingMarkdown,
-                isDuplicateBody = true,
-            )
-        }
+
         val merged = existingChapters + newChapter.copy(title = cleanNewTitle.ifBlank { newChapter.title }, body = cleanNewBody)
         val formatted = formatBookMarkdown(bookTitle, merged, updatedAtMs)
         return ChapterAppendResult(

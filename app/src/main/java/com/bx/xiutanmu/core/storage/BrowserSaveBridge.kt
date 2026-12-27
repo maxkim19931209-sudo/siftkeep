@@ -82,10 +82,21 @@ object BrowserSaveBridge {
     const val MIN_AUTO_APPEND_CHARS = 200
     private const val MERGE_PREFS_NAME = "siftkeep_book_merge_prefs"
     private const val AUTO_APPEND_PREFIX = "auto_append_"
-    private val BOOK_URL_PREFIX_REGEX = Regex("""^/(chapter|book|read|novel|xs|bookchapter|chapters)/([^/]+)/""", RegexOption.IGNORE_CASE)
+    private val BOOK_URL_PREFIX_REGEX = Regex("""^/(chapter|book|read|novel|xs|bookchapter|chapters|shuku)/([^/]+)/?""", RegexOption.IGNORE_CASE)
     private val CHAPTER_HINT_REGEX = Regex("""(?:第[一二三四五六七八九十百千万零〇○\d]{1,8}[章节回卷集部篇]|Chapter\s+\d+|序章|楔子|尾声)""", RegexOption.IGNORE_CASE)
     private val CHAPTER_HEAD_LINE_REGEX = Regex("""^(?:第.{1,10}[章节回卷集部篇](?:[\s　：:、.-].*)?|Chapter\s+\d+.*|序章.*|楔子.*|尾声.*)$""", RegexOption.IGNORE_CASE)
-    private val SITE_SUFFIX_REGEX = Regex("""\s*[-_|丨—–]\s*(?:17k小说网|起点中文网|晋江文学城|纵横中文网|番茄小说|七猫小说|笔趣阁|小说网|免费阅读|最新章节.*|手机版.*)$""", RegexOption.IGNORE_CASE)
+    private val SITE_SUFFIX_REGEX = Regex("""\s*[-_|丨—–]\s*(?:七猫中文网|七猫免费小说|17k小说网|起点中文网|晋江文学城|纵横中文网|番茄小说|七猫小说|笔趣阁|小说网|免费阅读|最新章节.*|手机版.*)$""", RegexOption.IGNORE_CASE)
+    private val PURE_SITE_NAMES = setOf(
+        "七猫中文网",
+        "七猫免费小说",
+        "七猫小说",
+        "纵横中文网",
+        "17k小说网",
+        "起点中文网",
+        "晋江文学城",
+        "番茄小说",
+        "笔趣阁",
+    )
 
     /** 校验提取到的正文是否具备有效可读长度，防止把空页或残缺导航词静默落盘 */
     fun isEffectiveArticleBody(rawBody: String?): Boolean {
@@ -206,7 +217,9 @@ object BrowserSaveBridge {
         // 去掉常见「第X章 ... - 」前缀或后缀
         s = s.replace(Regex("""^(?:第[一二三四五六七八九十百千万零〇○\d]{1,8}[章节回卷集部篇][^\-_—|]*[-_—|]\s*)"""), "")
         s = s.replace(Regex("""(?:\s*[-_—|]\s*第[一二三四五六七八九十百千万零〇○\d]{1,8}[章节回卷集部篇].*)$"""), "")
-        return SmartFolderEngine.sanitizeSegment(s).take(48)
+        val cleaned = SmartFolderEngine.sanitizeSegment(s).take(48)
+        if (cleaned.lowercase(Locale.US) in PURE_SITE_NAMES) return ""
+        return cleaned
     }
 
     /** 读取用户对某本书的合并偏好（null = 尚未询问过） */
@@ -386,7 +399,7 @@ object BrowserSaveBridge {
         return "web_$host"
     }
 
-    /** 提取归一化后的纯域名（无协议/端口/路径/`www.`，小写）；非法或非 http(s) 返回 null */
+    /** 提取归一化后的纯域名（剥离协议/端口/路径及 www./m./wap./mobile. 移动端子域，小写）；非法或非 http(s) 返回 null */
     fun extractNormalizedHost(rawUrl: String?): String? {
         val trimmed = rawUrl?.trim().orEmpty()
         if (trimmed.isEmpty()) return null
@@ -395,7 +408,14 @@ object BrowserSaveBridge {
         if (scheme != "http" && scheme != "https") return null
         val rawHost = uri.host?.trim()?.lowercase(Locale.US)?.trimEnd('.') ?: return null
         if (rawHost.isEmpty() || rawHost.any { it.isWhitespace() || it == '/' || it == '\\' }) return null
-        val cleanHost = rawHost.removePrefix("www.").trim()
+        var cleanHost = rawHost
+        for (prefix in listOf("www.", "m.", "wap.", "mobile.")) {
+            if (cleanHost.startsWith(prefix) && cleanHost.length > prefix.length + 3) {
+                cleanHost = cleanHost.removePrefix(prefix)
+                break
+            }
+        }
+        cleanHost = cleanHost.trim()
         if (cleanHost.isEmpty()) return null
         return cleanHost
     }
@@ -956,9 +976,9 @@ object BrowserSaveBridge {
                     appendRes.isDuplicateBody ->
                         "页面正文还没刷新，稍后再收存试试"
                     isEnglish ->
-                        "This chapter is already in \"${bookIdentity.bookTitle}\""
+                        "This chapter is already saved in \"${bookIdentity.bookTitle}\""
                     else ->
-                        "这一章已经在《${bookIdentity.bookTitle}》里啦"
+                        "这一章已经收过啦"
                 },
             )
         }

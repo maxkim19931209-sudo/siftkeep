@@ -291,4 +291,22 @@ class BrowserSaveBridgeTest {
         // 章节标题或 URL 变化且已开启，触发检查
         assertTrue(BrowserSaveBridge.shouldTriggerSpaAutoAppend(sigCh1, sigCh13, autoAppendEnabled = true))
     }
+
+    @Test
+    fun normalizesMobileSubdomainsAndRejectsPureSiteNames() {
+        assertEquals(
+            "web_qimao.com",
+            BrowserSaveBridge.normalizeWebSourceKey("https://m.qimao.com/shuku/1655407/?hasNavBar=false"),
+        )
+        assertEquals(
+            "web_qimao.com",
+            BrowserSaveBridge.normalizeWebSourceKey("https://www.qimao.com/shuku/1655407/"),
+        )
+        assertEquals(
+            "web_qimao.com",
+            BrowserSaveBridge.normalizeWebSourceKey("https://wap.qimao.com/shuku/1655407/"),
+        )
+        assertEquals("", BrowserSaveBridge.extractCleanBookTitle("七猫中文网"))
+        assertEquals("", BrowserSaveBridge.extractCleanBookTitle("纵横中文网"))
+    }
 }

@@ -122,4 +122,33 @@ class MarkdownAutoFormatterTest {
         assertTrue(res.isDuplicateBody)
         assertEquals(1, res.chapterCount)
     }
+
+    @Test
+    fun singleUrlReaderAppendsDifferentBodyAndBlocksIdenticalBody() {
+        val sharedUrl = "https://m.qimao.com/shuku/1655407/?hasNavBar=false&full_screen=3"
+        val ch1 = BookChapter(
+            title = "第一章 初入宗门",
+            sourceUrl = sharedUrl,
+            body = "山门外云雾缭绕，少年背着旧行囊拾级而上。",
+        )
+        val initial = MarkdownAutoFormatter.formatBookMarkdown("示例仙侠", listOf(ch1), 1_766_800_000_000L)
+
+        // 1. 同一 URL + 不同正文指纹（典型单 URL SPA 如 m.qimao.com 翻到第 4 章）-> 正常追加为 2 章
+        val ch4 = BookChapter(
+            title = "第四章 剑鸣山谷",
+            sourceUrl = sharedUrl,
+            body = "清晨剑气破雾，试剑石上留下一道深痕。",
+        )
+        val appended = MarkdownAutoFormatter.appendChapterIfAbsent(initial, "示例仙侠", ch4, 1_766_800_010_000L)
+        assertFalse(appended.alreadyExists)
+        assertEquals(2, appended.chapterCount)
+        assertTrue(appended.markdown.contains("## 第一章 初入宗门"))
+        assertTrue(appended.markdown.contains("## 第四章 剑鸣山谷"))
+
+        // 2. 同一 URL + 相同正文指纹 -> 拦截重复（isDuplicateBody = false 表示同一章已收过）
+        val dupSameUrl = MarkdownAutoFormatter.appendChapterIfAbsent(appended.markdown, "示例仙侠", ch4)
+        assertTrue(dupSameUrl.alreadyExists)
+        assertFalse(dupSameUrl.isDuplicateBody)
+        assertEquals(2, dupSameUrl.chapterCount)
+    }
 }

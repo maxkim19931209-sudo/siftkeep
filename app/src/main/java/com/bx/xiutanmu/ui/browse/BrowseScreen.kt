@@ -436,7 +436,6 @@ private fun WebPane(
             com.bx.xiutanmu.core.storage.BrowserSaveBridge.isAutoAppendEnabled(context, it.bookKey)
         } == true) || activeHostAutoBook != null
     }
-    var lastTriggerSource by remember { mutableStateOf("url") }
 
     LaunchedEffect(state.url, state.title, liveChapterEvent?.updatedAtMs) {
         val url = state.url
@@ -489,7 +488,7 @@ private fun WebPane(
                     smartFolders = container.smartFolders,
                     knowledgeDao = container.database.mediaKnowledgeDao(),
                     isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
-                    triggerSource = lastTriggerSource,
+                    triggerSource = snap.triggerSource,
                 )
             },
             onSilentCountUpdated = { newCount ->
@@ -513,7 +512,6 @@ private fun WebPane(
 
     fun triggerSilentChapterCheck(targetUrl: String, contentKey: String = targetUrl, source: String = "url") {
         if (savingArticle) return
-        lastTriggerSource = source
         silentAppender.onActiveContentChanged(contentKey = contentKey) {
             val extracted = kotlinx.coroutines.suspendCancellableCoroutine<Array<String>> { cont ->
                 controller.extractArticleForSave { pageTitle, headingH1, pageBody, pct ->
@@ -545,6 +543,7 @@ private fun WebPane(
                 chapterTitle = chapterTitle,
                 bodyText = pageBody,
                 bodyFingerprint = com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.bodyFingerprint(cleanedBody),
+                triggerSource = source,
             )
         }
     }
@@ -561,10 +560,9 @@ private fun WebPane(
         triggerSilentChapterCheck(url, contentKey = url, source = "url")
     }
 
-    // 2. 全站通用监听器（pushState/replaceState/popstate/hashchange + capture scroll + 500ms 节流 MutationObserver）
+    // 2. 全站通用监听器（仅在 signature 实际变化时触发正文提取，避免倒计时/动画导致 MutationObserver 无效空转）
     LaunchedEffect(currentBookAutoAppend, activeAutoBookKey) {
         if (!currentBookAutoAppend) return@LaunchedEffect
-        var lastSeq = -1L
         var lastSig = ""
         while (true) {
             kotlinx.coroutines.delay(900L)
@@ -576,10 +574,7 @@ private fun WebPane(
                 }
             }
             val tick = com.bx.xiutanmu.core.storage.BrowserSaveBridge.parseUniversalObserverTick(rawTick) ?: continue
-            val changed = tick.seq != lastSeq ||
-                com.bx.xiutanmu.core.storage.BrowserSaveBridge.shouldTriggerSpaAutoAppend(lastSig, tick.signature, true)
-            if (changed && tick.signature.isNotBlank()) {
-                lastSeq = tick.seq
+            if (com.bx.xiutanmu.core.storage.BrowserSaveBridge.shouldTriggerSpaAutoAppend(lastSig, tick.signature, true)) {
                 lastSig = tick.signature
                 triggerSilentChapterCheck(url, contentKey = tick.signature, source = tick.source)
             }

@@ -8,6 +8,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -28,6 +30,8 @@ data class ChapterSnapshot(
     val bodyText: String,
     /** 规范化去空白 SHA-256 指纹 */
     val bodyFingerprint: String,
+    /** 本次触发来源（url / scroll / mutation），随快照传递避免并发日志串标 */
+    val triggerSource: String = "url",
 )
 
 class SilentChapterAutoAppender(
@@ -41,7 +45,7 @@ class SilentChapterAutoAppender(
 ) {
     private var pendingJob: Job? = null
     private var pendingKey: String? = null
-    private val appendMutex = kotlinx.coroutines.sync.Mutex()
+    private val appendMutex = Mutex()
 
     /**
      * 在 onPageFinished / doUpdateVisitedHistory / SPA pushState / 可视标题变化时调用。
@@ -65,15 +69,12 @@ class SilentChapterAutoAppender(
 
             // 核心规则：正文指纹优先于 URL（兼容 m.qimao.com 单 URL 与 17K 独立章节 URL）
             if (snap.bodyFingerprint.isBlank()) return@launch
-            appendMutex.lock()
-            try {
-                if (hasBodyFingerprint(snap.bookKey, snap.bodyFingerprint)) return@launch
+            appendMutex.withLock {
+                if (hasBodyFingerprint(snap.bookKey, snap.bodyFingerprint)) return@withLock
                 val newCount = appendChapter(snap)
                 if (newCount > 0) {
                     onSilentCountUpdated(newCount)
                 }
-            } finally {
-                appendMutex.unlock()
             }
         }
     }

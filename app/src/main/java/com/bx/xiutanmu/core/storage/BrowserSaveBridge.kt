@@ -422,7 +422,7 @@ object BrowserSaveBridge {
         val existingBook = sameHostBooks.firstOrNull { rec ->
             rec.fileName.equals(expectedBookFile, ignoreCase = true) ||
                 (bookIdentity.urlPrefix.isNotEmpty() && rec.url.lowercase(Locale.US).contains(bookIdentity.urlPrefix.lowercase(Locale.US)))
-        } ?: sameHostBooks.firstOrNull() ?: return@withContext null
+        } ?: return@withContext null
 
         val now = System.currentTimeMillis()
         val existingMd = readExistingText(context, existingBook, knowledgeDao)

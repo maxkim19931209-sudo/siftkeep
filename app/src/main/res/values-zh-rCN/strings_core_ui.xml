@@ -356,4 +356,25 @@
     <string name="v12_match_domain">来源</string>
     <string name="v12_resume_progress">上次读到 %1$d%%</string>
     <string name="v12_resume_btn">续读</string>
+    <string name="v12_related_title">库里相关的 3 条</string>
+    <string name="v12_related_reason_tag">同标签 · %1$s</string>
+    <string name="v12_related_reason_content">内容相似</string>
+    <string name="v12_related_reason_domain">同来源 · %1$s</string>
+    <string name="v12_rules_entry_title">阅读与归档规则</string>
+    <string name="v12_rules_entry_sub">已记 %1$d 条 · 随时可改删</string>
+    <string name="v12_rules_sheet_title">阅读与归档规则</string>
+    <string name="v12_rules_sheet_hint">平时安静帮你照办，想看或想改时随时在这里调整、暂停或删掉。</string>
+    <string name="v12_rules_sec_auto_append">边读边收偏好</string>
+    <string name="v12_rules_auto_empty">还没有开启边读边收的书单，浏览连载时开启后会出现在这里。</string>
+    <string name="v12_rules_sec_folder">按站默认保存路径</string>
+    <string name="v12_rules_folder_empty">还没有自定义保存路径，你可以在下方新建通用规则，或收存一次后自动记住。</string>
+    <string name="v12_rules_add_btn">+ 新建通用规则</string>
+    <string name="v12_rules_add_title">新建通用保存规则</string>
+    <string name="v12_rules_host_hint">来源或域名（例如 blog.example.com）</string>
+    <string name="v12_rules_path_hint">默认保存子目录（例如 阅读/长文）</string>
+    <string name="v12_rules_saved_toast">规则已保存</string>
+    <string name="v12_rules_deleted_toast">规则已删除</string>
+    <string name="v12_rules_status_on">开启</string>
+    <string name="v12_rules_status_off">暂停</string>
+    <string name="v12_rules_edit">修改</string>
 </resources>

@@ -168,6 +168,10 @@ fun MineScreen(
     val customStorageLabel by container.settings.customStorageLabel.collectAsStateWithLifecycle(initialValue = "")
     val smartFolderRules by container.smartFolders.rules.collectAsStateWithLifecycle(initialValue = emptyList())
     var showSmartFolderRulesSheet by remember { mutableStateOf(false) }
+    var showReadingRulesSheet by remember { mutableStateOf(false) }
+    var readingAutoRules by remember { mutableStateOf(com.bx.xiutanmu.core.storage.ReadingRulesStore.loadAutoAppendRules(context)) }
+    var showAddGeneralRuleDialog by remember { mutableStateOf(false) }
+    var editingRuleSource by remember { mutableStateOf<com.bx.xiutanmu.core.database.FolderRuleEntity?>(null) }
     val aiEnabled by container.settings.aiEnabled.collectAsStateWithLifecycle(initialValue = false)
     val aiAutoOrganize by container.settings.aiAutoOrganize.collectAsStateWithLifecycle(initialValue = false)
     val aiSuggestionsEnabled by container.settings.aiSuggestionsEnabled.collectAsStateWithLifecycle(initialValue = true)
@@ -686,6 +690,15 @@ fun MineScreen(
                         MineIconRow(R.drawable.icon_collections, stringResource(R.string.mine_author_batch), "", fullColor = true) { showAuthorBatch = true }
                     }
                     MineIconRow(R.drawable.icon_backup, stringResource(R.string.fin_mine_backup_title), stringResource(R.string.fin_mine_backup_sub), fullColor = true) { showBackupSheet = true }
+                    MineIconRow(
+                        R.drawable.icon_collections,
+                        stringResource(R.string.v12_rules_entry_title),
+                        stringResource(R.string.v12_rules_entry_sub, smartFolderRules.size + readingAutoRules.size),
+                        fullColor = true,
+                    ) {
+                        readingAutoRules = com.bx.xiutanmu.core.storage.ReadingRulesStore.loadAutoAppendRules(context)
+                        showReadingRulesSheet = true
+                    }
                     MineIconRow(R.drawable.icon_bookmarks, stringResource(R.string.fin_mine_bookmarks_title), "", fullColor = true) { showBookmarkSheet = true }
                 }
             }
@@ -1963,6 +1976,198 @@ fun MineScreen(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
             )
             SheetAction(stringResource(R.string.action_cancel), secondary = true) { showBookmarkSheet = false }
+        }
+    }
+
+    if (showReadingRulesSheet) {
+        val savedToast = stringResource(R.string.v12_rules_saved_toast)
+        val deletedToast = stringResource(R.string.v12_rules_deleted_toast)
+        XiuBottomSheet(
+            onDismiss = { showReadingRulesSheet = false },
+            title = stringResource(R.string.v12_rules_sheet_title),
+        ) {
+            Text(
+                stringResource(R.string.v12_rules_sheet_hint),
+                color = p.inkSecondary,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    stringResource(R.string.v12_rules_sec_auto_append),
+                    color = p.ink,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (readingAutoRules.isEmpty()) {
+                    Text(
+                        stringResource(R.string.v12_rules_auto_empty),
+                        color = p.inkMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                } else {
+                    readingAutoRules.forEach { rule ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .xiuSurface(p, RoundedCornerShape(XiuRadius.Control))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    rule.displayTitle,
+                                    color = p.ink,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (rule.host.isNotBlank()) {
+                                    Text(
+                                        rule.host,
+                                        color = p.inkMuted,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            PillButton(
+                                stringResource(if (rule.autoAppendEnabled) R.string.v12_rules_status_on else R.string.v12_rules_status_off),
+                                filled = rule.autoAppendEnabled,
+                            ) {
+                                val next = !rule.autoAppendEnabled
+                                com.bx.xiutanmu.core.storage.ReadingRulesStore.setAutoAppend(context, rule, next)
+                                readingAutoRules = com.bx.xiutanmu.core.storage.ReadingRuleLogic.toggleRule(readingAutoRules, rule.bookKey, next)
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            PillButton(stringResource(R.string.fin_remove), textOnly = true) {
+                                com.bx.xiutanmu.core.storage.ReadingRulesStore.deleteAutoAppendRule(context, rule)
+                                readingAutoRules = com.bx.xiutanmu.core.storage.ReadingRuleLogic.deleteRule(readingAutoRules, rule.bookKey)
+                                context.toast(deletedToast)
+                            }
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.v12_rules_sec_folder),
+                        color = p.ink,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PillButton(stringResource(R.string.v12_rules_add_btn)) {
+                        editingRuleSource = null
+                        showAddGeneralRuleDialog = true
+                    }
+                }
+                if (smartFolderRules.isEmpty()) {
+                    Text(
+                        stringResource(R.string.v12_rules_folder_empty),
+                        color = p.inkMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                } else {
+                    smartFolderRules.forEach { rule ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .xiuSurface(p, RoundedCornerShape(XiuRadius.Control))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    rule.sourceLabel.ifBlank { rule.sourceKey },
+                                    color = p.ink,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    rule.targetSubfolder,
+                                    color = p.inkMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            PillButton(stringResource(R.string.v12_rules_edit)) {
+                                editingRuleSource = rule
+                                showAddGeneralRuleDialog = true
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            PillButton(stringResource(R.string.fin_remove), textOnly = true) {
+                                container.appScope.launch(Dispatchers.IO) {
+                                    container.database.folderRuleDao().deleteBySourceKey(rule.sourceKey)
+                                }
+                                context.toast(deletedToast)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            SheetAction(stringResource(R.string.action_close), secondary = true) { showReadingRulesSheet = false }
+        }
+    }
+
+    if (showAddGeneralRuleDialog) {
+        val editing = editingRuleSource
+        var hostInput by remember(editing) { mutableStateOf(editing?.sourceKey.orEmpty()) }
+        var pathInput by remember(editing) { mutableStateOf(editing?.targetSubfolder.orEmpty()) }
+        val savedToast = stringResource(R.string.v12_rules_saved_toast)
+        XiuDialog(
+            onDismiss = { showAddGeneralRuleDialog = false },
+            title = stringResource(R.string.v12_rules_add_title),
+        ) {
+            XiuTextField(hostInput, { hostInput = it }, stringResource(R.string.v12_rules_host_hint))
+            Spacer(Modifier.height(8.dp))
+            XiuTextField(pathInput, { pathInput = it }, stringResource(R.string.v12_rules_path_hint))
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PillButton(stringResource(R.string.fin_cancel), textOnly = true) {
+                    showAddGeneralRuleDialog = false
+                }
+                PillButton(stringResource(R.string.action_save), filled = true) {
+                    val normSource = com.bx.xiutanmu.core.storage.ReadingRuleLogic.normalizeSourceOrHost(hostInput)
+                    val normPath = com.bx.xiutanmu.core.storage.ReadingRuleLogic.normalizeSubfolder(pathInput)
+                    if (normSource.isNotEmpty() && normPath.isNotEmpty()) {
+                        container.appScope.launch(Dispatchers.IO) {
+                            container.database.folderRuleDao().upsert(
+                                com.bx.xiutanmu.core.database.FolderRuleEntity(
+                                    sourceKey = normSource,
+                                    sourceLabel = editing?.sourceLabel?.takeIf { it.isNotBlank() } ?: normSource,
+                                    strategy = "SOURCE_FOLDER",
+                                    targetSubfolder = normPath,
+                                    updatedAt = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                        showAddGeneralRuleDialog = false
+                        context.toast(savedToast)
+                    }
+                }
+            }
         }
     }
 

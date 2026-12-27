@@ -212,6 +212,8 @@ fun TextBookReaderOverlay(
     record: DownloadEntity,
     cachedText: String,
     container: AppContainer,
+    relatedItems: List<com.bx.xiutanmu.core.storage.LocalRelatedItem> = emptyList(),
+    onOpenRelated: ((DownloadEntity) -> Unit)? = null,
     onOpenExternal: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
@@ -434,6 +436,61 @@ fun TextBookReaderOverlay(
                                     fontSize = 15.sp,
                                     lineHeight = 25.sp,
                                 )
+                            }
+                        }
+                        if (relatedItems.isNotEmpty() && onOpenRelated != null) {
+                            item(key = "related_section_header") {
+                                Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp)) {
+                                    Box(Modifier.fillMaxWidth().height(1.dp).background(p.hairline))
+                                    Spacer(Modifier.height(14.dp))
+                                    Text(
+                                        text = stringResource(R.string.v12_related_title),
+                                        color = p.inkSecondary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                            items(relatedItems.size, key = { i -> "related_${relatedItems[i].record.id}" }) { i ->
+                                val rel = relatedItems[i]
+                                val reasonText = when (rel.reasonKind) {
+                                    com.bx.xiutanmu.core.storage.RelatedReasonKind.TAG ->
+                                        stringResource(R.string.v12_related_reason_tag, rel.reasonDetail)
+                                    com.bx.xiutanmu.core.storage.RelatedReasonKind.DOMAIN ->
+                                        stringResource(R.string.v12_related_reason_domain, rel.reasonDetail)
+                                    com.bx.xiutanmu.core.storage.RelatedReasonKind.CONTENT ->
+                                        stringResource(R.string.v12_related_reason_content)
+                                }
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(p.surfaceMuted)
+                                        .clickable { onOpenRelated(rel.record) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = rel.record.fileName.substringBeforeLast('.', rel.record.fileName),
+                                            color = p.ink,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = reasonText,
+                                            color = p.inkMuted,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("›", color = p.inkMuted, fontSize = 16.sp)
+                                }
                             }
                         }
                     }

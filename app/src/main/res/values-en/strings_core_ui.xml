@@ -356,4 +356,25 @@
     <string name="v12_match_domain">Source</string>
     <string name="v12_resume_progress">Last read %1$d%%</string>
     <string name="v12_resume_btn">Resume</string>
+    <string name="v12_related_title">Related in your library</string>
+    <string name="v12_related_reason_tag">Same tag · %1$s</string>
+    <string name="v12_related_reason_content">Similar content</string>
+    <string name="v12_related_reason_domain">Same source · %1$s</string>
+    <string name="v12_rules_entry_title">Reading &amp; Folder Rules</string>
+    <string name="v12_rules_entry_sub">%1$d saved · edit anytime</string>
+    <string name="v12_rules_sheet_title">Reading &amp; Folder Rules</string>
+    <string name="v12_rules_sheet_hint">Rules run quietly in the background. You can pause, edit, or delete any of them anytime.</string>
+    <string name="v12_rules_sec_auto_append">Auto-Append While Reading</string>
+    <string name="v12_rules_auto_empty">No auto-append books yet. Enable it while reading a serialized book to collect chapters effortlessly.</string>
+    <string name="v12_rules_sec_folder">Default Save Paths</string>
+    <string name="v12_rules_folder_empty">No custom save paths yet. Add a general rule below or save once from any source.</string>
+    <string name="v12_rules_add_btn">+ New General Rule</string>
+    <string name="v12_rules_add_title">New General Save Rule</string>
+    <string name="v12_rules_host_hint">Source or domain (e.g. blog.example.com)</string>
+    <string name="v12_rules_path_hint">Target subfolder (e.g. Reading/Articles)</string>
+    <string name="v12_rules_saved_toast">Rule saved</string>
+    <string name="v12_rules_deleted_toast">Rule removed</string>
+    <string name="v12_rules_status_on">On</string>
+    <string name="v12_rules_status_off">Paused</string>
+    <string name="v12_rules_edit">Edit</string>
 </resources>

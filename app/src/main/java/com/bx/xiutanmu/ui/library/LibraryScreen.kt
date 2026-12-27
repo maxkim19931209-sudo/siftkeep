@@ -1948,10 +1948,33 @@ fun LibraryScreen(
                 decorFitsSystemWindows = false,
             ),
         ) {
+            val relatedDocs = remember(rec.id, doneItems, knowledgeMap) {
+                com.bx.xiutanmu.core.storage.LocalRelatedRecommender.recommend(
+                    target = rec,
+                    candidates = doneItems,
+                    knowledgeMap = knowledgeMap,
+                    limit = 3,
+                )
+            }
             TextBookReaderOverlay(
                 record = rec,
                 cachedText = knowledgeMap[rec.id]?.transcript.orEmpty(),
                 container = container,
+                relatedItems = relatedDocs,
+                onOpenRelated = { next ->
+                    viewingTextBookItem = null
+                    if (next.kind == "NOTE") {
+                        viewingNoteItem = next
+                    } else if (next.mimeType.startsWith("text/") || next.fileName.endsWith(".md", true) || next.fileName.endsWith(".txt", true)) {
+                        viewingTextBookItem = next
+                    } else if (next.mimeType == "application/pdf" || next.fileName.endsWith(".pdf", true)) {
+                        withExistingFile(next) { viewingPdfItem = next }
+                    } else if (next.fileName.endsWith(".docx", true) || next.mimeType.contains("wordprocessingml", true)) {
+                        withExistingFile(next) { viewingDocxItem = next }
+                    } else {
+                        withExistingFile(next) { ExternalShare.openFile(context, it, resolvedExternalMime(next)) }
+                    }
+                },
                 onOpenExternal = {
                     viewingTextBookItem = null
                     withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }

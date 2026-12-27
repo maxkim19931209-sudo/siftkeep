@@ -427,6 +427,46 @@ class BrowserController(
         return false
     }
 
+    /** 只读提取当前网页主正文、标题与滚动阅读进度百分比（0..100），供浏览器直通 SAF 落盘 */
+    fun extractArticleForSave(onResult: (title: String, body: String, scrollPercent: Int) -> Unit) {
+        val script = """
+            (function(){try{
+              var title = (document.querySelector('meta[property="og:title"]')?.content || document.querySelector('h1')?.innerText || document.title || '').trim();
+              var root = document.querySelector('article') || document.querySelector('main') || document.body;
+              var clone = root ? root.cloneNode(true) : null;
+              if (clone) {
+                clone.querySelectorAll('script,style,noscript,nav,header,footer,aside,iframe,button').forEach(function(n){ n.remove(); });
+              }
+              var body = (clone ? (clone.innerText || clone.textContent || '') : '').replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+              var scrollH = Math.max(1, (document.documentElement.scrollHeight || document.body.scrollHeight || 1) - (window.innerHeight || 0));
+              var pct = Math.max(0, Math.min(100, Math.round(((window.scrollY || 0) / scrollH) * 100)));
+              return JSON.stringify({ title: title, body: body, pct: pct });
+            }catch(e){ return JSON.stringify({ title: document.title || '', body: '', pct: 0 }); }})();
+        """.trimIndent()
+        mainHandler.post {
+            runCatching {
+                webView.evaluateJavascript(script) { raw ->
+                    val parsed = runCatching {
+                        val unquoted = if (raw != null && raw.startsWith("\"") && raw.endsWith("\"")) {
+                            org.json.JSONTokener(raw).nextValue() as? String ?: raw
+                        } else {
+                            raw.orEmpty()
+                        }
+                        val obj = JSONObject(unquoted)
+                        Triple(
+                            obj.optString("title", ""),
+                            obj.optString("body", ""),
+                            obj.optInt("pct", 0).coerceIn(0, 100),
+                        )
+                    }.getOrElse { Triple(webView.title.orEmpty(), "", 0) }
+                    onResult(parsed.first, parsed.second, parsed.third)
+                }
+            }.onFailure {
+                onResult(webView.title.orEmpty(), "", 0)
+            }
+        }
+    }
+
     fun reload() = webView.reload()
 
     fun stopLoading() = webView.stopLoading()

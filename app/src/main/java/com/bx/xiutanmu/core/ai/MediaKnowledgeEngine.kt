@@ -247,6 +247,39 @@ object MediaKnowledgeEngine {
                         "$transcript\n$summaryJson",
                     )
                 }
+                // 同步写入同目录可见 .meta.md 伴生层（防标签爆炸：优先复用库内已有词表，单篇上限 5；绝不修改原件）
+                runCatching {
+                    val existingVocab = container.database.downloadDao().listExistingTags()
+                    val jsonTags = runCatching {
+                        val obj = org.json.JSONObject(summaryJson)
+                        val arr = obj.optJSONArray("tags") ?: obj.optJSONArray("keywords")
+                        if (arr != null) (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+                        else emptyList()
+                    }.getOrDefault(emptyList())
+                    val candidateTags = buildList {
+                        if (item.tag.isNotBlank()) add(item.tag)
+                        addAll(jsonTags)
+                        add(style.label)
+                    }
+                    val controlledTags = com.bx.xiutanmu.core.storage.SidecarMetadataWriter.normalizeAndCapTags(
+                        candidateTags = candidateTags,
+                        existingVocabulary = existingVocab,
+                    )
+                    com.bx.xiutanmu.core.storage.SidecarMetadataWriter.writeSidecarForRecord(
+                        record = item,
+                        meta = com.bx.xiutanmu.core.storage.SidecarMetaDocument(
+                            sourceFileName = item.fileName,
+                            sourceUrl = item.url,
+                            sourceKey = item.sourceKey,
+                            folderPath = item.folderPath,
+                            tags = controlledTags,
+                            summaryMode = "llm",
+                            oneLiner = parsed.oneLiner,
+                            bullets = parsed.bullets,
+                        ),
+                        smartFolders = container.smartFolders,
+                    )
+                }
             }
             parsed
         }

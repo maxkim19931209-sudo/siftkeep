@@ -224,7 +224,12 @@ fun LibraryScreen(
     val knowledgeMap = remember(knowledgeList) { knowledgeList.associateBy { it.downloadId } }
     val playlists by container.playlists.playlists.collectAsStateWithLifecycle(initialValue = emptyList())
     val playlistAllItems by container.playlists.allItems.collectAsStateWithLifecycle(initialValue = emptyList())
-    val doneItems = remember(records) { records.filter { it.status == DownloadStatus.DONE } }
+    val doneItems = remember(records) {
+        records.filter {
+            it.status == DownloadStatus.DONE &&
+                !com.bx.xiutanmu.core.storage.SidecarMetadataWriter.isSidecarFileName(it.fileName)
+        }
+    }
     val tagCounts = remember(doneItems) {
         doneItems
             .map { normalizeComplianceTag(it.tag) }

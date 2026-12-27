@@ -900,6 +900,10 @@ class DownloadRepository(
                             sizeBytes = c.getLong(1)
                         }
                     }
+                    // 伴生 .meta.md 文件跟随原件存在，不重复导入为库内独立条目
+                    if (com.bx.xiutanmu.core.storage.SidecarMetadataWriter.isSidecarFileName(displayName)) {
+                        return@runCatching
+                    }
                     val (mime, kindStr) = com.bx.xiutanmu.core.storage.SmartFolderEngine.resolveMimeAndKind(rawMime, displayName)
                     val isAudio = kindStr == MediaKind.AUDIO.name
                     val isVideo = kindStr == MediaKind.VIDEO.name

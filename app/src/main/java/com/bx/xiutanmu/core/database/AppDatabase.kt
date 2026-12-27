@@ -71,6 +71,10 @@ data class DownloadEntity(
     val sourceKey: String = "",
     /** v9 智能文件夹：实际落盘的相对子目录路径（如 来源/微信、主题/音频、收件箱；旧数据为空串） */
     val folderPath: String = "",
+    /** v10 浏览器重访微提示：上次阅读进度百分比（0..100） */
+    val readProgressPercent: Int = 0,
+    /** v10 离线可读标记：是否已将干净正文/离线副本落盘 */
+    val isOfflineAvailable: Boolean = false,
 )
 
 @Dao
@@ -160,6 +164,22 @@ interface DownloadDao {
     /** 进程被杀后遗留的进行中任务标记为 PAUSED，保留临时文件以支持恢复续传 */
     @Query("UPDATE downloads SET status = 'PAUSED', error = '进程中断，可继续下载' WHERE status IN ('QUEUED','RUNNING')")
     suspend fun markInterruptedAsPaused()
+
+    /** v10 浏览器重访微提示：按 sourceKey 查询该来源已存入条目 */
+    @Query("SELECT * FROM downloads WHERE status = 'DONE' AND sourceKey = :sourceKey ORDER BY createdAt DESC")
+    suspend fun listDoneBySourceKey(sourceKey: String): List<DownloadEntity>
+
+    /** v10 浏览器重访微提示：按规范 URL 查询最近一次已存记录 */
+    @Query("SELECT * FROM downloads WHERE status = 'DONE' AND url = :url ORDER BY createdAt DESC LIMIT 1")
+    suspend fun findLatestDoneByUrl(url: String): DownloadEntity?
+
+    /** v10 更新网页/文档上次阅读进度 */
+    @Query("UPDATE downloads SET readProgressPercent = :percent, lastPlayedAt = :readAt WHERE id = :id")
+    suspend fun updateReadProgress(id: Long, percent: Int, readAt: Long)
+
+    /** 获取库内已有非空标签词表（供伴生 .meta.md 归一化复用，防标签爆炸） */
+    @Query("SELECT DISTINCT tag FROM downloads WHERE tag != ''")
+    suspend fun listExistingTags(): List<String>
 }
 
 /** 本地视频知识库缓存（绑定库内条目 ID：逐字稿/字幕原文 + 结构化 AI 提炼摘要） */
@@ -487,7 +507,7 @@ interface FolderRuleDao {
         DailyEchoCacheEntity::class,
         FolderRuleEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -682,6 +702,13 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN readProgressPercent INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE downloads ADD COLUMN isOfflineAvailable INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "xiutanmu.db")
                 .addMigrations(
@@ -693,6 +720,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
+                    MIGRATION_9_10,
                 )
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

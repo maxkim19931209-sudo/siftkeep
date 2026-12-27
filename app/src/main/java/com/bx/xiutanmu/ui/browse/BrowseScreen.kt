@@ -376,12 +376,73 @@ private fun WebPane(
     var showTabsDialog by remember { mutableStateOf(false) }
     var dismissDouyinShareBar by remember(state.url) { mutableStateOf(false) }
     var channelBWorks by remember { mutableStateOf<List<com.bx.xiutanmu.core.resolver.AuthorWorkItem>?>(null) }
+    var revisitHint by remember(state.url) { mutableStateOf<com.bx.xiutanmu.core.storage.WebRevisitHint?>(null) }
+    var dismissRevisitHint by remember(state.url) { mutableStateOf(false) }
+    var pendingSaveWebSource by remember { mutableStateOf<com.bx.xiutanmu.core.storage.DetectedSource?>(null) }
+    var pendingSavePayload by remember { mutableStateOf<Triple<String, String, Int>?>(null) }
+    var saveReceipt by remember { mutableStateOf<com.bx.xiutanmu.core.storage.BrowserSaveResult?>(null) }
+    var savingArticle by remember { mutableStateOf(false) }
+    val webScope = androidx.compose.runtime.rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var findQuery by remember { mutableStateOf("") }
     val loading = state.progress in 0..99
     val currentHost = hostOf(state.url).ifEmpty { null }
     val isDouyinUserPage = state.url.contains("iesdouyin.com/share/user/", ignoreCase = true)
     val isDouyinSharePage = state.url.contains("iesdouyin.com/share/", ignoreCase = true)
+
+    LaunchedEffect(state.url) {
+        val url = state.url
+        if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+            revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
+                rawUrl = url,
+                dao = container.database.downloadDao(),
+            )
+        } else {
+            revisitHint = null
+        }
+    }
+
+    fun executeWebArticleSave(title: String, body: String, pct: Int) {
+        if (savingArticle) return
+        savingArticle = true
+        webScope.launch {
+            val res = com.bx.xiutanmu.core.storage.BrowserSaveBridge.saveWebArticle(
+                context = context,
+                sourceUrl = state.url,
+                title = title,
+                bodyText = body,
+                readProgressPercent = pct,
+                downloadDao = container.database.downloadDao(),
+                smartFolders = container.smartFolders,
+                isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
+            )
+            savingArticle = false
+            saveReceipt = res
+            if (res.ok) {
+                revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
+                    rawUrl = state.url,
+                    dao = container.database.downloadDao(),
+                )
+            }
+        }
+    }
+
+    fun triggerSaveCurrentWebPage() {
+        controller.extractArticleForSave { pageTitle, pageBody, pct ->
+            webScope.launch {
+                val detected = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectWebSource(state.url)
+                val hasSaf = container.smartFolders.getActiveSafTreeUri() != null
+                val existingRule = container.smartFolders.getRule(detected.sourceKey)
+                if (hasSaf && existingRule == null) {
+                    // 新域名轻问一次，记住规则后同来源自动归档
+                    pendingSavePayload = Triple(pageTitle, pageBody, pct)
+                    pendingSaveWebSource = detected
+                } else {
+                    executeWebArticleSave(pageTitle, pageBody, pct)
+                }
+            }
+        }
+    }
 
     LaunchedEffect(state.findActive) {
         if (!state.findActive) findQuery = ""
@@ -488,6 +549,87 @@ private fun WebPane(
                 )
             }
         }
+        // 重访微提示：展示同站已存条数、本页离线状态与上次阅读进度（可一键关闭）
+        val activeRevisit = revisitHint
+        if (activeRevisit != null && !dismissRevisitHint) {
+            val parts = buildList {
+                add(stringResource(R.string.coreui_browse_revisit_saved_count, activeRevisit.savedCountForHost))
+                if (activeRevisit.currentPageOffline) {
+                    add(stringResource(R.string.coreui_browse_revisit_offline))
+                }
+                if (activeRevisit.lastReadPercent > 0) {
+                    add(stringResource(R.string.coreui_browse_revisit_progress, activeRevisit.lastReadPercent))
+                }
+            }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .xiuSurface(p, RoundedCornerShape(12.dp), elevation = 1.dp)
+                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = parts.joinToString(" · "),
+                    color = p.inkSecondary,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                CircleIconButton(R.drawable.ic_close, stringResource(R.string.coreui_browse_dismiss_tip), size = 28.dp, iconSize = 12.dp) {
+                    dismissRevisitHint = true
+                }
+            }
+        }
+        // 浏览器存入回执条（家人语气 + 可撤销 / 失败人话说明）
+        val activeReceipt = saveReceipt
+        if (activeReceipt != null) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .xiuSurface(p, RoundedCornerShape(12.dp), elevation = 2.dp)
+                    .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = activeReceipt.message,
+                    color = p.ink,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                if (activeReceipt.ok && activeReceipt.canUndo) {
+                    Spacer(Modifier.width(6.dp))
+                    PillButton(stringResource(R.string.coreui_browse_save_undo)) {
+                        val toUndo = activeReceipt
+                        saveReceipt = null
+                        webScope.launch {
+                            com.bx.xiutanmu.core.storage.BrowserSaveBridge.undoSavedArticle(
+                                result = toUndo,
+                                downloadDao = container.database.downloadDao(),
+                                smartFolders = container.smartFolders,
+                            )
+                            context.toast(context.getString(R.string.coreui_browse_save_undone))
+                            revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
+                                rawUrl = state.url,
+                                dao = container.database.downloadDao(),
+                            )
+                        }
+                    }
+                } else if (!activeReceipt.ok) {
+                    Spacer(Modifier.width(6.dp))
+                    PillButton(stringResource(R.string.coreui_browse_save_retry)) {
+                        saveReceipt = null
+                        triggerSaveCurrentWebPage()
+                    }
+                }
+                CircleIconButton(R.drawable.ic_close, stringResource(R.string.coreui_browse_dismiss_tip), size = 28.dp, iconSize = 12.dp) {
+                    saveReceipt = null
+                }
+            }
+        }
         if (isDouyinSharePage && !dismissDouyinShareBar) {
             Column(
                 Modifier
@@ -532,6 +674,32 @@ private fun WebPane(
             modifier = Modifier.weight(1f).fillMaxWidth(),
         )
         Spacer(Modifier.height(bottomReserve))
+    }
+
+    pendingSaveWebSource?.let { src ->
+        com.bx.xiutanmu.ui.common.SmartFolderAskSourceSheet(
+            source = src,
+            remainingCount = 1,
+            onSelect = { strategy ->
+                val payload = pendingSavePayload
+                pendingSaveWebSource = null
+                pendingSavePayload = null
+                webScope.launch {
+                    container.smartFolders.saveRule(
+                        source = src,
+                        strategy = strategy,
+                        isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
+                    )
+                    if (payload != null) {
+                        executeWebArticleSave(payload.first, payload.second, payload.third)
+                    }
+                }
+            },
+            onDismiss = {
+                pendingSaveWebSource = null
+                pendingSavePayload = null
+            },
+        )
     }
 
     var confirmClearCookieHost by remember { mutableStateOf<String?>(null) }
@@ -671,6 +839,29 @@ private fun WebPane(
                 Box(Modifier.fillMaxWidth().height(0.5.dp).background(p.glassBorder))
                 Spacer(Modifier.height(6.dp))
                 if (isNormalWebPage) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                showAddressDialog = false
+                                triggerSaveCurrentWebPage()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        XiuIcon(R.drawable.ic_article, size = 18.dp, tint = p.inkSecondary, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            stringResource(R.string.coreui_browse_save_article),
+                            color = p.ink,
+                            fontSize = 13.5.sp,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        XiuIcon(R.drawable.ic_arrow_right, size = 14.dp, tint = p.inkMuted, contentDescription = null)
+                    }
                     Row(
                         Modifier
                             .fillMaxWidth()

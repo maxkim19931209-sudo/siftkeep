@@ -82,6 +82,13 @@
     <string name="coreui_browse_tile_bookmark">Bookmark</string>
     <string name="coreui_browse_no_visible_works">No visible post links found on this page</string>
     <string name="coreui_browse_extract_works">Extract Visible Posts</string>
+    <string name="coreui_browse_save_article">Save Page as Markdown</string>
+    <string name="coreui_browse_revisit_saved_count">%1$d saved from this site</string>
+    <string name="coreui_browse_revisit_offline">Offline ready</string>
+    <string name="coreui_browse_revisit_progress">Last read %1$d%%</string>
+    <string name="coreui_browse_save_undo">Undo</string>
+    <string name="coreui_browse_save_undone">Removed from library</string>
+    <string name="coreui_browse_save_retry">Retry</string>
     <string name="coreui_browse_clear_site_cookie">Clear Site Cookies</string>
     <string name="coreui_browse_clear_cookie_title">Clear Site Cookies</string>
     <string name="coreui_browse_clear_cookie_desc">Clear local cookies for %1$s? You will be signed out of this site</string>

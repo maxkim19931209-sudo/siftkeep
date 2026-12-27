@@ -97,6 +97,89 @@ class SafFolderWriter(private val context: Context) {
         }
     }
 
+    /**
+     * 将 UTF-8 文本直接写入 SAF 根目录下的 [relativeSubfolder] 真实子目录（用于网页正文 Markdown 与同目录 `.meta.md` 伴生层）。
+     * - [overwriteExisting] 为 true 时复用并覆写同名伴生文件（保持原件同目录、可见不隐藏，且绝不触碰原件）；
+     * - [overwriteExisting] 为 false 时走防重名自动编号，绝不覆盖已有文章。
+     */
+    suspend fun writeUtf8TextToSubfolder(
+        treeUri: Uri,
+        relativeSubfolder: String,
+        desiredName: String,
+        mimeType: String,
+        content: String,
+        overwriteExisting: Boolean = false,
+    ): SafCopyResult? = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        if (!hasValidTreePermission(treeUri.toString())) return@withContext null
+
+        val cleanPath = SmartFolderEngine.sanitizeRelativePath(relativeSubfolder)
+        val segments = cleanPath.split('/').filter { it.isNotBlank() }
+
+        val targetDirDocId = dirMutex.withLock {
+            ensureDirectoryPathLocked(treeUri, segments)
+        } ?: return@withContext null
+
+        val targetDirUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, targetDirDocId)
+        val safeDesired = SmartFolderEngine.sanitizeFileName(desiredName)
+        val bytes = content.toByteArray(Charsets.UTF_8)
+
+        val (targetUri, finalName, createdFresh) = if (overwriteExisting) {
+            val existingDocId = findChildFileId(treeUri, targetDirDocId, safeDesired)
+            if (existingDocId != null) {
+                Triple(DocumentsContract.buildDocumentUriUsingTree(treeUri, existingDocId), safeDesired, false)
+            } else {
+                val created = DocumentsContract.createDocument(
+                    resolver,
+                    targetDirUri,
+                    mimeType.ifBlank { "text/markdown" },
+                    safeDesired,
+                ) ?: return@withContext null
+                Triple(created, safeDesired, true)
+            }
+        } else {
+            val existingNames = listChildNames(treeUri, targetDirDocId)
+            val uniqueName = SmartFolderEngine.nextUniqueFileName(existingNames, safeDesired)
+            val created = DocumentsContract.createDocument(
+                resolver,
+                targetDirUri,
+                mimeType.ifBlank { "text/markdown" },
+                uniqueName,
+            ) ?: return@withContext null
+            Triple(created, uniqueName, true)
+        }
+
+        try {
+            val mode = if (createdFresh) "w" else "wt"
+            val out = resolver.openOutputStream(targetUri, mode)
+                ?: resolver.openOutputStream(targetUri)
+                ?: throw IOException("无法打开 SAF 文本输出流")
+            out.use { output ->
+                output.write(bytes)
+                output.flush()
+            }
+            SafCopyResult(
+                uri = targetUri,
+                finalFileName = finalName,
+                folderPath = cleanPath,
+                copiedBytes = bytes.size.toLong(),
+            )
+        } catch (t: Throwable) {
+            if (createdFresh) {
+                runCatching { DocumentsContract.deleteDocument(resolver, targetUri) }
+            }
+            throw t
+        }
+    }
+
+    /** 撤销或回滚 SAF 写入的文档 */
+    suspend fun deleteDocumentUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        runCatching {
+            DocumentsContract.deleteDocument(resolver, uri)
+        }.getOrDefault(false)
+    }
+
     /** 仅在用户显式开启「存入后删除原文件」且新副本完整落盘后尝试安全删除原文件 */
     suspend fun tryDeleteSourceOriginal(sourceUri: Uri): Boolean = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
@@ -151,6 +234,28 @@ class SafFolderWriter(private val context: Context) {
                     val name = c.getString(1) ?: continue
                     val mime = c.getString(2) ?: ""
                     if (mime == DocumentsContract.Document.MIME_TYPE_DIR && name.equals(dirName, ignoreCase = true)) {
+                        return@use id
+                    }
+                }
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun findChildFileId(treeUri: Uri, parentDocId: String, fileName: String): String? {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        return runCatching {
+            context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val id = c.getString(0) ?: continue
+                    val name = c.getString(1) ?: continue
+                    val mime = c.getString(2) ?: ""
+                    if (mime != DocumentsContract.Document.MIME_TYPE_DIR && name.equals(fileName, ignoreCase = true)) {
                         return@use id
                     }
                 }

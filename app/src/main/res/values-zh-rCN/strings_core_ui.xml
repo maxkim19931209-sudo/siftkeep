@@ -82,6 +82,13 @@
     <string name="coreui_browse_tile_bookmark">存书签</string>
     <string name="coreui_browse_no_visible_works">当前页未找到可见作品链接</string>
     <string name="coreui_browse_extract_works">提取当前页作品</string>
+    <string name="coreui_browse_save_article">收存本页正文（离线 Markdown）</string>
+    <string name="coreui_browse_revisit_saved_count">本站已存 %1$d 条</string>
+    <string name="coreui_browse_revisit_offline">本页已离线</string>
+    <string name="coreui_browse_revisit_progress">上次读到 %1$d%%</string>
+    <string name="coreui_browse_save_undo">撤销</string>
+    <string name="coreui_browse_save_undone">已帮你撤回这条存入</string>
+    <string name="coreui_browse_save_retry">重试</string>
     <string name="coreui_browse_clear_site_cookie">清除当前站点 Cookie</string>
     <string name="coreui_browse_clear_cookie_title">清除站点 Cookie</string>
     <string name="coreui_browse_clear_cookie_desc">确认清除 %1$s 的本地 Cookie？清除后该站点的网页登录态将失效</string>

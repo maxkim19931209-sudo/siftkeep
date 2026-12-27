@@ -38,6 +38,19 @@ data class WebRevisitHint(
     val currentPageOffline: Boolean,
     val lastReadPercent: Int,
     val latestRecordId: Long?,
+    val bookChapterCount: Int = 0,
+)
+
+/** 多章节容器视口活跃判定候选项（纯 Kotlin 可单测） */
+data class VisibleContainerCandidate(
+    val id: String,
+    val chapterTitle: String,
+    val body: String,
+    val top: Float,
+    val bottom: Float,
+    val width: Float,
+    val visible: Boolean = true,
+    val containsViewportCenter: Boolean = false,
 )
 
 /** 浏览器存入结果（含家人语气回执、重复标记、同书合并轻问与可撤销凭据） */
@@ -307,6 +320,12 @@ object BrowserSaveBridge {
             bodyText = bodyText,
             updatedAtMs = now,
         )
+        if (com.bx.xiutanmu.BuildConfig.DEBUG) {
+            android.util.Log.d(
+                "SiftkeepAutoAppend",
+                "url=$normalizedUrl title=${bookIdentity.chapterTitle} bodyLen=${bodyText.trim().length} reason=${decision.reason}",
+            )
+        }
         if (!decision.shouldAppend || decision.appendResult == null) return@withContext null
 
         val res = appendToExistingBook(
@@ -406,10 +425,45 @@ object BrowserSaveBridge {
         savedAtMs: Long = System.currentTimeMillis(),
     ): String = MarkdownAutoFormatter.formatSingleArticle(title, sourceUrl, bodyText, savedAtMs)
 
-    /** 规范化重访提示（查询同站已存条数、本页是否已离线及上次阅读位置） */
+    /**
+     * 多章节容器场景下优先选取用户当前正在看的活跃容器（纯 Kotlin 可单测）：
+     * - 跳过隐藏或已滑出视口（overlap <= 0）的历史章节容器；
+     * - 优先命中视口中心点（containsViewportCenter）的容器，其次选视口重叠面积最大者。
+     */
+    fun selectActiveVisibleContainer(
+        candidates: List<VisibleContainerCandidate>,
+        viewportHeight: Float,
+    ): VisibleContainerCandidate? {
+        if (candidates.isEmpty() || viewportHeight <= 0f) return null
+        val visibleInViewport = candidates.mapNotNull { c ->
+            if (!c.visible || c.width <= 0f || c.body.trim().isEmpty()) return@mapNotNull null
+            val ovH = (minOf(c.bottom, viewportHeight) - maxOf(c.top, 0f)).coerceAtLeast(0f)
+            if (ovH <= 0f) return@mapNotNull null
+            c to (ovH * c.width)
+        }
+        if (visibleInViewport.isEmpty()) return null
+        visibleInViewport.firstOrNull { it.first.containsViewportCenter }?.let { return it.first }
+        return visibleInViewport.maxByOrNull { it.second }?.first
+    }
+
+    /** SPA 章节标题/URL 签名变化触发判定（纯 Kotlin 可单测） */
+    fun shouldTriggerSpaAutoAppend(
+        prevSignature: String,
+        newSignature: String,
+        autoAppendEnabled: Boolean,
+    ): Boolean {
+        if (!autoAppendEnabled) return false
+        val cleanNew = newSignature.trim()
+        if (cleanNew.isEmpty()) return false
+        return cleanNew != prevSignature.trim()
+    }
+
+    /** 规范化重访提示（查询同站已存条数、同书已收章数、本页是否已离线及上次阅读位置） */
     suspend fun inspectRevisit(
         rawUrl: String,
         dao: DownloadDao,
+        knowledgeDao: MediaKnowledgeDao? = null,
+        pageTitle: String = "",
     ): WebRevisitHint? = withContext(Dispatchers.IO) {
         val host = extractNormalizedHost(rawUrl) ?: return@withContext null
         val sourceKey = "web_$host"
@@ -417,13 +471,30 @@ object BrowserSaveBridge {
             .filterNot { SidecarMetadataWriter.isSidecarFileName(it.fileName) }
         val exactPage = dao.findLatestDoneByUrl(rawUrl.trim())
         if (sameHostItems.isEmpty() && exactPage == null) return@withContext null
+
+        val bookIdentity = detectBookIdentity(rawUrl, pageTitle, "")
+        val bookRec = if (bookIdentity != null) {
+            val expectedBookFile = "${bookIdentity.bookTitle}.md"
+            sameHostItems.firstOrNull { rec ->
+                rec.fileName.equals(expectedBookFile, ignoreCase = true) ||
+                    (bookIdentity.urlPrefix.isNotEmpty() && rec.url.lowercase(Locale.US).contains(bookIdentity.urlPrefix.lowercase(Locale.US)))
+            }
+        } else {
+            sameHostItems.firstOrNull { it.fileName.endsWith(".md", ignoreCase = true) }
+        }
+        val bookChapters = bookRec?.let { rec ->
+            val cachedMd = runCatching { knowledgeDao?.getByDownloadId(rec.id)?.transcript }.getOrNull()
+            MarkdownAutoFormatter.extractChapterCount(cachedMd)
+        } ?: 0
+
         WebRevisitHint(
             sourceKey = sourceKey,
             hostLabel = host,
             savedCountForHost = sameHostItems.size.coerceAtLeast(if (exactPage != null) 1 else 0),
-            currentPageOffline = exactPage?.isOfflineAvailable == true,
-            lastReadPercent = (exactPage?.readProgressPercent ?: 0).coerceIn(0, 100),
-            latestRecordId = exactPage?.id ?: sameHostItems.firstOrNull()?.id,
+            currentPageOffline = exactPage?.isOfflineAvailable == true || (bookRec?.isOfflineAvailable == true && bookChapters > 0),
+            lastReadPercent = (exactPage?.readProgressPercent ?: bookRec?.readProgressPercent ?: 0).coerceIn(0, 100),
+            latestRecordId = exactPage?.id ?: bookRec?.id ?: sameHostItems.firstOrNull()?.id,
+            bookChapterCount = bookChapters,
         )
     }
 

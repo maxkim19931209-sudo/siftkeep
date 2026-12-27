@@ -235,4 +235,60 @@ class BrowserSaveBridgeTest {
         assertEquals(2, ok.appendResult?.chapterCount)
         assertTrue(ok.appendResult?.markdown?.contains("## 第二章 捷报") == true)
     }
+
+    @Test
+    fun selectActiveVisibleContainerPrefersViewportActiveChapterOverCachedFirstChapter() {
+        // 模拟 m.zongheng.com 滑屏缓存多章：第 1 章已滑出视口上方，第 13 章正处于视口中心
+        val ch1CachedAbove = VisibleContainerCandidate(
+            id = "ch1",
+            chapterTitle = "第一章 启程",
+            body = "第一章历史缓存正文内容……",
+            top = -1800f,
+            bottom = -200f,
+            width = 360f,
+            visible = true,
+            containsViewportCenter = false,
+        )
+        val ch12Hidden = VisibleContainerCandidate(
+            id = "ch12",
+            chapterTitle = "第十二章 暗流",
+            body = "隐藏节点正文……",
+            top = 0f,
+            bottom = 600f,
+            width = 360f,
+            visible = false,
+            containsViewportCenter = false,
+        )
+        val ch13Active = VisibleContainerCandidate(
+            id = "ch13",
+            chapterTitle = "第十三章 破局",
+            body = "第十三章当前正在阅读的正文内容……",
+            top = 40f,
+            bottom = 780f,
+            width = 360f,
+            visible = true,
+            containsViewportCenter = true,
+        )
+
+        val picked = BrowserSaveBridge.selectActiveVisibleContainer(
+            candidates = listOf(ch1CachedAbove, ch12Hidden, ch13Active),
+            viewportHeight = 800f,
+        )
+        assertTrue(picked != null)
+        assertEquals("ch13", picked!!.id)
+        assertEquals("第十三章 破局", picked.chapterTitle)
+    }
+
+    @Test
+    fun spaAutoAppendTriggerDetectsTitleOrUrlSignatureChangeOnlyWhenEnabled() {
+        val sigCh1 = "https://m.zongheng.com/chapter/100/1|0|第一章 启程|秦军先锋"
+        val sigCh13 = "https://m.zongheng.com/chapter/100/13|1|第十三章 破局|咸阳城头"
+
+        // 未开启不触发
+        assertFalse(BrowserSaveBridge.shouldTriggerSpaAutoAppend(sigCh1, sigCh13, autoAppendEnabled = false))
+        // 签名未变不触发
+        assertFalse(BrowserSaveBridge.shouldTriggerSpaAutoAppend(sigCh1, sigCh1, autoAppendEnabled = true))
+        // 章节标题或 URL 变化且已开启，触发检查
+        assertTrue(BrowserSaveBridge.shouldTriggerSpaAutoAppend(sigCh1, sigCh13, autoAppendEnabled = true))
+    }
 }

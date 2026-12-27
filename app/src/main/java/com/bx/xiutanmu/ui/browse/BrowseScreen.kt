@@ -427,32 +427,27 @@ private fun WebPane(
         } == true
     }
 
-    LaunchedEffect(state.url) {
+    LaunchedEffect(state.url, state.title) {
         val url = state.url
         if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
             revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
                 rawUrl = url,
                 dao = container.database.downloadDao(),
+                knowledgeDao = container.database.mediaKnowledgeDao(),
+                pageTitle = state.title,
             )
         } else {
             revisitHint = null
         }
     }
 
-    // 同书「边读边收」零点击静默追加：页面就绪或 SPA URL 变更后等待 1500ms DOM 稳定，绝不预拉取或自动翻页
-    LaunchedEffect(state.url, state.progress, currentBookAutoAppend) {
-        val url = state.url.trim()
-        if (!currentBookAutoAppend || state.progress < 95) return@LaunchedEffect
-        if (!(url.startsWith("http://", true) || url.startsWith("https://", true))) return@LaunchedEffect
-        if (url == lastAutoAttemptUrl || savingArticle) return@LaunchedEffect
-        kotlinx.coroutines.delay(1500L)
-        if (state.url.trim() != url) return@LaunchedEffect
-        lastAutoAttemptUrl = url
+    fun runAutoAppendExtractOnce(targetUrl: String) {
+        if (savingArticle) return
         controller.extractArticleForSave { pageTitle, headingH1, pageBody, pct ->
             webScope.launch {
                 val autoRes = com.bx.xiutanmu.core.storage.BrowserSaveBridge.tryAutoAppendChapter(
                     context = context,
-                    sourceUrl = url,
+                    sourceUrl = targetUrl,
                     pageTitle = pageTitle,
                     headingH1 = headingH1,
                     bodyText = pageBody,
@@ -465,10 +460,47 @@ private fun WebPane(
                 if (autoRes != null && autoRes.ok) {
                     saveReceipt = autoRes
                     revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
-                        rawUrl = url,
+                        rawUrl = targetUrl,
                         dao = container.database.downloadDao(),
+                        knowledgeDao = container.database.mediaKnowledgeDao(),
+                        pageTitle = pageTitle,
                     )
                 }
+            }
+        }
+    }
+
+    // 同书「边读边收」零点击静默追加：
+    // 1. 监听页面就绪（onPageFinished）与 WebViewClient.doUpdateVisitedHistory（spaChangeSeq），延迟 1500ms 等待 DOM 稳定；
+    LaunchedEffect(state.url, state.progress, state.spaChangeSeq, currentBookAutoAppend) {
+        val url = state.url.trim()
+        if (!currentBookAutoAppend || state.progress < 95) return@LaunchedEffect
+        if (!(url.startsWith("http://", true) || url.startsWith("https://", true))) return@LaunchedEffect
+        val key = "$url#${state.spaChangeSeq}"
+        if (key == lastAutoAttemptUrl || savingArticle) return@LaunchedEffect
+        kotlinx.coroutines.delay(1500L)
+        if (state.url.trim() != url) return@LaunchedEffect
+        lastAutoAttemptUrl = key
+        runAutoAppendExtractOnce(url)
+    }
+
+    // 2. 仅在当前书籍开启「边读边收」时，轻量只读轮询 SPA pushState/replaceState/popstate 与视口活跃章节标题变更（debounce 1500ms）
+    LaunchedEffect(currentBookAutoAppend, currentBookIdentity?.bookKey) {
+        if (!currentBookAutoAppend) return@LaunchedEffect
+        var lastSig = ""
+        while (true) {
+            kotlinx.coroutines.delay(1800L)
+            val url = state.url.trim()
+            if (!(url.startsWith("http://", true) || url.startsWith("https://", true))) continue
+            val sig = kotlinx.coroutines.suspendCancellableCoroutine<String> { cont ->
+                controller.probeVisibleChapterSignature { s ->
+                    if (cont.isActive) cont.resumeWith(Result.success(s))
+                }
+            }
+            if (com.bx.xiutanmu.core.storage.BrowserSaveBridge.shouldTriggerSpaAutoAppend(lastSig, sig, true)) {
+                lastSig = sig
+                kotlinx.coroutines.delay(1500L)
+                runAutoAppendExtractOnce(state.url.trim().ifBlank { url })
             }
         }
     }
@@ -509,6 +541,8 @@ private fun WebPane(
                 revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
                     rawUrl = state.url,
                     dao = container.database.downloadDao(),
+                    knowledgeDao = container.database.mediaKnowledgeDao(),
+                    pageTitle = state.title,
                 )
             }
         }
@@ -663,7 +697,11 @@ private fun WebPane(
         val activeRevisit = revisitHint
         if (activeRevisit != null && !dismissRevisitHint) {
             val parts = buildList {
-                add(stringResource(R.string.coreui_browse_revisit_saved_count, activeRevisit.savedCountForHost))
+                if (activeRevisit.bookChapterCount > 0) {
+                    add(stringResource(R.string.coreui_book_chapters_count, activeRevisit.bookChapterCount))
+                } else {
+                    add(stringResource(R.string.coreui_browse_revisit_saved_count, activeRevisit.savedCountForHost))
+                }
                 if (activeRevisit.currentPageOffline) {
                     add(stringResource(R.string.coreui_browse_revisit_offline))
                 }

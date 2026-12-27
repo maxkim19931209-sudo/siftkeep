@@ -58,6 +58,7 @@ data class BrowserState(
     val findIndex: Int = 0,
     val barsHidden: Boolean = false,
     val desktopUa: Boolean = false,
+    val spaChangeSeq: Long = 0L,
 )
 
 /** 网页内长按命中的图片 */
@@ -446,29 +447,39 @@ class BrowserController(
         return false
     }
 
-    /** 只读提取当前网页主正文、页面标题、h1 章节标题与滚动阅读进度（0..100），兼容无 <article> 的小说/资讯页 */
+    /**
+     * 只读提取当前视口内活跃章节的正文、页面标题、章节标题与滚动阅读进度（0..100）。
+     * 针对 m.zongheng.com 等单页滑屏/缓存多章 DOM 站点：
+     * - 优先用 document.elementFromPoint(视口中心点) 定位正在看的活跃章节容器；
+     * - 其次按与当前视口重叠面积最大排序，跳过隐藏或已滑出视口的历史章节容器；
+     * - 章节标题优先从活跃容器自身（或其紧邻上方的可见标题栏）提取。
+     */
     fun extractArticleForSave(
         onResult: (pageTitle: String, headingH1: String, body: String, scrollPercent: Int) -> Unit,
     ) {
         val script = """
             (function(){try{
+              var vw = window.innerWidth || 360;
+              var vh = window.innerHeight || 640;
               var pageTitle = (document.querySelector('meta[property="og:title"]')?.content || document.title || '').trim();
               var chapterRx = /^(?:第.{1,10}[章节回卷集部篇](?:[\s　：:、.-].*)?|Chapter\s+\d+.*|序章.*|楔子.*|尾声.*)$/i;
-              var headingH1 = '';
-              var headingNodes = document.querySelectorAll('h1, h2, h3, .chapter-title, .chapter_title, .read-title, [class*="chapterName"], [class*="chapter-name"]');
-              for (var hi = 0; hi < headingNodes.length; hi++) {
-                var ht = (headingNodes[hi].innerText || headingNodes[hi].textContent || '').replace(/\s+/g, ' ').trim();
-                if (ht.length >= 2 && ht.length <= 48 && chapterRx.test(ht)) {
-                  headingH1 = ht;
-                  break;
-                }
-              }
-              if (!headingH1) {
-                var firstH = document.querySelector('h1, .chapter-title, .chapter_title, .read-title, h2');
-                headingH1 = (firstH ? (firstH.innerText || firstH.textContent || '') : '').replace(/\s+/g, ' ').trim();
-              }
               var noiseSel = 'script,style,noscript,nav,header,footer,aside,iframe,button,form,select,input,[class*="advert"],[id*="advert"],[class*="banner"],[class*="comment"],[class*="recommend"],[class*="download"],[class*="app-tip"]';
               var blockTags = {P:1,DIV:1,SECTION:1,ARTICLE:1,LI:1,BLOCKQUOTE:1,H1:1,H2:1,H3:1,H4:1,H5:1,H6:1,TR:1,PRE:1};
+              function isVisible(el){
+                if(!el || el.nodeType !== 1) return false;
+                var st = window.getComputedStyle(el);
+                if(!st || st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') <= 0.05) return false;
+                var r = el.getBoundingClientRect();
+                return r.width >= 40 && r.height >= 40;
+              }
+              function viewportOverlap(el){
+                var r = el.getBoundingClientRect();
+                var top = Math.max(0, r.top);
+                var bottom = Math.min(vh, r.bottom);
+                var ovH = Math.max(0, bottom - top);
+                var ovW = Math.max(0, Math.min(vw, r.right) - Math.max(0, r.left));
+                return { h: ovH, area: ovH * ovW, rect: r };
+              }
               function extractStructured(node){
                 if(!node) return '';
                 if(node.nodeType === 3) return (node.nodeValue || '').replace(/\r\n?/g, '\n');
@@ -488,43 +499,104 @@ class BrowserController(
                 if(!node) return '';
                 var clone = node.cloneNode(true);
                 clone.querySelectorAll(noiseSel).forEach(function(n){ n.remove(); });
-                var raw = extractStructured(clone);
-                return raw
+                return extractStructured(clone)
                   .replace(/\r\n?/g, '\n')
                   .replace(/[ \t]+\n/g, '\n')
                   .replace(/\n[ \t]+/g, '\n')
                   .replace(/\n{3,}/g, '\n\n')
                   .trim();
               }
-              var body = '';
-              var preferred = document.querySelectorAll('article, main, [role="main"], #chapterContent, .chapter-content, .read-content, .readAreaBox, .content-body, .article-content, .post-content, .txt, .content');
-              for (var i = 0; i < preferred.length; i++) {
-                var t = cleanTextOf(preferred[i]);
-                if (t.length > body.length) body = t;
+              function findHeadingIn(scope){
+                if(!scope) return '';
+                var nodes = scope.querySelectorAll('h1, h2, h3, .chapter-title, .chapter_title, .read-title, [class*="chapterName"], [class*="chapter-name"], [class*="chapTitle"], [class*="title"]');
+                for(var i=0;i<nodes.length;i++){
+                  if(!isVisible(nodes[i])) continue;
+                  var t = (nodes[i].innerText || nodes[i].textContent || '').replace(/\s+/g, ' ').trim();
+                  if(t.length >= 2 && t.length <= 48 && chapterRx.test(t)) return t;
+                }
+                return '';
               }
-              if (body.length < 80) {
+              var activeContainer = null;
+              var centerEl = document.elementFromPoint(Math.floor(vw / 2), Math.floor(vh / 2));
+              var cur = centerEl;
+              while(cur && cur !== document.body && cur !== document.documentElement){
+                if(isVisible(cur)){
+                  var cls = ((cur.className || '') + ' ' + (cur.id || '')).toLowerCase();
+                  var isChapNode = /chapter|read|content|article|section|txt|book/.test(cls) || cur.tagName === 'ARTICLE' || cur.tagName === 'MAIN' || cur.tagName === 'SECTION';
+                  if(isChapNode){
+                    var txtLen = (cur.innerText || '').trim().length;
+                    if(txtLen >= 120 && txtLen <= 120000){
+                      activeContainer = cur;
+                      break;
+                    }
+                  }
+                }
+                cur = cur.parentElement;
+              }
+              if(!activeContainer){
+                var sel = 'article, main, [role="main"], #chapterContent, .chapter-content, .read-content, .readAreaBox, .content-body, .article-content, .post-content, [class*="chapter"], .txt, .content';
+                var list = document.querySelectorAll(sel);
+                var bestArea = 0;
+                for(var k=0;k<list.length;k++){
+                  var nd = list[k];
+                  if(!isVisible(nd)) continue;
+                  var ov = viewportOverlap(nd);
+                  if(ov.h <= 0) continue;
+                  var rawL = (nd.innerText || '').trim().length;
+                  if(rawL < 80 || rawL > 150000) continue;
+                  if(ov.area > bestArea){
+                    bestArea = ov.area;
+                    activeContainer = nd;
+                  }
+                }
+              }
+              var body = activeContainer ? cleanTextOf(activeContainer) : '';
+              if(body.length < 80){
                 var bestScore = 0;
                 var candidates = document.querySelectorAll('div, section');
-                for (var j = 0; j < candidates.length && j < 400; j++) {
+                for(var j=0;j<candidates.length && j<400;j++){
                   var el = candidates[j];
+                  if(!isVisible(el)) continue;
+                  var ov2 = viewportOverlap(el);
+                  if(ov2.h <= 0) continue;
                   var pCount = el.querySelectorAll('p').length;
                   var rawLen = (el.innerText || '').trim().length;
-                  if (rawLen < 60 || rawLen > 200000) continue;
+                  if(rawLen < 80 || rawLen > 150000) continue;
                   var links = el.querySelectorAll('a').length;
-                  var score = rawLen + pCount * 40 - links * 35;
-                  if (score > bestScore) {
+                  var score = ov2.area * 0.01 + rawLen + pCount * 40 - links * 35;
+                  if(score > bestScore){
                     var cleaned = cleanTextOf(el);
-                    if (cleaned.length >= 60) {
+                    if(cleaned.length >= 80){
                       bestScore = score;
                       body = cleaned;
+                      activeContainer = el;
                     }
                   }
                 }
               }
-              if (body.length < 40) {
+              if(body.length < 40){
                 body = cleanTextOf(document.body);
               }
-              var scrollH = Math.max(1, (document.documentElement.scrollHeight || document.body.scrollHeight || 1) - (window.innerHeight || 0));
+              var headingH1 = findHeadingIn(activeContainer);
+              if(!headingH1 && activeContainer && activeContainer.parentElement){
+                headingH1 = findHeadingIn(activeContainer.parentElement);
+              }
+              if(!headingH1){
+                var visibleHeadings = document.querySelectorAll('h1, h2, h3, .chapter-title, .chapter_title, .read-title, [class*="chapterName"], [class*="chapter-name"], [class*="chapTitle"]');
+                var bestTopDist = 99999;
+                for(var vhIdx=0;vhIdx<visibleHeadings.length;vhIdx++){
+                  var hNode = visibleHeadings[vhIdx];
+                  if(!isVisible(hNode)) continue;
+                  var hr = hNode.getBoundingClientRect();
+                  if(hr.bottom < -120 || hr.top > vh) continue;
+                  var hTxt = (hNode.innerText || hNode.textContent || '').replace(/\s+/g, ' ').trim();
+                  if(hTxt.length >= 2 && hTxt.length <= 48 && chapterRx.test(hTxt)){
+                    var dist = Math.abs(hr.top);
+                    if(dist < bestTopDist){ bestTopDist = dist; headingH1 = hTxt; }
+                  }
+                }
+              }
+              var scrollH = Math.max(1, (document.documentElement.scrollHeight || document.body.scrollHeight || 1) - vh);
               var pct = Math.max(0, Math.min(100, Math.round(((window.scrollY || 0) / scrollH) * 100)));
               return JSON.stringify({ pageTitle: pageTitle, headingH1: headingH1, body: body, pct: pct });
             }catch(e){ return JSON.stringify({ pageTitle: document.title || '', headingH1: '', body: '', pct: 0 }); }})();
@@ -551,6 +623,59 @@ class BrowserController(
             }.onFailure {
                 onResult(webView.title.orEmpty(), "", "", 0)
             }
+        }
+    }
+
+    /**
+     * 轻量只读 SPA / 单页切章签名探测（仅在当前书籍开启「边读边收」时调用）：
+     * 挂载轻量 history.pushState/replaceState/popstate 计数器，并返回当前 URL + 视口内可见章节标题 + 视口中心片段。
+     */
+    fun probeVisibleChapterSignature(onResult: (signature: String) -> Unit) {
+        val script = """
+            (function(){try{
+              if(!window.__xiuSpaHooked){
+                window.__xiuSpaHooked = 1;
+                window.__xiuSpaTick = 0;
+                var bump = function(){ window.__xiuSpaTick = (window.__xiuSpaTick || 0) + 1; };
+                var origPush = history.pushState;
+                if(typeof origPush === 'function'){
+                  history.pushState = function(){ bump(); return origPush.apply(this, arguments); };
+                }
+                var origReplace = history.replaceState;
+                if(typeof origReplace === 'function'){
+                  history.replaceState = function(){ bump(); return origReplace.apply(this, arguments); };
+                }
+                window.addEventListener('popstate', bump);
+              }
+              var vw = window.innerWidth || 360;
+              var vh = window.innerHeight || 640;
+              var chapterRx = /^(?:第.{1,10}[章节回卷集部篇]|Chapter\s+\d+|序章|楔子|尾声)/i;
+              var visTitle = '';
+              var hs = document.querySelectorAll('h1, h2, h3, .chapter-title, .chapter_title, .read-title, [class*="chapterName"], [class*="chapTitle"]');
+              for(var i=0;i<hs.length;i++){
+                var r = hs[i].getBoundingClientRect();
+                if(r.width < 20 || r.height < 12 || r.bottom < 0 || r.top > vh) continue;
+                var t = (hs[i].innerText || '').replace(/\s+/g, ' ').trim();
+                if(t.length >= 2 && t.length <= 48 && chapterRx.test(t)){ visTitle = t; break; }
+              }
+              var centerEl = document.elementFromPoint(Math.floor(vw / 2), Math.floor(vh / 2));
+              var snippet = (centerEl && (centerEl.innerText || centerEl.textContent) || '').replace(/\s+/g, '').slice(0, 36);
+              return (location.href || '') + '|' + (window.__xiuSpaTick || 0) + '|' + visTitle + '|' + snippet;
+            }catch(e){ return ''; }})();
+        """.trimIndent()
+        mainHandler.post {
+            runCatching {
+                webView.evaluateJavascript(script) { raw ->
+                    val sig = runCatching {
+                        if (raw != null && raw.startsWith("\"") && raw.endsWith("\"")) {
+                            org.json.JSONTokener(raw).nextValue() as? String ?: ""
+                        } else {
+                            raw.orEmpty()
+                        }
+                    }.getOrDefault("")
+                    onResult(sig)
+                }
+            }.onFailure { onResult("") }
         }
     }
 
@@ -823,7 +948,14 @@ class BrowserController(
             val prev = currentPageUrl
             updatePageMeta(url)
             syncActiveTab(url = url, title = view.title)
-            _state.update { it.copy(url = url, canGoBack = view.canGoBack()) }
+            _state.update {
+                it.copy(
+                    url = url,
+                    canGoBack = view.canGoBack(),
+                    title = view.title ?: it.title,
+                    spaChangeSeq = it.spaChangeSeq + 1L,
+                )
+            }
             // SPA 切页（如抖音/B站/小红书前端路由跳转）自动刷新当前嗅探结果
             if (prev != null && prev.substringBefore('#') != url.substringBefore('#')) {
                 injectCosmeticCss(view)

@@ -253,4 +253,36 @@ class MarkdownAutoFormatterTest {
         assertTrue(metaMd.contains("- 3. 第3章 暗流"))
         assertTrue(metaMd.contains("- 5. 第6章 登临"))
     }
+
+    @Test
+    fun canonicalBookTitlePreservesExistingH1AndNeverOverwritesWithChapterHeading() {
+        val existingMd = MarkdownAutoFormatter.formatBookMarkdown(
+            bookTitle = "一介布衣",
+            chapters = listOf(
+                BookChapter("第一章 初入京城", "https://h5.17k.com/chapter/3448211/43892845.html", "少年背着书箱走进长安城门，街巷喧嚣。"),
+            ),
+            updatedAtMs = 1_766_800_000_000L,
+        )
+        // 模拟第 7 章网页标题被提取成单章名「第七章 千古第一骈文」
+        val canonical = MarkdownAutoFormatter.resolveCanonicalBookTitle(
+            existingMarkdown = existingMd,
+            existingFileName = "一介布衣.md",
+            fallbackBookTitle = "第七章 千古第一骈文",
+        )
+        assertEquals("一介布衣", canonical)
+
+        val appended = MarkdownAutoFormatter.appendChapterIfAbsent(
+            existingMarkdown = existingMd,
+            bookTitle = canonical,
+            newChapter = BookChapter(
+                title = "第七章 千古第一骈文",
+                sourceUrl = "https://h5.17k.com/chapter/3448211/43927885.html",
+                body = "落霞与孤鹜齐飞，秋水共长天一色，满堂宾客无不拍案叫绝。",
+            ),
+            updatedAtMs = 1_766_800_050_000L,
+        )
+        assertFalse(appended.alreadyExists)
+        assertTrue(appended.markdown.startsWith("# 一介布衣\n"))
+        assertFalse(appended.markdown.startsWith("# 第七章"))
+    }
 }

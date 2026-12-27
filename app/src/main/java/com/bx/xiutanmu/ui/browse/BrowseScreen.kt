@@ -412,6 +412,8 @@ private fun WebPane(
     val currentHost = hostOf(state.url).ifEmpty { null }
     val isDouyinUserPage = state.url.contains("iesdouyin.com/share/user/", ignoreCase = true)
     val isDouyinSharePage = state.url.contains("iesdouyin.com/share/", ignoreCase = true)
+    val latestState by androidx.compose.runtime.rememberUpdatedState(state)
+    val liveChapterEvent by com.bx.xiutanmu.core.storage.BrowserSaveBridge.chapterCountUpdates.collectAsStateWithLifecycle()
     var autoAppendUiTick by remember { mutableStateOf(0) }
     var lastAutoAttemptUrl by remember { mutableStateOf("") }
     val currentBookIdentity = remember(state.url, state.title) {
@@ -427,7 +429,7 @@ private fun WebPane(
         } == true
     }
 
-    LaunchedEffect(state.url, state.title) {
+    LaunchedEffect(state.url, state.title, liveChapterEvent?.updatedAtMs) {
         val url = state.url
         if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
             revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
@@ -441,18 +443,19 @@ private fun WebPane(
         }
     }
 
-    // 第 1 档：小说 / 连载「边读边收」真·零点击静默追加器（仅静默更新章数，不弹窗、不遮正文）
+    // 第 1 档：小说 / 连载「边读边收」真·零点击静默追加器（使用 latestState 避免闭包陈旧，按 URL/签名独立触发不漏章）
     val silentAppender = remember(container, controller) {
         com.bx.xiutanmu.core.storage.SilentChapterAutoAppender(
             scope = webScope,
             minBodyChars = com.bx.xiutanmu.core.storage.BrowserSaveBridge.MIN_AUTO_APPEND_CHARS,
-            settleDelayMs = 1500L,
+            settleDelayMs = 1200L,
             isAutoAppendEnabled = { key ->
                 com.bx.xiutanmu.core.storage.BrowserSaveBridge.isAutoAppendEnabled(context, key)
             },
             hasBodyFingerprint = { _, fp ->
-                val curUrl = state.url.trim()
-                val book = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectBookIdentity(curUrl, state.title, "")
+                val curUrl = latestState.url.trim()
+                val curTitle = latestState.title
+                val book = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectBookIdentity(curUrl, curTitle, "")
                 if (book == null) false
                 else com.bx.xiutanmu.core.storage.BrowserSaveBridge.hasBookBodyFingerprint(
                     context = context,
@@ -468,7 +471,7 @@ private fun WebPane(
                 com.bx.xiutanmu.core.storage.BrowserSaveBridge.appendChapterSnapshotSilently(
                     context = context,
                     snapshot = snap,
-                    pageTitle = state.title,
+                    pageTitle = latestState.title,
                     readProgressPercent = 0,
                     downloadDao = container.database.downloadDao(),
                     smartFolders = container.smartFolders,
@@ -477,11 +480,11 @@ private fun WebPane(
                 )
             },
             onSilentCountUpdated = { newCount ->
-                // 仅静默刷新顶部「已收 N 章」，不弹窗、不遮挡正文阅读
+                val curUrl = latestState.url.trim()
                 revisitHint = revisitHint?.copy(bookChapterCount = newCount, currentPageOffline = true)
                     ?: com.bx.xiutanmu.core.storage.WebRevisitHint(
-                        sourceKey = com.bx.xiutanmu.core.storage.BrowserSaveBridge.normalizeWebSourceKey(state.url),
-                        hostLabel = com.bx.xiutanmu.core.storage.BrowserSaveBridge.extractNormalizedHost(state.url).orEmpty(),
+                        sourceKey = com.bx.xiutanmu.core.storage.BrowserSaveBridge.normalizeWebSourceKey(curUrl),
+                        hostLabel = com.bx.xiutanmu.core.storage.BrowserSaveBridge.extractNormalizedHost(curUrl).orEmpty(),
                         savedCountForHost = 1,
                         currentPageOffline = true,
                         lastReadPercent = 0,
@@ -495,19 +498,20 @@ private fun WebPane(
         onDispose { silentAppender.cancel() }
     }
 
-    fun triggerSilentChapterCheck(targetUrl: String) {
+    fun triggerSilentChapterCheck(targetUrl: String, contentKey: String = targetUrl) {
         if (savingArticle) return
-        silentAppender.onActiveContentChanged {
+        silentAppender.onActiveContentChanged(contentKey = contentKey) {
             val extracted = kotlinx.coroutines.suspendCancellableCoroutine<Array<String>> { cont ->
                 controller.extractArticleForSave { pageTitle, headingH1, pageBody, pct ->
                     if (cont.isActive) cont.resumeWith(Result.success(arrayOf(pageTitle, headingH1, pageBody, pct.toString())))
                 }
             }
+            val liveUrl = latestState.url.trim().ifBlank { targetUrl }
             val pageTitle = extracted[0]
             val headingH1 = extracted[1]
             val pageBody = extracted[2]
             val book = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectBookIdentity(
-                rawUrl = targetUrl,
+                rawUrl = liveUrl,
                 pageTitle = pageTitle,
                 headingH1 = headingH1,
                 bodyText = pageBody,
@@ -517,7 +521,7 @@ private fun WebPane(
                 com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.cleanBodyParagraphs(pageBody),
             )
             com.bx.xiutanmu.core.storage.ChapterSnapshot(
-                url = targetUrl,
+                url = liveUrl,
                 bookKey = book.bookKey,
                 chapterTitle = book.chapterTitle,
                 bodyText = pageBody,
@@ -526,24 +530,25 @@ private fun WebPane(
         }
     }
 
-    // 1. 监听页面就绪（onPageFinished）与 WebViewClient.doUpdateVisitedHistory（spaChangeSeq）
-    LaunchedEffect(state.url, state.progress, state.spaChangeSeq, currentBookAutoAppend) {
+    // 1. 监听独立章节 URL 变化（17K 每章独立 .html）与页面就绪/SPA 导航，不依赖 progress 必须掉回 <95，不跳过中间章
+    LaunchedEffect(state.url, state.progress >= 90, state.spaChangeSeq, currentBookAutoAppend) {
         val url = state.url.trim()
-        if (!currentBookAutoAppend || state.progress < 95) return@LaunchedEffect
+        if (!currentBookAutoAppend) return@LaunchedEffect
         if (!(url.startsWith("http://", true) || url.startsWith("https://", true))) return@LaunchedEffect
+        if (state.progress < 90) return@LaunchedEffect
         val key = "$url#${state.spaChangeSeq}"
         if (key == lastAutoAttemptUrl || savingArticle) return@LaunchedEffect
         lastAutoAttemptUrl = key
-        triggerSilentChapterCheck(url)
+        triggerSilentChapterCheck(url, contentKey = url)
     }
 
-    // 2. 仅在当前书籍开启「边读边收」时，轻量只读探测 SPA pushState/replaceState/popstate 与视口活跃章节标题变更
+    // 2. 仅在当前书籍开启「边读边收」时，轻量只读探测 SPA/滑屏视口活跃章节变更（以 sig 作为独立 contentKey，不取消前章落盘）
     LaunchedEffect(currentBookAutoAppend, currentBookIdentity?.bookKey) {
         if (!currentBookAutoAppend) return@LaunchedEffect
         var lastSig = ""
         while (true) {
             kotlinx.coroutines.delay(1800L)
-            val url = state.url.trim()
+            val url = latestState.url.trim()
             if (!(url.startsWith("http://", true) || url.startsWith("https://", true))) continue
             val sig = kotlinx.coroutines.suspendCancellableCoroutine<String> { cont ->
                 controller.probeVisibleChapterSignature { s ->
@@ -552,7 +557,7 @@ private fun WebPane(
             }
             if (com.bx.xiutanmu.core.storage.BrowserSaveBridge.shouldTriggerSpaAutoAppend(lastSig, sig, true)) {
                 lastSig = sig
-                triggerSilentChapterCheck(state.url.trim().ifBlank { url })
+                triggerSilentChapterCheck(url, contentKey = sig)
             }
         }
     }
@@ -767,12 +772,21 @@ private fun WebPane(
                 )
             }
         }
-        // 重访微提示：展示同站已存条数、本页离线状态与上次阅读进度（可一键关闭）
+        // 重访微提示：实时合并 chapterCountUpdates 广播，确保落盘后顶部胶囊立即显示最新「已收 X 章」
         val activeRevisit = revisitHint
+        val liveChapterCountForPage = remember(activeRevisit, liveChapterEvent, currentBookIdentity?.bookKey) {
+            val base = activeRevisit?.bookChapterCount ?: 0
+            val ev = liveChapterEvent
+            val matches = ev != null && (
+                (currentBookIdentity != null && ev.bookKey == currentBookIdentity.bookKey) ||
+                    (activeRevisit != null && ev.sourceKey == activeRevisit.sourceKey)
+                )
+            if (matches) maxOf(base, ev!!.chapterCount) else base
+        }
         if (activeRevisit != null && !dismissRevisitHint) {
             val parts = buildList {
-                if (activeRevisit.bookChapterCount > 0) {
-                    add(stringResource(R.string.coreui_book_chapters_count, activeRevisit.bookChapterCount))
+                if (liveChapterCountForPage > 0) {
+                    add(stringResource(R.string.coreui_book_chapters_count, liveChapterCountForPage))
                 } else {
                     add(stringResource(R.string.coreui_browse_revisit_saved_count, activeRevisit.savedCountForHost))
                 }

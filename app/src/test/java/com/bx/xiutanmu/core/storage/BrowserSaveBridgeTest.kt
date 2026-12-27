@@ -309,4 +309,19 @@ class BrowserSaveBridgeTest {
         assertEquals("", BrowserSaveBridge.extractCleanBookTitle("七猫中文网"))
         assertEquals("", BrowserSaveBridge.extractCleanBookTitle("纵横中文网"))
     }
+
+    @Test
+    fun chapterCountUpdatesBroadcastRefreshesTopCapsuleImmediately() {
+        BrowserSaveBridge.emitChapterCountUpdate(
+            bookKey = "book_h5.17k.com/chapter/3448211/",
+            sourceKey = "web_17k.com",
+            bookTitle = "一介布衣",
+            chapterCount = 2,
+            updatedAtMs = 1_766_800_000_000L,
+        )
+        val event = BrowserSaveBridge.chapterCountUpdates.value
+        assertTrue(event != null)
+        assertEquals("一介布衣", event!!.bookTitle)
+        assertEquals(2, event.chapterCount)
+    }
 }

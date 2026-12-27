@@ -171,6 +171,39 @@ object MarkdownAutoFormatter {
             .trimEnd() + "\n"
     }
 
+    /**
+     * 解析权威书名（追加合并时严禁用单章标题覆盖整本书的 H1 与 .meta.md 标签）：
+     * 1. 优先保留已有 Markdown 首行 `# 书名`（排除异常章节名如「第X章…」）；
+     * 2. 其次从已有文件名（去 `.md` 后缀）提取书名；
+     * 3. 最后才回退传入的 fallbackBookTitle。
+     */
+    fun resolveCanonicalBookTitle(
+        existingMarkdown: String,
+        existingFileName: String,
+        fallbackBookTitle: String,
+    ): String {
+        val existingH1 = existingMarkdown
+            .replace("\r\n", "\n")
+            .lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("# ") }
+            ?.removePrefix("# ")
+            ?.let { cleanHeadingTitle(it) }
+            .orEmpty()
+        if (existingH1.isNotEmpty() && extractNormalizedChapterNumber(existingH1) == null) {
+            return existingH1
+        }
+        val fromFile = existingFileName
+            .trim()
+            .removeSuffix(".md")
+            .removeSuffix(".MD")
+            .let { cleanHeadingTitle(it) }
+        if (fromFile.isNotEmpty() && extractNormalizedChapterNumber(fromFile) == null) {
+            return fromFile
+        }
+        return cleanHeadingTitle(fallbackBookTitle).ifBlank { fromFile.ifBlank { "未命名合集" } }
+    }
+
     /** 排版整本合集 Markdown（唯一 `# 书名`，过滤简介页、按章号升序排列、超过 1 章自动维护顶部目录） */
     fun formatBookMarkdown(
         bookTitle: String,

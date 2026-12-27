@@ -8,6 +8,9 @@ import com.bx.xiutanmu.core.database.MediaKnowledgeDao
 import com.bx.xiutanmu.core.database.MediaKnowledgeEntity
 import com.bx.xiutanmu.core.download.DownloadStatus
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -30,6 +33,15 @@ data class AutoAppendDecision(
     val shouldAppend: Boolean,
     val reason: String,
     val appendResult: ChapterAppendResult? = null,
+)
+
+/** 同书已收章数实时刷新事件（bookWriteMutex 落盘后立即通知阅读页顶部胶囊） */
+data class BookChapterCountEvent(
+    val bookKey: String,
+    val sourceKey: String,
+    val bookTitle: String,
+    val chapterCount: Int,
+    val updatedAtMs: Long = System.currentTimeMillis(),
 )
 
 /** 浏览器重访微提示模型 */
@@ -83,7 +95,26 @@ object BrowserSaveBridge {
     const val MIN_EFFECTIVE_ARTICLE_CHARS = 15
     const val MIN_AUTO_APPEND_CHARS = 200
     private val bookWriteMutex = Mutex()
+    private val _chapterCountUpdates = MutableStateFlow<BookChapterCountEvent?>(null)
+    val chapterCountUpdates: StateFlow<BookChapterCountEvent?> = _chapterCountUpdates.asStateFlow()
     private const val MERGE_PREFS_NAME = "siftkeep_book_merge_prefs"
+
+    internal fun emitChapterCountUpdate(
+        bookKey: String,
+        sourceKey: String,
+        bookTitle: String,
+        chapterCount: Int,
+        updatedAtMs: Long = System.currentTimeMillis(),
+    ) {
+        if (chapterCount <= 0) return
+        _chapterCountUpdates.value = BookChapterCountEvent(
+            bookKey = bookKey,
+            sourceKey = sourceKey,
+            bookTitle = bookTitle,
+            chapterCount = chapterCount,
+            updatedAtMs = updatedAtMs,
+        )
+    }
     private const val AUTO_APPEND_PREFIX = "auto_append_"
     private val BOOK_URL_PREFIX_REGEX = Regex("""^/(chapter|book|read|novel|xs|bookchapter|chapters|shuku)/([^/]+)/?""", RegexOption.IGNORE_CASE)
     private val CHAPTER_HINT_REGEX = Regex("""(?:第[一二三四五六七八九十百千万零〇○\d]{1,8}[章节回卷集部篇]|Chapter\s+\d+|序章|楔子|尾声)""", RegexOption.IGNORE_CASE)
@@ -820,6 +851,16 @@ object BrowserSaveBridge {
                     )
                 }
 
+                if (finalBookChapters.isNotEmpty() && bookIdentity != null) {
+                    emitChapterCountUpdate(
+                        bookKey = bookIdentity.bookKey,
+                        sourceKey = detected.sourceKey,
+                        bookTitle = fileStem,
+                        chapterCount = finalBookChapters.size,
+                        updatedAtMs = now,
+                    )
+                }
+
                 val receipt = if (overwriteDuplicate && existingRecord != null) {
                     if (isEnglish) "Updated offline copy in your library" else "已帮你更新这一页的离线正文啦"
                 } else {
@@ -1043,9 +1084,15 @@ object BrowserSaveBridge {
     ): BrowserSaveResult = bookWriteMutex.withLock {
         val latestBook = downloadDao.getById(existingBook.id) ?: existingBook
         val existingMd = readExistingText(context, latestBook, knowledgeDao)
+        // 严格保留已有书本 H1 或文件名中的书名，严禁用单章标题覆盖整本书名与标签
+        val canonicalBookTitle = MarkdownAutoFormatter.resolveCanonicalBookTitle(
+            existingMarkdown = existingMd,
+            existingFileName = latestBook.fileName,
+            fallbackBookTitle = bookIdentity.bookTitle,
+        )
         val appendRes = MarkdownAutoFormatter.appendChapterIfAbsent(
             existingMarkdown = existingMd,
-            bookTitle = bookIdentity.bookTitle,
+            bookTitle = canonicalBookTitle,
             newChapter = BookChapter(
                 title = bookIdentity.chapterTitle,
                 sourceUrl = chapterUrl,
@@ -1064,7 +1111,7 @@ object BrowserSaveBridge {
                     appendRes.isDuplicateBody ->
                         "页面正文还没刷新，稍后再收存试试"
                     isEnglish ->
-                        "This chapter is already saved in \"${bookIdentity.bookTitle}\""
+                        "This chapter is already saved in \"$canonicalBookTitle\""
                     else ->
                         "这一章已经收过啦"
                 },
@@ -1107,11 +1154,11 @@ object BrowserSaveBridge {
                 )
             }
 
-            // 原子同步 .meta.md：使用同一时间戳、同一章数与完整章节目录
+            // 原子同步 .meta.md：使用同一时间戳、同一权威书名、同一章数与完整章节目录
             val finalChapters = MarkdownAutoFormatter.parseBookChapters(appendRes.markdown)
             val existingVocab = runCatching { downloadDao.listExistingTags() }.getOrDefault(emptyList())
             val controlledTags = SidecarMetadataWriter.normalizeAndCapTags(
-                listOf(updated.tag.ifBlank { if (isEnglish) "Web" else "网页" }, bookIdentity.bookTitle),
+                listOf(updated.tag.ifBlank { if (isEnglish) "Web" else "网页" }, canonicalBookTitle),
                 existingVocab,
             )
             val sidecarUri = SidecarMetadataWriter.writeSidecarForRecord(
@@ -1124,9 +1171,9 @@ object BrowserSaveBridge {
                     tags = controlledTags,
                     summaryMode = "extractive",
                     oneLiner = if (isEnglish) {
-                        "${bookIdentity.bookTitle} (${finalChapters.size} chapters)"
+                        "$canonicalBookTitle (${finalChapters.size} chapters)"
                     } else {
-                        "《${bookIdentity.bookTitle}》已收 ${finalChapters.size} 章"
+                        "《$canonicalBookTitle》已收 ${finalChapters.size} 章"
                     },
                     bullets = finalChapters.mapIndexed { idx, ch -> "${idx + 1}. ${ch.title}" },
                     updatedAtMs = now,
@@ -1134,17 +1181,26 @@ object BrowserSaveBridge {
                 smartFolders = smartFolders,
             )
 
+            // 落盘完成后立即广播最新章数，确保阅读页顶部胶囊实时刷新
+            emitChapterCountUpdate(
+                bookKey = bookIdentity.bookKey,
+                sourceKey = updated.sourceKey,
+                bookTitle = canonicalBookTitle,
+                chapterCount = finalChapters.size,
+                updatedAtMs = now,
+            )
+
             BrowserSaveResult(
                 ok = true,
                 message = if (isEnglish) {
-                    "Appended to \"${bookIdentity.bookTitle}\" (${finalChapters.size} chapters)"
+                    "Appended to \"$canonicalBookTitle\" (${finalChapters.size} chapters)"
                 } else {
-                    "已追加到《${bookIdentity.bookTitle}》（共 ${finalChapters.size} 章）"
+                    "已追加到《$canonicalBookTitle》（共 ${finalChapters.size} 章）"
                 },
                 record = updated,
                 sidecarUri = sidecarUri,
                 canUndo = false,
-                mergeCandidateBook = bookIdentity,
+                mergeCandidateBook = bookIdentity.copy(bookTitle = canonicalBookTitle),
                 savedMarkdown = appendRes.markdown,
             )
         } catch (t: Throwable) {

@@ -40,13 +40,22 @@ class SilentChapterAutoAppender(
     private val onSilentCountUpdated: (chapterCount: Int) -> Unit,
 ) {
     private var pendingJob: Job? = null
+    private var pendingKey: String? = null
+    private val appendMutex = kotlinx.coroutines.sync.Mutex()
 
     /**
      * 在 onPageFinished / doUpdateVisitedHistory / SPA pushState / 可视标题变化时调用。
-     * 不发任何额外网络请求，只读当前屏幕上已经加载完的活跃章节容器。
+     * - 同 contentKey 的重复触发自动防抖合并；
+     * - 切到新章节 URL（不同 contentKey）时，不取消上一章已进入落盘的写入，确保多章独立 URL 顺序稳定采集不漏章。
      */
-    fun onActiveContentChanged(snapshotProvider: suspend () -> ChapterSnapshot?) {
-        pendingJob?.cancel()
+    fun onActiveContentChanged(
+        contentKey: String = "",
+        snapshotProvider: suspend () -> ChapterSnapshot?,
+    ) {
+        if (contentKey.isBlank() || contentKey == pendingKey) {
+            pendingJob?.cancel()
+        }
+        pendingKey = contentKey
         pendingJob = scope.launch {
             if (settleDelayMs > 0L) delay(settleDelayMs)
             val snap = snapshotProvider() ?: return@launch
@@ -54,13 +63,17 @@ class SilentChapterAutoAppender(
             val effectiveChars = snap.bodyText.count { it.isLetterOrDigit() || it in '\u4E00'..'\u9FFF' }
             if (effectiveChars < minBodyChars) return@launch
 
-            // 核心规则：正文指纹优先于 URL（兼容 m.qimao.com 单 URL 与滑屏多章 DOM）
+            // 核心规则：正文指纹优先于 URL（兼容 m.qimao.com 单 URL 与 17K 独立章节 URL）
             if (snap.bodyFingerprint.isBlank()) return@launch
-            if (hasBodyFingerprint(snap.bookKey, snap.bodyFingerprint)) return@launch
-
-            val newCount = appendChapter(snap)
-            if (newCount > 0) {
-                onSilentCountUpdated(newCount)
+            appendMutex.lock()
+            try {
+                if (hasBodyFingerprint(snap.bookKey, snap.bodyFingerprint)) return@launch
+                val newCount = appendChapter(snap)
+                if (newCount > 0) {
+                    onSilentCountUpdated(newCount)
+                }
+            } finally {
+                appendMutex.unlock()
             }
         }
     }
@@ -68,6 +81,7 @@ class SilentChapterAutoAppender(
     fun cancel() {
         pendingJob?.cancel()
         pendingJob = null
+        pendingKey = null
     }
 }
 

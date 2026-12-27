@@ -57,11 +57,23 @@ class SeamlessSaveStrategyTest {
         assertEquals(listOf(2), updates)
 
         // 4. 相同指纹不重复追加
-        appender.onActiveContentChanged {
+        appender.onActiveContentChanged(contentKey = "url_1") {
             ChapterSnapshot("https://m.qimao.com/shuku/1/", "book_enabled", "第2章", longBody, fp1)
         }
         delay(80L)
         assertEquals(listOf(2), updates)
+
+        // 5. 多章独立 URL（如 17K 43892845.html -> 43892846.html -> 43892847.html）顺序触发不互相取消、不漏章
+        val bodyCh3 = "第三章独立正文内容，春风十里扬州路，卷上珠帘总不如。".repeat(12)
+        val bodyCh4 = "第四章独立正文内容，金戈铁马气吞万里如虎。".repeat(12)
+        appender.onActiveContentChanged(contentKey = "https://h5.17k.com/chapter/1/43892846.html") {
+            ChapterSnapshot("https://h5.17k.com/chapter/1/43892846.html", "book_enabled", "第3章", bodyCh3, MarkdownAutoFormatter.bodyFingerprint(bodyCh3))
+        }
+        appender.onActiveContentChanged(contentKey = "https://h5.17k.com/chapter/1/43892847.html") {
+            ChapterSnapshot("https://h5.17k.com/chapter/1/43892847.html", "book_enabled", "第4章", bodyCh4, MarkdownAutoFormatter.bodyFingerprint(bodyCh4))
+        }
+        delay(120L)
+        assertEquals(listOf(2, 3, 4), updates)
     }
 
     @Test

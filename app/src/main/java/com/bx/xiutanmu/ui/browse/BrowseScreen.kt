@@ -134,6 +134,24 @@ fun BrowseScreen(
             when (e) {
                 is BrowserEvent.Image -> imageHit = e.hit
                 is BrowserEvent.DownloadOffered -> context.toast(context.getString(R.string.coreui_browse_added_media_list, e.fileName))
+                is BrowserEvent.BookDownloadOffered -> {
+                    context.toast(context.getString(R.string.coreui_browse_book_downloading, e.fileName))
+                    container.appScope.launch {
+                        val res = com.bx.xiutanmu.core.storage.BrowserSaveBridge.downloadDirectBookToSaf(
+                            context = context,
+                            http = container.http,
+                            fileUrl = e.url,
+                            fileName = e.fileName,
+                            mimeType = e.mimeType,
+                            pageUrl = e.pageUrl,
+                            downloadDao = container.database.downloadDao(),
+                            smartFolders = container.smartFolders,
+                            knowledgeDao = container.database.mediaKnowledgeDao(),
+                            isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
+                        )
+                        context.toastOnMain(res.message)
+                    }
+                }
             }
         }
     }
@@ -381,6 +399,8 @@ private fun WebPane(
     var dismissRevisitHint by remember(state.url) { mutableStateOf(false) }
     var pendingSaveWebSource by remember { mutableStateOf<com.bx.xiutanmu.core.storage.DetectedSource?>(null) }
     var pendingSavePayload by remember { mutableStateOf<Array<String>?>(null) }
+    var pendingMergeBook by remember { mutableStateOf<com.bx.xiutanmu.core.storage.BookIdentity?>(null) }
+    var pendingMergePayload by remember { mutableStateOf<Array<String>?>(null) }
     var saveReceipt by remember { mutableStateOf<com.bx.xiutanmu.core.storage.BrowserSaveResult?>(null) }
     var previewSavedRecord by remember { mutableStateOf<com.bx.xiutanmu.core.database.DownloadEntity?>(null) }
     var previewSavedText by remember { mutableStateOf("") }
@@ -411,6 +431,7 @@ private fun WebPane(
         body: String,
         pct: Int,
         overwriteDuplicate: Boolean = false,
+        mergeBookDecision: Boolean? = null,
     ) {
         if (savingArticle) return
         savingArticle = true
@@ -427,8 +448,14 @@ private fun WebPane(
                 isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
                 knowledgeDao = container.database.mediaKnowledgeDao(),
                 overwriteDuplicate = overwriteDuplicate,
+                mergeBookDecision = mergeBookDecision,
             )
             savingArticle = false
+            if (res.needsMergeConfirm && res.mergeCandidateBook != null) {
+                pendingMergePayload = arrayOf(pageTitle, headingH1, body, pct.toString())
+                pendingMergeBook = res.mergeCandidateBook
+                return@launch
+            }
             saveReceipt = res
             if (res.ok) {
                 revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
@@ -764,6 +791,49 @@ private fun WebPane(
                 pendingSavePayload = null
             },
         )
+    }
+
+    pendingMergeBook?.let { book ->
+        XiuBottomSheet(
+            onDismiss = {
+                pendingMergeBook = null
+                pendingMergePayload = null
+            },
+            title = stringResource(R.string.coreui_browse_merge_book_title),
+        ) {
+            Text(
+                text = stringResource(R.string.coreui_browse_merge_book_desc, book.bookTitle),
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    text = stringResource(R.string.coreui_browse_merge_separate),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    val payload = pendingMergePayload
+                    pendingMergeBook = null
+                    pendingMergePayload = null
+                    if (payload != null && payload.size >= 4) {
+                        executeWebArticleSave(payload[0], payload[1], payload[2], payload[3].toIntOrNull() ?: 0, mergeBookDecision = false)
+                    }
+                }
+                PillButton(
+                    text = stringResource(R.string.coreui_browse_merge_confirm),
+                    filled = true,
+                    modifier = Modifier.weight(1.2f),
+                ) {
+                    val payload = pendingMergePayload
+                    pendingMergeBook = null
+                    pendingMergePayload = null
+                    if (payload != null && payload.size >= 4) {
+                        executeWebArticleSave(payload[0], payload[1], payload[2], payload[3].toIntOrNull() ?: 0, mergeBookDecision = true)
+                    }
+                }
+            }
+        }
     }
 
     previewSavedRecord?.let { rec ->

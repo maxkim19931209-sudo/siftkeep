@@ -1562,11 +1562,14 @@ fun LibraryScreen(
         }
     }
 
-    // 短笔记 / 文本文档（含 SAF content:// .md/.txt）只读查看与编辑抽屉
+    // 短笔记 / Markdown / TXT 轻阅读与编辑抽屉（支持 SAF UTF-8/GB18030 解码、基础 Markdown 排版、章节目录与进度记忆）
     viewingNoteItem?.let { rec ->
         val cachedBody = knowledgeMap[rec.id]?.transcript.orEmpty()
         var loadedFileBody by remember(rec.id, rec.contentUri) { mutableStateOf<String?>(null) }
         var loadingFileBody by remember(rec.id, rec.contentUri) { mutableStateOf(cachedBody.isBlank() && !rec.contentUri.isNullOrBlank()) }
+        var showToc by remember(rec.id) { mutableStateOf(false) }
+        val scrollState = rememberScrollState()
+        val previewScope = rememberCoroutineScope()
         LaunchedEffect(rec.id, rec.contentUri, cachedBody) {
             if (cachedBody.isNotBlank()) {
                 loadedFileBody = cachedBody
@@ -1588,34 +1591,153 @@ fun LibraryScreen(
                     } else {
                         context.contentResolver.openInputStream(uri)
                     }
-                    input?.bufferedReader(Charsets.UTF_8)?.use { reader ->
-                        val buf = CharArray(120_000)
-                        val n = reader.read(buf)
-                        if (n > 0) String(buf, 0, n) else ""
+                    input?.use { stream ->
+                        val rawBytes = com.bx.xiutanmu.core.storage.TxtBookReaderSupport.readUpToBytes(stream, 512 * 1024)
+                        com.bx.xiutanmu.core.storage.TxtBookReaderSupport.decodeBytesSmart(rawBytes).first
                     }.orEmpty()
                 }.getOrDefault("")
             }
             loadingFileBody = false
         }
-        val body = cachedBody.ifBlank { loadedFileBody.orEmpty() }
-        XiuBottomSheet(onDismiss = { viewingNoteItem = null }, title = stripMediaExtension(rec.fileName)) {
+        val rawBody = cachedBody.ifBlank { loadedFileBody.orEmpty() }
+        val cleanBody = remember(rawBody) {
+            com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.cleanPreviewLinks(rawBody)
+        }
+        val tocEntries = remember(cleanBody) {
+            com.bx.xiutanmu.core.storage.TxtBookReaderSupport.extractChapterToc(cleanBody)
+        }
+        val displayLines = remember(cleanBody) {
+            cleanBody.replace("\r\n", "\n").replace("\r", "\n").lines()
+        }
+        val saveReadProgress: () -> Unit = {
+            if (scrollState.maxValue > 0) {
+                val pct = ((scrollState.value.toFloat() / scrollState.maxValue.toFloat()) * 100f).toInt().coerceIn(0, 100)
+                previewScope.launch(Dispatchers.IO) {
+                    runCatching { container.database.downloadDao().updateReadProgress(rec.id, pct, System.currentTimeMillis()) }
+                }
+            }
+        }
+        XiuBottomSheet(
+            onDismiss = {
+                saveReadProgress()
+                viewingNoteItem = null
+            },
+            title = stripMediaExtension(rec.fileName),
+        ) {
+            if (tocEntries.size > 1) {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PillButton(
+                        text = stringResource(R.string.coreui_book_toc_btn, tocEntries.size),
+                        filled = showToc,
+                    ) {
+                        showToc = !showToc
+                    }
+                    if (rec.readProgressPercent > 0) {
+                        Text(
+                            text = stringResource(R.string.coreui_browse_revisit_progress, rec.readProgressPercent),
+                            color = p.inkMuted,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                }
+            }
+            if (showToc && tocEntries.isNotEmpty()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    tocEntries.forEach { entry ->
+                        Text(
+                            text = "${entry.index}. ${entry.title}",
+                            color = p.ink,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    showToc = false
+                                    val ratio = if (displayLines.size > 1) {
+                                        entry.lineIndex.toFloat() / displayLines.size.toFloat()
+                                    } else {
+                                        0f
+                                    }
+                                    previewScope.launch {
+                                        val targetPx = (scrollState.maxValue * ratio).toInt().coerceIn(0, scrollState.maxValue)
+                                        scrollState.animateScrollTo(targetPx)
+                                    }
+                                    val pct = (ratio * 100f).toInt().coerceIn(0, 100)
+                                    previewScope.launch(Dispatchers.IO) {
+                                        runCatching { container.database.downloadDao().updateReadProgress(rec.id, pct, System.currentTimeMillis()) }
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
             androidx.compose.foundation.text.selection.SelectionContainer {
                 Column(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(max = 420.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(scrollState),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        when {
-                            loadingFileBody -> "…"
-                            body.isNotBlank() -> body
-                            else -> stringResource(R.string.fin_lib_empty_body)
-                        },
-                        color = p.ink,
-                        fontSize = 14.sp,
-                        lineHeight = 22.sp,
-                    )
+                    when {
+                        loadingFileBody -> Text("…", color = p.inkSecondary, fontSize = 14.sp)
+                        cleanBody.isBlank() -> Text(stringResource(R.string.fin_lib_empty_body), color = p.inkSecondary, fontSize = 14.sp)
+                        else -> {
+                            val blocks = remember(cleanBody) {
+                                cleanBody.split(Regex("""\n{2,}""")).map { it.trim() }.filter { it.isNotEmpty() }
+                            }
+                            blocks.forEach { blk ->
+                                when {
+                                    blk.startsWith("# ") -> Text(
+                                        text = blk.removePrefix("# ").trim(),
+                                        color = p.ink,
+                                        fontSize = 17.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        lineHeight = 24.sp,
+                                    )
+                                    blk.startsWith("## ") -> Text(
+                                        text = blk.removePrefix("## ").trim(),
+                                        color = p.ink,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        lineHeight = 22.sp,
+                                        modifier = Modifier.padding(top = 6.dp),
+                                    )
+                                    blk.startsWith("- 原文链接：") || blk.startsWith("> 原文链接：") -> {
+                                        val urlOnly = blk.substringAfter("：").trim()
+                                        val shortHost = com.bx.xiutanmu.core.storage.BrowserSaveBridge.extractNormalizedHost(urlOnly) ?: urlOnly
+                                        Text(
+                                            text = "原文链接：$shortHost",
+                                            color = p.inkSecondary,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    else -> Text(
+                                        text = blk,
+                                        color = p.ink,
+                                        fontSize = 14.sp,
+                                        lineHeight = 23.sp,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(14.dp))
@@ -1624,12 +1746,15 @@ fun LibraryScreen(
                     PillButton(stringResource(R.string.fin_edit), modifier = Modifier.weight(1f)) {
                         editingNoteId = rec.id
                         noteTitleDraft = rec.fileName
-                        noteBodyDraft = body
+                        noteBodyDraft = rawBody
                         viewingNoteItem = null
                         showNoteEditor = true
                     }
                 }
-                PillButton(stringResource(R.string.fin_close), filled = true, modifier = Modifier.weight(1f)) { viewingNoteItem = null }
+                PillButton(stringResource(R.string.fin_close), filled = true, modifier = Modifier.weight(1f)) {
+                    saveReadProgress()
+                    viewingNoteItem = null
+                }
             }
         }
     }
@@ -2057,11 +2182,14 @@ private fun AssetGridCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 val normTag = normalizeComplianceTag(rec.tag)
+                val chapterCount = remember(noteExcerpt) {
+                    com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.extractChapterCount(noteExcerpt)
+                }
                 val isNoteCard = rec.kind == "NOTE" || rec.mimeType.startsWith("text/")
-                val sub = if (isNoteCard) {
-                    formatNoteRelativeTime(rec.createdAt)
-                } else {
-                    listOfNotNull(formatBytes(rec.totalBytes), normTag.takeIf { it.isNotBlank() }?.let { "#$it" }).joinToString(" · ")
+                val sub = when {
+                    chapterCount > 1 -> stringResource(R.string.coreui_book_chapters_count, chapterCount)
+                    isNoteCard -> formatNoteRelativeTime(rec.createdAt)
+                    else -> listOfNotNull(formatBytes(rec.totalBytes), normTag.takeIf { it.isNotBlank() }?.let { "#$it" }).joinToString(" · ")
                 }
                 Text(
                     sub,

@@ -43,7 +43,8 @@ class BrowserSaveBridgeTest {
             savedAtMs = 1_766_800_000_000L,
         )
         assertTrue(md.startsWith("# 本地优先工具的价值\n"))
-        assertTrue(md.contains("> 原文链接：[https://www.example.com/post/1](https://www.example.com/post/1)"))
+        assertTrue(md.contains("- 原文链接：https://www.example.com/post/1"))
+        assertFalse(md.contains("[https://www.example.com/post/1](https://www.example.com/post/1)"))
         assertTrue(md.contains("第一段内容。\n\n第二段内容。"))
         assertFalse(md.contains("\n\n\n"))
     }
@@ -117,5 +118,45 @@ class BrowserSaveBridgeTest {
             sourceUrl = "https://h5.17k.com/chapter/1",
         )
         assertEquals("第一章 初遇 - 《示例小说》", noDup)
+    }
+
+    @Test
+    fun detectBookIdentityGroupsSameBookAndKeepsDifferentBooksSeparate() {
+        val bookACh1 = BrowserSaveBridge.detectBookIdentity(
+            rawUrl = "https://h5.17k.com/chapter/3448211/50001.html",
+            pageTitle = "《示例长篇》作者著-17K小说网",
+            headingH1 = "第一章 初遇",
+        )
+        val bookACh2 = BrowserSaveBridge.detectBookIdentity(
+            rawUrl = "https://h5.17k.com/chapter/3448211/50002.html",
+            pageTitle = "《示例长篇》作者著-17K小说网",
+            headingH1 = "第二章 重逢",
+        )
+        val bookBCh1 = BrowserSaveBridge.detectBookIdentity(
+            rawUrl = "https://h5.17k.com/chapter/9999999/10001.html",
+            pageTitle = "《另一本书》作者著-17K小说网",
+            headingH1 = "第一章 启程",
+        )
+        assertTrue(bookACh1 != null && bookACh2 != null && bookBCh1 != null)
+        assertEquals(bookACh1!!.bookKey, bookACh2!!.bookKey)
+        assertEquals("示例长篇", bookACh1.bookTitle)
+        assertFalse(bookACh1.bookKey == bookBCh1!!.bookKey)
+
+        // 普通单篇文章无同书特征，保持独立落盘
+        val plainArticle = BrowserSaveBridge.detectBookIdentity(
+            rawUrl = "https://example.com/posts/local-first-notes",
+            pageTitle = "本地优先工具的设计思考",
+            headingH1 = "本地优先工具的设计思考",
+        )
+        assertEquals(null, plainArticle)
+    }
+
+    @Test
+    fun directBookDownloadMatchesOnlyTxtEpubMd() {
+        assertTrue(BrowserSaveBridge.isDirectBookDownload("https://example.com/dl/book.txt", "text/plain", "book.txt"))
+        assertTrue(BrowserSaveBridge.isDirectBookDownload("https://example.com/dl/book.epub", "application/epub+zip", "book.epub"))
+        assertTrue(BrowserSaveBridge.isDirectBookDownload("https://example.com/dl/notes.md", "text/markdown", "notes.md"))
+        assertFalse(BrowserSaveBridge.isDirectBookDownload("https://example.com/dl/video.mp4", "video/mp4", "video.mp4"))
+        assertFalse(BrowserSaveBridge.isDirectBookDownload("https://example.com/dl/app.apk", "application/vnd.android.package-archive", "app.apk"))
     }
 }

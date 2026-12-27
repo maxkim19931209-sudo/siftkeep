@@ -93,6 +93,13 @@
     <string name="coreui_browse_save_retry">Retry</string>
     <string name="coreui_browse_save_view">View</string>
     <string name="coreui_browse_save_update">Update</string>
+    <string name="coreui_browse_merge_book_title">Merge into the same book?</string>
+    <string name="coreui_browse_merge_book_desc">Found an existing offline copy of \"%1$s\". Merge this chapter into the same file and auto-append future chapters?</string>
+    <string name="coreui_browse_merge_confirm">Merge into book</string>
+    <string name="coreui_browse_merge_separate">Save separately</string>
+    <string name="coreui_browse_book_downloading">Saving book: %1$s</string>
+    <string name="coreui_book_chapters_count">%1$d chapters</string>
+    <string name="coreui_book_toc_btn">Chapters (%1$d)</string>
     <string name="coreui_browse_clear_site_cookie">Clear Site Cookies</string>
     <string name="coreui_browse_clear_cookie_title">Clear Site Cookies</string>
     <string name="coreui_browse_clear_cookie_desc">Clear local cookies for %1$s? You will be signed out of this site</string>

@@ -9,12 +9,19 @@ import com.bx.xiutanmu.core.database.MediaKnowledgeEntity
 import com.bx.xiutanmu.core.download.DownloadStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.File
 import java.net.URI
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
+
+/** 同书归组标识（用于将连载章节合并进同一本 `<书名>.md`） */
+data class BookIdentity(
+    val bookKey: String,
+    val bookTitle: String,
+    val chapterTitle: String,
+    val urlPrefix: String = "",
+)
 
 /** 浏览器重访微提示模型 */
 data class WebRevisitHint(
@@ -26,7 +33,7 @@ data class WebRevisitHint(
     val latestRecordId: Long?,
 )
 
-/** 浏览器存入结果（含家人语气回执、重复标记与可撤销凭据） */
+/** 浏览器存入结果（含家人语气回执、重复标记、同书合并轻问与可撤销凭据） */
 data class BrowserSaveResult(
     val ok: Boolean,
     val message: String,
@@ -34,21 +41,27 @@ data class BrowserSaveResult(
     val sidecarUri: String? = null,
     val canUndo: Boolean = false,
     val isDuplicate: Boolean = false,
+    val needsMergeConfirm: Boolean = false,
+    val mergeCandidateBook: BookIdentity? = null,
     val savedMarkdown: String = "",
 )
 
 /**
  * 浏览器直通 [SafFolderWriter] 桥梁（纯 Kotlin 规则逻辑可单测）：
  * 1. 域名确定性 `sourceKey`（剥离协议、端口、路径与 `www.` 前缀并小写；非法或 `file://` 兜底 `unknown_web`）；
- * 2. 网页正文清洗为干净 Markdown 并保留原文链接；
- * 3. 复用 `folder_rules` 规则记忆 + SAF 真实子目录写入（默认复制保留原件，严禁 `MANAGE_EXTERNAL_STORAGE`）；
- * 4. 同步生成同目录 `.meta.md` 伴生文件（离线/无 LLM 时走抽取式摘要兜底）；
- * 5. 重访微提示 + 家人语气回执 + 失败人话说明与可撤销回滚。
+ * 2. 同书合并追加：按 URL 共同书籍目录前缀（如 `/chapter/3448211/`）或相同清理后书名归组，首次轻问一次「要合并到同一本里吗？」，
+ *    记住偏好后同书后续章节自动追加到同一 `<书名>.md` 并按章节 URL 去重；
+ * 3. 落盘前与合并后统一走 [MarkdownAutoFormatter] 自动排版与目录维护；
+ * 4. 免费书直链下载直通（仅限站方直接提供的 `.txt` / `.epub` / `.md`），经 [SafFolderWriter] 落盘并自动建书卡与 `.meta.md`。
  */
 object BrowserSaveBridge {
 
     const val SOURCE_UNKNOWN_WEB = "unknown_web"
     const val MIN_EFFECTIVE_ARTICLE_CHARS = 15
+    private const val MERGE_PREFS_NAME = "siftkeep_book_merge_prefs"
+    private val BOOK_URL_PREFIX_REGEX = Regex("""^/(chapter|book|read|novel|xs|bookchapter|chapters)/([^/]+)/""", RegexOption.IGNORE_CASE)
+    private val CHAPTER_HINT_REGEX = Regex("""(?:第[一二三四五六七八九十百千万零〇○\d]{1,8}[章节回卷集部篇]|Chapter\s+\d+|序章|楔子|尾声)""", RegexOption.IGNORE_CASE)
+    private val SITE_SUFFIX_REGEX = Regex("""\s*[-_|丨—–]\s*(?:17k小说网|起点中文网|晋江文学城|纵横中文网|番茄小说|七猫小说|笔趣阁|小说网|免费阅读|最新章节.*|手机版.*)$""", RegexOption.IGNORE_CASE)
 
     /** 校验提取到的正文是否具备有效可读长度，防止把空页或残缺导航词静默落盘 */
     fun isEffectiveArticleBody(rawBody: String?): Boolean {
@@ -58,9 +71,94 @@ object BrowserSaveBridge {
         return meaningful >= MIN_EFFECTIVE_ARTICLE_CHARS
     }
 
+    /** 判断下载链接是否为站方直接提供的电子书文件（仅限 `.txt` / `.epub` / `.md`） */
+    fun isDirectBookDownload(url: String?, mimeType: String?, fileName: String?): Boolean {
+        val extFromName = fileName?.substringAfterLast('.', "")?.trim()?.lowercase(Locale.US).orEmpty()
+        val pathPart = url?.substringBefore('?')?.substringBefore('#').orEmpty()
+        val extFromUrl = pathPart.substringAfterLast('/', "").substringAfterLast('.', "").trim().lowercase(Locale.US)
+        val ext = extFromName.ifBlank { extFromUrl }
+        if (ext in setOf("txt", "epub", "md", "markdown")) return true
+        val mime = mimeType?.substringBefore(';')?.trim()?.lowercase(Locale.US).orEmpty()
+        return mime == "application/epub+zip" || mime == "text/markdown"
+    }
+
     /**
-     * 结合页面 h1（如章节名）与页面标题生成去重文件名主干，避免同书不同章节撞名。
+     * 同书归组判定：
+     * - 规则 1：URL 含共同书籍目录前缀（如 `/chapter/3448211/51234.html` → `host/chapter/3448211/`）；
+     * - 规则 2：页面 `h1` 或标题具备明显章节特征（如「第X章」）且能清理出稳定书名；
+     * - 无明确同书特征的普通单篇文章返回 null（保持独立 `.md` 落盘）。
      */
+    fun detectBookIdentity(
+        rawUrl: String,
+        pageTitle: String,
+        headingH1: String,
+    ): BookIdentity? {
+        val host = extractNormalizedHost(rawUrl) ?: return null
+        val path = runCatching { URI(rawUrl.trim()).path.orEmpty() }.getOrDefault("")
+        val prefixMatch = BOOK_URL_PREFIX_REGEX.find(path)
+        val urlPrefix = prefixMatch?.let { "$host/${it.groupValues[1].lowercase(Locale.US)}/${it.groupValues[2]}/" }.orEmpty()
+
+        val cleanH1 = headingH1.replace(Regex("""\s+"""), " ").trim()
+        val cleanBookTitle = extractCleanBookTitle(pageTitle, cleanH1)
+        val hasChapterSignal = urlPrefix.isNotEmpty() ||
+            CHAPTER_HINT_REGEX.containsMatchIn(cleanH1) ||
+            CHAPTER_HINT_REGEX.containsMatchIn(pageTitle)
+
+        if (!hasChapterSignal || cleanBookTitle.isBlank()) return null
+
+        val chapterTitle = when {
+            cleanH1.length in 2..64 -> cleanH1
+            else -> CHAPTER_HINT_REGEX.find(pageTitle)?.value ?: pageTitle.trim().take(48)
+        }.ifBlank { "章节" }
+
+        val key = if (urlPrefix.isNotEmpty()) {
+            "book_${urlPrefix.lowercase(Locale.US)}"
+        } else {
+            "book_${host}_${cleanBookTitle.lowercase(Locale.US)}"
+        }
+        return BookIdentity(
+            bookKey = key,
+            bookTitle = cleanBookTitle,
+            chapterTitle = chapterTitle,
+            urlPrefix = urlPrefix,
+        )
+    }
+
+    /** 清理书名：去除站点后缀、章节片段与多余符号 */
+    fun extractCleanBookTitle(pageTitle: String, headingH1: String = ""): String {
+        var s = pageTitle.replace(Regex("""\s+"""), " ").trim()
+        if (s.isEmpty()) return ""
+        // 优先提取书名号《...》中的书名
+        val guillemet = Regex("""《([^《》]{1,40})》""").find(s)?.groupValues?.getOrNull(1)?.trim()
+        if (!guillemet.isNullOrBlank()) {
+            return SmartFolderEngine.sanitizeSegment(guillemet).take(48)
+        }
+        if (headingH1.isNotBlank() && s.startsWith(headingH1)) {
+            s = s.removePrefix(headingH1).trimStart(' ', '-', '_', '|', '丨', '—', '–', '·', ':')
+        }
+        s = SITE_SUFFIX_REGEX.replace(s, "").trim()
+        // 去掉常见「第X章 ... - 」前缀或后缀
+        s = s.replace(Regex("""^(?:第[一二三四五六七八九十百千万零〇○\d]{1,8}[章节回卷集部篇][^\-_—|]*[-_—|]\s*)"""), "")
+        s = s.replace(Regex("""(?:\s*[-_—|]\s*第[一二三四五六七八九十百千万零〇○\d]{1,8}[章节回卷集部篇].*)$"""), "")
+        return SmartFolderEngine.sanitizeSegment(s).take(48)
+    }
+
+    /** 读取用户对某本书的合并偏好（null = 尚未询问过） */
+    fun getBookMergePreference(context: Context, bookKey: String): Boolean? {
+        val prefs = context.getSharedPreferences(MERGE_PREFS_NAME, Context.MODE_PRIVATE)
+        if (!prefs.contains(bookKey)) return null
+        return prefs.getBoolean(bookKey, true)
+    }
+
+    /** 记住用户对某本书的合并偏好（轻问一次后后续自动照办） */
+    fun setBookMergePreference(context: Context, bookKey: String, merge: Boolean) {
+        context.getSharedPreferences(MERGE_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(bookKey, merge)
+            .apply()
+    }
+
+    /** 结合页面 h1（如章节名）与页面标题生成去重文件名主干（供单篇/独立保存使用） */
     fun buildArticleFileStem(
         pageTitle: String,
         headingH1: String,
@@ -123,34 +221,13 @@ object BrowserSaveBridge {
         )
     }
 
-    /** 清洗网页正文并生成带原文链接的干净 Markdown */
+    /** 清洗网页正文并生成带干净原文链接的自动排版 Markdown */
     fun buildCleanArticleMarkdown(
         title: String,
         sourceUrl: String,
         bodyText: String,
         savedAtMs: Long = System.currentTimeMillis(),
-    ): String {
-        val safeTitle = title.trim().ifBlank { extractNormalizedHost(sourceUrl) ?: "网页正文" }
-        val cleanBody = bodyText
-            .replace("\r\n", "\n")
-            .replace("\r", "\n")
-            .replace(Regex("""[ \t]+\n"""), "\n")
-            .replace(Regex("""\n{3,}"""), "\n\n")
-            .trim()
-        val iso = formatIsoUtc(savedAtMs)
-        return buildString {
-            appendLine("# $safeTitle")
-            appendLine()
-            if (sourceUrl.isNotBlank()) {
-                appendLine("> 原文链接：[$sourceUrl]($sourceUrl)")
-                appendLine("> 收存时间：$iso")
-                appendLine()
-            }
-            if (cleanBody.isNotBlank()) {
-                appendLine(cleanBody)
-            }
-        }.trimEnd() + "\n"
-    }
+    ): String = MarkdownAutoFormatter.formatSingleArticle(title, sourceUrl, bodyText, savedAtMs)
 
     /** 规范化重访提示（查询同站已存条数、本页是否已离线及上次阅读位置） */
     suspend fun inspectRevisit(
@@ -174,9 +251,7 @@ object BrowserSaveBridge {
     }
 
     /**
-     * 将当前网页干净 Markdown 直通 [SafFolderWriter] 落盘，同步写入库索引、知识正文缓存与同目录 `.meta.md` 伴生层。
-     * - 空正文/过短正文严禁落盘，返回家人语气提示；
-     * - 同 URL 已有离线记录且 [overwriteDuplicate] 为 false 时，不重复新建卡片，返回 `isDuplicate = true` 供查看或更新。
+     * 将当前网页干净 Markdown 直通 [SafFolderWriter] 落盘，支持同书合并追加、自动排版与同目录 `.meta.md`。
      */
     suspend fun saveWebArticle(
         context: Context,
@@ -190,6 +265,7 @@ object BrowserSaveBridge {
         isEnglish: Boolean,
         knowledgeDao: MediaKnowledgeDao? = null,
         overwriteDuplicate: Boolean = false,
+        mergeBookDecision: Boolean? = null,
         candidateTags: List<String> = emptyList(),
     ): BrowserSaveResult = withContext(Dispatchers.IO) {
         val cleanBody = bodyText.trim()
@@ -205,22 +281,75 @@ object BrowserSaveBridge {
         }
 
         val normalizedUrl = sourceUrl.trim()
+        val now = System.currentTimeMillis()
+        val detected = detectWebSource(normalizedUrl)
+        val bookIdentity = detectBookIdentity(normalizedUrl, title, headingH1)
+
+        // 1. 若属于同书连载，先查库里是否已有该书记录（按书名 `<书名>.md` 或同书籍 URL 目录前缀）
+        val sameHostRecords = if (bookIdentity != null) {
+            downloadDao.listDoneBySourceKey(detected.sourceKey)
+                .filter { it.fileName.endsWith(".md", ignoreCase = true) && !SidecarMetadataWriter.isSidecarFileName(it.fileName) }
+        } else {
+            emptyList()
+        }
+        val existingBookRecord = if (bookIdentity != null) {
+            val expectedBookFile = "${bookIdentity.bookTitle}.md"
+            sameHostRecords.firstOrNull { rec ->
+                rec.fileName.equals(expectedBookFile, ignoreCase = true) ||
+                    (bookIdentity.urlPrefix.isNotEmpty() && rec.url.lowercase(Locale.US).contains(bookIdentity.urlPrefix.lowercase(Locale.US)))
+            }
+        } else {
+            null
+        }
+
+        // 若找到同书记录，先检查该章节 URL 是否已经存在于该书内容里
+        if (bookIdentity != null && existingBookRecord != null) {
+            val savedPref = mergeBookDecision ?: getBookMergePreference(context, bookIdentity.bookKey)
+            if (mergeBookDecision != null) {
+                setBookMergePreference(context, bookIdentity.bookKey, mergeBookDecision)
+            }
+            if (savedPref == null) {
+                // 首次遇到同书新章节：轻问一次「要合并到同一本里吗？」
+                return@withContext BrowserSaveResult(
+                    ok = false,
+                    needsMergeConfirm = true,
+                    mergeCandidateBook = bookIdentity,
+                    record = existingBookRecord,
+                    message = if (isEnglish) {
+                        "Merge into \"${bookIdentity.bookTitle}\"?"
+                    } else {
+                        "要合并到同一本《${bookIdentity.bookTitle}》里吗？"
+                    },
+                )
+            }
+            if (savedPref) {
+                return@withContext appendToExistingBook(
+                    context = context,
+                    existingBook = existingBookRecord,
+                    bookIdentity = bookIdentity,
+                    chapterUrl = normalizedUrl,
+                    cleanBody = cleanBody,
+                    readProgressPercent = readProgressPercent,
+                    downloadDao = downloadDao,
+                    smartFolders = smartFolders,
+                    knowledgeDao = knowledgeDao,
+                    isEnglish = isEnglish,
+                    now = now,
+                )
+            }
+        }
+
+        // 2. 普通单篇或首次建书卡：同 URL 重复检查
         val existingRecord = downloadDao.findLatestDoneByUrl(normalizedUrl)
         if (existingRecord != null && existingRecord.isOfflineAvailable && !overwriteDuplicate) {
             return@withContext BrowserSaveResult(
                 ok = false,
                 isDuplicate = true,
                 record = existingRecord,
-                message = if (isEnglish) {
-                    "This page is already saved in your library"
-                } else {
-                    "这页已经存过啦"
-                },
+                message = if (isEnglish) "This page is already saved in your library" else "这页已经存过啦",
             )
         }
 
-        val now = System.currentTimeMillis()
-        val detected = detectWebSource(normalizedUrl)
         val matchedRule = smartFolders.getRule(detected.sourceKey)
         val safTree = smartFolders.getActiveSafTreeUri()
         val targetSubfolder = when {
@@ -230,47 +359,39 @@ object BrowserSaveBridge {
             else -> ""
         }
 
-        val displayTitle = buildArticleFileStem(title, headingH1, normalizedUrl)
+        // 首次遇到连载书籍且尚未选择不合并时，默认以 `<书名>.md` 作为书卡文件名，写入规范章节结构
+        val isNewBook = bookIdentity != null && mergeBookDecision != false
+        val fileStem = if (isNewBook) bookIdentity!!.bookTitle else buildArticleFileStem(title, headingH1, normalizedUrl)
         val desiredFileName = if (overwriteDuplicate && existingRecord != null && existingRecord.fileName.endsWith(".md", true)) {
             existingRecord.fileName
         } else {
-            "$displayTitle.md"
+            "$fileStem.md"
         }
-        val markdown = buildCleanArticleMarkdown(displayTitle, normalizedUrl, cleanBody, now)
+        val markdown = if (isNewBook) {
+            MarkdownAutoFormatter.formatBookMarkdown(
+                bookTitle = bookIdentity!!.bookTitle,
+                chapters = listOf(BookChapter(title = bookIdentity.chapterTitle, sourceUrl = normalizedUrl, body = cleanBody)),
+                updatedAtMs = now,
+            )
+        } else {
+            MarkdownAutoFormatter.formatSingleArticle(fileStem, normalizedUrl, cleanBody, now)
+        }
 
         var createdSafUri: Uri? = null
         var createdLocalFile: File? = null
         try {
-            val (finalUriStr, finalName, finalFolder, byteCount) = if (safTree != null && targetSubfolder.isNotBlank()) {
-                val safRes = smartFolders.writer.writeUtf8TextToSubfolder(
-                    treeUri = safTree,
-                    relativeSubfolder = targetSubfolder,
-                    desiredName = desiredFileName,
-                    mimeType = "text/markdown",
-                    content = markdown,
-                    overwriteExisting = overwriteDuplicate && existingRecord != null,
-                ) ?: error("SAF 文件夹写入未返回文件地址")
-                if (!(overwriteDuplicate && existingRecord != null)) {
-                    createdSafUri = safRes.uri
-                }
-                Quad(safRes.uri.toString(), safRes.finalFileName, safRes.folderPath, safRes.copiedBytes)
-            } else {
-                val dir = File(context.filesDir, "web_articles").apply { mkdirs() }
-                val targetName = if (overwriteDuplicate && existingRecord != null) {
-                    desiredFileName
-                } else {
-                    val existingNames = dir.list()?.toSet().orEmpty()
-                    SmartFolderEngine.nextUniqueFileName(existingNames, desiredFileName)
-                }
-                val outFile = File(dir, targetName)
-                outFile.writeText(markdown, Charsets.UTF_8)
-                if (!(overwriteDuplicate && existingRecord != null)) {
-                    createdLocalFile = outFile
-                }
-                Quad(Uri.fromFile(outFile).toString(), targetName, "", outFile.length())
-            }
+            val (finalUriStr, finalName, finalFolder, byteCount) = writeMarkdownFile(
+                context = context,
+                safTree = safTree,
+                targetSubfolder = targetSubfolder,
+                desiredFileName = desiredFileName,
+                markdown = markdown,
+                overwrite = overwriteDuplicate && existingRecord != null,
+                writer = smartFolders.writer,
+                onCreatedSaf = { createdSafUri = it },
+                onCreatedLocal = { createdLocalFile = it },
+            )
 
-            // 归一化受控标签（优先复用库内已有词表，上限 5）
             val existingVocab = runCatching { downloadDao.listExistingTags() }.getOrDefault(emptyList())
             val defaultSeeds = buildList {
                 addAll(candidateTags)
@@ -317,7 +438,6 @@ object BrowserSaveBridge {
                 entity.copy(id = insertedId)
             }
 
-            // 同步写入本地知识正文缓存，保障库卡片摘要与预览秒开
             runCatching {
                 knowledgeDao?.upsert(
                     MediaKnowledgeEntity(
@@ -329,8 +449,7 @@ object BrowserSaveBridge {
                 )
             }
 
-            // 同步写入同目录可见 .meta.md 伴生层（离线/无 LLM 走抽取式摘要兜底）
-            val extractive = SidecarMetadataWriter.buildExtractiveSummary(displayTitle, cleanBody)
+            val extractive = SidecarMetadataWriter.buildExtractiveSummary(fileStem, cleanBody)
             val sidecarUri = SidecarMetadataWriter.writeSidecarForRecord(
                 record = savedEntity,
                 meta = SidecarMetaDocument(
@@ -371,6 +490,155 @@ object BrowserSaveBridge {
         }
     }
 
+    /**
+     * 免费书下载直通（仅限站方直接提供的 `.txt` / `.epub` / `.md` 单文件）：
+     * 经 [SafFolderWriter] 落入澄镜真实文件夹，自动建 1 张书卡并生成同目录 `<原件完整文件名>.meta.md`。
+     */
+    suspend fun downloadDirectBookToSaf(
+        context: Context,
+        http: OkHttpClient,
+        fileUrl: String,
+        fileName: String,
+        mimeType: String,
+        pageUrl: String?,
+        downloadDao: DownloadDao,
+        smartFolders: SmartFolderRepository,
+        knowledgeDao: MediaKnowledgeDao?,
+        isEnglish: Boolean,
+    ): BrowserSaveResult = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val safeName = SmartFolderEngine.sanitizeFileName(fileName)
+        val (resolvedMime, resolvedKind) = SmartFolderEngine.resolveMimeAndKind(mimeType, safeName)
+        val detected = detectWebSource(pageUrl ?: fileUrl)
+        val matchedRule = smartFolders.getRule(detected.sourceKey)
+        val safTree = smartFolders.getActiveSafTreeUri()
+        val targetSubfolder = when {
+            matchedRule != null -> SmartFolderEngine.resolveFinalSubfolder(matchedRule, resolvedKind)
+            safTree != null -> if (isEnglish) "Books" else "书籍"
+            else -> ""
+        }
+
+        val tempFile = File(context.cacheDir, "book_dl_${now}_${safeName.take(40)}")
+        try {
+            val req = Request.Builder()
+                .url(fileUrl)
+                .apply {
+                    if (!pageUrl.isNullOrBlank()) header("Referer", pageUrl)
+                }
+                .build()
+            http.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                val body = resp.body ?: error("空响应")
+                body.byteStream().use { input ->
+                    tempFile.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            if (tempFile.length() <= 0L) error("文件为空")
+
+            val (finalUriStr, finalName, finalFolder, byteCount) = if (safTree != null && targetSubfolder.isNotBlank()) {
+                val copied = smartFolders.writer.copyUriToSubfolder(
+                    treeUri = safTree,
+                    relativeSubfolder = targetSubfolder,
+                    desiredName = safeName,
+                    mimeType = resolvedMime,
+                    sourceUri = Uri.fromFile(tempFile),
+                ) ?: error("SAF 写入失败")
+                Quad(copied.uri.toString(), copied.finalFileName, copied.folderPath, copied.copiedBytes)
+            } else {
+                val dir = File(context.filesDir, "books").apply { mkdirs() }
+                val existing = dir.list()?.toSet().orEmpty()
+                val uniqueName = SmartFolderEngine.nextUniqueFileName(existing, safeName)
+                val dst = File(dir, uniqueName)
+                tempFile.copyTo(dst, overwrite = true)
+                Quad(Uri.fromFile(dst).toString(), uniqueName, "", dst.length())
+            }
+
+            // 对 .txt / .md 读取前 256KB 自动识别 UTF-8/GB18030 生成抽取式摘要（不阻塞超大书）
+            val previewText = if (finalName.endsWith(".txt", true) || finalName.endsWith(".md", true)) {
+                runCatching {
+                    val sampleBytes = tempFile.inputStream().use {
+                        TxtBookReaderSupport.readUpToBytes(it, minOf(tempFile.length().toInt(), 256 * 1024))
+                    }
+                    TxtBookReaderSupport.decodeBytesSmart(sampleBytes).first
+                }.getOrDefault("")
+            } else {
+                ""
+            }
+
+            val existingVocab = runCatching { downloadDao.listExistingTags() }.getOrDefault(emptyList())
+            val controlledTags = SidecarMetadataWriter.normalizeAndCapTags(
+                listOf(if (isEnglish) "Books" else "书籍", detected.displayLabel(isEnglish)),
+                existingVocab,
+            )
+
+            val entity = DownloadEntity(
+                url = fileUrl,
+                fileName = finalName,
+                mimeType = resolvedMime,
+                kind = "DOCUMENT",
+                status = DownloadStatus.DONE,
+                totalBytes = byteCount,
+                downloadedBytes = byteCount,
+                contentUri = finalUriStr,
+                createdAt = now,
+                referer = pageUrl,
+                tag = controlledTags.firstOrNull().orEmpty(),
+                lastPlayedAt = now,
+                sourceKey = detected.sourceKey,
+                folderPath = finalFolder,
+                isOfflineAvailable = true,
+            )
+            val id = downloadDao.insert(entity)
+            val savedEntity = entity.copy(id = id)
+
+            if (previewText.isNotBlank()) {
+                runCatching {
+                    knowledgeDao?.upsert(
+                        MediaKnowledgeEntity(
+                            downloadId = id,
+                            transcript = previewText.take(60_000),
+                            sourceType = "book_download",
+                            updatedAt = now,
+                        ),
+                    )
+                }
+            }
+
+            val extractive = SidecarMetadataWriter.buildExtractiveSummary(finalName, previewText)
+            val sidecarUri = SidecarMetadataWriter.writeSidecarForRecord(
+                record = savedEntity,
+                meta = SidecarMetaDocument(
+                    sourceFileName = finalName,
+                    sourceUrl = fileUrl,
+                    sourceKey = detected.sourceKey,
+                    folderPath = finalFolder,
+                    tags = controlledTags,
+                    summaryMode = "extractive",
+                    oneLiner = extractive.oneLiner,
+                    bullets = extractive.bullets,
+                    updatedAtMs = now,
+                ),
+                smartFolders = smartFolders,
+            )
+
+            BrowserSaveResult(
+                ok = true,
+                message = buildSuccessReceipt(finalFolder, isEnglish),
+                record = savedEntity,
+                sidecarUri = sidecarUri,
+                canUndo = true,
+            )
+        } catch (t: Throwable) {
+            BrowserSaveResult(
+                ok = false,
+                message = buildFailureReceipt(t, isEnglish),
+                canUndo = false,
+            )
+        } finally {
+            runCatching { tempFile.delete() }
+        }
+    }
+
     /** 撤销刚刚存入的网页正文及其同目录伴生 `.meta.md` */
     suspend fun undoSavedArticle(
         result: BrowserSaveResult,
@@ -404,6 +672,184 @@ object BrowserSaveBridge {
         }
     }
 
+    private suspend fun appendToExistingBook(
+        context: Context,
+        existingBook: DownloadEntity,
+        bookIdentity: BookIdentity,
+        chapterUrl: String,
+        cleanBody: String,
+        readProgressPercent: Int,
+        downloadDao: DownloadDao,
+        smartFolders: SmartFolderRepository,
+        knowledgeDao: MediaKnowledgeDao?,
+        isEnglish: Boolean,
+        now: Long,
+    ): BrowserSaveResult {
+        val existingMd = readExistingText(context, existingBook, knowledgeDao)
+        val appendRes = MarkdownAutoFormatter.appendChapterIfAbsent(
+            existingMarkdown = existingMd,
+            bookTitle = bookIdentity.bookTitle,
+            newChapter = BookChapter(
+                title = bookIdentity.chapterTitle,
+                sourceUrl = chapterUrl,
+                body = cleanBody,
+            ),
+            updatedAtMs = now,
+        )
+        if (appendRes.alreadyExists) {
+            return BrowserSaveResult(
+                ok = false,
+                isDuplicate = true,
+                record = existingBook,
+                message = if (isEnglish) {
+                    "This chapter is already in \"${bookIdentity.bookTitle}\""
+                } else {
+                    "这一章已经在《${bookIdentity.bookTitle}》里啦"
+                },
+            )
+        }
+
+        val safTree = smartFolders.getActiveSafTreeUri()
+        return try {
+            val (finalUriStr, finalName, finalFolder, byteCount) = writeMarkdownFile(
+                context = context,
+                safTree = safTree,
+                targetSubfolder = existingBook.folderPath,
+                desiredFileName = existingBook.fileName,
+                markdown = appendRes.markdown,
+                overwrite = true,
+                writer = smartFolders.writer,
+                onCreatedSaf = {},
+                onCreatedLocal = {},
+            )
+            val updated = existingBook.copy(
+                fileName = finalName,
+                totalBytes = byteCount,
+                downloadedBytes = byteCount,
+                contentUri = finalUriStr,
+                lastPlayedAt = now,
+                folderPath = finalFolder,
+                readProgressPercent = readProgressPercent.coerceIn(0, 100),
+                isOfflineAvailable = true,
+            )
+            downloadDao.update(updated)
+
+            runCatching {
+                knowledgeDao?.upsert(
+                    MediaKnowledgeEntity(
+                        downloadId = updated.id,
+                        transcript = appendRes.markdown,
+                        sourceType = "web_markdown",
+                        updatedAt = now,
+                    ),
+                )
+            }
+
+            val existingVocab = runCatching { downloadDao.listExistingTags() }.getOrDefault(emptyList())
+            val controlledTags = SidecarMetadataWriter.normalizeAndCapTags(
+                listOf(updated.tag.ifBlank { if (isEnglish) "Web" else "网页" }, bookIdentity.bookTitle),
+                existingVocab,
+            )
+            val extractive = SidecarMetadataWriter.buildExtractiveSummary(bookIdentity.bookTitle, appendRes.markdown)
+            val sidecarUri = SidecarMetadataWriter.writeSidecarForRecord(
+                record = updated,
+                meta = SidecarMetaDocument(
+                    sourceFileName = finalName,
+                    sourceUrl = chapterUrl,
+                    sourceKey = updated.sourceKey,
+                    folderPath = finalFolder,
+                    tags = controlledTags,
+                    summaryMode = "extractive",
+                    oneLiner = if (isEnglish) {
+                        "${bookIdentity.bookTitle} (${appendRes.chapterCount} chapters)"
+                    } else {
+                        "《${bookIdentity.bookTitle}》已收 ${appendRes.chapterCount} 章"
+                    },
+                    bullets = extractive.bullets,
+                    updatedAtMs = now,
+                ),
+                smartFolders = smartFolders,
+            )
+
+            BrowserSaveResult(
+                ok = true,
+                message = if (isEnglish) {
+                    "Appended to \"${bookIdentity.bookTitle}\" (${appendRes.chapterCount} chapters)"
+                } else {
+                    "已追加到《${bookIdentity.bookTitle}》（共 ${appendRes.chapterCount} 章）"
+                },
+                record = updated,
+                sidecarUri = sidecarUri,
+                canUndo = false,
+                savedMarkdown = appendRes.markdown,
+            )
+        } catch (t: Throwable) {
+            BrowserSaveResult(
+                ok = false,
+                message = buildFailureReceipt(t, isEnglish),
+                canUndo = false,
+            )
+        }
+    }
+
+    private suspend fun readExistingText(
+        context: Context,
+        rec: DownloadEntity,
+        knowledgeDao: MediaKnowledgeDao?,
+    ): String {
+        val uriStr = rec.contentUri?.takeIf { it.isNotBlank() }
+        if (uriStr != null) {
+            val fromFile = runCatching {
+                val uri = Uri.parse(uriStr)
+                val input = if (uri.scheme.equals("file", ignoreCase = true)) {
+                    uri.path?.let { File(it).takeIf { f -> f.exists() }?.inputStream() }
+                } else {
+                    context.contentResolver.openInputStream(uri)
+                }
+                input?.use { TxtBookReaderSupport.decodeBytesSmart(it.readBytes()).first }.orEmpty()
+            }.getOrDefault("")
+            if (fromFile.isNotBlank()) return fromFile
+        }
+        return runCatching { knowledgeDao?.getByDownloadId(rec.id)?.transcript.orEmpty() }.getOrDefault("")
+    }
+
+    private suspend fun writeMarkdownFile(
+        context: Context,
+        safTree: Uri?,
+        targetSubfolder: String,
+        desiredFileName: String,
+        markdown: String,
+        overwrite: Boolean,
+        writer: SafFolderWriter,
+        onCreatedSaf: (Uri) -> Unit,
+        onCreatedLocal: (File) -> Unit,
+    ): Quad {
+        return if (safTree != null && targetSubfolder.isNotBlank()) {
+            val safRes = writer.writeUtf8TextToSubfolder(
+                treeUri = safTree,
+                relativeSubfolder = targetSubfolder,
+                desiredName = desiredFileName,
+                mimeType = "text/markdown",
+                content = markdown,
+                overwriteExisting = overwrite,
+            ) ?: error("SAF 文件夹写入未返回文件地址")
+            if (!overwrite) onCreatedSaf(safRes.uri)
+            Quad(safRes.uri.toString(), safRes.finalFileName, safRes.folderPath, safRes.copiedBytes)
+        } else {
+            val dir = File(context.filesDir, "web_articles").apply { mkdirs() }
+            val targetName = if (overwrite) {
+                desiredFileName
+            } else {
+                val existingNames = dir.list()?.toSet().orEmpty()
+                SmartFolderEngine.nextUniqueFileName(existingNames, desiredFileName)
+            }
+            val outFile = File(dir, targetName)
+            outFile.writeText(markdown, Charsets.UTF_8)
+            if (!overwrite) onCreatedLocal(outFile)
+            Quad(Uri.fromFile(outFile).toString(), targetName, "", outFile.length())
+        }
+    }
+
     private suspend fun deleteStoredUri(uriStr: String?, writer: SafFolderWriter) {
         val raw = uriStr?.trim().orEmpty()
         if (raw.isEmpty()) return
@@ -421,10 +867,4 @@ object BrowserSaveBridge {
         val folder: String,
         val bytes: Long,
     )
-
-    private fun formatIsoUtc(ms: Long): String {
-        val sdf = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
-        sdf.timeZone = TimeZone.getTimeZone("UTC")
-        return sdf.format(Date(ms))
-    }
 }

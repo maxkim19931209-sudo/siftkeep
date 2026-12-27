@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -127,6 +128,8 @@ fun LocalQuickPanelSheet(
     var savingWebArticle by remember { mutableStateOf(false) }
     var pendingWebSource by remember { mutableStateOf<com.bx.xiutanmu.core.storage.DetectedSource?>(null) }
     var pendingWebPayload by remember { mutableStateOf<Array<String>?>(null) }
+    var pendingMergeBook by remember { mutableStateOf<com.bx.xiutanmu.core.storage.BookIdentity?>(null) }
+    var pendingMergePayload by remember { mutableStateOf<Array<String>?>(null) }
     var duplicateWebReceipt by remember { mutableStateOf<com.bx.xiutanmu.core.storage.BrowserSaveResult?>(null) }
 
     fun runPanelWebSave(
@@ -136,6 +139,7 @@ fun LocalQuickPanelSheet(
         pageBody: String,
         pct: Int,
         overwriteDuplicate: Boolean = false,
+        mergeBookDecision: Boolean? = null,
     ) {
         if (savingWebArticle) return
         savingWebArticle = true
@@ -152,10 +156,14 @@ fun LocalQuickPanelSheet(
                 isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
                 knowledgeDao = container.database.mediaKnowledgeDao(),
                 overwriteDuplicate = overwriteDuplicate,
+                mergeBookDecision = mergeBookDecision,
             )
             withContext(Dispatchers.Main) {
                 savingWebArticle = false
-                if (res.isDuplicate) {
+                if (res.needsMergeConfirm && res.mergeCandidateBook != null) {
+                    pendingMergePayload = arrayOf(pageTitle, headingH1, pageBody, pct.toString())
+                    pendingMergeBook = res.mergeCandidateBook
+                } else if (res.isDuplicate) {
                     duplicateWebReceipt = res
                     context.toast(res.message)
                 } else {
@@ -726,6 +734,49 @@ fun LocalQuickPanelSheet(
                 pendingWebPayload = null
             },
         )
+    }
+
+    pendingMergeBook?.let { book ->
+        XiuBottomSheet(
+            onDismiss = {
+                pendingMergeBook = null
+                pendingMergePayload = null
+            },
+            title = stringResource(R.string.coreui_browse_merge_book_title),
+        ) {
+            Text(
+                text = stringResource(R.string.coreui_browse_merge_book_desc, book.bookTitle),
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(
+                    text = stringResource(R.string.coreui_browse_merge_separate),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    val payload = pendingMergePayload
+                    pendingMergeBook = null
+                    pendingMergePayload = null
+                    if (payload != null && payload.size >= 4) {
+                        runPanelWebSave(browserState.url, payload[0], payload[1], payload[2], payload[3].toIntOrNull() ?: 0, mergeBookDecision = false)
+                    }
+                }
+                PillButton(
+                    text = stringResource(R.string.coreui_browse_merge_confirm),
+                    filled = true,
+                    modifier = Modifier.weight(1.2f),
+                ) {
+                    val payload = pendingMergePayload
+                    pendingMergeBook = null
+                    pendingMergePayload = null
+                    if (payload != null && payload.size >= 4) {
+                        runPanelWebSave(browserState.url, payload[0], payload[1], payload[2], payload[3].toIntOrNull() ?: 0, mergeBookDecision = true)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -67,6 +67,13 @@ data class ImageHit(val imageUrl: String, val pageUrl: String?)
 sealed interface BrowserEvent {
     data class Image(val hit: ImageHit) : BrowserEvent
     data class DownloadOffered(val fileName: String) : BrowserEvent
+    /** 免费书直链下载（仅限站方直接提供的 .txt / .epub / .md） */
+    data class BookDownloadOffered(
+        val url: String,
+        val fileName: String,
+        val mimeType: String,
+        val pageUrl: String?,
+    ) : BrowserEvent
 }
 
 /** 页面提取到的作者/UP主账号信息 */
@@ -163,8 +170,20 @@ class BrowserController(
         webChromeClient = Chrome()
         setDownloadListener { url, _, contentDisposition, mimeType, contentLength ->
             val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
-            // 安装包不进入嗅探列表，也不提示「已加入」
+            // 安装包不进入列表，也不提示「已加入」
             if (MediaClassifier.isExcludedPackage(url, mimeType, name)) return@setDownloadListener
+            // 站方直接提供的 .txt / .epub / .md 电子书下载直通 SafFolderWriter，不散落系统 Download/
+            if (com.bx.xiutanmu.core.storage.BrowserSaveBridge.isDirectBookDownload(url, mimeType, name)) {
+                _events.tryEmit(
+                    BrowserEvent.BookDownloadOffered(
+                        url = url,
+                        fileName = name,
+                        mimeType = mimeType.orEmpty(),
+                        pageUrl = currentPageUrl,
+                    ),
+                )
+                return@setDownloadListener
+            }
             sniffer.onDownloadOffered(url, name, mimeType, contentLength, currentPageUrl)
             _events.tryEmit(BrowserEvent.DownloadOffered(name))
         }
@@ -437,13 +456,31 @@ class BrowserController(
               var hEl = document.querySelector('h1, .chapter-title, .chapter_title, .read-title, [class*="chapterName"], [class*="chapter-name"], h2');
               var headingH1 = (hEl ? (hEl.innerText || hEl.textContent || '') : '').replace(/\s+/g, ' ').trim();
               var noiseSel = 'script,style,noscript,nav,header,footer,aside,iframe,button,form,select,input,[class*="advert"],[id*="advert"],[class*="banner"],[class*="comment"],[class*="recommend"],[class*="download"],[class*="app-tip"]';
+              var blockTags = {P:1,DIV:1,SECTION:1,ARTICLE:1,LI:1,BLOCKQUOTE:1,H1:1,H2:1,H3:1,H4:1,H5:1,H6:1,TR:1,PRE:1};
+              function extractStructured(node){
+                if(!node) return '';
+                if(node.nodeType === 3) return (node.nodeValue || '').replace(/\r\n?/g, '\n');
+                if(node.nodeType !== 1) return '';
+                var tag = (node.tagName || '').toUpperCase();
+                if(tag === 'BR') return '\n\n';
+                var out = '';
+                var child = node.firstChild;
+                while(child){
+                  out += extractStructured(child);
+                  child = child.nextSibling;
+                }
+                if(blockTags[tag]) return '\n\n' + out.trim() + '\n\n';
+                return out;
+              }
               function cleanTextOf(node){
                 if(!node) return '';
                 var clone = node.cloneNode(true);
                 clone.querySelectorAll(noiseSel).forEach(function(n){ n.remove(); });
-                return (clone.innerText || clone.textContent || '')
+                var raw = extractStructured(clone);
+                return raw
                   .replace(/\r\n?/g, '\n')
                   .replace(/[ \t]+\n/g, '\n')
+                  .replace(/\n[ \t]+/g, '\n')
                   .replace(/\n{3,}/g, '\n\n')
                   .trim();
               }

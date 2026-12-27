@@ -1,0 +1,6 @@
+v1.1.0 highlights:
+- 3-tier seamless saving: zero-tap per-book auto-append, one-tap article saving, and Wi-Fi temp media cache (5% free space cap, 7-day auto cleanup)
+- Universal chapter observer for SPA and inner-scroll pages with atomic .md/.meta.md sync and live chapter count
+- 30-day Recycle Bin with Undo bar, single-item restore, Empty Bin, and silent 30-day cleanup
+- One-tap .skvault metadata backup & idempotent restore with SHA-256 verification
+- Zero-decode EXIF stripping for shared images without altering SAF originals

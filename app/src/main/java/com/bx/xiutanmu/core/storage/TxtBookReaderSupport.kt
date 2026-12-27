@@ -82,29 +82,41 @@ object TxtBookReaderSupport {
         return String(bytes, gb) to gb.name()
     }
 
-    /** 提取文本中的章节目录（兼容 TXT 中英文章节行与合并 Markdown `## 章节`） */
+    /**
+     * 提取文本中的章节目录：
+     * - 若文档包含 Markdown `## ` 章节头（排除 `## 目录`），严格只解析 `^##\s+` 行，绝不混用正文正则导致计数虚高；
+     * - 仅当无 `## ` 章节头的纯 `.txt` 文件时，才回退中英文章节正则。
+     */
     fun extractChapterToc(text: String, maxEntries: Int = 500): List<TxtChapterEntry> {
         if (text.isBlank()) return emptyList()
-        val entries = mutableListOf<TxtChapterEntry>()
         val lines = text.replace("\r\n", "\n").replace("\r", "\n").lines()
+
+        // 1. 先检查是否为含 `## ` 章节头的 Markdown 文档
+        val mdEntries = mutableListOf<TxtChapterEntry>()
         lines.forEachIndexed { idx, raw ->
-            if (entries.size >= maxEntries) return@forEachIndexed
+            if (mdEntries.size >= maxEntries) return@forEachIndexed
             val line = raw.trim()
-            if (line.isEmpty() || line.length > 64) return@forEachIndexed
-
-            val mdMatch = MD_CHAPTER_REGEX.matchEntire(line)
-            if (mdMatch != null) {
-                val h = mdMatch.groupValues[1].trim()
-                if (h.isNotEmpty() && h != "目录" && !h.equals("Table of Contents", ignoreCase = true)) {
-                    entries += TxtChapterEntry(entries.size + 1, h, idx)
-                }
-                return@forEachIndexed
-            }
-
-            if (CHAPTER_LINE_REGEX.matches(line)) {
-                entries += TxtChapterEntry(entries.size + 1, line, idx)
+            if (line.isEmpty() || line.length > 80) return@forEachIndexed
+            val mdMatch = MD_CHAPTER_REGEX.matchEntire(line) ?: return@forEachIndexed
+            val h = mdMatch.groupValues[1].trim()
+            if (h.isNotEmpty() && h != "目录" && !h.equals("Table of Contents", ignoreCase = true)) {
+                mdEntries += TxtChapterEntry(mdEntries.size + 1, h, idx)
             }
         }
-        return entries
+        if (mdEntries.isNotEmpty()) {
+            return mdEntries
+        }
+
+        // 2. 纯 .txt 文件回退常见章节标题正则
+        val txtEntries = mutableListOf<TxtChapterEntry>()
+        lines.forEachIndexed { idx, raw ->
+            if (txtEntries.size >= maxEntries) return@forEachIndexed
+            val line = raw.trim()
+            if (line.isEmpty() || line.length > 64) return@forEachIndexed
+            if (CHAPTER_LINE_REGEX.matches(line)) {
+                txtEntries += TxtChapterEntry(txtEntries.size + 1, line, idx)
+            }
+        }
+        return txtEntries
     }
 }

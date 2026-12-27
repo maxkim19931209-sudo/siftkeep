@@ -453,8 +453,20 @@ class BrowserController(
         val script = """
             (function(){try{
               var pageTitle = (document.querySelector('meta[property="og:title"]')?.content || document.title || '').trim();
-              var hEl = document.querySelector('h1, .chapter-title, .chapter_title, .read-title, [class*="chapterName"], [class*="chapter-name"], h2');
-              var headingH1 = (hEl ? (hEl.innerText || hEl.textContent || '') : '').replace(/\s+/g, ' ').trim();
+              var chapterRx = /^(?:第.{1,10}[章节回卷集部篇](?:[\s　：:、.-].*)?|Chapter\s+\d+.*|序章.*|楔子.*|尾声.*)$/i;
+              var headingH1 = '';
+              var headingNodes = document.querySelectorAll('h1, h2, h3, .chapter-title, .chapter_title, .read-title, [class*="chapterName"], [class*="chapter-name"]');
+              for (var hi = 0; hi < headingNodes.length; hi++) {
+                var ht = (headingNodes[hi].innerText || headingNodes[hi].textContent || '').replace(/\s+/g, ' ').trim();
+                if (ht.length >= 2 && ht.length <= 48 && chapterRx.test(ht)) {
+                  headingH1 = ht;
+                  break;
+                }
+              }
+              if (!headingH1) {
+                var firstH = document.querySelector('h1, .chapter-title, .chapter_title, .read-title, h2');
+                headingH1 = (firstH ? (firstH.innerText || firstH.textContent || '') : '').replace(/\s+/g, ' ').trim();
+              }
               var noiseSel = 'script,style,noscript,nav,header,footer,aside,iframe,button,form,select,input,[class*="advert"],[id*="advert"],[class*="banner"],[class*="comment"],[class*="recommend"],[class*="download"],[class*="app-tip"]';
               var blockTags = {P:1,DIV:1,SECTION:1,ARTICLE:1,LI:1,BLOCKQUOTE:1,H1:1,H2:1,H3:1,H4:1,H5:1,H6:1,TR:1,PRE:1};
               function extractStructured(node){

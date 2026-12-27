@@ -44,4 +44,23 @@ class TxtBookReaderSupportTest {
         assertEquals("第2章 云涌", toc[2].title)
         assertEquals("Chapter 3 Dawn", toc[3].title)
     }
+
+    @Test
+    fun markdownTocCountsStrictlySixChaptersIgnoringTocSectionAndBodyMentions() {
+        val chapters = (1..6).map { idx ->
+            BookChapter(
+                title = "第${idx}章 章节标题$idx",
+                sourceUrl = "https://h5.17k.com/chapter/3448211/100$idx.html",
+                // 正文首行故意重复出现「第三章」/「第X章」字样，验证绝不会被重复计入目录
+                body = "第三章 回忆段落\n\n这是第${idx}章的正文内容，里面还提到了第五章 伏笔。",
+            )
+        }
+        val md = MarkdownAutoFormatter.formatBookMarkdown("示例书名", chapters, 1_766_800_000_000L)
+        assertTrue(md.contains("## 目录"))
+
+        val toc = TxtBookReaderSupport.extractChapterToc(md)
+        assertEquals(6, toc.size)
+        assertEquals("第1章 章节标题1", toc.first().title)
+        assertEquals("第6章 章节标题6", toc.last().title)
+    }
 }

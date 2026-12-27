@@ -159,4 +159,17 @@ class BrowserSaveBridgeTest {
         assertFalse(BrowserSaveBridge.isDirectBookDownload("https://example.com/dl/video.mp4", "video/mp4", "video.mp4"))
         assertFalse(BrowserSaveBridge.isDirectBookDownload("https://example.com/dl/app.apk", "application/vnd.android.package-archive", "app.apk"))
     }
+
+    @Test
+    fun resolveChapterTitlePrefersBodyFirstLineOverSiteTitle() {
+        val identity = BrowserSaveBridge.detectBookIdentity(
+            rawUrl = "https://h5.17k.com/chapter/3448211/51234.html",
+            pageTitle = "《偷欢》白知书著-17K小说网",
+            headingH1 = "《偷欢》白知书著-17K小说网",
+            bodyText = "第一章 费钱\n\n夜色刚落，巷口那家小店还亮着暖黄的灯。",
+        )
+        assertTrue(identity != null)
+        assertEquals("偷欢", identity!!.bookTitle)
+        assertEquals("第一章 费钱", identity.chapterTitle)
+    }
 }

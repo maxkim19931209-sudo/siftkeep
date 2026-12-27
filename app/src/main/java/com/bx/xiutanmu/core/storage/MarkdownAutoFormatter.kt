@@ -66,6 +66,7 @@ object MarkdownAutoFormatter {
     )
 
     private val DUPLICATE_MD_LINK_REGEX = Regex("""\[(https?://[^\]]+)]\(\1\)""")
+    private val ANCHOR_MD_LINK_REGEX = Regex("""\[([^\]]+)]\(#[^)]+\)""")
     private val CHAPTER_HEADING_REGEX = Regex("""^##\s+(.+)$""")
     private val SOURCE_URL_LINE_REGEX = Regex("""^(?:-\s*|>\s*)?(?:原文链接|本章来源|Source)\s*[：:]\s*(?:\[([^\]]+)]\([^)]+\)|(https?://\S+))\s*$""", RegexOption.IGNORE_CASE)
 
@@ -301,9 +302,37 @@ object MarkdownAutoFormatter {
         return count
     }
 
-    /** 预览层文本清洗：将旧版重复链接 `[https://...](https://...)` 清洗为干净 URL */
+    /** 预览层文本清洗：将旧版重复链接 `[https://...](https://...)` 与锚点链接 `[文字](#slug)` 清洗为干净展示文本 */
     fun cleanPreviewLinks(markdown: String): String =
         DUPLICATE_MD_LINK_REGEX.replace(markdown) { m -> m.groupValues[1] }
+            .let { ANCHOR_MD_LINK_REGEX.replace(it) { m -> m.groupValues[1] } }
+
+    /**
+     * 预览弹层专用清洗：
+     * - 清洗重复 URL 与 `[文字](#锚点)` 裸锚点；
+     * - 当 [hideTocSection] 为 true 时隐藏已由顶部「目录（N 章）」按钮承载的 `## 目录` 区块，避免重复堆叠。
+     */
+    fun cleanPreviewMarkdown(markdown: String, hideTocSection: Boolean = true): String {
+        if (markdown.isBlank()) return ""
+        val lines = markdown.replace("\r\n", "\n").replace("\r", "\n").lines()
+        val out = ArrayList<String>(lines.size)
+        var skippingToc = false
+        for (line in lines) {
+            val trimmed = line.trim()
+            val hMatch = CHAPTER_HEADING_REGEX.matchEntire(trimmed)
+            if (hMatch != null) {
+                val h = hMatch.groupValues[1].trim()
+                if (hideTocSection && (h == "目录" || h.equals("Table of Contents", ignoreCase = true))) {
+                    skippingToc = true
+                    continue
+                }
+                skippingToc = false
+            }
+            if (skippingToc) continue
+            out += cleanPreviewLinks(line)
+        }
+        return out.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim()
+    }
 
     /** 生成标准 Markdown 锚点（保留中文与字母数字，空格转 `-`） */
     fun toMarkdownAnchor(heading: String): String =

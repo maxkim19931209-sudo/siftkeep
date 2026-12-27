@@ -1600,8 +1600,14 @@ fun LibraryScreen(
             loadingFileBody = false
         }
         val rawBody = cachedBody.ifBlank { loadedFileBody.orEmpty() }
-        val cleanBody = remember(rawBody) {
-            com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.cleanPreviewLinks(rawBody)
+        val mdChapterCount = remember(rawBody) {
+            com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.extractChapterCount(rawBody)
+        }
+        val cleanBody = remember(rawBody, mdChapterCount) {
+            com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.cleanPreviewMarkdown(
+                markdown = rawBody,
+                hideTocSection = mdChapterCount > 1,
+            )
         }
         val tocEntries = remember(cleanBody) {
             com.bx.xiutanmu.core.storage.TxtBookReaderSupport.extractChapterToc(cleanBody)

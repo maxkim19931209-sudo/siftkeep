@@ -76,5 +76,25 @@ class MarkdownAutoFormatterTest {
         val legacy = "> 原文链接：[https://h5.17k.com/chapter/3448211/1.html](https://h5.17k.com/chapter/3448211/1.html)"
         val cleaned = MarkdownAutoFormatter.cleanPreviewLinks(legacy)
         assertEquals("> 原文链接：https://h5.17k.com/chapter/3448211/1.html", cleaned)
+
+        val anchor = "- [第一章 费钱](#第一章-费钱)"
+        assertEquals("- 第一章 费钱", MarkdownAutoFormatter.cleanPreviewLinks(anchor))
+    }
+
+    @Test
+    fun cleanPreviewMarkdownHidesDuplicateTocAndStripsAnchors() {
+        val md = MarkdownAutoFormatter.formatBookMarkdown(
+            bookTitle = "偷欢",
+            chapters = listOf(
+                BookChapter("第一章 费钱", "https://h5.17k.com/chapter/3448211/1.html", "正文一。"),
+                BookChapter("第二章 夜雨", "https://h5.17k.com/chapter/3448211/2.html", "正文二。"),
+            ),
+            updatedAtMs = 1_766_800_000_000L,
+        )
+        val preview = MarkdownAutoFormatter.cleanPreviewMarkdown(md, hideTocSection = true)
+        assertFalse(preview.contains("## 目录"))
+        assertFalse(preview.contains("](#"))
+        assertTrue(preview.contains("## 第一章 费钱"))
+        assertTrue(preview.contains("## 第二章 夜雨"))
     }
 }

@@ -61,6 +61,7 @@ object BrowserSaveBridge {
     private const val MERGE_PREFS_NAME = "siftkeep_book_merge_prefs"
     private val BOOK_URL_PREFIX_REGEX = Regex("""^/(chapter|book|read|novel|xs|bookchapter|chapters)/([^/]+)/""", RegexOption.IGNORE_CASE)
     private val CHAPTER_HINT_REGEX = Regex("""(?:第[一二三四五六七八九十百千万零〇○\d]{1,8}[章节回卷集部篇]|Chapter\s+\d+|序章|楔子|尾声)""", RegexOption.IGNORE_CASE)
+    private val CHAPTER_HEAD_LINE_REGEX = Regex("""^(?:第.{1,10}[章节回卷集部篇](?:[\s　：:、.-].*)?|Chapter\s+\d+.*|序章.*|楔子.*|尾声.*)$""", RegexOption.IGNORE_CASE)
     private val SITE_SUFFIX_REGEX = Regex("""\s*[-_|丨—–]\s*(?:17k小说网|起点中文网|晋江文学城|纵横中文网|番茄小说|七猫小说|笔趣阁|小说网|免费阅读|最新章节.*|手机版.*)$""", RegexOption.IGNORE_CASE)
 
     /** 校验提取到的正文是否具备有效可读长度，防止把空页或残缺导航词静默落盘 */
@@ -83,6 +84,50 @@ object BrowserSaveBridge {
     }
 
     /**
+     * 章节标题优先级解析（纯 Kotlin 可单测）：
+     * 1. 若 headingH1 含明显章节特征且不与书名/整页标题相同，优先采用；
+     * 2. 否则扫描正文前 5 行，提取匹配 `^第.{1,10}[章节回卷集部篇].*` 的短标题（如「第一章 费钱」）；
+     * 3. 最后才回退非书名 headingH1 或 pageTitle。
+     */
+    fun resolveChapterTitle(
+        pageTitle: String,
+        headingH1: String,
+        bodyText: String,
+        bookTitle: String,
+    ): String {
+        val cleanH1 = headingH1.replace(Regex("""\s+"""), " ").trim()
+        val cleanPage = pageTitle.replace(Regex("""\s+"""), " ").trim()
+        val cleanBook = bookTitle.trim()
+        val h1SameAsBookOrPage = cleanH1.isEmpty() ||
+            cleanH1.equals(cleanBook, ignoreCase = true) ||
+            cleanH1.equals("《$cleanBook》", ignoreCase = true) ||
+            cleanH1.equals(cleanPage, ignoreCase = true) ||
+            (cleanBook.isNotEmpty() && extractCleanBookTitle(cleanH1).equals(cleanBook, ignoreCase = true) && !CHAPTER_HINT_REGEX.containsMatchIn(cleanH1))
+
+        if (!h1SameAsBookOrPage && CHAPTER_HINT_REGEX.containsMatchIn(cleanH1) && cleanH1.length <= 64) {
+            return cleanH1
+        }
+
+        // 从正文前 5 行提取章节短标题（如「第一章 费钱」）
+        val bodyLines = bodyText.replace("\r\n", "\n").replace("\r", "\n")
+            .lineSequence()
+            .map { it.trimStart(' ', '\t', '\u3000').trim() }
+            .filter { it.isNotEmpty() }
+            .take(5)
+            .toList()
+        for (line in bodyLines) {
+            if (line.length in 2..48 && CHAPTER_HEAD_LINE_REGEX.matches(line)) {
+                return line
+            }
+        }
+
+        if (!h1SameAsBookOrPage && cleanH1.length in 2..64) {
+            return cleanH1
+        }
+        return CHAPTER_HINT_REGEX.find(cleanPage)?.value ?: cleanPage.take(48).ifBlank { "章节" }
+    }
+
+    /**
      * 同书归组判定：
      * - 规则 1：URL 含共同书籍目录前缀（如 `/chapter/3448211/51234.html` → `host/chapter/3448211/`）；
      * - 规则 2：页面 `h1` 或标题具备明显章节特征（如「第X章」）且能清理出稳定书名；
@@ -92,6 +137,7 @@ object BrowserSaveBridge {
         rawUrl: String,
         pageTitle: String,
         headingH1: String,
+        bodyText: String = "",
     ): BookIdentity? {
         val host = extractNormalizedHost(rawUrl) ?: return null
         val path = runCatching { URI(rawUrl.trim()).path.orEmpty() }.getOrDefault("")
@@ -106,10 +152,7 @@ object BrowserSaveBridge {
 
         if (!hasChapterSignal || cleanBookTitle.isBlank()) return null
 
-        val chapterTitle = when {
-            cleanH1.length in 2..64 -> cleanH1
-            else -> CHAPTER_HINT_REGEX.find(pageTitle)?.value ?: pageTitle.trim().take(48)
-        }.ifBlank { "章节" }
+        val chapterTitle = resolveChapterTitle(pageTitle, cleanH1, bodyText, cleanBookTitle)
 
         val key = if (urlPrefix.isNotEmpty()) {
             "book_${urlPrefix.lowercase(Locale.US)}"
@@ -283,7 +326,7 @@ object BrowserSaveBridge {
         val normalizedUrl = sourceUrl.trim()
         val now = System.currentTimeMillis()
         val detected = detectWebSource(normalizedUrl)
-        val bookIdentity = detectBookIdentity(normalizedUrl, title, headingH1)
+        val bookIdentity = detectBookIdentity(normalizedUrl, title, headingH1, cleanBody)
 
         // 1. 若属于同书连载，先查库里是否已有该书记录（按书名 `<书名>.md` 或同书籍 URL 目录前缀）
         val sameHostRecords = if (bookIdentity != null) {

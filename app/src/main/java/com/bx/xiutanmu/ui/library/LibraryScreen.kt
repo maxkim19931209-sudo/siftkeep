@@ -1295,7 +1295,8 @@ fun LibraryScreen(
             }
             SheetAction(stringResource(R.string.fin_lib_menu_import_local)) {
                 showAddMenuSheet = false
-                importLocalLauncher.launch(arrayOf("audio/*", "video/*", "image/*", "application/pdf", "text/*"))
+                // 使用 */* 避免部分国产 ROM 将 .docx/.doc/.xlsx/.md 误报为 octet-stream/zip 导致变灰不可选，应用层再按扩展名兜底识别
+                importLocalLauncher.launch(arrayOf("*/*"))
             }
             SheetAction(stringResource(R.string.fin_lib_menu_new_playlist)) {
                 showAddMenuSheet = false

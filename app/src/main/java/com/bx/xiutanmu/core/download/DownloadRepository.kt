@@ -885,12 +885,7 @@ class DownloadRepository(
             val isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish()
             for (uri in uris) {
                 runCatching {
-                    val mime = context.contentResolver.getType(uri).orEmpty().ifBlank { "application/octet-stream" }
-                    val isAudio = mime.startsWith("audio/", ignoreCase = true)
-                    val isVideo = mime.startsWith("video/", ignoreCase = true)
-                    val isImage = mime.startsWith("image/", ignoreCase = true)
-                    val isTextDoc = mime.startsWith("text/", ignoreCase = true) || mime == "application/json"
-                    val isPdf = mime == "application/pdf"
+                    val rawMime = context.contentResolver.getType(uri).orEmpty()
                     var displayName = ""
                     var sizeBytes = -1L
                     context.contentResolver.query(
@@ -905,6 +900,12 @@ class DownloadRepository(
                             sizeBytes = c.getLong(1)
                         }
                     }
+                    val (mime, kindStr) = com.bx.xiutanmu.core.storage.SmartFolderEngine.resolveMimeAndKind(rawMime, displayName)
+                    val isAudio = kindStr == MediaKind.AUDIO.name
+                    val isVideo = kindStr == MediaKind.VIDEO.name
+                    val isImage = kindStr == MediaKind.IMAGE.name
+                    val isTextDoc = mime.startsWith("text/", ignoreCase = true) || mime == "application/json"
+                    val isPdf = mime == "application/pdf"
                     val safeName = displayName.ifBlank {
                         val ext = when {
                             isAudio -> "m4a"
@@ -915,12 +916,6 @@ class DownloadRepository(
                             else -> "bin"
                         }
                         "${context.getString(R.string.coreui_dl_local_asset_prefix)}_${System.currentTimeMillis()}.$ext"
-                    }
-                    val kindStr = when {
-                        isAudio -> MediaKind.AUDIO.name
-                        isVideo -> MediaKind.VIDEO.name
-                        isImage -> MediaKind.IMAGE.name
-                        else -> "DOCUMENT"
                     }
                     val detectedSource = com.bx.xiutanmu.core.storage.SmartFolderEngine.detectSource(
                         uriString = uri.toString(),
@@ -1000,7 +995,7 @@ class DownloadRepository(
                     val tag = when {
                         isAudio || finalFileName.contains("录音") || finalFileName.contains("record", true) -> context.getString(R.string.coreui_tag_recording)
                         isImage -> context.getString(R.string.coreui_tag_image)
-                        isPdf || isTextDoc -> context.getString(R.string.coreui_tag_doc)
+                        kindStr == "DOCUMENT" || isPdf || isTextDoc -> context.getString(R.string.coreui_tag_doc)
                         else -> context.getString(R.string.coreui_tag_local_import)
                     }
                     val entity = DownloadEntity(

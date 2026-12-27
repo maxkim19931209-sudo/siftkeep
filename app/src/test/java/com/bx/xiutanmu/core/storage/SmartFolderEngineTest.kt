@@ -114,4 +114,31 @@ class SmartFolderEngineTest {
         assertEquals(4, routed.count { it == "收件箱" })
         assertTrue(routed.all { it.isNotBlank() })
     }
+
+    @Test
+    fun resolveMimeAndKindFallsBackByExtensionForOfficeAndOctetStream() {
+        val (docxMime, docxKind) = SmartFolderEngine.resolveMimeAndKind("application/octet-stream", "项目方案.docx")
+        assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", docxMime)
+        assertEquals("DOCUMENT", docxKind)
+
+        val (docxZipMime, docxZipKind) = SmartFolderEngine.resolveMimeAndKind("application/zip", "会议纪要.docx")
+        assertEquals("application/vnd.openxmlformats-officedocument.wordprocessingml.document", docxZipMime)
+        assertEquals("DOCUMENT", docxZipKind)
+
+        val (docMime, docKind) = SmartFolderEngine.resolveMimeAndKind("", "旧版合同.doc")
+        assertEquals("application/msword", docMime)
+        assertEquals("DOCUMENT", docKind)
+
+        val (xlsxMime, xlsxKind) = SmartFolderEngine.resolveMimeAndKind("application/octet-stream", "预算表.xlsx")
+        assertEquals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", xlsxMime)
+        assertEquals("DOCUMENT", xlsxKind)
+
+        val (pptxMime, pptxKind) = SmartFolderEngine.resolveMimeAndKind("application/octet-stream", "汇报.pptx")
+        assertEquals("application/vnd.openxmlformats-officedocument.presentationml.presentation", pptxMime)
+        assertEquals("DOCUMENT", pptxKind)
+
+        val (mdMime, mdKind) = SmartFolderEngine.resolveMimeAndKind("application/octet-stream", "笔记.md")
+        assertEquals("text/markdown", mdMime)
+        assertEquals("DOCUMENT", mdKind)
+    }
 }

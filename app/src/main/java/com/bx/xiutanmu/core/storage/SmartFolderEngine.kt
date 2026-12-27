@@ -147,6 +147,56 @@ object SmartFolderEngine {
         }
     }
 
+    /**
+     * 结合系统上报 MIME 与文件扩展名兜底识别规范 MIME 与大类（VIDEO / AUDIO / IMAGE / DOCUMENT）：
+     * 专门解决部分国产 ROM 或微信分享将 .docx / .doc / .xlsx / .pptx / .md 误报为 application/octet-stream 或 application/zip 的问题。
+     */
+    fun resolveMimeAndKind(rawMime: String?, fileName: String?): Pair<String, String> {
+        val cleanMime = rawMime?.trim()?.lowercase(Locale.US).orEmpty()
+        val ext = fileName?.trim()?.substringAfterLast('.', "")?.lowercase(Locale.US).orEmpty()
+        val isGenericMime = cleanMime.isEmpty() ||
+            cleanMime == "application/octet-stream" ||
+            cleanMime == "application/zip" ||
+            cleanMime == "*/*"
+
+        val byExt: Pair<String, String>? = when (ext) {
+            "doc" -> "application/msword" to "DOCUMENT"
+            "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document" to "DOCUMENT"
+            "xls" -> "application/vnd.ms-excel" to "DOCUMENT"
+            "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" to "DOCUMENT"
+            "ppt" -> "application/vnd.ms-powerpoint" to "DOCUMENT"
+            "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation" to "DOCUMENT"
+            "pdf" -> "application/pdf" to "DOCUMENT"
+            "md", "markdown" -> "text/markdown" to "DOCUMENT"
+            "txt" -> "text/plain" to "DOCUMENT"
+            "csv" -> "text/csv" to "DOCUMENT"
+            "json" -> "application/json" to "DOCUMENT"
+            "mp4", "mkv", "mov", "webm", "avi", "m4v" -> "video/$ext" to "VIDEO"
+            "m4a", "mp3", "wav", "aac", "flac", "ogg", "opus" -> "audio/$ext" to "AUDIO"
+            "jpg", "jpeg" -> "image/jpeg" to "IMAGE"
+            "png" -> "image/png" to "IMAGE"
+            "webp" -> "image/webp" to "IMAGE"
+            "gif" -> "image/gif" to "IMAGE"
+            "heic" -> "image/heic" to "IMAGE"
+            else -> null
+        }
+
+        if (isGenericMime && byExt != null) return byExt
+        // 即使系统误报了 zip 给 .docx/.xlsx/.pptx，只要扩展名明确属于办公文档，优先按扩展名归为 DOCUMENT
+        if (byExt != null && byExt.second == "DOCUMENT" && ext in setOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "md", "markdown", "csv")) {
+            return byExt
+        }
+
+        val resolvedMime = cleanMime.ifBlank { byExt?.first ?: "application/octet-stream" }
+        val resolvedKind = when {
+            resolvedMime.startsWith("video/") -> "VIDEO"
+            resolvedMime.startsWith("audio/") -> "AUDIO"
+            resolvedMime.startsWith("image/") -> "IMAGE"
+            else -> byExt?.second ?: "DOCUMENT"
+        }
+        return resolvedMime to resolvedKind
+    }
+
     /** 构造按内容主题分类的子目录名 */
     fun topicLeafForKind(kind: String, isEnglish: Boolean): String = when (kind.uppercase(Locale.US)) {
         "VIDEO" -> if (isEnglish) "Videos" else "视频"

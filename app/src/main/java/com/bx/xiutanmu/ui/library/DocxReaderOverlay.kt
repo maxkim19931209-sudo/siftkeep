@@ -108,12 +108,13 @@ object DocxXmlParser {
                 val text = extractRunText(frag)
                 if (text.isNotBlank()) {
                     val styleVal = headingRegex.find(frag)?.groupValues?.getOrNull(1).orEmpty()
-                    val headingLevel = when {
+                    val rawHeadingLevel = when {
                         styleVal.contains("Heading1", true) || styleVal == "1" || styleVal.contains("标题 1") -> 1
                         styleVal.contains("Heading2", true) || styleVal == "2" || styleVal.contains("标题 2") -> 2
                         styleVal.contains("Heading", true) || styleVal.contains("Title", true) -> 3
                         else -> 0
                     }
+                    val headingLevel = DocxHeadingSanitizer.sanitizeHeadingLevel(rawHeadingLevel, text)
                     if (headingLevel > 0) {
                         blocks += DocxBlock.Heading(headingLevel, text)
                     } else {
@@ -134,7 +135,7 @@ object DocxXmlParser {
         blocks.forEachIndexed { idx, b ->
             val tag = "[§${idx + 1}] "
             when (b) {
-                is DocxBlock.Heading -> append(tag).append("#".repeat(b.level.coerceIn(1, 3))).append(' ').append(b.text).append("\n\n")
+                is DocxBlock.Heading -> append(tag).append(b.text).append("\n\n")
                 is DocxBlock.Paragraph -> append(tag).append(b.text).append("\n\n")
                 is DocxBlock.Table -> {
                     append(tag).append(tableHeader)

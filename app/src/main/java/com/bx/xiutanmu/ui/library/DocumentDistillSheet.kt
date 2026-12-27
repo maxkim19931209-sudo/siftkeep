@@ -76,6 +76,16 @@ fun DocumentDistillSheet(
 
     // 0 = 原文，1 = 学习要点，2 = 会议纪要，3 = 灵感速记
     var activeTab by remember { mutableStateOf(0) }
+    var selectedBlockIndex by remember(sourceText) { mutableStateOf<Int?>(null) }
+    val sanitizedSourceBlocks = remember(sourceText) {
+        sourceText
+            .split(Regex("""\n{2,}"""))
+            .map { DocxHeadingSanitizer.stripSpuriousHeadingPrefix(it) }
+            .filter { it.isNotBlank() }
+    }
+    val sanitizedFullText = remember(sanitizedSourceBlocks) {
+        sanitizedSourceBlocks.joinToString("\n\n")
+    }
     val styleCache = remember(title, sourceText.hashCode()) { mutableStateMapOf<DistillStyle, MediaKnowledgeSummary>() }
     var loadingStyle by remember { mutableStateOf<DistillStyle?>(null) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -187,43 +197,49 @@ fun DocumentDistillSheet(
                             .heightIn(max = 360.dp)
                             .verticalScroll(rememberScrollState()),
                     ) {
-                        sourceText.split(Regex("""\n{2,}""")).forEach { block ->
-                            val anchorNum = Regex("""^\[(?:P|第\s*)(\d+)(?:\s*页)?]""").find(block.trim())
+                        sanitizedSourceBlocks.forEachIndexed { idx, cleanBlock ->
+                            val isSelected = selectedBlockIndex == idx
+                            val anchorNum = Regex("""^\[(?:P|第\s*)(\d+)(?:\s*页)?]""").find(cleanBlock)
                                 ?.groupValues?.getOrNull(1)?.toIntOrNull()
                             Column(
                                 Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                                    .then(
-                                        if (anchorNum != null && onJumpAnchor != null) {
-                                            Modifier.clickable {
-                                                SiftkeepHaptics.tick(view)
-                                                onJumpAnchor(anchorNum)
-                                                onDismiss()
-                                            }
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
+                                    .padding(vertical = 3.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (isSelected) p.surfaceMuted else androidx.compose.ui.graphics.Color.Transparent)
+                                    .clickable {
+                                        SiftkeepHaptics.tick(view)
+                                        selectedBlockIndex = if (isSelected) null else idx
+                                    }
+                                    .padding(horizontal = if (isSelected) 8.dp else 2.dp, vertical = 4.dp),
                             ) {
-                                Text(block.trim(), color = p.ink, fontSize = 13.sp, lineHeight = 20.sp)
+                                Text(cleanBlock, color = p.ink, fontSize = 13.sp, lineHeight = 20.sp)
                             }
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
+                // 单按钮语义去重：未选段「复制全部原文」，选段切换为「复制第 §N 段」
+                val activeSelIdx = selectedBlockIndex
+                val selectedText = activeSelIdx?.let { sanitizedSourceBlocks.getOrNull(it) }
+                val selectedSectionNum = selectedText?.let { blk ->
+                    Regex("""^\[(?:§|P|第\s*)(\d+)(?:\s*页)?]""").find(blk)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                } ?: activeSelIdx?.plus(1)
+                val copyButtonLabel = if (selectedText != null && selectedSectionNum != null) {
+                    stringResource(R.string.aim_copy_paragraph_n, selectedSectionNum)
+                } else {
+                    stringResource(R.string.aim_copy_all_source)
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (currentSectionText.isNotBlank()) {
-                        PillButton(stringResource(R.string.aim_copy_section, currentSectionLabel), modifier = Modifier.weight(1f)) {
-                            SiftkeepHaptics.tick(view)
-                            clipboard.setText(AnnotatedString(currentSectionText))
-                            context.toast(context.getString(R.string.aim_copied_section, currentSectionLabel))
-                        }
-                    }
-                    PillButton(stringResource(R.string.aim_copy_full_text), filled = true, modifier = Modifier.weight(1f)) {
+                    PillButton(copyButtonLabel, filled = true, modifier = Modifier.weight(1f)) {
                         SiftkeepHaptics.tick(view)
-                        clipboard.setText(AnnotatedString(sourceText))
-                        context.toast(context.getString(R.string.aim_copied_full_doc))
+                        if (selectedText != null && selectedSectionNum != null) {
+                            clipboard.setText(AnnotatedString(selectedText))
+                            context.toast(context.getString(R.string.aim_copied_paragraph_n, selectedSectionNum))
+                        } else {
+                            clipboard.setText(AnnotatedString(sanitizedFullText))
+                            context.toast(context.getString(R.string.aim_copied_full_doc))
+                        }
                     }
                 }
             }

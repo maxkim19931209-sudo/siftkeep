@@ -18,6 +18,9 @@
     <string name="aim_open_with_external_app">Open with external app</string>
     <string name="aim_go_plugin_center">Open Plugin Center</string>
     <string name="aim_copy_full_text">Copy full text</string>
+    <string name="aim_copy_all_source">Copy full text</string>
+    <string name="aim_copy_paragraph_n">Copy §%1$d</string>
+    <string name="aim_copied_paragraph_n">Copied §%1$d</string>
     <string name="aim_redistill">Re-distill</string>
     <string name="aim_copied_distill_result">Distilled result copied</string>
     <string name="aim_ai_distill_title">AI Distill</string>

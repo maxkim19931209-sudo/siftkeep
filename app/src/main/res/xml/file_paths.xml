@@ -5,6 +5,7 @@
 -->
 <paths>
     <cache-path name="share" path="share/" />
+    <cache-path name="shared_clean" path="shared_clean/" />
     <external-path name="movies" path="Movies/Xiutanmu/" />
     <external-path name="music" path="Music/Xiutanmu/" />
     <external-path name="pictures" path="Pictures/Xiutanmu/" />

@@ -253,6 +253,7 @@ fun MineScreen(
     var showBackupSheet by remember { mutableStateOf(false) }
     var pendingRestoreBytes by remember { mutableStateOf<ByteArray?>(null) }
     var pendingRestoreSummary by remember { mutableStateOf<com.bx.xiutanmu.core.backup.BackupInspectSummary?>(null) }
+    var pendingSkVaultSummary by remember { mutableStateOf<com.bx.xiutanmu.core.backup.SkVaultInspectSummary?>(null) }
     var showDomainManager by remember { mutableStateOf(false) }
     var showAuthorBatch by remember { mutableStateOf(false) }
     var feedbackText by remember { mutableStateOf("") }
@@ -334,15 +335,15 @@ fun MineScreen(
             context.toastOnMain(msg)
         }
     }
-    val exportLocalBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri: Uri? ->
+    val exportLocalBackup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         container.appScope.launch(Dispatchers.IO) {
             val msg = runCatching {
-                val bytes = com.bx.xiutanmu.core.backup.LocalBackupEngine.exportBackupZip(container)
+                val bytes = com.bx.xiutanmu.core.backup.SkVaultBackupManager.exportSkVault(context, container)
                 context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
                     ?: error(context.getString(R.string.fin_mine_cannot_write_backup))
                 container.settings.recordLocalBackup()
-            }.fold({ context.getString(R.string.fin_mine_backup_exported) }, { context.getString(R.string.fin_mine_export_failed, it.message.orEmpty()) })
+            }.fold({ context.getString(R.string.v11_skvault_exported) }, { context.getString(R.string.fin_mine_export_failed, it.message.orEmpty()) })
             context.toastOnMain(msg)
         }
     }
@@ -356,15 +357,23 @@ fun MineScreen(
                 context.toastOnMain(context.getString(R.string.fin_mine_cannot_read_backup))
                 return@launch
             }
-            com.bx.xiutanmu.core.backup.LocalBackupEngine.inspectBackupZip(bytes).fold(
-                onSuccess = { summary ->
-                    pendingRestoreBytes = bytes
-                    pendingRestoreSummary = summary
-                },
-                onFailure = { e ->
-                    context.toastOnMain(context.getString(R.string.fin_mine_backup_verify_failed, e.message.orEmpty()))
-                },
-            )
+            val skInspect = com.bx.xiutanmu.core.backup.SkVaultBackupManager.inspectSkVault(bytes)
+            if (skInspect.isSuccess) {
+                pendingRestoreBytes = bytes
+                pendingSkVaultSummary = skInspect.getOrThrow()
+            } else {
+                // 向下兼容旧版 .zip 备份包
+                com.bx.xiutanmu.core.backup.LocalBackupEngine.inspectBackupZip(bytes).fold(
+                    onSuccess = { summary ->
+                        pendingRestoreBytes = bytes
+                        pendingRestoreSummary = summary
+                    },
+                    onFailure = { _ ->
+                        val reason = skInspect.exceptionOrNull()?.message.orEmpty()
+                        context.toastOnMain(context.getString(R.string.fin_mine_backup_verify_failed, reason))
+                    },
+                )
+            }
         }
     }
     val exportLibraryIndex = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
@@ -1960,23 +1969,78 @@ fun MineScreen(
     if (showBackupSheet) {
         XiuBottomSheet(onDismiss = { showBackupSheet = false }, title = stringResource(R.string.fin_mine_backup_sheet_title)) {
             Text(
-                stringResource(R.string.fin_mine_backup_sheet_desc),
+                stringResource(R.string.v11_skvault_sheet_desc),
                 color = p.inkSecondary,
                 fontSize = 12.5.sp,
                 lineHeight = 18.sp,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             )
             Spacer(Modifier.height(6.dp))
-            SheetAction(stringResource(R.string.fin_mine_backup_export_btn)) {
+            SheetAction(stringResource(R.string.v11_skvault_export_btn)) {
                 showBackupSheet = false
                 val date = SimpleDateFormat("yyyyMMdd", Locale.US).format(Date())
-                exportLocalBackup.launch("Siftkeep-Backup-$date.zip")
+                exportLocalBackup.launch("Siftkeep-Backup-$date.skvault")
             }
-            SheetAction(stringResource(R.string.fin_mine_backup_restore_btn)) {
+            SheetAction(stringResource(R.string.v11_skvault_restore_btn)) {
                 showBackupSheet = false
-                pickLocalBackupRestore.launch(arrayOf("application/zip", "application/json", "application/octet-stream"))
+                pickLocalBackupRestore.launch(arrayOf("*/*"))
             }
             SheetAction(stringResource(R.string.action_cancel), secondary = true) { showBackupSheet = false }
+        }
+    }
+
+    pendingSkVaultSummary?.let { summary ->
+        val rawBytes = pendingRestoreBytes
+        XiuDialog(
+            onDismiss = {
+                pendingSkVaultSummary = null
+                pendingRestoreBytes = null
+            },
+            title = stringResource(R.string.v11_skvault_restore_title),
+        ) {
+            Text(
+                stringResource(
+                    R.string.v11_skvault_restore_desc,
+                    summary.schemaVersion,
+                    summary.recordCount,
+                    summary.ruleCount,
+                    summary.knowledgeCount,
+                    summary.prefCount,
+                ),
+                color = p.inkSecondary,
+                fontSize = 12.5.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PillButton(stringResource(R.string.fin_cancel), textOnly = true) {
+                    pendingSkVaultSummary = null
+                    pendingRestoreBytes = null
+                }
+                PillButton(stringResource(R.string.fin_mine_restore_confirm), filled = true) {
+                    val bytesToUse = rawBytes
+                    pendingSkVaultSummary = null
+                    pendingRestoreBytes = null
+                    if (bytesToUse != null) {
+                        container.appScope.launch(Dispatchers.IO) {
+                            com.bx.xiutanmu.core.backup.SkVaultBackupManager.restoreSkVault(context, container, bytesToUse).fold(
+                                onSuccess = { res ->
+                                    context.toastOnMain(
+                                        context.getString(
+                                            R.string.v11_skvault_restore_result,
+                                            res.restoredRecords,
+                                            res.updatedRecords,
+                                            res.restoredRules,
+                                            res.restoredProgressCount,
+                                        ),
+                                    )
+                                },
+                                onFailure = { e -> context.toastOnMain(context.getString(R.string.fin_mine_restore_fail, e.message.orEmpty())) },
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 

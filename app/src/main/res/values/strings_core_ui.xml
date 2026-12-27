@@ -331,4 +331,23 @@
     <string name="coreui_tag_table">Spreadsheet</string>
     <string name="coreui_tag_note">Note</string>
     <string name="coreui_note_untitled">Untitled Note</string>
+    <string name="v11_trash_menu_title">Recycle Bin</string>
+    <string name="v11_trash_moved_toast">Moved to Recycle Bin (kept 30 days)</string>
+    <string name="v11_trash_undo">Undo</string>
+    <string name="v11_trash_restored">Restored to Library</string>
+    <string name="v11_trash_empty_hint">Recycle Bin is empty. Removed items stay here for 30 days with their original files kept intact.</string>
+    <string name="v11_trash_days_left">%1$d days left</string>
+    <string name="v11_trash_restore_btn">Restore</string>
+    <string name="v11_trash_delete_forever">Delete permanently</string>
+    <string name="v11_trash_empty_all">Empty Bin</string>
+    <string name="v11_trash_empty_confirm_title">Empty Recycle Bin?</string>
+    <string name="v11_trash_empty_confirm_desc">Permanently remove %1$d items and clean unreferenced local copies and .meta.md files. This cannot be undone.</string>
+    <string name="v11_trash_emptied">Recycle Bin emptied</string>
+    <string name="v11_skvault_export_btn">Export Backup (.skvault)</string>
+    <string name="v11_skvault_restore_btn">Restore from Backup (.skvault)</string>
+    <string name="v11_skvault_sheet_desc">Exports metadata only (library index, tags, reading progress, highlights, folder rules &amp; auto-append prefs) with SHA-256 verification. No large media files.</string>
+    <string name="v11_skvault_exported">Backup exported (.skvault)</string>
+    <string name="v11_skvault_restore_title">Restore from .skvault?</string>
+    <string name="v11_skvault_restore_desc">SHA-256 verified (v%1$d): %2$d records, %3$d folder rules, %4$d annotations, %5$d reading prefs. Merges safely without overwriting newer local records.</string>
+    <string name="v11_skvault_restore_result">Restored %1$d new records, %2$d updated, %3$d rules, and %4$d progress entries</string>
 </resources>

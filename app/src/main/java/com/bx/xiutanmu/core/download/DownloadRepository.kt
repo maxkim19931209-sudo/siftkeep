@@ -112,6 +112,8 @@ class DownloadRepository(
     private val smartFolders: com.bx.xiutanmu.core.storage.SmartFolderRepository? = null,
 ) {
     val records: Flow<List<DownloadEntity>> = dao.observeAll()
+    /** v11 回收站：已软删除且待 30 天清理的记录流 */
+    val trashedRecords: Flow<List<DownloadEntity>> = dao.observeTrashed()
 
     private val _progress = MutableStateFlow<Map<Long, DownloadProgress>>(emptyMap())
     val progress: StateFlow<Map<Long, DownloadProgress>> = _progress.asStateFlow()
@@ -138,6 +140,8 @@ class DownloadRepository(
             dao.markInterruptedAsPaused()
             val keepIds = dao.getRetainableTempIds().toHashSet()
             cleanupOrphanTemps(keepIds)
+            // v11 回收站：启动时静默清理超过 30 天的过期条目及无引用文件
+            runCatching { pruneExpiredTrash() }
         }
     }
 
@@ -359,6 +363,91 @@ class DownloadRepository(
                 updateRecord(id) { it.copy(status = DownloadStatus.CANCELED, error = null) }
             }
         }
+    }
+
+    /** 软删除单条记录：移入 30 天回收站，保留同目录原件与 `.meta.md` */
+    fun moveToTrash(id: Long, deletedAtMs: Long = System.currentTimeMillis()) {
+        moveToTrash(listOf(id), deletedAtMs)
+    }
+
+    /** 批量软删除：移入 30 天回收站，保留同目录原件与 `.meta.md` */
+    fun moveToTrash(ids: List<Long>, deletedAtMs: Long = System.currentTimeMillis()) {
+        if (ids.isEmpty()) return
+        ids.forEach { id ->
+            pauseFlags.remove(id)
+            jobs[id]?.cancel()
+        }
+        scope.launch(Dispatchers.IO) {
+            dao.moveToTrash(ids, deletedAtMs)
+        }
+    }
+
+    /** 从回收站恢复（撤销删除或单条恢复） */
+    fun restoreFromTrash(ids: List<Long>) {
+        if (ids.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            dao.restoreFromTrash(ids)
+        }
+    }
+
+    /** 彻底删除回收站中的指定记录，并同步清理无其他记录引用的本地/SAF 文件及同目录 `.meta.md` */
+    suspend fun permanentlyDeleteRecords(records: List<DownloadEntity>): Int = withContext(Dispatchers.IO) {
+        if (records.isEmpty()) return@withContext 0
+        val ids = records.map { it.id }
+        ids.forEach { id ->
+            pauseFlags.remove(id)
+            jobs[id]?.cancel()
+            deleteTempFor(id)
+        }
+        for (rec in records) {
+            val uriStr = rec.contentUri?.takeIf { it.isNotBlank() }
+            val hasOtherRef = if (uriStr != null) {
+                runCatching { dao.countOtherReferences(uriStr, ids) > 0 }.getOrDefault(true)
+            } else {
+                false
+            }
+            if (!hasOtherRef) {
+                if (uriStr != null) {
+                    val parsed = runCatching { Uri.parse(uriStr) }.getOrNull()
+                    if (parsed != null) {
+                        when {
+                            parsed.scheme.equals("file", ignoreCase = true) -> {
+                                parsed.path?.let { p -> runCatching { File(p).delete() } }
+                            }
+                            parsed.scheme.equals("content", ignoreCase = true) -> {
+                                // 仅清理 SAF 文档（位于用户授权的 Siftkeep 目录下）或应用私有文件，绝不越权删公共相册
+                                val isSafDoc = runCatching {
+                                    android.provider.DocumentsContract.isDocumentUri(context, parsed)
+                                }.getOrDefault(false)
+                                if (isSafDoc) {
+                                    runCatching { smartFolders?.writer?.deleteDocumentUri(parsed) }
+                                }
+                            }
+                        }
+                    }
+                }
+                runCatching {
+                    com.bx.xiutanmu.core.storage.SidecarMetadataWriter.deleteSidecarForRecord(rec, smartFolders)
+                }
+            }
+            runCatching { knowledgeDao?.deleteByDownloadId(rec.id) }
+            runCatching { ftsDao?.deleteByDownloadId(rec.id) }
+        }
+        dao.deleteByIds(ids)
+        ids.size
+    }
+
+    /** 一键清空回收站 */
+    suspend fun emptyTrash(): Int = withContext(Dispatchers.IO) {
+        val trashed = dao.listTrashed()
+        permanentlyDeleteRecords(trashed)
+    }
+
+    /** 启动静默清理：删除回收站中超过 30 天的过期条目及其无引用文件与 sidecar */
+    suspend fun pruneExpiredTrash(nowMs: Long = System.currentTimeMillis()): Int = withContext(Dispatchers.IO) {
+        val cutoff = com.bx.xiutanmu.core.storage.RecycleBinPolicy.expiredCutoffMs(nowMs)
+        val expired = dao.listExpiredTrash(cutoff)
+        permanentlyDeleteRecords(expired)
     }
 
     fun deleteRecord(id: Long) {

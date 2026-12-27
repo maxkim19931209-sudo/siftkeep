@@ -331,4 +331,23 @@
     <string name="coreui_tag_table">表格</string>
     <string name="coreui_tag_note">笔记</string>
     <string name="coreui_note_untitled">未命名笔记</string>
+    <string name="v11_trash_menu_title">回收站</string>
+    <string name="v11_trash_moved_toast">已移入回收站（保留 30 天）</string>
+    <string name="v11_trash_undo">撤销</string>
+    <string name="v11_trash_restored">已放回库里</string>
+    <string name="v11_trash_empty_hint">回收站很干净，移入的内容会先帮你保留 30 天，原件和伴生笔记卡片都会原样留着。</string>
+    <string name="v11_trash_days_left">还剩 %1$d 天</string>
+    <string name="v11_trash_restore_btn">恢复</string>
+    <string name="v11_trash_delete_forever">彻底删除</string>
+    <string name="v11_trash_empty_all">一键清空</string>
+    <string name="v11_trash_empty_confirm_title">清空回收站？</string>
+    <string name="v11_trash_empty_confirm_desc">将彻底移除回收站里的 %1$d 条记录，并清理无其他引用的本地副本与 .meta.md，清空后无法恢复。</string>
+    <string name="v11_trash_emptied">回收站已清空</string>
+    <string name="v11_skvault_export_btn">导出备份（.skvault）</string>
+    <string name="v11_skvault_restore_btn">从备份恢复（.skvault）</string>
+    <string name="v11_skvault_sheet_desc">仅备份记录索引、标签、阅读进度、划线批注、按站记忆规则与边读边收偏好（附 SHA-256 校验），不打包大体积视频，换机轻松带走。</string>
+    <string name="v11_skvault_exported">备份已导出（.skvault）</string>
+    <string name="v11_skvault_restore_title">确认从备份恢复？</string>
+    <string name="v11_skvault_restore_desc">校验通过（v%1$d）：含 %2$d 条记录、%3$d 条按站规则、%4$d 条知识批注、%5$d 项阅读偏好。恢复采用幂等合并，不会覆盖你本机更新的记录。</string>
+    <string name="v11_skvault_restore_result">恢复完成：新增 %1$d 条记录、更新 %2$d 条、恢复 %3$d 条规则与 %4$d 条进度</string>
 </resources>

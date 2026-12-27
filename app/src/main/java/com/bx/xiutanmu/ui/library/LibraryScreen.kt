@@ -32,6 +32,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -229,7 +231,18 @@ fun LibraryScreen(
     val doneItems = remember(records) {
         records.filter {
             it.status == DownloadStatus.DONE &&
+                it.deletedAtMs == 0L &&
                 !com.bx.xiutanmu.core.storage.SidecarMetadataWriter.isSidecarFileName(it.fileName)
+        }
+    }
+    val trashedItems by container.downloads.trashedRecords.collectAsStateWithLifecycle(initialValue = emptyList())
+    var showTrashSheet by remember { mutableStateOf(false) }
+    var confirmEmptyTrash by remember { mutableStateOf(false) }
+    var undoTrashIds by remember { mutableStateOf<List<Long>>(emptyList()) }
+    LaunchedEffect(undoTrashIds) {
+        if (undoTrashIds.isNotEmpty()) {
+            kotlinx.coroutines.delay(6000L)
+            undoTrashIds = emptyList()
         }
     }
     val tagCounts = remember(doneItems) {
@@ -487,16 +500,17 @@ fun LibraryScreen(
                 Spacer(Modifier.width(6.dp))
                 PillButton(stringResource(R.string.library_share)) {
                     val first = doneItems.firstOrNull { it.id in selectedIds }
-                    if (first != null) withExistingFile(first) { ExternalShare.shareFile(context, it, first.mimeType) }
+                    if (first != null) withExistingFile(first) { ExternalShare.shareFile(context, it, resolvedExternalMime(first), displayNameHint = first.fileName) }
                     selectedIds = emptySet()
                     manualMultiSelect = false
                 }
                 Spacer(Modifier.width(6.dp))
                 PillButton(stringResource(R.string.library_remove), filled = true) {
-                    container.downloads.removeRecords(selectedIds.toList())
+                    val idsToTrash = selectedIds.toList()
+                    container.downloads.moveToTrash(idsToTrash)
+                    undoTrashIds = idsToTrash
                     selectedIds = emptySet()
                     manualMultiSelect = false
-                    context.toast(removedToast)
                 }
             }
             if (selectedIds.size in 2..5) {
@@ -585,6 +599,21 @@ fun LibraryScreen(
                                 showMoreMenu = false
                                 SiftkeepHaptics.tick(view)
                                 manualMultiSelect = true
+                            },
+                        )
+                        androidx.compose.material3.DropdownMenuItem(
+                            text = {
+                                val trashTitle = if (trashedItems.isNotEmpty()) {
+                                    "${stringResource(R.string.v11_trash_menu_title)} (${trashedItems.size})"
+                                } else {
+                                    stringResource(R.string.v11_trash_menu_title)
+                                }
+                                Text(trashTitle, color = p.ink, fontSize = 13.5.sp)
+                            },
+                            onClick = {
+                                showMoreMenu = false
+                                SiftkeepHaptics.tick(view)
+                                showTrashSheet = true
                             },
                         )
                     }
@@ -988,6 +1017,32 @@ fun LibraryScreen(
                 }
             }
         }
+
+        // 底部轻提示条：移入 30 天回收站 + 一键撤销
+        if (undoTrashIds.isNotEmpty()) {
+            val restoredToast = stringResource(R.string.v11_trash_restored)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .xiuSurface(p, RoundedCornerShape(XiuRadius.Control), elevation = 3.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.v11_trash_moved_toast),
+                    color = p.ink,
+                    fontSize = 12.5.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                PillButton(stringResource(R.string.v11_trash_undo), filled = true) {
+                    SiftkeepHaptics.confirm(view)
+                    container.downloads.restoreFromTrash(undoTrashIds)
+                    undoTrashIds = emptyList()
+                    context.toast(restoredToast)
+                }
+            }
+        }
     }
 
     // 单条操作底部抽屉（28dp 圆角 + 抓手条）
@@ -1043,7 +1098,7 @@ fun LibraryScreen(
             }
             SheetAction(stringResource(R.string.library_action_share_file)) {
                 actionItem = null
-                withExistingFile(rec) { ExternalShare.shareFile(context, it, resolvedExternalMime(rec)) }
+                withExistingFile(rec) { ExternalShare.shareFile(context, it, resolvedExternalMime(rec), displayNameHint = rec.fileName) }
             }
             if (!isNoteOrText) {
                 if (rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")) {
@@ -1117,7 +1172,8 @@ fun LibraryScreen(
                 }
             } else {
                 SheetAction(stringResource(R.string.library_action_remove)) {
-                    container.downloads.deleteRecord(rec.id)
+                    container.downloads.moveToTrash(rec.id)
+                    undoTrashIds = listOf(rec.id)
                     actionItem = null
                 }
                 Text(
@@ -1331,9 +1387,114 @@ fun LibraryScreen(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(stringResource(R.string.fin_cancel), modifier = Modifier.weight(1f)) { confirmDeleteNote = null }
                 PillButton(stringResource(R.string.fin_lib_confirm_delete), filled = true, modifier = Modifier.weight(1f)) {
-                    container.downloads.deleteRecord(note.id)
+                    container.downloads.moveToTrash(note.id)
+                    undoTrashIds = listOf(note.id)
                     confirmDeleteNote = null
-                    context.toast(context.getString(R.string.fin_lib_note_deleted))
+                }
+            }
+        }
+    }
+
+    // 回收站底抽屉（30 天保留 · 单条恢复 · 彻底删除 · 一键清空）
+    if (showTrashSheet) {
+        val nowMs = remember(trashedItems) { System.currentTimeMillis() }
+        val restoredToast = stringResource(R.string.v11_trash_restored)
+        XiuBottomSheet(
+            onDismiss = { showTrashSheet = false },
+            title = if (trashedItems.isNotEmpty()) {
+                "${stringResource(R.string.v11_trash_menu_title)} (${trashedItems.size})"
+            } else {
+                stringResource(R.string.v11_trash_menu_title)
+            },
+        ) {
+            if (trashedItems.isEmpty()) {
+                Text(
+                    stringResource(R.string.v11_trash_empty_hint),
+                    color = p.inkSecondary,
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                    modifier = Modifier.padding(vertical = 12.dp),
+                )
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    PillButton(stringResource(R.string.v11_trash_empty_all), textOnly = true) {
+                        confirmEmptyTrash = true
+                    }
+                }
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(trashedItems, key = { it.id }) { item ->
+                        val leftDays = com.bx.xiutanmu.core.storage.RecycleBinPolicy.remainingDays(item.deletedAtMs, nowMs)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .xiuSurface(p, RoundedCornerShape(XiuRadius.Control))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    stripMediaExtension(item.fileName),
+                                    color = p.ink,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    stringResource(R.string.v11_trash_days_left, leftDays.coerceAtLeast(1)),
+                                    color = p.inkMuted,
+                                    fontSize = 11.5.sp,
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            PillButton(stringResource(R.string.v11_trash_restore_btn)) {
+                                SiftkeepHaptics.confirm(view)
+                                container.downloads.restoreFromTrash(listOf(item.id))
+                                context.toast(restoredToast)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            PillButton(stringResource(R.string.v11_trash_delete_forever), textOnly = true) {
+                                uiScope.launch {
+                                    container.downloads.permanentlyDeleteRecords(listOf(item))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            SheetAction(stringResource(R.string.action_close), secondary = true) { showTrashSheet = false }
+        }
+    }
+
+    if (confirmEmptyTrash) {
+        val emptiedToast = stringResource(R.string.v11_trash_emptied)
+        XiuDialog(
+            onDismiss = { confirmEmptyTrash = false },
+            title = stringResource(R.string.v11_trash_empty_confirm_title),
+        ) {
+            Text(
+                stringResource(R.string.v11_trash_empty_confirm_desc, trashedItems.size),
+                color = p.inkSecondary,
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                PillButton(stringResource(R.string.fin_cancel), textOnly = true) { confirmEmptyTrash = false }
+                PillButton(stringResource(R.string.v11_trash_empty_all), filled = true) {
+                    confirmEmptyTrash = false
+                    uiScope.launch {
+                        container.downloads.emptyTrash()
+                        context.toastOnMain(emptiedToast)
+                    }
                 }
             }
         }

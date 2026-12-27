@@ -75,6 +75,8 @@ data class DownloadEntity(
     val readProgressPercent: Int = 0,
     /** v10 离线可读标记：是否已将干净正文/离线副本落盘 */
     val isOfflineAvailable: Boolean = false,
+    /** v11 30 天回收站：0 表示正常在库，> 0 表示移入回收站的时间戳（毫秒） */
+    val deletedAtMs: Long = 0L,
 )
 
 @Dao
@@ -127,7 +129,7 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE id = :id")
     suspend fun getById(id: Long): DownloadEntity?
 
-    @Query("SELECT * FROM downloads WHERE status IN ('QUEUED','RUNNING','DONE') AND (url = :url OR (fileName = :fileName AND referer = :referer)) ORDER BY createdAt DESC LIMIT 1")
+    @Query("SELECT * FROM downloads WHERE deletedAtMs = 0 AND status IN ('QUEUED','RUNNING','DONE') AND (url = :url OR (fileName = :fileName AND referer = :referer)) ORDER BY createdAt DESC LIMIT 1")
     suspend fun findDuplicateActiveOrDone(url: String, fileName: String, referer: String?): DownloadEntity?
 
     @Query("SELECT id FROM downloads WHERE status IN ('QUEUED','RUNNING','PAUSED','FAILED')")
@@ -166,11 +168,11 @@ interface DownloadDao {
     suspend fun markInterruptedAsPaused()
 
     /** v10 浏览器重访微提示：按 sourceKey 查询该来源已存入条目 */
-    @Query("SELECT * FROM downloads WHERE status = 'DONE' AND sourceKey = :sourceKey ORDER BY createdAt DESC")
+    @Query("SELECT * FROM downloads WHERE status = 'DONE' AND deletedAtMs = 0 AND sourceKey = :sourceKey ORDER BY createdAt DESC")
     suspend fun listDoneBySourceKey(sourceKey: String): List<DownloadEntity>
 
     /** v10 浏览器重访微提示：按规范 URL 查询最近一次已存记录 */
-    @Query("SELECT * FROM downloads WHERE status = 'DONE' AND url = :url ORDER BY createdAt DESC LIMIT 1")
+    @Query("SELECT * FROM downloads WHERE status = 'DONE' AND deletedAtMs = 0 AND url = :url ORDER BY createdAt DESC LIMIT 1")
     suspend fun findLatestDoneByUrl(url: String): DownloadEntity?
 
     /** v10 更新网页/文档上次阅读进度 */
@@ -178,8 +180,32 @@ interface DownloadDao {
     suspend fun updateReadProgress(id: Long, percent: Int, readAt: Long)
 
     /** 获取库内已有非空标签词表（供伴生 .meta.md 归一化复用，防标签爆炸） */
-    @Query("SELECT DISTINCT tag FROM downloads WHERE tag != ''")
+    @Query("SELECT DISTINCT tag FROM downloads WHERE tag != '' AND deletedAtMs = 0")
     suspend fun listExistingTags(): List<String>
+
+    /** v11 回收站：观察已移入回收站的条目（按删除时间倒序） */
+    @Query("SELECT * FROM downloads WHERE deletedAtMs > 0 ORDER BY deletedAtMs DESC")
+    fun observeTrashed(): Flow<List<DownloadEntity>>
+
+    /** v11 回收站：一次性查询全部回收站条目 */
+    @Query("SELECT * FROM downloads WHERE deletedAtMs > 0 ORDER BY deletedAtMs DESC")
+    suspend fun listTrashed(): List<DownloadEntity>
+
+    /** v11 回收站：软删除（仅标记 deletedAtMs，保留原件与 .meta.md） */
+    @Query("UPDATE downloads SET deletedAtMs = :deletedAtMs WHERE id IN (:ids)")
+    suspend fun moveToTrash(ids: List<Long>, deletedAtMs: Long)
+
+    /** v11 回收站：从回收站恢复 */
+    @Query("UPDATE downloads SET deletedAtMs = 0 WHERE id IN (:ids)")
+    suspend fun restoreFromTrash(ids: List<Long>)
+
+    /** v11 回收站：查询超过保留期的过期条目 */
+    @Query("SELECT * FROM downloads WHERE deletedAtMs > 0 AND deletedAtMs <= :cutoffMs")
+    suspend fun listExpiredTrash(cutoffMs: Long): List<DownloadEntity>
+
+    /** v11 回收站：统计除指定 ID 外仍有引用同一 contentUri 的记录数（防止误删共享文件） */
+    @Query("SELECT COUNT(*) FROM downloads WHERE contentUri = :contentUri AND id NOT IN (:excludeIds)")
+    suspend fun countOtherReferences(contentUri: String, excludeIds: List<Long>): Int
 }
 
 /** 本地视频知识库缓存（绑定库内条目 ID：逐字稿/字幕原文 + 结构化 AI 提炼摘要） */
@@ -507,7 +533,7 @@ interface FolderRuleDao {
         DailyEchoCacheEntity::class,
         FolderRuleEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -709,6 +735,12 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN deletedAtMs INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, "xiutanmu.db")
                 .addMigrations(
@@ -721,6 +753,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_8_9,
                     MIGRATION_9_10,
+                    MIGRATION_10_11,
                 )
                 .addCallback(object : Callback() {
                     override fun onCreate(db: SupportSQLiteDatabase) {

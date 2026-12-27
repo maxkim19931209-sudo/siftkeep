@@ -180,6 +180,25 @@ class SafFolderWriter(private val context: Context) {
         }.getOrDefault(false)
     }
 
+    /** 按相对子目录与文件名删除 SAF 下的目标文件（用于回收站永久清理同目录 .meta.md） */
+    suspend fun deleteFileInSubfolder(
+        treeUri: Uri,
+        relativeSubfolder: String,
+        fileName: String,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val cleanName = fileName.trim()
+        if (cleanName.isBlank()) return@withContext false
+        val segments = relativeSubfolder.split('/').map { it.trim() }.filter { it.isNotBlank() }
+        var currentDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+            ?: return@withContext false
+        for (segment in segments) {
+            currentDocId = findChildDirectoryId(treeUri, currentDocId, segment) ?: return@withContext false
+        }
+        val childId = findChildFileId(treeUri, currentDocId, cleanName) ?: return@withContext false
+        val targetUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+        deleteDocumentUri(targetUri)
+    }
+
     /** 仅在用户显式开启「存入后删除原文件」且新副本完整落盘后尝试安全删除原文件 */
     suspend fun tryDeleteSourceOriginal(sourceUri: Uri): Boolean = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver

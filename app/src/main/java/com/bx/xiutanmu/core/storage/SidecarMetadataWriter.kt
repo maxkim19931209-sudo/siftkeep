@@ -222,6 +222,45 @@ object SidecarMetadataWriter {
         return null
     }
 
+    /**
+     * 永久删除回收站条目时，同步清理同目录 `<原件完整文件名>.meta.md` 伴生文件。
+     * 仅在确认无其他记录引用同一原件后调用；失败静默返回 false 不抛异常。
+     */
+    suspend fun deleteSidecarForRecord(
+        record: DownloadEntity,
+        smartFolders: SmartFolderRepository?,
+    ): Boolean {
+        val sidecarName = sidecarFileNameFor(record.fileName)
+        var deleted = false
+
+        val safTree = smartFolders?.getActiveSafTreeUri()
+        if (safTree != null && record.folderPath.isNotBlank()) {
+            deleted = runCatching {
+                smartFolders.writer.deleteFileInSubfolder(
+                    treeUri = safTree,
+                    relativeSubfolder = record.folderPath,
+                    fileName = sidecarName,
+                )
+            }.getOrDefault(false)
+        }
+
+        val contentUri = record.contentUri?.takeIf { it.isNotBlank() }
+        if (!deleted && contentUri != null) {
+            val parsed = runCatching { Uri.parse(contentUri) }.getOrNull()
+            if (parsed?.scheme.equals("file", ignoreCase = true)) {
+                val origFile = parsed?.path?.let { File(it) }
+                val parent = origFile?.parentFile
+                if (origFile != null && parent != null) {
+                    val sidecarFile = File(parent, sidecarFileNameFor(origFile.name))
+                    if (sidecarFile.isFile) {
+                        deleted = runCatching { sidecarFile.delete() }.getOrDefault(false)
+                    }
+                }
+            }
+        }
+        return deleted
+    }
+
     private fun cleanTagToken(raw: String): String =
         raw.replace('\u3000', ' ')
             .trim()

@@ -81,9 +81,21 @@ object ExternalShare {
         "hdslb.com",
     )
 
-    /** 分享已保存的真实文件 */
-    fun shareFile(context: Context, fileUri: Uri, mimeType: String): Boolean {
-        val uri = shareableUri(context, fileUri) ?: return fail(context)
+    /** 分享已保存的真实文件（图片默认先走零解码 EXIF 剥离生成临时副本，不改动 SAF 原图） */
+    fun shareFile(
+        context: Context,
+        fileUri: Uri,
+        mimeType: String,
+        displayNameHint: String? = null,
+        stripExifForImages: Boolean = true,
+    ): Boolean {
+        val effectiveUri = if (stripExifForImages && ExifStripper.isSupportedImage(mimeType, displayNameHint)) {
+            val cleanFile = ExifStripper.stripUriToTempFile(context, fileUri, mimeType, displayNameHint)
+            if (cleanFile != null) Uri.fromFile(cleanFile) else fileUri
+        } else {
+            fileUri
+        }
+        val uri = shareableUri(context, effectiveUri) ?: return fail(context)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)

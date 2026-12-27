@@ -108,6 +108,14 @@ enum class LibrarySort(val labelRes: Int) {
     SIZE(R.string.library_sort_size),
 }
 
+/** 「库」多视角切换：按类型 / 按文件夹 / 按来源 / 按时间 */
+enum class LibraryPerspective(@androidx.annotation.StringRes val labelRes: Int) {
+    TYPE(R.string.sf_view_all_type),
+    FOLDER(R.string.sf_view_folder),
+    SOURCE(R.string.sf_view_source),
+    TIME(R.string.sf_view_time),
+}
+
 /** 展示标题时剥离常见媒体文件扩展名（不改磁盘原文件名） */
 internal fun stripMediaExtension(name: String): String {
     return name.replace(Regex("""(?i)\.(mp4|m4a|mp3|ts|webm|mkv|flv|aac|wav|ogg|mov|m3u8)$"""), "")
@@ -233,8 +241,36 @@ fun LibraryScreen(
         ftsMatchedIds = if (query.isBlank()) emptySet() else container.downloads.searchFullTextIds(query)
     }
     var filter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
+    var perspective by rememberSaveable { mutableStateOf(LibraryPerspective.TYPE) }
+    var selectedFolderGroup by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedSourceGroup by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(LibrarySort.TIME) }
+    val smartFolderRules by container.smartFolders.rules.collectAsStateWithLifecycle(initialValue = emptyList())
+    val ruleLabelBySource = remember(smartFolderRules) { smartFolderRules.associate { it.sourceKey to it.sourceLabel } }
+    val legacyGroupLabel = stringResource(R.string.sf_legacy_group)
+    val isEnglishUi = com.bx.xiutanmu.core.ai.AiLocale.isEnglish()
+    val folderGroups = remember(doneItems, legacyGroupLabel) {
+        doneItems
+            .groupingBy { com.bx.xiutanmu.core.storage.SmartFolderEngine.displayFolderGroup(it.folderPath, legacyGroupLabel) }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.key != legacyGroupLabel }.thenByDescending { it.value }.thenBy { it.key })
+    }
+    val sourceGroups = remember(doneItems, ruleLabelBySource, isEnglishUi, legacyGroupLabel) {
+        doneItems
+            .groupingBy { rec ->
+                com.bx.xiutanmu.core.storage.SmartFolderEngine.displaySourceGroup(
+                    sourceKey = rec.sourceKey,
+                    knownRuleLabel = ruleLabelBySource[rec.sourceKey],
+                    isEnglish = isEnglishUi,
+                    legacyLabel = legacyGroupLabel,
+                )
+            }
+            .eachCount()
+            .entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.key != legacyGroupLabel }.thenByDescending { it.value }.thenBy { it.key })
+    }
     val viewMode by container.settings.libraryViewMode.collectAsStateWithLifecycle(initialValue = "grid")
     var showSortSheet by remember { mutableStateOf(false) }
     var showTagsSheet by remember { mutableStateOf(false) }
@@ -338,16 +374,46 @@ fun LibraryScreen(
         return
     }
 
-    val filtered = remember(doneItems, knowledgeMap, ftsMatchedIds, query, filter, selectedTag, sort) {
+    val filtered = remember(
+        doneItems,
+        knowledgeMap,
+        ftsMatchedIds,
+        query,
+        filter,
+        perspective,
+        selectedFolderGroup,
+        selectedSourceGroup,
+        ruleLabelBySource,
+        isEnglishUi,
+        legacyGroupLabel,
+        selectedTag,
+        sort,
+    ) {
         val q = query.trim().lowercase()
         val list = doneItems.filter { rec ->
-            val matchFilter = when (filter) {
-                LibraryFilter.ALL -> true
-                LibraryFilter.VIDEO -> rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")
-                LibraryFilter.AUDIO -> rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
-                LibraryFilter.IMAGE -> rec.kind == "IMAGE" || rec.mimeType.startsWith("image/")
-                LibraryFilter.DOC_NOTE -> rec.kind == "NOTE" || rec.kind == "DOCUMENT" || rec.mimeType == "application/pdf" || rec.mimeType.startsWith("text/")
-                LibraryFilter.FAVORITE -> rec.isFavorite
+            val matchFilter = when (perspective) {
+                LibraryPerspective.TYPE -> when (filter) {
+                    LibraryFilter.ALL -> true
+                    LibraryFilter.VIDEO -> rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")
+                    LibraryFilter.AUDIO -> rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+                    LibraryFilter.IMAGE -> rec.kind == "IMAGE" || rec.mimeType.startsWith("image/")
+                    LibraryFilter.DOC_NOTE -> rec.kind == "NOTE" || rec.kind == "DOCUMENT" || rec.mimeType == "application/pdf" || rec.mimeType.startsWith("text/")
+                    LibraryFilter.FAVORITE -> rec.isFavorite
+                }
+                LibraryPerspective.FOLDER -> {
+                    val g = com.bx.xiutanmu.core.storage.SmartFolderEngine.displayFolderGroup(rec.folderPath, legacyGroupLabel)
+                    selectedFolderGroup == null || g == selectedFolderGroup
+                }
+                LibraryPerspective.SOURCE -> {
+                    val g = com.bx.xiutanmu.core.storage.SmartFolderEngine.displaySourceGroup(
+                        sourceKey = rec.sourceKey,
+                        knownRuleLabel = ruleLabelBySource[rec.sourceKey],
+                        isEnglish = isEnglishUi,
+                        legacyLabel = legacyGroupLabel,
+                    )
+                    selectedSourceGroup == null || g == selectedSourceGroup
+                }
+                LibraryPerspective.TIME -> true
             }
             val matchTag = selectedTag == null || normalizeComplianceTag(rec.tag) == selectedTag
             val k = knowledgeMap[rec.id]
@@ -355,10 +421,12 @@ fun LibraryScreen(
                 rec.id in ftsMatchedIds ||
                 rec.fileName.lowercase().contains(q) ||
                 rec.tag.lowercase().contains(q) ||
+                rec.folderPath.lowercase().contains(q) ||
                 (k != null && (k.transcript.lowercase().contains(q) || k.summaryJson.lowercase().contains(q)))
             matchFilter && matchTag && matchQuery
         }
-        when (sort) {
+        val activeSort = if (perspective == LibraryPerspective.TIME) LibrarySort.TIME else sort
+        when (activeSort) {
             LibrarySort.TIME -> list.sortedByDescending { it.createdAt }
             LibrarySort.NAME -> list.sortedBy { it.fileName.lowercase() }
             LibrarySort.DURATION -> list.sortedByDescending { it.durationMs }
@@ -582,35 +650,116 @@ fun LibraryScreen(
             }
         }
 
-        // 顶部固定 5 项筛选：全部 / 视频 / 音频 / 收藏 / 标签 ▾（选中标签后高亮显示 #标签名 ×）
+        // 多视角切换条：按类型 / 按文件夹 / 按来源 / 按时间
         Row(
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            LibraryFilter.entries.forEach { f ->
-                val active = filter == f && selectedTag == null
-                val label = f.fallbackLabel.ifEmpty { stringResource(f.labelRes) }
-                FilterChipPill(label, active) {
-                    SiftkeepHaptics.tick(view)
-                    filter = f
-                    selectedTag = null
+            LibraryPerspective.entries.forEach { mode ->
+                val active = perspective == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (active) p.ink else p.surfaceMuted)
+                        .clickable {
+                            SiftkeepHaptics.tick(view)
+                            perspective = mode
+                            if (mode != LibraryPerspective.FOLDER) selectedFolderGroup = null
+                            if (mode != LibraryPerspective.SOURCE) selectedSourceGroup = null
+                        }
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(mode.labelRes),
+                        color = if (active) p.surface else p.inkSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            val curTag = selectedTag
-            if (curTag != null) {
-                FilterChipPill("#$curTag ×", active = true) {
-                    SiftkeepHaptics.tick(view)
-                    selectedTag = null
-                }
-            } else {
-                FilterChipPill(stringResource(R.string.library_tags_button), active = false) {
-                    SiftkeepHaptics.tick(view)
-                    showTagsSheet = true
+        }
+
+        // 细分筛选胶囊（跟随当前视角展示：类型 / 真实文件夹 / 来源）
+        when (perspective) {
+            LibraryPerspective.TYPE -> {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    LibraryFilter.entries.forEach { f ->
+                        val active = filter == f && selectedTag == null
+                        val label = f.fallbackLabel.ifEmpty { stringResource(f.labelRes) }
+                        FilterChipPill(label, active) {
+                            SiftkeepHaptics.tick(view)
+                            filter = f
+                            selectedTag = null
+                        }
+                    }
+                    val curTag = selectedTag
+                    if (curTag != null) {
+                        FilterChipPill("#$curTag ×", active = true) {
+                            SiftkeepHaptics.tick(view)
+                            selectedTag = null
+                        }
+                    } else {
+                        FilterChipPill(stringResource(R.string.library_tags_button), active = false) {
+                            SiftkeepHaptics.tick(view)
+                            showTagsSheet = true
+                        }
+                    }
                 }
             }
+            LibraryPerspective.FOLDER -> {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChipPill(stringResource(R.string.library_filter_all), selectedFolderGroup == null) {
+                        SiftkeepHaptics.tick(view)
+                        selectedFolderGroup = null
+                    }
+                    folderGroups.forEach { (groupName, count) ->
+                        FilterChipPill("$groupName ($count)", selectedFolderGroup == groupName) {
+                            SiftkeepHaptics.tick(view)
+                            selectedFolderGroup = if (selectedFolderGroup == groupName) null else groupName
+                        }
+                    }
+                }
+            }
+            LibraryPerspective.SOURCE -> {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChipPill(stringResource(R.string.library_filter_all), selectedSourceGroup == null) {
+                        SiftkeepHaptics.tick(view)
+                        selectedSourceGroup = null
+                    }
+                    sourceGroups.forEach { (groupName, count) ->
+                        FilterChipPill("$groupName ($count)", selectedSourceGroup == groupName) {
+                            SiftkeepHaptics.tick(view)
+                            selectedSourceGroup = if (selectedSourceGroup == groupName) null else groupName
+                        }
+                    }
+                }
+            }
+            LibraryPerspective.TIME -> Unit
         }
 
         // 独立轻量「播单」横栏：处于 全部 / 视频 / 音频 且已有播单时展示，暂无播单时不占高度

@@ -116,6 +116,9 @@ object BrowserSaveBridge {
         )
     }
     private const val AUTO_APPEND_PREFIX = "auto_append_"
+    private const val ACTIVE_AUTO_HOST_PREFIX = "active_auto_host_"
+    private const val ACTIVE_AUTO_TITLE_PREFIX = "active_auto_title_"
+    const val LOG_TAG_AUTO_APPEND = "AutoAppend"
     private val BOOK_URL_PREFIX_REGEX = Regex("""^/(chapter|book|read|novel|xs|bookchapter|chapters|shuku)/([^/]+)/?""", RegexOption.IGNORE_CASE)
     private val CHAPTER_HINT_REGEX = Regex("""(?:第[一二三四五六七八九十百千万零〇○\d]{1,8}[章节回卷集部篇]|Chapter\s+\d+|序章|楔子|尾声)""", RegexOption.IGNORE_CASE)
     private val CHAPTER_HEAD_LINE_REGEX = Regex("""^(?:第.{1,10}[章节回卷集部篇](?:[\s　：:、.-].*)?|Chapter\s+\d+.*|序章.*|楔子.*|尾声.*)$""", RegexOption.IGNORE_CASE)
@@ -278,13 +281,62 @@ object BrowserSaveBridge {
             .getBoolean("$AUTO_APPEND_PREFIX$bookKey", false)
     }
 
-    /** 设置某本书的「边读边收」开关（开启时同步确保同书合并偏好为 true） */
-    fun setAutoAppendEnabled(context: Context, bookKey: String, enabled: Boolean) {
+    /** 设置某本书的「边读边收」开关（同步记录该站点当前活跃书键，兼容任意 URL 格式翻章不熄火） */
+    fun setAutoAppendEnabled(
+        context: Context,
+        bookKey: String,
+        enabled: Boolean,
+        host: String = "",
+        bookTitle: String = "",
+    ) {
         if (bookKey.isBlank()) return
-        val editor = context.getSharedPreferences(MERGE_PREFS_NAME, Context.MODE_PRIVATE).edit()
+        val prefs = context.getSharedPreferences(MERGE_PREFS_NAME, Context.MODE_PRIVATE)
+        val editor = prefs.edit()
         editor.putBoolean("$AUTO_APPEND_PREFIX$bookKey", enabled)
         if (enabled) editor.putBoolean(bookKey, true)
+        val normHost = host.trim().lowercase(Locale.US)
+        if (normHost.isNotEmpty()) {
+            if (enabled) {
+                editor.putString("$ACTIVE_AUTO_HOST_PREFIX$normHost", bookKey)
+                if (bookTitle.isNotBlank()) {
+                    editor.putString("$ACTIVE_AUTO_TITLE_PREFIX$normHost", bookTitle.trim())
+                }
+            } else if (prefs.getString("$ACTIVE_AUTO_HOST_PREFIX$normHost", null) == bookKey) {
+                editor.remove("$ACTIVE_AUTO_HOST_PREFIX$normHost")
+                editor.remove("$ACTIVE_AUTO_TITLE_PREFIX$normHost")
+            }
+        }
         editor.apply()
+    }
+
+    /** 查询当前站点是否存在已开启「边读边收」的活跃书键（全站无关，兼容 QQ阅读/纵横/七猫/17K 任意切章 URL） */
+    fun getActiveAutoAppendBookForHost(context: Context, rawUrl: String?): Pair<String, String>? {
+        val host = extractNormalizedHost(rawUrl) ?: return null
+        val prefs = context.getSharedPreferences(MERGE_PREFS_NAME, Context.MODE_PRIVATE)
+        val key = prefs.getString("$ACTIVE_AUTO_HOST_PREFIX$host", null)?.takeIf { it.isNotBlank() } ?: return null
+        if (!prefs.getBoolean("$AUTO_APPEND_PREFIX$key", false)) return null
+        val title = prefs.getString("$ACTIVE_AUTO_TITLE_PREFIX$host", "").orEmpty()
+        return key to title
+    }
+
+    /** 解析全站通用监听脚本返回的 `seq|source|sig` 结构（纯 Kotlin 可单测） */
+    data class UniversalObserverTick(
+        val seq: Long,
+        val source: String,
+        val signature: String,
+    )
+
+    fun parseUniversalObserverTick(raw: String?): UniversalObserverTick? {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty()) return null
+        val firstSep = text.indexOf('|')
+        if (firstSep <= 0) return null
+        val secondSep = text.indexOf('|', firstSep + 1)
+        if (secondSep <= firstSep) return null
+        val seq = text.substring(0, firstSep).toLongOrNull() ?: return null
+        val source = text.substring(firstSep + 1, secondSep).ifBlank { "mutation" }
+        val sig = text.substring(secondSep + 1)
+        return UniversalObserverTick(seq = seq, source = source, signature = sig)
     }
 
     /**
@@ -327,9 +379,9 @@ object BrowserSaveBridge {
     }
 
     /**
-     * 零点击「边读边收」静默追加入口：
-     * 仅当当前页命中已开启 `autoAppendEnabled` 的同书且满足 200 字与双重去重门禁时静默追加；
-     * 严禁发额外网络请求预拉取下一章，严禁自动翻页。
+     * 零点击「边读边收」静默追加入口（全站无关）：
+     * 优先按 `detectBookIdentity` 定位书籍；若站点切章 URL 格式特殊（如 QQ 阅读），自动回退到该站点已开启边读边收的活跃书卡。
+     * 输出 `AutoAppend` 调试日志：`source -> title -> result -> totalChapters`。
      */
     suspend fun tryAutoAppendChapter(
         context: Context,
@@ -342,43 +394,67 @@ object BrowserSaveBridge {
         smartFolders: SmartFolderRepository,
         knowledgeDao: MediaKnowledgeDao?,
         isEnglish: Boolean,
+        triggerSource: String = "url",
     ): BrowserSaveResult? = withContext(Dispatchers.IO) {
         val normalizedUrl = sourceUrl.trim()
-        val bookIdentity = detectBookIdentity(normalizedUrl, pageTitle, headingH1, bodyText) ?: return@withContext null
-        if (!isAutoAppendEnabled(context, bookIdentity.bookKey)) return@withContext null
+        val hostActive = getActiveAutoAppendBookForHost(context, normalizedUrl)
+        val detectedBook = detectBookIdentity(normalizedUrl, pageTitle, headingH1, bodyText)
+        val bookIdentity = when {
+            detectedBook != null && isAutoAppendEnabled(context, detectedBook.bookKey) -> detectedBook
+            hostActive != null -> {
+                val (activeKey, activeTitle) = hostActive
+                val resolvedTitle = activeTitle.ifBlank { detectedBook?.bookTitle ?: extractCleanBookTitle(pageTitle, headingH1) }
+                val resolvedChapter = resolveChapterTitle(pageTitle, headingH1, bodyText, resolvedTitle)
+                BookIdentity(
+                    bookKey = activeKey,
+                    bookTitle = resolvedTitle.ifBlank { "未命名合集" },
+                    chapterTitle = resolvedChapter,
+                    urlPrefix = detectedBook?.urlPrefix.orEmpty(),
+                )
+            }
+            else -> null
+        } ?: return@withContext null
 
         val detected = detectWebSource(normalizedUrl)
         val expectedBookFile = "${bookIdentity.bookTitle}.md"
-        val existingBook = downloadDao.listDoneBySourceKey(detected.sourceKey)
+        val sameHostBooks = downloadDao.listDoneBySourceKey(detected.sourceKey)
             .filter { it.fileName.endsWith(".md", ignoreCase = true) && !SidecarMetadataWriter.isSidecarFileName(it.fileName) }
-            .firstOrNull { rec ->
-                rec.fileName.equals(expectedBookFile, ignoreCase = true) ||
-                    (bookIdentity.urlPrefix.isNotEmpty() && rec.url.lowercase(Locale.US).contains(bookIdentity.urlPrefix.lowercase(Locale.US)))
-            } ?: return@withContext null
+        val existingBook = sameHostBooks.firstOrNull { rec ->
+            rec.fileName.equals(expectedBookFile, ignoreCase = true) ||
+                (bookIdentity.urlPrefix.isNotEmpty() && rec.url.lowercase(Locale.US).contains(bookIdentity.urlPrefix.lowercase(Locale.US)))
+        } ?: sameHostBooks.firstOrNull() ?: return@withContext null
 
         val now = System.currentTimeMillis()
         val existingMd = readExistingText(context, existingBook, knowledgeDao)
+        val canonicalTitle = MarkdownAutoFormatter.resolveCanonicalBookTitle(
+            existingMarkdown = existingMd,
+            existingFileName = existingBook.fileName,
+            fallbackBookTitle = bookIdentity.bookTitle,
+        )
         val decision = evaluateAutoAppendCandidate(
             autoAppendEnabled = true,
             existingMarkdown = existingMd,
-            bookTitle = bookIdentity.bookTitle,
+            bookTitle = canonicalTitle,
             chapterTitle = bookIdentity.chapterTitle,
             chapterUrl = normalizedUrl,
             bodyText = bodyText,
             updatedAtMs = now,
         )
-        if (com.bx.xiutanmu.BuildConfig.DEBUG) {
-            android.util.Log.d(
-                "SiftkeepAutoAppend",
-                "url=$normalizedUrl title=${bookIdentity.chapterTitle} bodyLen=${bodyText.trim().length} reason=${decision.reason}",
-            )
+        if (!decision.shouldAppend || decision.appendResult == null) {
+            val curCount = MarkdownAutoFormatter.extractChapterCount(existingMd)
+            runCatching {
+                android.util.Log.d(
+                    LOG_TAG_AUTO_APPEND,
+                    "source=$triggerSource -> title=${bookIdentity.chapterTitle} -> result=skip(${decision.reason}) -> totalChapters=$curCount",
+                )
+            }
+            return@withContext null
         }
-        if (!decision.shouldAppend || decision.appendResult == null) return@withContext null
 
         val res = appendToExistingBook(
             context = context,
             existingBook = existingBook,
-            bookIdentity = bookIdentity,
+            bookIdentity = bookIdentity.copy(bookTitle = canonicalTitle),
             chapterUrl = normalizedUrl,
             cleanBody = bodyText.trim(),
             readProgressPercent = readProgressPercent,
@@ -388,15 +464,23 @@ object BrowserSaveBridge {
             isEnglish = isEnglish,
             now = now,
         )
+        val finalCount = MarkdownAutoFormatter.extractChapterCount(res.savedMarkdown)
+            .takeIf { it > 0 } ?: MarkdownAutoFormatter.extractChapterCount(existingMd)
+        runCatching {
+            android.util.Log.d(
+                LOG_TAG_AUTO_APPEND,
+                "source=$triggerSource -> title=${bookIdentity.chapterTitle} -> result=${if (res.ok) "append" else "skip(write_failed)"} -> totalChapters=$finalCount",
+            )
+        }
         if (!res.ok) return@withContext null
         val shortMsg = if (isEnglish) {
-            "Auto-saved to \"${bookIdentity.bookTitle}\" · ${bookIdentity.chapterTitle}"
+            "Auto-saved to \"$canonicalTitle\" · ${bookIdentity.chapterTitle}"
         } else {
-            "已顺手收进《${bookIdentity.bookTitle}》· ${bookIdentity.chapterTitle}"
+            "已顺手收进《$canonicalTitle》· ${bookIdentity.chapterTitle}"
         }
         res.copy(
             message = shortMsg,
-            mergeCandidateBook = bookIdentity,
+            mergeCandidateBook = bookIdentity.copy(bookTitle = canonicalTitle),
             isAutoAppended = true,
         )
     }
@@ -438,6 +522,7 @@ object BrowserSaveBridge {
         smartFolders: SmartFolderRepository,
         knowledgeDao: MediaKnowledgeDao?,
         isEnglish: Boolean,
+        triggerSource: String = "url",
     ): Int = withContext(Dispatchers.IO) {
         val res = tryAutoAppendChapter(
             context = context,
@@ -450,6 +535,7 @@ object BrowserSaveBridge {
             smartFolders = smartFolders,
             knowledgeDao = knowledgeDao,
             isEnglish = isEnglish,
+            triggerSource = triggerSource,
         ) ?: return@withContext 0
         if (!res.ok) return@withContext 0
         MarkdownAutoFormatter.extractChapterCount(res.savedMarkdown)

@@ -324,4 +324,21 @@ class BrowserSaveBridgeTest {
         assertEquals("一介布衣", event!!.bookTitle)
         assertEquals(2, event.chapterCount)
     }
+
+    @Test
+    fun parseUniversalObserverTickParsesUrlScrollAndMutationSources() {
+        val urlTick = BrowserSaveBridge.parseUniversalObserverTick("3|url|https://ubook.reader.qq.com/read/1#第9章 楔子 北极之墟#极北寒风")
+        assertTrue(urlTick != null)
+        assertEquals(3L, urlTick!!.seq)
+        assertEquals("url", urlTick.source)
+        assertTrue(urlTick.signature.contains("第9章 楔子 北极之墟"))
+
+        val scrollTick = BrowserSaveBridge.parseUniversalObserverTick("4|scroll|https://m.zongheng.com/chapter/1/2#第2章#正文")
+        assertEquals("scroll", scrollTick!!.source)
+
+        val mutTick = BrowserSaveBridge.parseUniversalObserverTick("5|mutation|https://m.qimao.com/shuku/1/#第4章#正文")
+        assertEquals("mutation", mutTick!!.source)
+
+        assertEquals(null, BrowserSaveBridge.parseUniversalObserverTick(""))
+    }
 }

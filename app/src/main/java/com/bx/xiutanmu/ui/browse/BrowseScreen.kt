@@ -423,11 +423,20 @@ private fun WebPane(
             null
         }
     }
-    val currentBookAutoAppend = remember(currentBookIdentity?.bookKey, autoAppendUiTick) {
-        currentBookIdentity?.let {
-            com.bx.xiutanmu.core.storage.BrowserSaveBridge.isAutoAppendEnabled(context, it.bookKey)
-        } == true
+    val activeHostAutoBook = remember(state.url, autoAppendUiTick) {
+        if (state.url.startsWith("http://", true) || state.url.startsWith("https://", true)) {
+            com.bx.xiutanmu.core.storage.BrowserSaveBridge.getActiveAutoAppendBookForHost(context, state.url)
+        } else {
+            null
+        }
     }
+    val activeAutoBookKey = currentBookIdentity?.bookKey ?: activeHostAutoBook?.first
+    val currentBookAutoAppend = remember(activeAutoBookKey, activeHostAutoBook, autoAppendUiTick) {
+        (currentBookIdentity?.let {
+            com.bx.xiutanmu.core.storage.BrowserSaveBridge.isAutoAppendEnabled(context, it.bookKey)
+        } == true) || activeHostAutoBook != null
+    }
+    var lastTriggerSource by remember { mutableStateOf("url") }
 
     LaunchedEffect(state.url, state.title, liveChapterEvent?.updatedAtMs) {
         val url = state.url
@@ -443,25 +452,28 @@ private fun WebPane(
         }
     }
 
-    // 第 1 档：小说 / 连载「边读边收」真·零点击静默追加器（使用 latestState 避免闭包陈旧，按 URL/签名独立触发不漏章）
+    // 第 1 档：全站无关「边读边收」静默追加器（1500ms 防抖 + AutoAppend 日志 + 按站保活不熄火）
     val silentAppender = remember(container, controller) {
         com.bx.xiutanmu.core.storage.SilentChapterAutoAppender(
             scope = webScope,
             minBodyChars = com.bx.xiutanmu.core.storage.BrowserSaveBridge.MIN_AUTO_APPEND_CHARS,
-            settleDelayMs = 1200L,
+            settleDelayMs = 1500L,
             isAutoAppendEnabled = { key ->
-                com.bx.xiutanmu.core.storage.BrowserSaveBridge.isAutoAppendEnabled(context, key)
+                com.bx.xiutanmu.core.storage.BrowserSaveBridge.isAutoAppendEnabled(context, key) ||
+                    com.bx.xiutanmu.core.storage.BrowserSaveBridge.getActiveAutoAppendBookForHost(context, latestState.url) != null
             },
             hasBodyFingerprint = { _, fp ->
                 val curUrl = latestState.url.trim()
                 val curTitle = latestState.title
-                val book = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectBookIdentity(curUrl, curTitle, "")
-                if (book == null) false
+                val detected = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectBookIdentity(curUrl, curTitle, "")
+                val hostActive = com.bx.xiutanmu.core.storage.BrowserSaveBridge.getActiveAutoAppendBookForHost(context, curUrl)
+                val bookTitle = detected?.bookTitle ?: hostActive?.second.orEmpty()
+                if (bookTitle.isBlank()) false
                 else com.bx.xiutanmu.core.storage.BrowserSaveBridge.hasBookBodyFingerprint(
                     context = context,
                     sourceUrl = curUrl,
-                    bookTitle = book.bookTitle,
-                    urlPrefix = book.urlPrefix,
+                    bookTitle = bookTitle,
+                    urlPrefix = detected?.urlPrefix.orEmpty(),
                     bodyFingerprint = fp,
                     downloadDao = container.database.downloadDao(),
                     knowledgeDao = container.database.mediaKnowledgeDao(),
@@ -477,6 +489,7 @@ private fun WebPane(
                     smartFolders = container.smartFolders,
                     knowledgeDao = container.database.mediaKnowledgeDao(),
                     isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
+                    triggerSource = lastTriggerSource,
                 )
             },
             onSilentCountUpdated = { newCount ->
@@ -498,8 +511,9 @@ private fun WebPane(
         onDispose { silentAppender.cancel() }
     }
 
-    fun triggerSilentChapterCheck(targetUrl: String, contentKey: String = targetUrl) {
+    fun triggerSilentChapterCheck(targetUrl: String, contentKey: String = targetUrl, source: String = "url") {
         if (savingArticle) return
+        lastTriggerSource = source
         silentAppender.onActiveContentChanged(contentKey = contentKey) {
             val extracted = kotlinx.coroutines.suspendCancellableCoroutine<Array<String>> { cont ->
                 controller.extractArticleForSave { pageTitle, headingH1, pageBody, pct ->
@@ -510,27 +524,32 @@ private fun WebPane(
             val pageTitle = extracted[0]
             val headingH1 = extracted[1]
             val pageBody = extracted[2]
-            val book = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectBookIdentity(
+            val detected = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectBookIdentity(
                 rawUrl = liveUrl,
                 pageTitle = pageTitle,
                 headingH1 = headingH1,
                 bodyText = pageBody,
-            ) ?: return@onActiveContentChanged null
+            )
+            val hostActive = com.bx.xiutanmu.core.storage.BrowserSaveBridge.getActiveAutoAppendBookForHost(context, liveUrl)
+            val bookKey = detected?.bookKey ?: hostActive?.first ?: return@onActiveContentChanged null
+            val bookTitle = detected?.bookTitle ?: hostActive?.second.orEmpty()
+            val chapterTitle = detected?.chapterTitle
+                ?: com.bx.xiutanmu.core.storage.BrowserSaveBridge.resolveChapterTitle(pageTitle, headingH1, pageBody, bookTitle)
             val cleanedBody = com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.stripDuplicateLeadingTitle(
-                book.chapterTitle,
+                chapterTitle,
                 com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.cleanBodyParagraphs(pageBody),
             )
             com.bx.xiutanmu.core.storage.ChapterSnapshot(
                 url = liveUrl,
-                bookKey = book.bookKey,
-                chapterTitle = book.chapterTitle,
+                bookKey = bookKey,
+                chapterTitle = chapterTitle,
                 bodyText = pageBody,
                 bodyFingerprint = com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.bodyFingerprint(cleanedBody),
             )
         }
     }
 
-    // 1. 监听独立章节 URL 变化（17K 每章独立 .html）与页面就绪/SPA 导航，不依赖 progress 必须掉回 <95，不跳过中间章
+    // 1. 监听独立章节 URL 变化与页面就绪/SPA 导航（source = "url"）
     LaunchedEffect(state.url, state.progress >= 90, state.spaChangeSeq, currentBookAutoAppend) {
         val url = state.url.trim()
         if (!currentBookAutoAppend) return@LaunchedEffect
@@ -539,25 +558,30 @@ private fun WebPane(
         val key = "$url#${state.spaChangeSeq}"
         if (key == lastAutoAttemptUrl || savingArticle) return@LaunchedEffect
         lastAutoAttemptUrl = key
-        triggerSilentChapterCheck(url, contentKey = url)
+        triggerSilentChapterCheck(url, contentKey = url, source = "url")
     }
 
-    // 2. 仅在当前书籍开启「边读边收」时，轻量只读探测 SPA/滑屏视口活跃章节变更（以 sig 作为独立 contentKey，不取消前章落盘）
-    LaunchedEffect(currentBookAutoAppend, currentBookIdentity?.bookKey) {
+    // 2. 全站通用监听器（pushState/replaceState/popstate/hashchange + capture scroll + 500ms 节流 MutationObserver）
+    LaunchedEffect(currentBookAutoAppend, activeAutoBookKey) {
         if (!currentBookAutoAppend) return@LaunchedEffect
+        var lastSeq = -1L
         var lastSig = ""
         while (true) {
-            kotlinx.coroutines.delay(1800L)
+            kotlinx.coroutines.delay(900L)
             val url = latestState.url.trim()
             if (!(url.startsWith("http://", true) || url.startsWith("https://", true))) continue
-            val sig = kotlinx.coroutines.suspendCancellableCoroutine<String> { cont ->
-                controller.probeVisibleChapterSignature { s ->
+            val rawTick = kotlinx.coroutines.suspendCancellableCoroutine<String> { cont ->
+                controller.pollUniversalChapterObserver { s ->
                     if (cont.isActive) cont.resumeWith(Result.success(s))
                 }
             }
-            if (com.bx.xiutanmu.core.storage.BrowserSaveBridge.shouldTriggerSpaAutoAppend(lastSig, sig, true)) {
-                lastSig = sig
-                triggerSilentChapterCheck(url, contentKey = sig)
+            val tick = com.bx.xiutanmu.core.storage.BrowserSaveBridge.parseUniversalObserverTick(rawTick) ?: continue
+            val changed = tick.seq != lastSeq ||
+                com.bx.xiutanmu.core.storage.BrowserSaveBridge.shouldTriggerSpaAutoAppend(lastSig, tick.signature, true)
+            if (changed && tick.signature.isNotBlank()) {
+                lastSeq = tick.seq
+                lastSig = tick.signature
+                triggerSilentChapterCheck(url, contentKey = tick.signature, source = tick.source)
             }
         }
     }
@@ -813,7 +837,7 @@ private fun WebPane(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (currentBookIdentity != null) {
+                if (activeAutoBookKey != null) {
                     Spacer(Modifier.width(4.dp))
                     PillButton(
                         text = stringResource(
@@ -822,10 +846,14 @@ private fun WebPane(
                         filled = currentBookAutoAppend,
                     ) {
                         val next = !currentBookAutoAppend
+                        val normHost = com.bx.xiutanmu.core.storage.BrowserSaveBridge.extractNormalizedHost(state.url).orEmpty()
+                        val bTitle = currentBookIdentity?.bookTitle ?: activeHostAutoBook?.second.orEmpty()
                         com.bx.xiutanmu.core.storage.BrowserSaveBridge.setAutoAppendEnabled(
-                            context,
-                            currentBookIdentity.bookKey,
-                            next,
+                            context = context,
+                            bookKey = activeAutoBookKey,
+                            enabled = next,
+                            host = normHost,
+                            bookTitle = bTitle,
                         )
                         autoAppendUiTick++
                         context.toast(
@@ -862,9 +890,10 @@ private fun WebPane(
                     Spacer(Modifier.width(6.dp))
                     PillButton(stringResource(R.string.coreui_browse_auto_append_turn_off)) {
                         com.bx.xiutanmu.core.storage.BrowserSaveBridge.setAutoAppendEnabled(
-                            context,
-                            activeReceipt.mergeCandidateBook.bookKey,
-                            false,
+                            context = context,
+                            bookKey = activeReceipt.mergeCandidateBook.bookKey,
+                            enabled = false,
+                            host = com.bx.xiutanmu.core.storage.BrowserSaveBridge.extractNormalizedHost(state.url).orEmpty(),
                         )
                         autoAppendUiTick++
                         saveReceipt = null
@@ -876,9 +905,11 @@ private fun WebPane(
                         Spacer(Modifier.width(6.dp))
                         PillButton(stringResource(R.string.coreui_browse_auto_append_short)) {
                             com.bx.xiutanmu.core.storage.BrowserSaveBridge.setAutoAppendEnabled(
-                                context,
-                                receiptBook.bookKey,
-                                true,
+                                context = context,
+                                bookKey = receiptBook.bookKey,
+                                enabled = true,
+                                host = com.bx.xiutanmu.core.storage.BrowserSaveBridge.extractNormalizedHost(state.url).orEmpty(),
+                                bookTitle = receiptBook.bookTitle,
                             )
                             autoAppendUiTick++
                             context.toast(context.getString(R.string.coreui_browse_auto_append_enabled_toast))
@@ -1074,7 +1105,13 @@ private fun WebPane(
                 ) {
                     val payload = pendingMergePayload
                     if (enableAutoAppendOnMerge) {
-                        com.bx.xiutanmu.core.storage.BrowserSaveBridge.setAutoAppendEnabled(context, book.bookKey, true)
+                        com.bx.xiutanmu.core.storage.BrowserSaveBridge.setAutoAppendEnabled(
+                            context = context,
+                            bookKey = book.bookKey,
+                            enabled = true,
+                            host = com.bx.xiutanmu.core.storage.BrowserSaveBridge.extractNormalizedHost(state.url).orEmpty(),
+                            bookTitle = book.bookTitle,
+                        )
                         autoAppendUiTick++
                     }
                     pendingMergeBook = null

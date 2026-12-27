@@ -656,53 +656,81 @@ class BrowserController(
     }
 
     /**
-     * 轻量只读 SPA / 单页切章签名探测（仅在当前书籍开启「边读边收」时调用）：
-     * 挂载轻量 history.pushState/replaceState/popstate 计数器，并返回当前 URL + 视口内可见章节标题 + 视口中心片段。
+     * 全站无关通用翻章监听器（仅在当前站点开启「边读边收」时注入，零外部依赖、零网络请求）：
+     * 1. Hook history.pushState / replaceState + popstate / hashchange（source = "url"）；
+     * 2. 注册 capture 阶段滚动监听 document.addEventListener('scroll', handler, true)，兼容所有内层 div 滚动容器（source = "scroll"）；
+     * 3. 挂轻量 MutationObserver（节流 500ms）捕获 SPA DOM 替换（source = "mutation"）；
+     * 返回格式：`seq|source|signature`（包含当前 URL + 可视最内层章节标题 + 中心正文片段）。
      */
-    fun probeVisibleChapterSignature(onResult: (signature: String) -> Unit) {
+    fun pollUniversalChapterObserver(onResult: (rawTick: String) -> Unit) {
         val script = """
             (function(){try{
-              if(!window.__xiuSpaHooked){
-                window.__xiuSpaHooked = 1;
-                window.__xiuSpaTick = 0;
-                var bump = function(){ window.__xiuSpaTick = (window.__xiuSpaTick || 0) + 1; };
+              if(!window.__xiuUniversalObs){
+                window.__xiuUniversalObs = 1;
+                window.__xiuObsSeq = 1;
+                window.__xiuObsSource = 'url';
+                var lastScrollTs = 0;
+                var mutTimer = null;
+                function mark(src){
+                  window.__xiuObsSource = src;
+                  window.__xiuObsSeq = (window.__xiuObsSeq || 0) + 1;
+                }
                 var origPush = history.pushState;
                 if(typeof origPush === 'function'){
-                  history.pushState = function(){ bump(); return origPush.apply(this, arguments); };
+                  history.pushState = function(){ mark('url'); return origPush.apply(this, arguments); };
                 }
                 var origReplace = history.replaceState;
                 if(typeof origReplace === 'function'){
-                  history.replaceState = function(){ bump(); return origReplace.apply(this, arguments); };
+                  history.replaceState = function(){ mark('url'); return origReplace.apply(this, arguments); };
                 }
-                window.addEventListener('popstate', bump);
+                window.addEventListener('popstate', function(){ mark('url'); });
+                window.addEventListener('hashchange', function(){ mark('url'); });
+                document.addEventListener('scroll', function(){
+                  var now = Date.now();
+                  if(now - lastScrollTs >= 500){
+                    lastScrollTs = now;
+                    mark('scroll');
+                  }
+                }, true);
+                if(typeof MutationObserver === 'function' && document.body){
+                  var obs = new MutationObserver(function(){
+                    if(mutTimer) return;
+                    mutTimer = setTimeout(function(){
+                      mutTimer = null;
+                      mark('mutation');
+                    }, 500);
+                  });
+                  obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+                }
               }
               var vw = window.innerWidth || 360;
               var vh = window.innerHeight || 640;
               var chapterRx = /^(?:第.{1,10}[章节回卷集部篇]|Chapter\s+\d+|序章|楔子|尾声)/i;
               var visTitle = '';
-              var hs = document.querySelectorAll('h1, h2, h3, .chapter-title, .chapter_title, .read-title, [class*="chapterName"], [class*="chapTitle"]');
+              var hs = document.querySelectorAll('h1, h2, h3, .chapter-title, .chapter_title, .read-title, [class*="chapterName"], [class*="chapTitle"], [class*="title"]');
               for(var i=0;i<hs.length;i++){
                 var r = hs[i].getBoundingClientRect();
                 if(r.width < 20 || r.height < 12 || r.bottom < 0 || r.top > vh) continue;
                 var t = (hs[i].innerText || '').replace(/\s+/g, ' ').trim();
                 if(t.length >= 2 && t.length <= 48 && chapterRx.test(t)){ visTitle = t; break; }
               }
-              var centerEl = document.elementFromPoint(Math.floor(vw / 2), Math.floor(vh / 2));
-              var snippet = (centerEl && (centerEl.innerText || centerEl.textContent) || '').replace(/\s+/g, '').slice(0, 36);
-              return (location.href || '') + '|' + (window.__xiuSpaTick || 0) + '|' + visTitle + '|' + snippet;
+              var centerEl = document.elementFromPoint(Math.floor(vw / 2), Math.floor(vh * 0.45));
+              var snippet = (centerEl && (centerEl.innerText || centerEl.textContent) || '').replace(/\s+/g, '').slice(0, 48);
+              var sig = (location.href || '') + '#' + visTitle + '#' + snippet;
+              return String(window.__xiuObsSeq || 0) + '|' + String(window.__xiuObsSource || 'url') + '|' + sig;
             }catch(e){ return ''; }})();
         """.trimIndent()
         mainHandler.post {
             runCatching {
                 webView.evaluateJavascript(script) { raw ->
-                    val sig = runCatching {
+                    val tick = runCatching {
                         if (raw != null && raw.startsWith("\"") && raw.endsWith("\"")) {
                             org.json.JSONTokener(raw).nextValue() as? String ?: ""
                         } else {
                             raw.orEmpty()
                         }
                     }.getOrDefault("")
-                    onResult(sig)
+                    onResult(tick)
                 }
             }.onFailure { onResult("") }
         }

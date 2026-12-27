@@ -109,6 +109,7 @@ class DownloadRepository(
     private val companionTrackProvider: ((pageUrl: String?, needAudio: Boolean, excludeUrl: String) -> SniffedMedia?)? = null,
     private val knowledgeDao: MediaKnowledgeDao? = null,
     private val ftsDao: MediaFtsDao? = null,
+    private val smartFolders: com.bx.xiutanmu.core.storage.SmartFolderRepository? = null,
 ) {
     val records: Flow<List<DownloadEntity>> = dao.observeAll()
 
@@ -875,10 +876,13 @@ class DownloadRepository(
         }
     }
 
-    /** 通介质导入本地资产（视频 / 音频 / 图片 / PDF / 文本文档），自动读取文档正文写入 FTS 全文索引，移出库绝不删原文件 */
+    /** 通介质导入本地资产（视频 / 音频 / 图片 / PDF / 文本文档）：已授权 SAF 根目录时按智能文件夹规则流式复制到真实子目录（默认保留原文件），并写入库索引与全文索引 */
     suspend fun importLocalMedia(uris: List<Uri>, fromSystemShare: Boolean = false): List<DownloadEntity> =
         withContext(Dispatchers.IO) {
             val imported = mutableListOf<DownloadEntity>()
+            val safTree = smartFolders?.getActiveSafTreeUri()
+            val deleteOriginal = smartFolders?.shouldDeleteSourceAfterImport() == true
+            val isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish()
             for (uri in uris) {
                 runCatching {
                     val mime = context.contentResolver.getType(uri).orEmpty().ifBlank { "application/octet-stream" }
@@ -912,28 +916,76 @@ class DownloadRepository(
                         }
                         "${context.getString(R.string.coreui_dl_local_asset_prefix)}_${System.currentTimeMillis()}.$ext"
                     }
-                    val persisted = if (!fromSystemShare) {
+                    val kindStr = when {
+                        isAudio -> MediaKind.AUDIO.name
+                        isVideo -> MediaKind.VIDEO.name
+                        isImage -> MediaKind.IMAGE.name
+                        else -> "DOCUMENT"
+                    }
+                    val detectedSource = com.bx.xiutanmu.core.storage.SmartFolderEngine.detectSource(
+                        uriString = uri.toString(),
+                        mimeType = mime,
+                        fileName = safeName,
+                        fromSystemShare = fromSystemShare,
+                    )
+                    val matchedRule = smartFolders?.getRule(detectedSource.sourceKey)
+                    val resolvedFolderPath = if (matchedRule != null) {
+                        com.bx.xiutanmu.core.storage.SmartFolderEngine.resolveFinalSubfolder(matchedRule, kindStr)
+                    } else if (safTree != null) {
+                        if (isEnglish) "Inbox" else "收件箱"
+                    } else {
+                        ""
+                    }
+
+                    var finalFileName = safeName
+                    var finalFolderPath = resolvedFolderPath
+                    val safCopied = if (safTree != null && resolvedFolderPath.isNotBlank()) {
                         runCatching {
-                            context.contentResolver.takePersistableUriPermission(
-                                uri,
-                                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                            smartFolders.writer.copyUriToSubfolder(
+                                treeUri = safTree,
+                                relativeSubfolder = resolvedFolderPath,
+                                desiredName = safeName,
+                                mimeType = mime,
+                                sourceUri = uri,
                             )
-                            true
-                        }.getOrDefault(false)
+                        }.getOrNull()
                     } else {
-                        false
+                        null
                     }
-                    val finalUriStr = if (persisted) {
-                        uri.toString()
+
+                    val finalUriStr = if (safCopied != null) {
+                        finalFileName = safCopied.finalFileName
+                        finalFolderPath = safCopied.folderPath
+                        if (safCopied.copiedBytes > 0L) sizeBytes = safCopied.copiedBytes
+                        if (deleteOriginal && safCopied.copiedBytes > 0L) {
+                            smartFolders?.writer?.tryDeleteSourceOriginal(uri)
+                        }
+                        safCopied.uri.toString()
                     } else {
-                        val dir = File(context.filesDir, "imported").apply { mkdirs() }
-                        val dst = File(dir, "${System.currentTimeMillis()}_${safeName.replace(Regex("[\\\\/:*?\"<>|]"), "_")}")
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            dst.outputStream().use { output -> input.copyTo(output) }
-                        } ?: error(context.getString(R.string.coreui_dl_err_unreadable_shared))
-                        if (sizeBytes <= 0L) sizeBytes = dst.length()
-                        Uri.fromFile(dst).toString()
+                        val persisted = if (!fromSystemShare) {
+                            runCatching {
+                                context.contentResolver.takePersistableUriPermission(
+                                    uri,
+                                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                                )
+                                true
+                            }.getOrDefault(false)
+                        } else {
+                            false
+                        }
+                        if (persisted) {
+                            uri.toString()
+                        } else {
+                            val dir = File(context.filesDir, "imported").apply { mkdirs() }
+                            val dst = File(dir, "${System.currentTimeMillis()}_${safeName.replace(Regex("[\\\\/:*?\"<>|]"), "_")}")
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                dst.outputStream().use { output -> input.copyTo(output) }
+                            } ?: error(context.getString(R.string.coreui_dl_err_unreadable_shared))
+                            if (sizeBytes <= 0L) sizeBytes = dst.length()
+                            Uri.fromFile(dst).toString()
+                        }
                     }
+
                     val durationMs = if (isAudio || isVideo) {
                         runCatching {
                             val mmr = MediaMetadataRetriever()
@@ -945,21 +997,15 @@ class DownloadRepository(
                             }
                         }.getOrDefault(0L)
                     } else 0L
-                    val kindStr = when {
-                        isAudio -> MediaKind.AUDIO.name
-                        isVideo -> MediaKind.VIDEO.name
-                        isImage -> MediaKind.IMAGE.name
-                        else -> "DOCUMENT"
-                    }
                     val tag = when {
-                        isAudio || safeName.contains("录音") || safeName.contains("record", true) -> context.getString(R.string.coreui_tag_recording)
+                        isAudio || finalFileName.contains("录音") || finalFileName.contains("record", true) -> context.getString(R.string.coreui_tag_recording)
                         isImage -> context.getString(R.string.coreui_tag_image)
                         isPdf || isTextDoc -> context.getString(R.string.coreui_tag_doc)
                         else -> context.getString(R.string.coreui_tag_local_import)
                     }
                     val entity = DownloadEntity(
                         url = "",
-                        fileName = safeName,
+                        fileName = finalFileName,
                         mimeType = mime,
                         kind = kindStr,
                         status = DownloadStatus.DONE,
@@ -968,6 +1014,8 @@ class DownloadRepository(
                         contentUri = finalUriStr,
                         tag = tag,
                         durationMs = durationMs,
+                        sourceKey = detectedSource.sourceKey,
+                        folderPath = finalFolderPath,
                     )
                     val id = dao.insert(entity)
                     // 文本类文档自动读取前 32KB 正文写入本地知识库与 FTS 全文索引

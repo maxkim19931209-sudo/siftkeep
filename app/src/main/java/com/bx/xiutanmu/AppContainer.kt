@@ -82,6 +82,9 @@ class AppContainer(context: Context) {
         MediaStoreWriter(app, customTreeUriProvider = { customStorageTreeUri })
     }
     val sniffer: MediaSniffer by lazy { MediaSniffer(http, appScope, webHeaders::forUrl) }
+    val smartFolders: com.bx.xiutanmu.core.storage.SmartFolderRepository by lazy {
+        com.bx.xiutanmu.core.storage.SmartFolderRepository(app, database.folderRuleDao(), settings)
+    }
     val downloads: DownloadRepository by lazy {
         DownloadRepository(
             app,
@@ -96,6 +99,7 @@ class AppContainer(context: Context) {
             },
             knowledgeDao = database.mediaKnowledgeDao(),
             ftsDao = database.mediaFtsDao(),
+            smartFolders = smartFolders,
         )
     }
     val imageSaver: ImageSaver by lazy { ImageSaver(http, mediaStore, webHeaders) }

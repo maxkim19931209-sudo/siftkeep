@@ -63,8 +63,8 @@ object TxtBookReaderSupport {
             return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE) to "UTF-16BE"
         }
 
-        // 3. 严格 UTF-8 校验（采样前 64KB 足够准确且避免超大文件耗时）
-        val sampleLen = minOf(bytes.size, 64 * 1024)
+        // 3. 严格 UTF-8 校验（采样前 64KB 时必须回退到完整 UTF-8 字符边界，避免把 3 字节中文从中间截断误判为 GB18030！）
+        val sampleLen = safeUtf8SampleLength(bytes, 64 * 1024)
         val isValidUtf8 = runCatching {
             val decoder = Charsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
@@ -80,6 +80,22 @@ object TxtBookReaderSupport {
         // 4. 中文旧版小说广泛使用的 GB18030（向下兼容 GBK / GB2312）
         val gb = runCatching { Charset.forName("GB18030") }.getOrElse { Charsets.UTF_8 }
         return String(bytes, gb) to gb.name()
+    }
+
+    /** 计算不截断末尾 UTF-8 多字节字符的安全采样长度 */
+    internal fun safeUtf8SampleLength(bytes: ByteArray, maxSample: Int): Int {
+        if (bytes.size <= maxSample) return bytes.size
+        var end = maxSample
+        // 回退末尾续字节 10xxxxxx，以及紧邻的前导多字节头（11xxxxxx）
+        var back = 0
+        while (end > 0 && back < 4 && (bytes[end - 1].toInt() and 0xC0) == 0x80) {
+            end--
+            back++
+        }
+        if (end > 0 && (bytes[end - 1].toInt() and 0xC0) == 0xC0) {
+            end--
+        }
+        return if (end > 0) end else maxSample
     }
 
     /**

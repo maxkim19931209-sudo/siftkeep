@@ -44,4 +44,25 @@ class TextBookLayoutEngineTest {
         assertEquals(0, TextBookLayoutEngine.itemIndexForPercent(0, items.size))
         assertEquals(items.size - 1, TextBookLayoutEngine.itemIndexForPercent(100, items.size))
     }
+
+    @Test
+    fun twentyChaptersCountMatchesExactlyBetweenFormatterCardAndReaderToc() {
+        val chapters = (1..20).map { i ->
+            BookChapter(
+                title = "## 第${i}章 剑道宗师$i",
+                sourceUrl = "https://m.qimao.com/shuku/219040/?hasNavBar=false&full_screen=3",
+                body = "第${i}章正文第一段，剑意初成。\n\n第二段，破境而出，数值编号 $i。",
+            )
+        }
+        val md = MarkdownAutoFormatter.formatBookMarkdown("极道剑尊", chapters, 1_766_800_000_000L)
+        val formatterCount = MarkdownAutoFormatter.extractChapterCount(md)
+        val (_, readerAnchors) = TextBookLayoutEngine.parseItems(md)
+        val txtToc = com.bx.xiutanmu.core.storage.TxtBookReaderSupport.extractChapterToc(md)
+
+        assertEquals(20, formatterCount)
+        assertEquals(20, readerAnchors.size)
+        assertEquals(20, txtToc.size)
+        // 无重复嵌套的 `##` 标题
+        assertTrue(readerAnchors.none { it.title.startsWith("#") })
+    }
 }

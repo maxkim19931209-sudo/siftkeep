@@ -110,51 +110,61 @@ object TextBookLayoutEngine {
         val items = ArrayList<ReaderItem>()
         val anchors = ArrayList<ReaderChapterAnchor>()
 
-        val blocks = clean.split(Regex("""\n{2,}"""))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
+        // 逐行扫描：确保 `^##\s+` 章节头无论与前后正文间隔单换行还是双换行都能被 100% 精确识别，
+        // 与 MarkdownAutoFormatter.extractChapterCount 保持严格一致
+        val lines = clean.replace("\r\n", "\n").replace("\r", "\n").lines()
+        val paraBuf = ArrayList<String>()
 
-        for (blk in blocks) {
+        fun flushPara() {
+            if (paraBuf.isEmpty()) return
+            val text = paraBuf.joinToString("\n").trim()
+            paraBuf.clear()
+            if (text.isNotEmpty()) {
+                items += ReaderItem.Paragraph(text)
+            }
+        }
+
+        for (rawLine in lines) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) {
+                flushPara()
+                continue
+            }
             when {
-                blk.startsWith("# ") -> {
-                    items += ReaderItem.H1(blk.removePrefix("# ").trim())
+                line.startsWith("# ") -> {
+                    flushPara()
+                    items += ReaderItem.H1(line.removePrefix("# ").trim())
                 }
-                blk.startsWith("## ") -> {
-                    val title = blk.removePrefix("## ").trim()
+                line.startsWith("## ") -> {
+                    flushPara()
+                    val title = line.removePrefix("## ").replace(Regex("""^#{1,6}\s*"""), "").trim()
                     if (title.isNotEmpty() && title != "目录" && !title.equals("Table of Contents", ignoreCase = true)) {
                         val no = anchors.size + 1
                         anchors += ReaderChapterAnchor(no, title, items.size)
                         items += ReaderItem.H2(title, no)
                     }
                 }
-                blk.startsWith("- 原文链接：") || blk.startsWith("> 原文链接：") -> {
-                    val url = blk.substringAfter("：").trim()
+                line.startsWith("- 原文链接：") || line.startsWith("> 原文链接：") -> {
+                    flushPara()
+                    val url = line.substringAfter("：").trim()
                     val host = BrowserSaveBridge.extractNormalizedHost(url) ?: url
                     items += ReaderItem.MetaLink(host, url)
                 }
-                !hasMdChapters && blk.length <= 64 && !blk.contains('\n') && TXT_CHAPTER_REGEX.matches(blk) -> {
+                !hasMdChapters && line.length <= 64 && TXT_CHAPTER_REGEX.matches(line) -> {
+                    flushPara()
                     val no = anchors.size + 1
-                    anchors += ReaderChapterAnchor(no, blk, items.size)
-                    items += ReaderItem.H2(blk, no)
+                    anchors += ReaderChapterAnchor(no, line, items.size)
+                    items += ReaderItem.H2(line, no)
                 }
                 else -> {
-                    // 纯 TXT 若块内包含多行，按行拆分确保每段一个 item，避免单 item 过长导致滚动卡顿
-                    if (blk.contains('\n') && blk.length > 300) {
-                        blk.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
-                            if (!hasMdChapters && line.length <= 64 && TXT_CHAPTER_REGEX.matches(line)) {
-                                val no = anchors.size + 1
-                                anchors += ReaderChapterAnchor(no, line, items.size)
-                                items += ReaderItem.H2(line, no)
-                            } else {
-                                items += ReaderItem.Paragraph(line)
-                            }
-                        }
-                    } else {
-                        items += ReaderItem.Paragraph(blk)
+                    if (paraBuf.isNotEmpty() && paraBuf.sumOf { it.length } > 280) {
+                        flushPara()
                     }
+                    paraBuf += line
                 }
             }
         }
+        flushPara()
         return items to anchors
     }
 
@@ -233,7 +243,14 @@ fun TextBookReaderOverlay(
                     }
                     input?.use { stream ->
                         val bytes = TxtBookReaderSupport.readUpToBytes(stream, 2 * 1024 * 1024)
-                        TxtBookReaderSupport.decodeBytesSmart(bytes).first
+                        val isMd = record.fileName.endsWith(".md", ignoreCase = true) ||
+                            record.mimeType.equals("text/markdown", ignoreCase = true)
+                        if (isMd) {
+                            val offset = if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) 3 else 0
+                            String(bytes, offset, bytes.size - offset, Charsets.UTF_8)
+                        } else {
+                            TxtBookReaderSupport.decodeBytesSmart(bytes).first
+                        }
                     }.orEmpty()
                 }.getOrDefault("")
             }.orEmpty()

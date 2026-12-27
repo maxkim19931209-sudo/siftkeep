@@ -367,6 +367,60 @@ object BrowserSaveBridge {
         )
     }
 
+    /** 供第 1 档 [SilentChapterAutoAppender] 查询同书是否已存在相同正文指纹 */
+    suspend fun hasBookBodyFingerprint(
+        context: Context,
+        sourceUrl: String,
+        bookTitle: String,
+        urlPrefix: String,
+        bodyFingerprint: String,
+        downloadDao: DownloadDao,
+        knowledgeDao: MediaKnowledgeDao?,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (bodyFingerprint.isBlank()) return@withContext false
+        val detected = detectWebSource(sourceUrl)
+        val expectedBookFile = "$bookTitle.md"
+        val existingBook = downloadDao.listDoneBySourceKey(detected.sourceKey)
+            .filter { it.fileName.endsWith(".md", ignoreCase = true) && !SidecarMetadataWriter.isSidecarFileName(it.fileName) }
+            .firstOrNull { rec ->
+                rec.fileName.equals(expectedBookFile, ignoreCase = true) ||
+                    (urlPrefix.isNotEmpty() && rec.url.lowercase(Locale.US).contains(urlPrefix.lowercase(Locale.US)))
+            } ?: return@withContext false
+        val existingMd = readExistingText(context, existingBook, knowledgeDao)
+        val chapters = MarkdownAutoFormatter.parseBookChapters(existingMd)
+        chapters.any { ch ->
+            val cleaned = MarkdownAutoFormatter.stripDuplicateLeadingTitle(ch.title, MarkdownAutoFormatter.cleanBodyParagraphs(ch.body))
+            MarkdownAutoFormatter.bodyFingerprint(cleaned) == bodyFingerprint
+        }
+    }
+
+    /** 供第 1 档 [SilentChapterAutoAppender] 静默追加章节并返回更新后总章数（失败或重复返回 0） */
+    suspend fun appendChapterSnapshotSilently(
+        context: Context,
+        snapshot: ChapterSnapshot,
+        pageTitle: String,
+        readProgressPercent: Int,
+        downloadDao: DownloadDao,
+        smartFolders: SmartFolderRepository,
+        knowledgeDao: MediaKnowledgeDao?,
+        isEnglish: Boolean,
+    ): Int = withContext(Dispatchers.IO) {
+        val res = tryAutoAppendChapter(
+            context = context,
+            sourceUrl = snapshot.url,
+            pageTitle = pageTitle,
+            headingH1 = snapshot.chapterTitle,
+            bodyText = snapshot.bodyText,
+            readProgressPercent = readProgressPercent,
+            downloadDao = downloadDao,
+            smartFolders = smartFolders,
+            knowledgeDao = knowledgeDao,
+            isEnglish = isEnglish,
+        ) ?: return@withContext 0
+        if (!res.ok) return@withContext 0
+        MarkdownAutoFormatter.extractChapterCount(res.savedMarkdown)
+    }
+
     /** 结合页面 h1（如章节名）与页面标题生成去重文件名主干（供单篇/独立保存使用） */
     fun buildArticleFileStem(
         pageTitle: String,
@@ -1081,7 +1135,18 @@ object BrowserSaveBridge {
                 } else {
                     context.contentResolver.openInputStream(uri)
                 }
-                input?.use { TxtBookReaderSupport.decodeBytesSmart(it.readBytes()).first }.orEmpty()
+                val isMd = rec.fileName.endsWith(".md", ignoreCase = true) ||
+                    rec.mimeType.equals("text/markdown", ignoreCase = true)
+                input?.use { stream ->
+                    val bytes = stream.readBytes()
+                    // 本应用落盘的 .md 强制按 UTF-8 读取，严禁误判 GB18030 导致二次转码乱码
+                    if (isMd) {
+                        val offset = if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) 3 else 0
+                        String(bytes, offset, bytes.size - offset, Charsets.UTF_8)
+                    } else {
+                        TxtBookReaderSupport.decodeBytesSmart(bytes).first
+                    }
+                }.orEmpty()
             }.getOrDefault("")
             if (fromFile.isNotBlank()) return fromFile
         }

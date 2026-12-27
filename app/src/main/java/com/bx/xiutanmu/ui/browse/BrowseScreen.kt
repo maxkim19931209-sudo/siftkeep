@@ -441,50 +441,103 @@ private fun WebPane(
         }
     }
 
-    fun runAutoAppendExtractOnce(targetUrl: String) {
-        if (savingArticle) return
-        controller.extractArticleForSave { pageTitle, headingH1, pageBody, pct ->
-            webScope.launch {
-                val autoRes = com.bx.xiutanmu.core.storage.BrowserSaveBridge.tryAutoAppendChapter(
+    // 第 1 档：小说 / 连载「边读边收」真·零点击静默追加器（仅静默更新章数，不弹窗、不遮正文）
+    val silentAppender = remember(container, controller) {
+        com.bx.xiutanmu.core.storage.SilentChapterAutoAppender(
+            scope = webScope,
+            minBodyChars = com.bx.xiutanmu.core.storage.BrowserSaveBridge.MIN_AUTO_APPEND_CHARS,
+            settleDelayMs = 1500L,
+            isAutoAppendEnabled = { key ->
+                com.bx.xiutanmu.core.storage.BrowserSaveBridge.isAutoAppendEnabled(context, key)
+            },
+            hasBodyFingerprint = { _, fp ->
+                val curUrl = state.url.trim()
+                val book = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectBookIdentity(curUrl, state.title, "")
+                if (book == null) false
+                else com.bx.xiutanmu.core.storage.BrowserSaveBridge.hasBookBodyFingerprint(
                     context = context,
-                    sourceUrl = targetUrl,
-                    pageTitle = pageTitle,
-                    headingH1 = headingH1,
-                    bodyText = pageBody,
-                    readProgressPercent = pct,
+                    sourceUrl = curUrl,
+                    bookTitle = book.bookTitle,
+                    urlPrefix = book.urlPrefix,
+                    bodyFingerprint = fp,
+                    downloadDao = container.database.downloadDao(),
+                    knowledgeDao = container.database.mediaKnowledgeDao(),
+                )
+            },
+            appendChapter = { snap ->
+                com.bx.xiutanmu.core.storage.BrowserSaveBridge.appendChapterSnapshotSilently(
+                    context = context,
+                    snapshot = snap,
+                    pageTitle = state.title,
+                    readProgressPercent = 0,
                     downloadDao = container.database.downloadDao(),
                     smartFolders = container.smartFolders,
                     knowledgeDao = container.database.mediaKnowledgeDao(),
                     isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
                 )
-                if (autoRes != null && autoRes.ok) {
-                    saveReceipt = autoRes
-                    revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
-                        rawUrl = targetUrl,
-                        dao = container.database.downloadDao(),
-                        knowledgeDao = container.database.mediaKnowledgeDao(),
-                        pageTitle = pageTitle,
+            },
+            onSilentCountUpdated = { newCount ->
+                // 仅静默刷新顶部「已收 N 章」，不弹窗、不遮挡正文阅读
+                revisitHint = revisitHint?.copy(bookChapterCount = newCount, currentPageOffline = true)
+                    ?: com.bx.xiutanmu.core.storage.WebRevisitHint(
+                        sourceKey = com.bx.xiutanmu.core.storage.BrowserSaveBridge.normalizeWebSourceKey(state.url),
+                        hostLabel = com.bx.xiutanmu.core.storage.BrowserSaveBridge.extractNormalizedHost(state.url).orEmpty(),
+                        savedCountForHost = 1,
+                        currentPageOffline = true,
+                        lastReadPercent = 0,
+                        latestRecordId = null,
+                        bookChapterCount = newCount,
                     )
+            },
+        )
+    }
+    androidx.compose.runtime.DisposableEffect(silentAppender) {
+        onDispose { silentAppender.cancel() }
+    }
+
+    fun triggerSilentChapterCheck(targetUrl: String) {
+        if (savingArticle) return
+        silentAppender.onActiveContentChanged {
+            val extracted = kotlinx.coroutines.suspendCancellableCoroutine<Array<String>> { cont ->
+                controller.extractArticleForSave { pageTitle, headingH1, pageBody, pct ->
+                    if (cont.isActive) cont.resumeWith(Result.success(arrayOf(pageTitle, headingH1, pageBody, pct.toString())))
                 }
             }
+            val pageTitle = extracted[0]
+            val headingH1 = extracted[1]
+            val pageBody = extracted[2]
+            val book = com.bx.xiutanmu.core.storage.BrowserSaveBridge.detectBookIdentity(
+                rawUrl = targetUrl,
+                pageTitle = pageTitle,
+                headingH1 = headingH1,
+                bodyText = pageBody,
+            ) ?: return@onActiveContentChanged null
+            val cleanedBody = com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.stripDuplicateLeadingTitle(
+                book.chapterTitle,
+                com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.cleanBodyParagraphs(pageBody),
+            )
+            com.bx.xiutanmu.core.storage.ChapterSnapshot(
+                url = targetUrl,
+                bookKey = book.bookKey,
+                chapterTitle = book.chapterTitle,
+                bodyText = pageBody,
+                bodyFingerprint = com.bx.xiutanmu.core.storage.MarkdownAutoFormatter.bodyFingerprint(cleanedBody),
+            )
         }
     }
 
-    // 同书「边读边收」零点击静默追加：
-    // 1. 监听页面就绪（onPageFinished）与 WebViewClient.doUpdateVisitedHistory（spaChangeSeq），延迟 1500ms 等待 DOM 稳定；
+    // 1. 监听页面就绪（onPageFinished）与 WebViewClient.doUpdateVisitedHistory（spaChangeSeq）
     LaunchedEffect(state.url, state.progress, state.spaChangeSeq, currentBookAutoAppend) {
         val url = state.url.trim()
         if (!currentBookAutoAppend || state.progress < 95) return@LaunchedEffect
         if (!(url.startsWith("http://", true) || url.startsWith("https://", true))) return@LaunchedEffect
         val key = "$url#${state.spaChangeSeq}"
         if (key == lastAutoAttemptUrl || savingArticle) return@LaunchedEffect
-        kotlinx.coroutines.delay(1500L)
-        if (state.url.trim() != url) return@LaunchedEffect
         lastAutoAttemptUrl = key
-        runAutoAppendExtractOnce(url)
+        triggerSilentChapterCheck(url)
     }
 
-    // 2. 仅在当前书籍开启「边读边收」时，轻量只读轮询 SPA pushState/replaceState/popstate 与视口活跃章节标题变更（debounce 1500ms）
+    // 2. 仅在当前书籍开启「边读边收」时，轻量只读探测 SPA pushState/replaceState/popstate 与视口活跃章节标题变更
     LaunchedEffect(currentBookAutoAppend, currentBookIdentity?.bookKey) {
         if (!currentBookAutoAppend) return@LaunchedEffect
         var lastSig = ""
@@ -499,8 +552,7 @@ private fun WebPane(
             }
             if (com.bx.xiutanmu.core.storage.BrowserSaveBridge.shouldTriggerSpaAutoAppend(lastSig, sig, true)) {
                 lastSig = sig
-                kotlinx.coroutines.delay(1500L)
-                runAutoAppendExtractOnce(state.url.trim().ifBlank { url })
+                triggerSilentChapterCheck(state.url.trim().ifBlank { url })
             }
         }
     }
@@ -515,37 +567,59 @@ private fun WebPane(
     ) {
         if (savingArticle) return
         savingArticle = true
-        webScope.launch {
-            val res = com.bx.xiutanmu.core.storage.BrowserSaveBridge.saveWebArticle(
-                context = context,
-                sourceUrl = state.url,
-                title = pageTitle,
-                headingH1 = headingH1,
-                bodyText = body,
-                readProgressPercent = pct,
-                downloadDao = container.database.downloadDao(),
-                smartFolders = container.smartFolders,
-                isEnglish = com.bx.xiutanmu.core.ai.AiLocale.isEnglish(),
-                knowledgeDao = container.database.mediaKnowledgeDao(),
-                overwriteDuplicate = overwriteDuplicate,
-                mergeBookDecision = mergeBookDecision,
-            )
-            savingArticle = false
-            if (res.needsMergeConfirm && res.mergeCandidateBook != null) {
-                pendingMergePayload = arrayOf(pageTitle, headingH1, body, pct.toString())
-                pendingMergeBook = res.mergeCandidateBook
-                return@launch
-            }
-            saveReceipt = res
-            if (res.ok) {
-                revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
-                    rawUrl = state.url,
-                    dao = container.database.downloadDao(),
+        val isEn = com.bx.xiutanmu.core.ai.AiLocale.isEnglish()
+        val targetUrl = state.url
+        // 第 2 档：单页/主动收存接入 OneTapBackgroundSaver，后台异步排版归位，不锁浏览并轻提示「收好了」
+        com.bx.xiutanmu.core.storage.OneTapBackgroundSaver(
+            ioScope = container.appScope,
+            extractFormatAndSave = {
+                val res = com.bx.xiutanmu.core.storage.BrowserSaveBridge.saveWebArticle(
+                    context = context,
+                    sourceUrl = targetUrl,
+                    title = pageTitle,
+                    headingH1 = headingH1,
+                    bodyText = body,
+                    readProgressPercent = pct,
+                    downloadDao = container.database.downloadDao(),
+                    smartFolders = container.smartFolders,
+                    isEnglish = isEn,
                     knowledgeDao = container.database.mediaKnowledgeDao(),
-                    pageTitle = state.title,
+                    overwriteDuplicate = overwriteDuplicate,
+                    mergeBookDecision = mergeBookDecision,
                 )
-            }
-        }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    savingArticle = false
+                    if (res.needsMergeConfirm && res.mergeCandidateBook != null) {
+                        pendingMergePayload = arrayOf(pageTitle, headingH1, body, pct.toString())
+                        pendingMergeBook = res.mergeCandidateBook
+                    } else {
+                        saveReceipt = res
+                        if (res.ok) {
+                            revisitHint = com.bx.xiutanmu.core.storage.BrowserSaveBridge.inspectRevisit(
+                                rawUrl = targetUrl,
+                                dao = container.database.downloadDao(),
+                                knowledgeDao = container.database.mediaKnowledgeDao(),
+                                pageTitle = pageTitle,
+                            )
+                        }
+                    }
+                }
+                when {
+                    res.needsMergeConfirm -> com.bx.xiutanmu.core.storage.OneTapBackgroundSaver.SaveOutcome.Duplicate("")
+                    res.ok -> com.bx.xiutanmu.core.storage.OneTapBackgroundSaver.SaveOutcome.Saved(res.record?.fileName.orEmpty())
+                    res.isDuplicate -> com.bx.xiutanmu.core.storage.OneTapBackgroundSaver.SaveOutcome.Duplicate(res.message)
+                    else -> com.bx.xiutanmu.core.storage.OneTapBackgroundSaver.SaveOutcome.Failed(res.message)
+                }
+            },
+            onQuietToast = { msg ->
+                if (msg.isNotBlank()) {
+                    webScope.launch(kotlinx.coroutines.Dispatchers.Main) { context.toast(msg) }
+                }
+            },
+        ).saveAndKeepBrowsing(
+            savedShortLabel = if (isEn) "Saved" else "收好了",
+            fallbackError = if (isEn) "Couldn't save right now, try again later" else "这一页暂时没存下来，稍后再试试",
+        )
     }
 
     fun triggerSaveCurrentWebPage(overwriteDuplicate: Boolean = false) {

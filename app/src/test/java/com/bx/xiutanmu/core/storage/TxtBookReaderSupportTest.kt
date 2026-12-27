@@ -63,4 +63,19 @@ class TxtBookReaderSupportTest {
         assertEquals("第1章 章节标题1", toc.first().title)
         assertEquals("第6章 章节标题6", toc.last().title)
     }
+
+    @Test
+    fun decodesLargeUtf8ChineseTextOver64KbWithoutMidCharacterTruncationCorruption() {
+        // 构造超过 64KB（~90KB）的纯中文 UTF-8 长文，确保 65,536 字节正好落在 3 字节汉字中间
+        val unit = "极道剑尊二十七杯酒剑气纵横三万里一剑光寒十九州。\n"
+        val bigText = buildString {
+            repeat(1_500) { append(unit) }
+        }
+        val bytes = bigText.toByteArray(Charsets.UTF_8)
+        assertTrue(bytes.size > 64 * 1024)
+
+        val (decoded, charset) = TxtBookReaderSupport.decodeBytesSmart(bytes)
+        assertEquals("UTF-8", charset)
+        assertEquals(bigText, decoded)
+    }
 }

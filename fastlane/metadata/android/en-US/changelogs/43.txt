@@ -1,0 +1,8 @@
+v1.1.1 polish & fixes:
+- Multiline scrollable input for AI Memory rules
+- Hardened Private Vault auth to BIOMETRIC_STRONG | DEVICE_CREDENTIAL
+- On-device offline speech preference & clearer timeout guidance in Chat
+- Proactive greeting bubble context linking & one-tap 24h organization
+- Full-screen note/step-card reader & editor with two-row header, bold, blockquotes, and clickable timestamps
+- Step-card anti-blanking guards & auto transcript lookup
+- Zero-dependency .docx in-app reading and Ask Siftkeep

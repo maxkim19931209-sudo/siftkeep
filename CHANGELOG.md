@@ -2,6 +2,26 @@
 
 All notable changes to Siftkeep are documented here.
 
+## [1.1.1] - 2026-12-28
+
+### English
+- Upgraded the "New AI Memory" rule input to a scrollable multiline field so hints and long preferences stay fully visible.
+- Hardened Private Vault biometrics to `BIOMETRIC_STRONG | DEVICE_CREDENTIAL`, excluding weak 2D face unlock while keeping fingerprint/3D biometrics and device PIN intact.
+- Prioritized on-device offline speech recognition in Siftkeep Chat with clearer guidance when offline voice packs are unavailable or time out.
+- Linked the proactive greeting bubble context in Siftkeep Chat (including a concise list of items added in the last 24h) and made the bubble tappable to organize recent additions in one tap.
+- Upgraded notes and step-card documents to a full-screen reader/editor with a two-row header, inline bold, blockquotes, and clickable timestamp pills that seek directly into linked local audio/video.
+- Improved step-card synthesis with sentence-boundary splitting, anti-blanking guards, clear no-subtitle notices, and automatic transcript fallback lookup.
+- Added zero-dependency `.docx` local parsing (headings, paragraphs, tables, zip-bomb guards) with in-app reading and one-tap "Ask Siftkeep / AI Organize".
+
+### 简体中文
+- 新建 AI 记忆改为多行可滚动输入框，完整展示提示语与长文本。
+- 保险箱生物识别收紧为强认证（`BIOMETRIC_STRONG | DEVICE_CREDENTIAL`），排除弱 2D 人脸，保留指纹/3D 结构光与系统锁屏密码兜底。
+- 澄镜对话优先使用本机离线语音识别，并优化无离线语音包或网络超时时的友好引导。
+- 打通澄镜对话主动开场气泡上下文（自动附带近 24 小时新收条目精简清单），支持点击气泡一键整理近期新增。
+- 笔记与步骤卡改为双层顶栏全屏独立阅读/编辑页，补齐行内加粗、引用块与可点击时间戳胶囊（支持跳本地音视频对应秒数）。
+- 优化步骤卡合成防洗空保护、无字幕明确提示及自动补拉转写文本。
+- 新增 `.docx` 零依赖本地解析（标题、段落、表格及防 zip bomb 保护）、页内阅读与「问澄镜 / AI 整理」入口。
+
 ## [1.1.0] - 2026-12-27
 
 ### English

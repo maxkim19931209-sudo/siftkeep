@@ -986,9 +986,7 @@ fun LibraryScreen(
                         )
                     }
                     val openRecord: () -> Unit = {
-                        if (rec.kind == "NOTE") {
-                            viewingNoteItem = rec
-                        } else if (rec.mimeType.startsWith("text/") || rec.fileName.endsWith(".md", true) || rec.fileName.endsWith(".txt", true)) {
+                        if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/") || rec.fileName.endsWith(".md", true) || rec.fileName.endsWith(".txt", true)) {
                             viewingTextBookItem = rec
                         } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
                             withExistingFile(rec) { viewingPdfItem = rec }
@@ -1092,7 +1090,7 @@ fun LibraryScreen(
             if (isNoteOrText) {
                 SheetAction(stringResource(R.string.fin_lib_action_view_edit_note)) {
                     actionItem = null
-                    if (rec.kind == "NOTE") viewingNoteItem = rec else viewingTextBookItem = rec
+                    viewingTextBookItem = rec
                 }
             } else if (isPlayableMedia) {
                 SheetAction(stringResource(R.string.library_action_play)) { actionItem = null; withExistingFile(rec) { onPlayItem(rec) } }
@@ -2074,9 +2072,7 @@ fun LibraryScreen(
                 relatedItems = relatedDocs,
                 onOpenRelated = { next ->
                     viewingTextBookItem = null
-                    if (next.kind == "NOTE") {
-                        viewingNoteItem = next
-                    } else if (next.mimeType.startsWith("text/") || next.fileName.endsWith(".md", true) || next.fileName.endsWith(".txt", true)) {
+                    if (next.kind == "NOTE" || next.mimeType.startsWith("text/") || next.fileName.endsWith(".md", true) || next.fileName.endsWith(".txt", true)) {
                         viewingTextBookItem = next
                     } else if (next.mimeType == "application/pdf" || next.fileName.endsWith(".pdf", true)) {
                         withExistingFile(next) { viewingPdfItem = next }
@@ -2084,6 +2080,27 @@ fun LibraryScreen(
                         withExistingFile(next) { viewingDocxItem = next }
                     } else {
                         withExistingFile(next) { ExternalShare.openFile(context, it, resolvedExternalMime(next)) }
+                    }
+                },
+                onSaveNote = if (rec.kind == "NOTE") {
+                    { newTitle, newBody ->
+                        uiScope.launch {
+                            container.downloads.saveQuickNote(newTitle, newBody, existingId = rec.id)
+                            context.toast(context.getString(R.string.fin_lib_note_saved))
+                        }
+                    }
+                } else {
+                    null
+                },
+                onTimestampClick = { sec, _ ->
+                    val linkedMedia = findLinkedMediaForNote(rec, doneItems)
+                    if (linkedMedia != null) {
+                        viewingTextBookItem = null
+                        withExistingFile(linkedMedia) {
+                            onPlayItem(linkedMedia.copy(lastPositionMs = sec * 1000L))
+                        }
+                    } else {
+                        context.toast(context.getString(R.string.v13_no_linked_media))
                     }
                 },
                 onOpenExternal = {

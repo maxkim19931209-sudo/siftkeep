@@ -405,4 +405,6 @@
     <string name="v13_in_trash_restore_open">Restore &amp; Open</string>
     <string name="v13_missing_relocate_btn">Relocate File</string>
     <string name="v13_missing_relocated_ok">File copied back into Library</string>
+    <string name="v13_no_linked_media">No linked audio or video for this note</string>
+    <string name="v13_greeting_tap_organize">Please organize my new items from the last 24 hours</string>
 </resources>

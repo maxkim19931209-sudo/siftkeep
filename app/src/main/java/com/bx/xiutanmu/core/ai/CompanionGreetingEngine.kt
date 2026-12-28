@@ -113,6 +113,49 @@ object CompanionGreetingEngine {
         }
     }
 
+    /** 判断开场白是否在主动提醒近 24 小时新收内容 */
+    fun isGreetingAboutRecent24h(greetingText: String): Boolean {
+        val g = greetingText.lowercase()
+        return g.contains("24") && (g.contains("新收") || g.contains("理一下") || g.contains("new item") || g.contains("organize"))
+    }
+
+    /**
+     * 生成近 24 小时新增条目精简清单（标题、类型、时间、tags，最多 8 条，严格排除保险箱与回收站），
+     * 在用户回应主动开场气泡时注入本轮模型上下文，避免上下文断链。
+     */
+    fun buildRecent24hContextBlock(
+        records: List<com.bx.xiutanmu.core.database.DownloadEntity>,
+        nowMs: Long = System.currentTimeMillis(),
+        isEn: Boolean = false,
+        maxItems: Int = 8,
+    ): String {
+        val since = nowMs - 24L * 3600L * 1000L
+        val recent = records
+            .filter {
+                it.status == com.bx.xiutanmu.core.download.DownloadStatus.DONE &&
+                    it.deletedAtMs == 0L &&
+                    it.createdAt >= since &&
+                    !com.bx.xiutanmu.core.storage.SidecarMetadataWriter.isSidecarFileName(it.fileName)
+            }
+            .sortedByDescending { it.createdAt }
+            .take(maxItems.coerceIn(1, 10))
+        if (recent.isEmpty()) return ""
+        val fmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.US)
+        return buildString {
+            if (isEn) {
+                appendLine("Recent 24h newly saved items in local Library (${recent.size} shown; use this list directly when the user asks how to organize them):")
+            } else {
+                appendLine("近 24 小时本地库新收条目清单（共展示 ${recent.size} 条；用户追问“怎么理/帮我理一下”时请直接基于这份清单给出整理建议，不要误答成 AI 记忆教学）：")
+            }
+            recent.forEachIndexed { idx, r ->
+                val title = r.fileName.substringBeforeLast('.', r.fileName)
+                val timeStr = fmt.format(java.util.Date(r.createdAt))
+                val tagPart = if (r.tag.isNotBlank()) " · #${r.tag}" else ""
+                appendLine("${idx + 1}. 《$title》[${r.kind}] ($timeStr$tagPart)")
+            }
+        }.trimEnd()
+    }
+
     /** 陪聊模式专属 3 枚快捷接话胶囊 */
     fun chatQuickChips(isEn: Boolean): List<CompanionQuickChip> = if (isEn) {
         listOf(

@@ -405,4 +405,6 @@
     <string name="v13_in_trash_restore_open">恢复并打开</string>
     <string name="v13_missing_relocate_btn">重新定位</string>
     <string name="v13_missing_relocated_ok">已将新文件重新复制入库</string>
+    <string name="v13_no_linked_media">当前笔记未关联音视频</string>
+    <string name="v13_greeting_tap_organize">帮我整理一下近 24 小时新收的内容</string>
 </resources>

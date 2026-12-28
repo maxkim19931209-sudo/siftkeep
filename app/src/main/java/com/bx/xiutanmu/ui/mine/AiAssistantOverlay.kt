@@ -322,6 +322,8 @@ fun AiAssistantOverlay(
     val noKeyErr = stringResource(R.string.ai_no_key_error)
     val clearedToast = stringResource(R.string.ai_cleared_toast)
 
+    val currentGreetingRef = remember { java.util.concurrent.atomic.AtomicReference("") }
+
     fun send(prompt: String, attachedImageDataUrl: String? = pendingImageDataUrl) {
         val trimmed = prompt.trim()
         if ((trimmed.isEmpty() && attachedImageDataUrl == null) || busy) return
@@ -396,6 +398,13 @@ fun AiAssistantOverlay(
             return
         }
         val priorHistory = messages.toList()
+        val activeGreeting = currentGreetingRef.get().orEmpty().trim()
+        // 当用户紧接着主动开场气泡回复时，将开场白作为 assistant 前置上下文，避免模型断链误答
+        val effectiveHistory = if (priorHistory.isEmpty() && activeGreeting.isNotBlank()) {
+            listOf(AiChatMessage(role = "assistant", content = activeGreeting))
+        } else {
+            priorHistory
+        }
         val displayPrompt = when {
             attachedImageDataUrl != null && trimmed.isNotEmpty() -> context.getString(R.string.aim_image_tag_with_text, trimmed)
             attachedImageDataUrl != null -> context.getString(R.string.aim_image_tag)
@@ -422,15 +431,26 @@ fun AiAssistantOverlay(
                         withContext(Dispatchers.Main) { autoMemorySaved = savedMem }
                     }
                 }
-                // 按需注入精简启用记忆 + 本地库 Top-K 引用证据（硬上限 ≤800 tokens，严禁含 Key/密码/保险箱）
+                // 按需注入精简启用记忆 + 近 24 小时新收清单（若回应主动开场气泡）+ 本地库 Top-K 引用证据
                 val (memBlock, citedEvidences) = withContext(Dispatchers.IO) {
                     val baseMem = container.aiMemories.getEnabledPromptBlock()
                     val allRecs = container.database.downloadDao().observeAll().first()
                     val kMap = container.database.mediaKnowledgeDao().observeAll().first().associateBy { it.downloadId }
                     val evs = com.bx.xiutanmu.core.ai.LocalCitedQaEngine.searchEvidence(trimmed, allRecs, kMap, topK = 4)
                     val isEn = com.bx.xiutanmu.core.ai.AiLocale.isEnglish()
+                    val recent24hBlock = if (!container.inVaultSession.value &&
+                        (CompanionGreetingEngine.isGreetingAboutRecent24h(activeGreeting) || priorHistory.isEmpty())
+                    ) {
+                        CompanionGreetingEngine.buildRecent24hContextBlock(allRecs, isEn = isEn, maxItems = 8)
+                    } else {
+                        ""
+                    }
                     val citeBlock = com.bx.xiutanmu.core.ai.LocalCitedQaEngine.buildLlmCitationPromptBlock(evs, isEnglish = isEn)
-                    val merged = listOfNotNull(baseMem?.takeIf { it.isNotBlank() }, citeBlock.takeIf { it.isNotBlank() }).joinToString("\n\n")
+                    val merged = listOfNotNull(
+                        baseMem?.takeIf { it.isNotBlank() },
+                        recent24hBlock.takeIf { it.isNotBlank() },
+                        citeBlock.takeIf { it.isNotBlank() },
+                    ).joinToString("\n\n")
                     merged to evs
                 }
                 val res = container.aiClient.runInstruction(
@@ -438,7 +458,7 @@ fun AiAssistantOverlay(
                     model = aiModel,
                     userPrompt = trimmed,
                     executor = executor,
-                    history = priorHistory,
+                    history = effectiveHistory,
                     imageDataUrl = attachedImageDataUrl,
                     memoryBlock = memBlock,
                     companionMode = companionMode,
@@ -649,6 +669,7 @@ fun AiAssistantOverlay(
             recent24hCount = recent24hCount,
         )
     }
+    LaunchedEffect(greetingText) { currentGreetingRef.set(greetingText) }
 
     // 打开对话时语音问候（默认关闭；仅开启开关且未静音、非保险箱时朗读一次本地开场白，静音或离页立即停播）
     var greetingSpokenOnce by remember { mutableStateOf(false) }
@@ -926,6 +947,17 @@ fun AiAssistantOverlay(
                             onTapMascot = {
                                 SiftkeepHaptics.tick(view)
                                 mascotPulse = com.bx.xiutanmu.ui.components.MascotState.SUCCESS
+                            },
+                            onTapGreeting = {
+                                if (!busy) {
+                                    SiftkeepHaptics.tick(view)
+                                    val triggerPrompt = if (CompanionGreetingEngine.isGreetingAboutRecent24h(greetingText)) {
+                                        context.getString(R.string.v13_greeting_tap_organize)
+                                    } else {
+                                        greetingText.replace('\n', ' ')
+                                    }
+                                    send(triggerPrompt)
+                                }
                             },
                         )
                         if (messages.isNotEmpty() && !busy) {
@@ -2359,6 +2391,7 @@ private fun CompanionHeroMascotWithBubble(
     voiceLevel: Float,
     greetingText: String,
     onTapMascot: () -> Unit,
+    onTapGreeting: () -> Unit = {},
 ) {
     val p = Xiu.palette
     val scope = rememberCoroutineScope()
@@ -2529,6 +2562,7 @@ private fun CompanionHeroMascotWithBubble(
                     .clip(RoundedCornerShape(16.dp))
                     .background(bubbleBg)
                     .border(1.dp, bubbleBorder, RoundedCornerShape(16.dp))
+                    .clickable(onClick = onTapGreeting)
                     .padding(horizontal = 18.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {

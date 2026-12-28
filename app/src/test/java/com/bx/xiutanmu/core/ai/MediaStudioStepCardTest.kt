@@ -52,5 +52,32 @@ class MediaStudioStepCardTest {
         assertFalse(styled.text.contains("`"))
         assertTrue(styled.text.contains("00:21"))
         assertEquals(1, styled.spanStyles.size)
+        val tsAnns = styled.getStringAnnotations("ts", 0, styled.length)
+        assertEquals(1, tsAnns.size)
+        assertEquals("21", tsAnns.first().item)
+    }
+
+    @Test
+    fun recent24hContextBlockIncludesOnlyActiveRecentRecords() {
+        val now = 1_800_000_000_000L
+        val recs = listOf(
+            com.bx.xiutanmu.core.database.DownloadEntity(
+                id = 1L, url = "", fileName = "今天新收文章.md", mimeType = "text/markdown",
+                kind = "DOCUMENT", status = "DONE", tag = "效率", createdAt = now - 3600_000L,
+            ),
+            com.bx.xiutanmu.core.database.DownloadEntity(
+                id = 2L, url = "", fileName = "已进回收站.md", mimeType = "text/markdown",
+                kind = "DOCUMENT", status = "DONE", deletedAtMs = now - 1000L, createdAt = now - 1800_000L,
+            ),
+            com.bx.xiutanmu.core.database.DownloadEntity(
+                id = 3L, url = "", fileName = "三天前的旧文.md", mimeType = "text/markdown",
+                kind = "DOCUMENT", status = "DONE", createdAt = now - 72L * 3600_000L,
+            ),
+        )
+        val block = CompanionGreetingEngine.buildRecent24hContextBlock(recs, nowMs = now, isEn = false)
+        assertTrue(block.contains("今天新收文章"))
+        assertTrue(block.contains("#效率"))
+        assertFalse(block.contains("已进回收站"))
+        assertFalse(block.contains("三天前的旧文"))
     }
 }

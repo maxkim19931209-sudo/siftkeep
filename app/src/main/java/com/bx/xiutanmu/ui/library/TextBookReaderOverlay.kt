@@ -214,6 +214,8 @@ fun TextBookReaderOverlay(
     container: AppContainer,
     relatedItems: List<com.bx.xiutanmu.core.storage.LocalRelatedItem> = emptyList(),
     onOpenRelated: ((DownloadEntity) -> Unit)? = null,
+    onSaveNote: ((title: String, body: String) -> Unit)? = null,
+    onTimestampClick: ((timeSec: Int, itemIndex: Int) -> Unit)? = null,
     onOpenExternal: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
@@ -223,10 +225,16 @@ fun TextBookReaderOverlay(
     val listState = rememberLazyListState()
 
     var loading by remember(record.id) { mutableStateOf(true) }
+    var rawFullText by remember(record.id) { mutableStateOf(cachedText) }
     var readerItems by remember(record.id) { mutableStateOf<List<ReaderItem>>(emptyList()) }
     var chapterAnchors by remember(record.id) { mutableStateOf<List<ReaderChapterAnchor>>(emptyList()) }
     var showTocSheet by remember(record.id) { mutableStateOf(false) }
     var showStyleSheet by remember(record.id) { mutableStateOf(false) }
+    var editMode by remember(record.id) { mutableStateOf(false) }
+    var editTitle by remember(record.id) {
+        mutableStateOf(record.fileName.removeSuffix(".md").removeSuffix(".MD").removeSuffix(".txt").removeSuffix(".TXT"))
+    }
+    var editBody by remember(record.id) { mutableStateOf(cachedText) }
     var selectedParaIndex by remember(record.id) { mutableStateOf<Int?>(null) }
     var showHighlightDialog by remember(record.id) { mutableStateOf(false) }
     var highlightNoteInput by remember(record.id) { mutableStateOf("") }
@@ -295,6 +303,8 @@ fun TextBookReaderOverlay(
             }.orEmpty()
             fromFile.ifBlank { cachedText }
         }
+        rawFullText = fullText
+        editBody = fullText
         val (parsedItems, parsedAnchors) = withContext(Dispatchers.Default) {
             TextBookLayoutEngine.parseItems(fullText)
         }
@@ -416,20 +426,82 @@ fun TextBookReaderOverlay(
                 }
             }
             Spacer(Modifier.width(6.dp))
-            PillButton(stringResource(R.string.v13_reader_style_btn), filled = showStyleSheet) {
-                showStyleSheet = true
+            if (!editMode) {
+                PillButton(stringResource(R.string.v13_reader_style_btn), filled = showStyleSheet) {
+                    showStyleSheet = true
+                }
             }
-            if (chapterAnchors.size > 1) {
+            if (!editMode && chapterAnchors.size > 1) {
                 Spacer(Modifier.width(6.dp))
                 PillButton(stringResource(R.string.coreui_book_toc_btn, chapterAnchors.size), filled = showTocSheet) {
                     showTocSheet = true
                 }
             }
-            if (onOpenExternal != null) {
+            if (onSaveNote != null) {
+                Spacer(Modifier.width(6.dp))
+                PillButton(
+                    stringResource(if (editMode) R.string.action_save else R.string.fin_edit),
+                    filled = editMode,
+                ) {
+                    if (editMode) {
+                        val cleanTitle = editTitle.trim().ifBlank {
+                            record.fileName.removeSuffix(".md").removeSuffix(".MD").removeSuffix(".txt").removeSuffix(".TXT")
+                        }
+                        val updatedBody = editBody
+                        onSaveNote(cleanTitle, updatedBody)
+                        rawFullText = updatedBody
+                        val (reparsed, reanchors) = TextBookLayoutEngine.parseItems(updatedBody)
+                        readerItems = reparsed
+                        chapterAnchors = reanchors
+                        editMode = false
+                    } else {
+                        editTitle = record.fileName.removeSuffix(".md").removeSuffix(".MD").removeSuffix(".txt").removeSuffix(".TXT")
+                        editBody = rawFullText
+                        showTocSheet = false
+                        showStyleSheet = false
+                        editMode = true
+                    }
+                }
+            }
+            if (!editMode && onOpenExternal != null) {
                 Spacer(Modifier.width(6.dp))
                 CircleIconButton(R.drawable.ic_share, stringResource(R.string.aim_open_external_cd), onClick = onOpenExternal)
             }
         }
+
+        if (editMode) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                com.bx.xiutanmu.ui.common.XiuTextField(
+                    value = editTitle,
+                    onValueChange = { editTitle = it },
+                    label = stringResource(R.string.fin_lib_note_title_hint),
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    value = editBody,
+                    onValueChange = { editBody = it },
+                    singleLine = false,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = readerInk,
+                        fontSize = fontSizeSp.sp,
+                        lineHeight = (fontSizeSp * lineSpacingMul).sp,
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = readerInk,
+                        unfocusedBorderColor = p.hairline,
+                        focusedContainerColor = readerHighlightBg,
+                        unfocusedContainerColor = readerHighlightBg,
+                    ),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                )
+            }
+        } else {
 
         val pageSize = 8
         val totalPages = ((readerItems.size + pageSize - 1) / pageSize).coerceAtLeast(1)
@@ -463,22 +535,42 @@ fun TextBookReaderOverlay(
                             val isSelected = selectedParaIndex == idx
                             val lineHeightSp = (fontSizeSp * lineSpacingMul).sp
                             when (item) {
-                                is ReaderItem.H1 -> Text(
-                                    text = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk),
-                                    color = readerInk,
-                                    fontSize = (fontSizeSp + 4f).sp,
-                                    fontWeight = FontWeight.Bold,
-                                    lineHeight = ((fontSizeSp + 4f) * 1.4f).sp,
-                                    modifier = Modifier.padding(bottom = 4.dp),
-                                )
-                                is ReaderItem.H2 -> Text(
-                                    text = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk),
-                                    color = readerInk,
-                                    fontSize = (fontSizeSp + 1.5f).sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    lineHeight = ((fontSizeSp + 1.5f) * 1.45f).sp,
-                                    modifier = Modifier.padding(top = if (idx == 0) 0.dp else 10.dp, bottom = 2.dp),
-                                )
+                                is ReaderItem.H1 -> {
+                                    val styled = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk)
+                                    androidx.compose.foundation.text.ClickableText(
+                                        text = styled,
+                                        style = androidx.compose.ui.text.TextStyle(
+                                            color = readerInk,
+                                            fontSize = (fontSizeSp + 4f).sp,
+                                            fontWeight = FontWeight.Bold,
+                                            lineHeight = ((fontSizeSp + 4f) * 1.4f).sp,
+                                        ),
+                                        modifier = Modifier.padding(bottom = 4.dp),
+                                        onClick = { offset ->
+                                            val ts = styled.getStringAnnotations("ts", offset, offset).firstOrNull()?.item?.toIntOrNull()
+                                            if (ts != null) onTimestampClick?.invoke(ts, idx)
+                                        },
+                                    )
+                                }
+                                is ReaderItem.H2 -> {
+                                    val styled = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk)
+                                    androidx.compose.foundation.text.ClickableText(
+                                        text = styled,
+                                        style = androidx.compose.ui.text.TextStyle(
+                                            color = readerInk,
+                                            fontSize = (fontSizeSp + 1.5f).sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            lineHeight = ((fontSizeSp + 1.5f) * 1.45f).sp,
+                                        ),
+                                        modifier = Modifier.padding(top = if (idx == 0) 0.dp else 10.dp, bottom = 2.dp),
+                                        onClick = { offset ->
+                                            val ts = styled.getStringAnnotations("ts", offset, offset).firstOrNull()?.item?.toIntOrNull()
+                                            if (ts != null) {
+                                                onTimestampClick?.invoke(ts, idx)
+                                            }
+                                        },
+                                    )
+                                }
                                 is ReaderItem.MetaLink -> Text(
                                     text = "原文链接：${item.hostLabel}",
                                     color = readerInkMuted,
@@ -486,20 +578,30 @@ fun TextBookReaderOverlay(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                is ReaderItem.Paragraph -> Text(
-                                    text = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk),
-                                    color = readerInk,
-                                    fontSize = fontSizeSp.sp,
-                                    lineHeight = lineHeightSp,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isSelected) readerHighlightBg else androidx.compose.ui.graphics.Color.Transparent)
-                                        .clickable {
-                                            selectedParaIndex = if (isSelected) null else idx
-                                        }
-                                        .padding(horizontal = if (isSelected) 8.dp else 0.dp, vertical = if (isSelected) 6.dp else 0.dp),
-                                )
+                                is ReaderItem.Paragraph -> {
+                                    val styled = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk)
+                                    androidx.compose.foundation.text.ClickableText(
+                                        text = styled,
+                                        style = androidx.compose.ui.text.TextStyle(
+                                            color = readerInk,
+                                            fontSize = fontSizeSp.sp,
+                                            lineHeight = lineHeightSp,
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (isSelected) readerHighlightBg else androidx.compose.ui.graphics.Color.Transparent)
+                                            .padding(horizontal = if (isSelected) 8.dp else 0.dp, vertical = if (isSelected) 6.dp else 0.dp),
+                                        onClick = { offset ->
+                                            val ts = styled.getStringAnnotations("ts", offset, offset).firstOrNull()?.item?.toIntOrNull()
+                                            if (ts != null) {
+                                                onTimestampClick?.invoke(ts, idx)
+                                            } else {
+                                                selectedParaIndex = if (isSelected) null else idx
+                                            }
+                                        },
+                                    )
+                                }
                             }
                         }
                         if (!pagedMode && relatedItems.isNotEmpty() && onOpenRelated != null) {
@@ -631,6 +733,7 @@ fun TextBookReaderOverlay(
                     }
                 }
             }
+        }
         }
     }
 
@@ -798,9 +901,45 @@ fun TextBookReaderOverlay(
     }
 }
 
+/** 解析 `MM:SS` 或 `HH:MM:SS` 时间戳为秒数，非时间戳返回 null */
+internal fun parseTimestampSeconds(token: String): Int? {
+    val clean = token.trim()
+    val parts = clean.split(':')
+    if (parts.size == 2) {
+        val m = parts[0].toIntOrNull() ?: return null
+        val s = parts[1].toIntOrNull() ?: return null
+        if (m >= 0 && s in 0..59) return m * 60 + s
+    } else if (parts.size == 3) {
+        val h = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val s = parts[2].toIntOrNull() ?: return null
+        if (h >= 0 && m in 0..59 && s in 0..59) return h * 3600 + m * 60 + s
+    }
+    return null
+}
+
+/** 为步骤卡/笔记查找本地库内关联的源音视频（无关联返回 null） */
+internal fun findLinkedMediaForNote(
+    note: DownloadEntity,
+    allRecords: List<DownloadEntity>,
+): DownloadEntity? {
+    val baseTitle = note.fileName
+        .substringBeforeLast('.', note.fileName)
+        .substringBefore(" · ")
+        .trim()
+        .lowercase(java.util.Locale.US)
+    if (baseTitle.isBlank()) return null
+    return allRecords.firstOrNull { cand ->
+        cand.id != note.id &&
+            cand.deletedAtMs == 0L &&
+            (cand.kind == "VIDEO" || cand.kind == "AUDIO" || cand.mimeType.startsWith("video/") || cand.mimeType.startsWith("audio/")) &&
+            cand.fileName.substringBeforeLast('.', cand.fileName).trim().lowercase(java.util.Locale.US) == baseTitle
+    }
+}
+
 /**
  * 将 Markdown 行内反引号片段（如 ``步骤 1 · `00:21` ``）渲染为干净的等宽微底胶囊样式，
- * 绝不把原始反引号 `` ` `` 裸露在标题或正文中。
+ * 绝不把原始反引号 `` ` `` 裸露在标题或正文中；若是时间戳则附带 `"ts"` 点击注解。
  */
 internal fun buildInlineCodeAnnotatedString(
     raw: String,
@@ -816,7 +955,9 @@ internal fun buildInlineCodeAnnotatedString(
             builder.append(raw.substring(last, m.range.first))
         }
         val inner = m.groupValues[1].trim()
+        val tsSec = parseTimestampSeconds(inner)
         val start = builder.length
+        if (tsSec != null) builder.pushStringAnnotation("ts", tsSec.toString())
         builder.append(" $inner ")
         builder.addStyle(
             androidx.compose.ui.text.SpanStyle(
@@ -828,6 +969,7 @@ internal fun buildInlineCodeAnnotatedString(
             start = start,
             end = builder.length,
         )
+        if (tsSec != null) builder.pop()
         last = m.range.last + 1
     }
     if (last < raw.length) {

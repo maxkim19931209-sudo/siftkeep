@@ -69,6 +69,7 @@ sealed interface ReaderItem {
     data class H1(val text: String) : ReaderItem
     data class H2(val text: String, val chapterNo: Int) : ReaderItem
     data class MetaLink(val hostLabel: String, val url: String) : ReaderItem
+    data class Quote(val text: String) : ReaderItem
     data class Paragraph(val text: String) : ReaderItem
 }
 
@@ -114,6 +115,7 @@ object TextBookLayoutEngine {
         // 与 MarkdownAutoFormatter.extractChapterCount 保持严格一致
         val lines = clean.replace("\r\n", "\n").replace("\r", "\n").lines()
         val paraBuf = ArrayList<String>()
+        val quoteBuf = ArrayList<String>()
 
         fun flushPara() {
             if (paraBuf.isEmpty()) return
@@ -124,19 +126,31 @@ object TextBookLayoutEngine {
             }
         }
 
+        fun flushQuote() {
+            if (quoteBuf.isEmpty()) return
+            val text = quoteBuf.joinToString("\n").trim()
+            quoteBuf.clear()
+            if (text.isNotEmpty()) {
+                items += ReaderItem.Quote(text)
+            }
+        }
+
         for (rawLine in lines) {
             val line = rawLine.trim()
             if (line.isEmpty()) {
                 flushPara()
+                flushQuote()
                 continue
             }
             when {
                 line.startsWith("# ") -> {
                     flushPara()
+                    flushQuote()
                     items += ReaderItem.H1(line.removePrefix("# ").trim())
                 }
                 line.startsWith("## ") -> {
                     flushPara()
+                    flushQuote()
                     val title = line.removePrefix("## ").replace(Regex("""^#{1,6}\s*"""), "").trim()
                     if (title.isNotEmpty() && title != "目录" && !title.equals("Table of Contents", ignoreCase = true)) {
                         val no = anchors.size + 1
@@ -146,17 +160,25 @@ object TextBookLayoutEngine {
                 }
                 line.startsWith("- 原文链接：") || line.startsWith("> 原文链接：") -> {
                     flushPara()
+                    flushQuote()
                     val url = line.substringAfter("：").trim()
                     val host = BrowserSaveBridge.extractNormalizedHost(url) ?: url
                     items += ReaderItem.MetaLink(host, url)
                 }
+                line.startsWith(">") -> {
+                    flushPara()
+                    val qLine = line.removePrefix(">").trim()
+                    if (qLine.isNotEmpty()) quoteBuf += qLine
+                }
                 !hasMdChapters && line.length <= 64 && TXT_CHAPTER_REGEX.matches(line) -> {
                     flushPara()
+                    flushQuote()
                     val no = anchors.size + 1
                     anchors += ReaderChapterAnchor(no, line, items.size)
                     items += ReaderItem.H2(line, no)
                 }
                 else -> {
+                    flushQuote()
                     if (paraBuf.isNotEmpty() && paraBuf.sumOf { it.length } > 280) {
                         flushPara()
                     }
@@ -165,6 +187,7 @@ object TextBookLayoutEngine {
             }
         }
         flushPara()
+        flushQuote()
         return items to anchors
     }
 
@@ -600,6 +623,33 @@ fun TextBookReaderOverlay(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                is ReaderItem.Quote -> {
+                                    val styled = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk)
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(readerHighlightBg)
+                                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        verticalAlignment = Alignment.Top,
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .width(3.dp)
+                                                .height(18.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(readerInkMuted.copy(alpha = 0.65f)),
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            text = styled,
+                                            color = readerInkMuted,
+                                            fontSize = (fontSizeSp - 1f).coerceAtLeast(12.5f).sp,
+                                            lineHeight = ((fontSizeSp - 1f).coerceAtLeast(12.5f) * 1.5f).sp,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
                                 is ReaderItem.Paragraph -> {
                                     val styled = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk)
                                     androidx.compose.foundation.text.ClickableText(
@@ -730,6 +780,7 @@ fun TextBookReaderOverlay(
                         val copyText = if (selIdx != null && selIdx in readerItems.indices) {
                             when (val it = readerItems[selIdx]) {
                                 is ReaderItem.Paragraph -> it.text
+                                is ReaderItem.Quote -> it.text
                                 is ReaderItem.H1 -> it.text
                                 is ReaderItem.H2 -> it.text
                                 is ReaderItem.MetaLink -> it.hostLabel
@@ -739,6 +790,7 @@ fun TextBookReaderOverlay(
                                 when (it) {
                                     is ReaderItem.H1 -> it.text
                                     is ReaderItem.H2 -> it.text
+                                    is ReaderItem.Quote -> it.text
                                     is ReaderItem.Paragraph -> it.text
                                     is ReaderItem.MetaLink -> it.hostLabel
                                 }
@@ -960,38 +1012,52 @@ internal fun findLinkedMediaForNote(
 }
 
 /**
- * 将 Markdown 行内反引号片段（如 ``步骤 1 · `00:21` ``）渲染为干净的等宽微底胶囊样式，
- * 绝不把原始反引号 `` ` `` 裸露在标题或正文中；若是时间戳则附带 `"ts"` 点击注解。
+ * 将 Markdown 行内反引号（如 ``步骤 1 · `00:21` ``）与行内加粗（`**加粗**`）渲染为干净的富文本样式：
+ * - 反引号片段渲染为等宽微底胶囊（若是时间戳则附带 `"ts"` 点击注解），不露出反引号；
+ * - 双星号片段渲染为 `FontWeight.Bold`，不露出 `**`。
  */
 internal fun buildInlineCodeAnnotatedString(
     raw: String,
     codeBg: androidx.compose.ui.graphics.Color,
     codeColor: androidx.compose.ui.graphics.Color,
 ): androidx.compose.ui.text.AnnotatedString {
-    if (!raw.contains('`')) return androidx.compose.ui.text.AnnotatedString(raw)
-    val regex = Regex("""`([^`\n]+)`""")
+    if (!raw.contains('`') && !raw.contains("**")) return androidx.compose.ui.text.AnnotatedString(raw)
+    val regex = Regex("""`([^`\n]+)`|\*\*([^*\n]+)\*\*""")
     val builder = androidx.compose.ui.text.AnnotatedString.Builder()
     var last = 0
     for (m in regex.findAll(raw)) {
         if (m.range.first > last) {
             builder.append(raw.substring(last, m.range.first))
         }
-        val inner = m.groupValues[1].trim()
-        val tsSec = parseTimestampSeconds(inner)
-        val start = builder.length
-        if (tsSec != null) builder.pushStringAnnotation("ts", tsSec.toString())
-        builder.append(" $inner ")
-        builder.addStyle(
-            androidx.compose.ui.text.SpanStyle(
-                background = codeBg,
-                color = codeColor,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                fontSize = 12.5.sp,
-            ),
-            start = start,
-            end = builder.length,
-        )
-        if (tsSec != null) builder.pop()
+        val codeInner = m.groups[1]?.value?.trim()
+        val boldInner = m.groups[2]?.value
+        if (codeInner != null) {
+            val tsSec = parseTimestampSeconds(codeInner)
+            val start = builder.length
+            if (tsSec != null) builder.pushStringAnnotation("ts", tsSec.toString())
+            builder.append(" $codeInner ")
+            builder.addStyle(
+                androidx.compose.ui.text.SpanStyle(
+                    background = codeBg,
+                    color = codeColor,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    fontSize = 12.5.sp,
+                ),
+                start = start,
+                end = builder.length,
+            )
+            if (tsSec != null) builder.pop()
+        } else if (boldInner != null) {
+            val start = builder.length
+            builder.append(boldInner)
+            builder.addStyle(
+                androidx.compose.ui.text.SpanStyle(
+                    fontWeight = FontWeight.Bold,
+                ),
+                start = start,
+                end = builder.length,
+            )
+        }
         last = m.range.last + 1
     }
     if (last < raw.length) {

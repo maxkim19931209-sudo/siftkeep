@@ -1285,7 +1285,14 @@ fun LibraryScreen(
                     generating = true
                     uiScope.launch {
                         val tr = knowledgeMap[rec.id]?.transcript?.takeIf { it.isNotBlank() }
-                            ?: withContext(Dispatchers.IO) { container.database.mediaKnowledgeDao().getByDownloadId(rec.id)?.transcript }
+                            ?: withContext(Dispatchers.IO) { container.database.mediaKnowledgeDao().getByDownloadId(rec.id)?.transcript }?.takeIf { it.isNotBlank() }
+                            ?: runCatching {
+                                com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.getOrExtractTranscriptOnly(
+                                    context = context,
+                                    container = container,
+                                    item = rec,
+                                ).getOrNull()?.first
+                            }.getOrNull()
                         com.bx.xiutanmu.core.ai.MediaStudioEngine.buildVideoStepCard(context, rec, tr).fold(
                             onSuccess = { rawSteps ->
                                 val aiOn = container.settings.aiEnabled.first() && container.aiKeyStore.hasApiKey()
@@ -1311,7 +1318,14 @@ fun LibraryScreen(
                     generating = true
                     uiScope.launch {
                         val tr = knowledgeMap[rec.id]?.transcript?.takeIf { it.isNotBlank() }
-                            ?: withContext(Dispatchers.IO) { container.database.mediaKnowledgeDao().getByDownloadId(rec.id)?.transcript }
+                            ?: withContext(Dispatchers.IO) { container.database.mediaKnowledgeDao().getByDownloadId(rec.id)?.transcript }?.takeIf { it.isNotBlank() }
+                            ?: runCatching {
+                                com.bx.xiutanmu.core.ai.MediaKnowledgeEngine.getOrExtractTranscriptOnly(
+                                    context = context,
+                                    container = container,
+                                    item = rec,
+                                ).getOrNull()?.first
+                            }.getOrNull()
                         com.bx.xiutanmu.core.ai.MediaStudioEngine.buildVideoStepCard(context, rec, tr).fold(
                             onSuccess = { rawSteps ->
                                 val aiOn = container.settings.aiEnabled.first() && container.aiKeyStore.hasApiKey()

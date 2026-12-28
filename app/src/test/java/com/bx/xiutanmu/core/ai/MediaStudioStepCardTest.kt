@@ -100,4 +100,22 @@ class MediaStudioStepCardTest {
         assertTrue(md.contains("未检测到字幕，仅按关键帧提取"))
         assertFalse(md.contains("关键画面节点"))
     }
+
+    @Test
+    fun markdownRendererFormatsBoldAndBlockquoteCleanly() {
+        val styled = buildInlineCodeAnnotatedString("1. **陆停渊的人的边界**：见 `00:21`", Color.LightGray, Color.Black)
+        assertFalse(styled.text.contains("**"))
+        assertFalse(styled.text.contains("`"))
+        assertTrue(styled.text.contains("陆停渊的人的边界"))
+        assertTrue(styled.spanStyles.any { it.item.fontWeight == androidx.compose.ui.text.font.FontWeight.Bold })
+        assertEquals("21", styled.getStringAnnotations("ts", 0, styled.length).first().item)
+
+        val (items, _) = com.bx.xiutanmu.ui.library.TextBookLayoutEngine.parseItems(
+            "# 标题\n\n> 未检测到字幕，仅按关键帧提取\n\n普通正文段落",
+        )
+        val quotes = items.filterIsInstance<com.bx.xiutanmu.ui.library.ReaderItem.Quote>()
+        assertEquals(1, quotes.size)
+        assertEquals("未检测到字幕，仅按关键帧提取", quotes.first().text)
+        assertFalse(quotes.first().text.startsWith(">"))
+    }
 }

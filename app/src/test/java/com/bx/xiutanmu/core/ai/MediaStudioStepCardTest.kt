@@ -1,0 +1,56 @@
+package com.bx.xiutanmu.core.ai
+
+import androidx.compose.ui.graphics.Color
+import com.bx.xiutanmu.ui.library.buildInlineCodeAnnotatedString
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MediaStudioStepCardTest {
+
+    @Test
+    fun stripsFillerChatterAndTrimsAtCompleteSentenceBoundary() {
+        val raw = "大家好欢迎来到本期教程。首先把锅烧热倒入花生油。接着下葱姜蒜爆香。别忘了点赞关注收藏，评论区告诉我你的看法，下期再见！"
+        val result = MediaStudioEngine.trimToSentenceBoundary(raw, maxChars = 120)
+
+        assertFalse(result.contains("欢迎来到"))
+        assertFalse(result.contains("点赞"))
+        assertFalse(result.contains("评论区"))
+        assertFalse(result.contains("下期再见"))
+        assertTrue(result.contains("首先把锅烧热倒入花生油。"))
+        assertTrue(result.endsWith("。"))
+    }
+
+    @Test
+    fun applyAiPolishedJsonUpdatesShortTitleAndCaptionSafely() {
+        val offline = listOf(
+            StepCardEntry(stepNo = 1, timeSec = 21, caption = "首先打开设置页面。"),
+            StepCardEntry(stepNo = 2, timeSec = 65, caption = "然后选择授权目录。"),
+        )
+        val aiReply = """
+            ```json
+            [
+              {"stepNo": 1, "shortTitle": "打开设置入口", "caption": "先点击右上角齿轮进入设置页。"},
+              {"stepNo": 2, "shortTitle": "授权本地目录", "caption": "再通过系统目录选择器授权保存位置。"}
+            ]
+            ```
+        """.trimIndent()
+
+        val polished = MediaStudioEngine.applyAiPolishedJson(offline, aiReply)
+        assertEquals("打开设置入口", polished[0].shortTitle)
+        assertEquals("先点击右上角齿轮进入设置页。", polished[0].caption)
+        assertEquals("授权本地目录", polished[1].shortTitle)
+
+        val md = MediaStudioEngine.exportStepCardMarkdown("演示视频.mp4", polished)
+        assertTrue(md.contains("## 步骤 1：打开设置入口 · `00:21`"))
+    }
+
+    @Test
+    fun inlineCodeRendererRemovesRawBackticksAndStylesTimestamp() {
+        val styled = buildInlineCodeAnnotatedString("步骤 1 · `00:21`", Color.LightGray, Color.Black)
+        assertFalse(styled.text.contains("`"))
+        assertTrue(styled.text.contains("00:21"))
+        assertEquals(1, styled.spanStyles.size)
+    }
+}

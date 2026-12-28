@@ -25,6 +25,7 @@ data class StepCardEntry(
     val timeSec: Int,
     val caption: String,
     val jpegBytes: ByteArray? = null,
+    val shortTitle: String = "",
 )
 
 /** 跨库二次创作模式 */
@@ -50,8 +51,67 @@ data class CitationAnchor(
 object MediaStudioEngine {
 
     private val STAMP_LINE = Regex("""\[?(\d{1,2}):(\d{2})\]?\s*(.+)""")
+    private val FILLER_PATTERNS = listOf(
+        Regex("""(?:大家好|大家|哈喽|hello|嗨)[，,\s]*(?:欢迎来到|欢迎收看|今天给大家|本期视频)[^。！？!?\n]*[。！？!?\n]?""", RegexOption.IGNORE_CASE),
+        Regex("""(?:别忘了|记得|请|麻烦)?(?:点赞|点个赞|关注|点关注|收藏|一键三连|投币|转发|分享|订阅|开启小铃铛)[^。！？!?\n]*[。！？!?\n]?"""),
+        Regex("""(?:评论区|弹幕里|下方)(?:告诉我|留言|扣|打在|见)[^。！？!?\n]*[。！？!?\n]?"""),
+        Regex("""(?:下期|下次|咱们下期|我们下期|下个视频)(?:再见|见|聊|继续)[^。！？!?\n]*[。！？!?\n]?"""),
+    )
 
-    /** 将关键帧时间戳与本地转写逐字稿按最邻近秒数自动对齐 */
+    /** 过滤视频片头片尾常见互动套话（点赞/关注/收藏/评论区/下期再见等），保留干货正文 */
+    fun stripFillerChatter(raw: String): String {
+        var text = raw.replace(Regex("""\s+"""), " ").trim()
+        for (pattern in FILLER_PATTERNS) {
+            text = text.replace(pattern, " ")
+        }
+        return text.replace(Regex("""\s+"""), " ").trim().trimStart('，', ',', '、', '；', ';', '。', ' ')
+    }
+
+    /**
+     * 按标点/语义边界切分单步正文，绝不在词句中间硬截断：
+     * 优先保留若干完整句子（以 `。！？!?；;` 结尾），确保每张卡开头和结尾都是完整句子。
+     */
+    fun trimToSentenceBoundary(raw: String, maxChars: Int = 180): String {
+        val cleaned = stripFillerChatter(raw)
+        if (cleaned.isEmpty()) return ""
+        // 按句末标点拆分成带标点的完整句子
+        val sentences = Regex("""[^。！？!?；;\n]+[。！？!?；;]?""")
+            .findAll(cleaned)
+            .map { it.value.trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+        if (sentences.isEmpty()) return cleaned.take(maxChars)
+
+        val sb = StringBuilder()
+        for (s in sentences) {
+            if (sb.isEmpty()) {
+                if (s.length <= maxChars) {
+                    sb.append(s)
+                } else {
+                    // 单句超长时优先在逗号/分号等语义停顿处截断，避免半个词断裂
+                    val slice = s.take(maxChars)
+                    val lastComma = slice.lastIndexOfAny(charArrayOf('，', ',', '、', '：', ':'))
+                    val neat = if (lastComma >= maxChars / 2) slice.substring(0, lastComma) else slice
+                    sb.append(neat.trimEnd()).append("…")
+                    break
+                }
+            } else {
+                if (sb.length + 1 + s.length <= maxChars) {
+                    sb.append(s)
+                } else {
+                    break
+                }
+            }
+        }
+        val out = sb.toString().trim()
+        return if (out.isNotEmpty() && out.last() !in charArrayOf('。', '！', '？', '!', '?', '…', '.')) {
+            "$out。"
+        } else {
+            out
+        }
+    }
+
+    /** 将关键帧时间戳与本地转写逐字稿按最邻近秒数自动对齐，并按完整句语义边界切分 */
     fun alignFramesWithTranscript(
         frameSeconds: List<Int>,
         transcript: String?,
@@ -61,19 +121,86 @@ object MediaStudioEngine {
         val sortedFrames = frameSeconds.distinct().sorted()
         return sortedFrames.mapIndexed { idx, sec ->
             val nextSec = sortedFrames.getOrNull(idx + 1) ?: Int.MAX_VALUE
-            val matched = parsedLines
+            val rawJoined = parsedLines
                 .filter { (t, _) -> t in sec until nextSec }
                 .joinToString(" ") { it.second }
                 .ifBlank {
                     parsedLines.minByOrNull { kotlin.math.abs(it.first - sec) }?.second.orEmpty()
                 }
+            val polished = trimToSentenceBoundary(rawJoined, maxChars = 180)
                 .ifBlank { "关键画面节点（${formatStamp(sec)}）" }
-                .take(180)
             StepCardEntry(
                 stepNo = idx + 1,
                 timeSec = sec,
-                caption = matched,
+                caption = polished,
                 jpegBytes = frameBytesList.getOrNull(idx),
+            )
+        }
+    }
+
+    /**
+     * 可选轻量 AI 整理（已配置本地/云端「澄镜」模型时调用；未配置或失败时静默返回纯离线步骤卡）：
+     * - 为每步生成 6–10 字短标题；
+     * - 修正明显同音错字；
+     * - 进一步过滤片头片尾互动套话。
+     */
+    suspend fun polishStepCardsWithAi(
+        steps: List<StepCardEntry>,
+        aiClient: AiAssistantClient,
+        baseUrl: String,
+        model: String,
+    ): List<StepCardEntry> {
+        if (steps.isEmpty()) return steps
+        val inputJson = org.json.JSONArray().apply {
+            steps.forEach { s ->
+                put(
+                    org.json.JSONObject()
+                        .put("stepNo", s.stepNo)
+                        .put("time", formatStamp(s.timeSec))
+                        .put("caption", s.caption),
+                )
+            }
+        }
+        val sysPrompt = "你是精简的步骤卡编辑。请对输入的视频步骤逐条整理：" +
+            "1）为每步生成 6-10 字短标题 shortTitle；" +
+            "2）修正 caption 中明显的语音同音错字，去掉片头片尾点赞/收藏/评论区/下期再见等互动套话，保持首尾完整句子；" +
+            "3）严格只输出 JSON 数组：[{\"stepNo\":1,\"shortTitle\":\"...\",\"caption\":\"...\"}]，不要附加任何解释或代码块标记。"
+        val reply = aiClient.simpleChat(
+            baseUrl = baseUrl,
+            model = model,
+            systemPrompt = sysPrompt,
+            userPrompt = inputJson.toString(),
+            maxTokens = 900,
+        ).getOrNull()?.trim().orEmpty()
+        if (reply.isBlank()) return steps
+        return applyAiPolishedJson(steps, reply)
+    }
+
+    /** 纯 Kotlin 可单测：将模型返回的轻量整理 JSON 合并回步骤卡（解析失败原样返回离线版） */
+    fun applyAiPolishedJson(steps: List<StepCardEntry>, rawJson: String): List<StepCardEntry> {
+        val clean = rawJson.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val arr = runCatching { org.json.JSONArray(clean) }.getOrNull() ?: return steps
+        val byNo = HashMap<Int, Pair<String, String>>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val no = obj.optInt("stepNo", -1)
+            if (no <= 0) continue
+            val st = obj.optString("shortTitle", "").trim().take(16)
+            val cap = obj.optString("caption", "").trim()
+            if (cap.isNotBlank() || st.isNotBlank()) {
+                byNo[no] = st to cap
+            }
+        }
+        if (byNo.isEmpty()) return steps
+        return steps.map { s ->
+            val upd = byNo[s.stepNo] ?: return@map s
+            s.copy(
+                shortTitle = upd.first.ifBlank { s.shortTitle },
+                caption = upd.second.ifBlank { s.caption },
             )
         }
     }
@@ -84,7 +211,12 @@ object MediaStudioEngine {
         appendLine("# $cleanTitle · 带图步骤卡")
         appendLine()
         steps.forEach { step ->
-            appendLine("## 步骤 ${step.stepNo} · `${formatStamp(step.timeSec)}`")
+            val headingTitle = if (step.shortTitle.isNotBlank()) {
+                "## 步骤 ${step.stepNo}：${step.shortTitle} · `${formatStamp(step.timeSec)}`"
+            } else {
+                "## 步骤 ${step.stepNo} · `${formatStamp(step.timeSec)}`"
+            }
+            appendLine(headingTitle)
             appendLine()
             appendLine(step.caption)
             appendLine()
@@ -175,7 +307,12 @@ object MediaStudioEngine {
                 canvas.drawRoundRect(rect, 28f, 28f, borderPaint)
 
                 var curY = y + 38f
-                canvas.drawText("STEP ${m.step.stepNo}  ·  ${formatStamp(m.step.timeSec)}", pad + 20f, curY, metaPaint)
+                val stepHeader = if (m.step.shortTitle.isNotBlank()) {
+                    "STEP ${m.step.stepNo} · ${m.step.shortTitle}  ·  ${formatStamp(m.step.timeSec)}"
+                } else {
+                    "STEP ${m.step.stepNo}  ·  ${formatStamp(m.step.timeSec)}"
+                }
+                canvas.drawText(stepHeader, pad + 20f, curY, metaPaint)
                 curY += 18f
 
                 if (m.bmp != null && m.imgH > 0) {

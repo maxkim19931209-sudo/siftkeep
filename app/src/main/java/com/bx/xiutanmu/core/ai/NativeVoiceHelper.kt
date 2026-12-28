@@ -2,6 +2,7 @@ package com.bx.xiutanmu.core.ai
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Bundle
@@ -97,7 +98,14 @@ class NativeVoiceHelper(private val context: Context) {
     private var sessionActive = false
     private var sessionToken = 0L
 
-    fun isSpeechAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
+    fun isSpeechAvailable(): Boolean {
+        val onDevice = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
+        } else {
+            false
+        }
+        return onDevice || SpeechRecognizer.isRecognitionAvailable(context)
+    }
 
     fun startListening(
         onPartial: (String) -> Unit,
@@ -107,14 +115,26 @@ class NativeVoiceHelper(private val context: Context) {
         onEnded: () -> Unit,
     ) {
         stopListening()
-        if (!isSpeechAvailable()) {
-            onError("当前设备未安装系统语音识别服务")
+        val useOnDevice = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            runCatching { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) }.getOrDefault(false)
+        if (!useOnDevice && !SpeechRecognizer.isRecognitionAvailable(context)) {
+            onError(
+                if (AiLocale.isEnglish()) {
+                    "Offline speech service unavailable. Use your keyboard's mic button, download an offline voice pack, or enable local ASR in Plugin Center."
+                } else {
+                    "本机暂未就绪离线语音服务，可点输入法自带麦克风，或在系统设置下载离线语音包 / 插件中心启用本地 ASR"
+                },
+            )
             onEnded()
             return
         }
         val token = ++sessionToken
         sessionActive = true
-        val sr = SpeechRecognizer.createSpeechRecognizer(context)
+        val sr = if (useOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+        } else {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        }
         recognizer = sr
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) = Unit
@@ -129,11 +149,21 @@ class NativeVoiceHelper(private val context: Context) {
             override fun onError(error: Int) {
                 if (!sessionActive || token != sessionToken) return
                 sessionActive = false
+                val isEn = AiLocale.isEnglish()
                 val msg = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "缺少录音权限"
-                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "语音识别网络超时"
-                    else -> "语音识别暂不可用"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        if (isEn) "Microphone permission required" else "缺少录音权限"
+                    SpeechRecognizer.ERROR_NETWORK,
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+                    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+                    -> if (isEn) {
+                        "Offline speech pack unavailable or timed out. Tap your keyboard's mic button, install an offline voice pack, or enable local ASR."
+                    } else {
+                        "本机离线语音包未就绪或网络超时：建议直接点键盘自带语音按钮，或在系统设置下载离线语音包 / 插件中心启用本地 ASR"
+                    }
+                    else -> if (isEn) "Voice recognition unavailable right now" else "语音识别暂不可用"
                 }
                 if (msg.isNotEmpty()) onError(msg)
                 onEnded()
@@ -160,10 +190,14 @@ class NativeVoiceHelper(private val context: Context) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            // 优先使用本机离线识别，贴合「所有倾诉仅保存在本机」承诺
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
         runCatching { sr.startListening(intent) }.onFailure {
             sessionActive = false
-            onError("启动语音识别失败")
+            onError(
+                if (AiLocale.isEnglish()) "Failed to start offline speech recognition" else "启动本地语音识别失败",
+            )
             onEnded()
         }
     }

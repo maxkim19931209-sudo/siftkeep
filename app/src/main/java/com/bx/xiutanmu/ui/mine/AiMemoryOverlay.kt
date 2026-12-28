@@ -306,7 +306,30 @@ fun AiMemoryOverlay(
             Spacer(Modifier.height(10.dp))
             XiuTextField(title, { title = it }, stringResource(R.string.aim_memory_field_title))
             Spacer(Modifier.height(8.dp))
-            XiuTextField(content, { content = it }, stringResource(R.string.aim_memory_field_content))
+            androidx.compose.material3.OutlinedTextField(
+                value = content,
+                onValueChange = { content = it },
+                placeholder = {
+                    Text(
+                        stringResource(R.string.aim_memory_field_content),
+                        color = p.inkMuted,
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                    )
+                },
+                singleLine = false,
+                minLines = 3,
+                maxLines = 6,
+                textStyle = androidx.compose.ui.text.TextStyle(color = p.ink, fontSize = 13.5.sp, lineHeight = 20.sp),
+                shape = RoundedCornerShape(14.dp),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = p.ink,
+                    unfocusedBorderColor = p.hairline,
+                    focusedContainerColor = p.surfaceMuted,
+                    unfocusedContainerColor = p.surfaceMuted,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (init != null) {

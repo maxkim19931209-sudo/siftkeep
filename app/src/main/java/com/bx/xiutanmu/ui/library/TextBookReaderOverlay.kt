@@ -464,7 +464,7 @@ fun TextBookReaderOverlay(
                             val lineHeightSp = (fontSizeSp * lineSpacingMul).sp
                             when (item) {
                                 is ReaderItem.H1 -> Text(
-                                    text = item.text,
+                                    text = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk),
                                     color = readerInk,
                                     fontSize = (fontSizeSp + 4f).sp,
                                     fontWeight = FontWeight.Bold,
@@ -472,7 +472,7 @@ fun TextBookReaderOverlay(
                                     modifier = Modifier.padding(bottom = 4.dp),
                                 )
                                 is ReaderItem.H2 -> Text(
-                                    text = item.text,
+                                    text = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk),
                                     color = readerInk,
                                     fontSize = (fontSizeSp + 1.5f).sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -487,7 +487,7 @@ fun TextBookReaderOverlay(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 is ReaderItem.Paragraph -> Text(
-                                    text = item.text,
+                                    text = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk),
                                     color = readerInk,
                                     fontSize = fontSizeSp.sp,
                                     lineHeight = lineHeightSp,
@@ -796,4 +796,42 @@ fun TextBookReaderOverlay(
             }
         }
     }
+}
+
+/**
+ * 将 Markdown 行内反引号片段（如 ``步骤 1 · `00:21` ``）渲染为干净的等宽微底胶囊样式，
+ * 绝不把原始反引号 `` ` `` 裸露在标题或正文中。
+ */
+internal fun buildInlineCodeAnnotatedString(
+    raw: String,
+    codeBg: androidx.compose.ui.graphics.Color,
+    codeColor: androidx.compose.ui.graphics.Color,
+): androidx.compose.ui.text.AnnotatedString {
+    if (!raw.contains('`')) return androidx.compose.ui.text.AnnotatedString(raw)
+    val regex = Regex("""`([^`\n]+)`""")
+    val builder = androidx.compose.ui.text.AnnotatedString.Builder()
+    var last = 0
+    for (m in regex.findAll(raw)) {
+        if (m.range.first > last) {
+            builder.append(raw.substring(last, m.range.first))
+        }
+        val inner = m.groupValues[1].trim()
+        val start = builder.length
+        builder.append(" $inner ")
+        builder.addStyle(
+            androidx.compose.ui.text.SpanStyle(
+                background = codeBg,
+                color = codeColor,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                fontSize = 12.5.sp,
+            ),
+            start = start,
+            end = builder.length,
+        )
+        last = m.range.last + 1
+    }
+    if (last < raw.length) {
+        builder.append(raw.substring(last))
+    }
+    return builder.toAnnotatedString()
 }

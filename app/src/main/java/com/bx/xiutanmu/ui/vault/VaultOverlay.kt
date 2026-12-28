@@ -1091,11 +1091,19 @@ private fun triggerBiometricUnlock(
     }
     runCatching {
         val executor = ContextCompat.getMainExecutor(context)
-        val prompt = BiometricPrompt.Builder(context)
+        val builder = BiometricPrompt.Builder(context)
             .setTitle(context.getString(R.string.mvp_vault_bio_title))
             .setSubtitle(context.getString(R.string.mvp_vault_bio_subtitle))
-            .setNegativeButton(context.getString(R.string.mvp_vault_bio_neg), executor) { _, _ -> }
-            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // 仅允许强生物识别（指纹/3D 结构光）或系统锁屏密码兜底，严禁 BIOMETRIC_WEAK（普通前摄 2D 人脸）
+            builder.setAllowedAuthenticators(
+                android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                    android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+            )
+        } else {
+            builder.setNegativeButton(context.getString(R.string.mvp_vault_bio_neg), executor) { _, _ -> }
+        }
+        val prompt = builder.build()
         prompt.authenticate(
             CancellationSignal(),
             executor,

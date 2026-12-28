@@ -2161,7 +2161,16 @@ fun LibraryScreen(
                 onAskAi = { body ->
                     viewingTextBookItem = null
                     val titleClean = stripMediaExtension(rec.fileName)
-                    container.pendingAiPrompt.value = context.getString(R.string.v13_ask_doc_prompt, titleClean, body.trim().take(4000))
+                    val relatedCtx = com.bx.xiutanmu.core.storage.LocalRelatedRecommender.buildRelatedContextSection(
+                        relatedItems = relatedDocs,
+                        knowledgeMap = knowledgeMap,
+                        isEnglish = isEnglishUi,
+                    )
+                    container.pendingAiPrompt.value = context.getString(
+                        R.string.v13_ask_doc_prompt,
+                        titleClean,
+                        body.trim().take(3600) + relatedCtx,
+                    )
                 },
                 onTimestampClick = { sec, _ ->
                     val linkedMedia = findLinkedMediaForNote(rec, doneItems)
@@ -2226,12 +2235,48 @@ fun LibraryScreen(
                     decorFitsSystemWindows = false,
                 ),
             ) {
+                val relatedDocs = remember(rec.id, doneItems, knowledgeMap) {
+                    com.bx.xiutanmu.core.storage.LocalRelatedRecommender.recommend(
+                        target = rec,
+                        candidates = doneItems,
+                        knowledgeMap = knowledgeMap,
+                        limit = 3,
+                    )
+                }
                 DocxReaderOverlay(
                     title = rec.fileName,
                     contentUri = uri,
                     isVault = false,
                     container = container,
+                    recordId = rec.id,
                     initialProgressPercent = rec.readProgressPercent,
+                    relatedItems = relatedDocs,
+                    onOpenRelated = { next ->
+                        viewingDocxItem = null
+                        if (next.kind == "NOTE" || next.mimeType.startsWith("text/") || next.fileName.endsWith(".md", true) || next.fileName.endsWith(".txt", true)) {
+                            viewingTextBookItem = next
+                        } else if (next.mimeType == "application/pdf" || next.fileName.endsWith(".pdf", true)) {
+                            withExistingFile(next) { viewingPdfItem = next }
+                        } else if (next.fileName.endsWith(".docx", true) || next.mimeType.contains("wordprocessingml", true)) {
+                            withExistingFile(next) { viewingDocxItem = next }
+                        } else {
+                            withExistingFile(next) { ExternalShare.openFile(context, it, resolvedExternalMime(next)) }
+                        }
+                    },
+                    onAskAi = { body ->
+                        viewingDocxItem = null
+                        val titleClean = stripMediaExtension(rec.fileName)
+                        val relatedCtx = com.bx.xiutanmu.core.storage.LocalRelatedRecommender.buildRelatedContextSection(
+                            relatedItems = relatedDocs,
+                            knowledgeMap = knowledgeMap,
+                            isEnglish = isEnglishUi,
+                        )
+                        container.pendingAiPrompt.value = context.getString(
+                            R.string.v13_ask_doc_prompt,
+                            titleClean,
+                            body.trim().take(3600) + relatedCtx,
+                        )
+                    },
                     onOpenExternal = {
                         viewingDocxItem = null
                         ExternalShare.openFile(context, uri, resolvedExternalMime(rec))

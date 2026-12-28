@@ -102,5 +102,44 @@ class LibrarySearchEngineTest {
         assertEquals(37, LibrarySearchEngine.resolveResumeIndex(37, 101))
         assertEquals(99, LibrarySearchEngine.resolveResumeIndex(100, 100))
         assertEquals(0, LibrarySearchEngine.resolveResumeIndex(50, 0))
+
+        // .docx 与步骤卡笔记均支持续读进度恢复
+        assertTrue(
+            LibrarySearchEngine.isResumableDocument(
+                sampleRecord(
+                    fileName = "方案说明.docx",
+                    mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    kind = "DOCUMENT",
+                    readProgressPercent = 42,
+                ),
+            ),
+        )
+        assertTrue(
+            LibrarySearchEngine.isResumableDocument(
+                sampleRecord(
+                    fileName = "AI 工作台步骤卡.md",
+                    mimeType = "text/markdown",
+                    kind = "NOTE",
+                    readProgressPercent = 68,
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun matchRecordStrictlyExcludesTrashAndVaultEntries() {
+        val trashed = sampleRecord(fileName = "长安笔记.md").copy(deletedAtMs = 1_700_000_000_000L)
+        val vaultByUri = sampleRecord(fileName = "长安私密.md").copy(
+            contentUri = "file:///data/user/0/com.bx.xiutanmu/files/vault/secret.enc",
+        )
+        val vaultByFolder = sampleRecord(fileName = "长安保险箱.md").copy(folderPath = "vault/private")
+        val knowledge = MediaKnowledgeEntity(downloadId = 1L, transcript = "长安城外秘密内容")
+
+        assertNull(LibrarySearchEngine.matchRecord(trashed, knowledge, "长安", ftsMatched = true))
+        assertNull(LibrarySearchEngine.matchRecord(vaultByUri, knowledge, "长安", ftsMatched = true))
+        assertNull(LibrarySearchEngine.matchRecord(vaultByFolder, knowledge, "长安", ftsMatched = true))
+        assertTrue(LibrarySearchEngine.isVaultRecord(vaultByUri))
+        assertTrue(LibrarySearchEngine.isVaultRecord(vaultByFolder))
+        assertFalse(LibrarySearchEngine.isVaultRecord(sampleRecord()))
     }
 }

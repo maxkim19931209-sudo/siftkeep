@@ -94,9 +94,24 @@ object LibrarySearchEngine {
         return out.distinct()
     }
 
+    /** 判断条目是否属于本地保险箱（绝对禁止参与搜索索引、全文检索与相关推荐） */
+    fun isVaultRecord(record: DownloadEntity): Boolean {
+        val uriLower = record.contentUri.orEmpty().lowercase(Locale.US)
+        val folderLower = record.folderPath.lowercase(Locale.US)
+        val urlLower = record.url.lowercase(Locale.US)
+        val sourceLower = record.sourceKey.lowercase(Locale.US)
+        return uriLower.contains("/vault/") ||
+            uriLower.contains("\\vault\\") ||
+            folderLower == "vault" ||
+            folderLower.startsWith("vault/") ||
+            folderLower.contains("/vault/") ||
+            urlLower.contains("/vault/") ||
+            sourceLower == "vault"
+    }
+
     /**
      * 对单条库记录执行全文 / 划线 / 标签 / 来源域名 / 文件名综合匹配，返回最具信息量的 1 条命中片段。
-     * 未命中返回 `null`。
+     * 硬性边界：回收站条目（`deletedAtMs > 0`）与保险箱条目（`/vault/`）一律返回 `null`，绝不泄露。
      */
     fun matchRecord(
         record: DownloadEntity,
@@ -104,6 +119,7 @@ object LibrarySearchEngine {
         query: String,
         ftsMatched: Boolean = false,
     ): LibrarySearchHit? {
+        if (record.deletedAtMs > 0L || isVaultRecord(record)) return null
         val q = query.trim()
         if (q.isEmpty()) return null
         val qLower = q.lowercase(Locale.US)

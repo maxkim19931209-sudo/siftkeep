@@ -75,4 +75,73 @@ class LocalRelatedRecommenderTest {
         assertTrue("笔记" in tokens)
         assertTrue("kotlin2026" in tokens)
     }
+
+    @Test
+    fun recommendAndAskAiContextStrictlyExcludeVaultAndCapAtThree() {
+        val target = DownloadEntity(
+            id = 10L,
+            url = "",
+            fileName = "本地 AI 工作台搭建指南.docx",
+            mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            kind = "DOCUMENT",
+            status = "DONE",
+            tag = "AI",
+            contentUri = "file:///data/user/0/com.bx.xiutanmu/files/imported/guide.docx",
+        )
+        val vaultSecret = target.copy(
+            id = 11L,
+            fileName = "本地 AI 工作台私密密钥.md",
+            contentUri = "file:///data/user/0/com.bx.xiutanmu/files/vault/key.enc",
+        )
+        val trashedNote = target.copy(
+            id = 12L,
+            fileName = "本地 AI 工作台草稿.md",
+            deletedAtMs = 1_700_000_000_000L,
+        )
+        val normalNotes = (1..4).map { idx ->
+            DownloadEntity(
+                id = 20L + idx,
+                url = "",
+                fileName = "本地 AI 工作台步骤卡$idx.md",
+                mimeType = "text/markdown",
+                kind = "NOTE",
+                status = "DONE",
+                tag = "AI",
+                contentUri = "file:///data/user/0/com.bx.xiutanmu/files/imported/step$idx.md",
+                createdAt = 1000L + idx,
+            )
+        }
+        val knowledgeMap = normalNotes.associate { rec ->
+            rec.id to MediaKnowledgeEntity(
+                downloadId = rec.id,
+                transcript = "第 ${rec.id} 条关于本地 AI 工作台离线部署的详细记录",
+            )
+        }
+
+        val related = LocalRelatedRecommender.recommend(
+            target = target,
+            candidates = listOf(vaultSecret, trashedNote) + normalNotes,
+            knowledgeMap = knowledgeMap,
+            limit = 3,
+        )
+        assertEquals(3, related.size)
+        assertTrue(related.none { it.record.id == vaultSecret.id || it.record.id == trashedNote.id })
+        assertTrue(LocalRelatedRecommender.recommend(vaultSecret, normalNotes, knowledgeMap).isEmpty())
+
+        val ctxZh = LocalRelatedRecommender.buildRelatedContextSection(
+            relatedItems = related + LocalRelatedItem(vaultSecret, 1.0, RelatedReasonKind.TAG, "#AI"),
+            knowledgeMap = knowledgeMap,
+            isEnglish = false,
+        )
+        assertTrue(ctxZh.contains("本机相关笔记参考"))
+        assertTrue(!ctxZh.contains("私密密钥"))
+        assertEquals(3, Regex("""^\d+\.\s+《""", RegexOption.MULTILINE).findAll(ctxZh).count())
+
+        val ctxEn = LocalRelatedRecommender.buildRelatedContextSection(
+            relatedItems = related,
+            knowledgeMap = knowledgeMap,
+            isEnglish = true,
+        )
+        assertTrue(ctxEn.contains("Related local notes for cross-reference"))
+    }
 }

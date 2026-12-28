@@ -48,13 +48,15 @@ object LocalRelatedRecommender {
     ): List<LocalRelatedItem> {
         if (limit <= 0 || candidates.isEmpty()) return emptyList()
 
-        // 1. 严格过滤自身、回收站、未完成、伴生文件，并按规范键去重
+        // 1. 严格过滤自身、回收站、保险箱、未完成、伴生文件，并按规范键去重
+        if (target.deletedAtMs > 0L || LibrarySearchEngine.isVaultRecord(target)) return emptyList()
         val targetNormKey = dedupeKey(target)
         val seenKeys = HashSet<String>().apply { add(targetNormKey) }
         val validCandidates = ArrayList<DownloadEntity>()
         for (c in candidates) {
             if (c.id == target.id) continue
             if (c.deletedAtMs > 0L) continue
+            if (LibrarySearchEngine.isVaultRecord(c)) continue
             if (c.status != "DONE") continue
             if (SidecarMetadataWriter.isSidecarFileName(c.fileName)) continue
             val key = dedupeKey(c)
@@ -129,6 +131,48 @@ object LocalRelatedRecommender {
         return scored
             .sortedWith(compareByDescending<LocalRelatedItem> { it.score }.thenByDescending { it.record.createdAt })
             .take(limit)
+    }
+
+    /**
+     * 将本地推荐的相关条目（最多 [DEFAULT_LIMIT] 条）整理为精简参考上下文，
+     * 供「问澄镜 / AI 整理」自动关联本地相关笔记（纯本地零联网，严格排除保险箱与回收站）。
+     */
+    fun buildRelatedContextSection(
+        relatedItems: List<LocalRelatedItem>,
+        knowledgeMap: Map<Long, MediaKnowledgeEntity> = emptyMap(),
+        isEnglish: Boolean = false,
+        maxSnippetChars: Int = 120,
+    ): String {
+        val cleanItems = relatedItems
+            .filter { it.record.deletedAtMs <= 0L && !LibrarySearchEngine.isVaultRecord(it.record) }
+            .take(DEFAULT_LIMIT)
+        if (cleanItems.isEmpty()) return ""
+        return buildString {
+            appendLine()
+            appendLine()
+            appendLine(
+                if (isEnglish) "Related local notes for cross-reference (up to 3):"
+                else "本机相关笔记参考（最多 3 条，可结合对照整理）：",
+            )
+            cleanItems.forEachIndexed { idx, item ->
+                val title = item.record.fileName.substringBeforeLast('.', item.record.fileName)
+                val reason = when (item.reasonKind) {
+                    RelatedReasonKind.TAG -> if (isEnglish) "tag ${item.reasonDetail}" else "同标签 ${item.reasonDetail}"
+                    RelatedReasonKind.DOMAIN -> if (isEnglish) "source ${item.reasonDetail}" else "同来源 ${item.reasonDetail}"
+                    RelatedReasonKind.CONTENT -> if (isEnglish) "similar topic" else "主题相关"
+                }
+                val snippet = knowledgeMap[item.record.id]?.transcript
+                    .orEmpty()
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                    .take(maxSnippetChars)
+                append("${idx + 1}. 《$title》($reason)")
+                if (snippet.isNotBlank()) {
+                    append("：").append(snippet)
+                }
+                appendLine()
+            }
+        }.trimEnd()
     }
 
     /** 中英文混合轻量分词：英文/数字按词切分，连续汉字按 Bigram（2-gram）切分 */

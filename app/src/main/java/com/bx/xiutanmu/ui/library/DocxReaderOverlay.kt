@@ -5,6 +5,7 @@ import android.net.Uri
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,10 +46,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
+import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
 import com.bx.xiutanmu.ui.theme.Xiu
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -225,7 +231,11 @@ fun DocxReaderOverlay(
     sourceFile: File? = null,
     isVault: Boolean = false,
     container: AppContainer? = null,
+    recordId: Long? = null,
     initialProgressPercent: Int = 0,
+    relatedItems: List<com.bx.xiutanmu.core.storage.LocalRelatedItem> = emptyList(),
+    onOpenRelated: ((DownloadEntity) -> Unit)? = null,
+    onAskAi: ((extractedBody: String) -> Unit)? = null,
     onOpenExternal: (() -> Unit)? = null,
     onOpenPluginCenter: (() -> Unit)? = null,
     onClose: () -> Unit,
@@ -234,7 +244,35 @@ fun DocxReaderOverlay(
     val p = Xiu.palette
     val scope = rememberCoroutineScope()
 
-    BackHandler(onBack = onClose)
+    var blocks by remember { mutableStateOf<List<DocxBlock>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+    var showDistillSheet by remember { mutableStateOf(false) }
+    var initialRestored by remember(recordId) { mutableStateOf(false) }
+    var restoredAnchorIndex by remember(recordId) { mutableStateOf(0) }
+    var userScrolled by remember(recordId) { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    fun computeDocxProgressPercent(firstIdx: Int): Int {
+        if (blocks.size <= 1) return if (blocks.isEmpty()) 0 else 100
+        return ((firstIdx.coerceIn(0, blocks.lastIndex) * 100.0) / blocks.lastIndex)
+            .toInt()
+            .coerceIn(0, 100)
+    }
+
+    fun persistDocxProgressAndClose() {
+        if (!isVault && container != null && recordId != null && initialRestored && userScrolled && blocks.isNotEmpty()) {
+            val pct = computeDocxProgressPercent(listState.firstVisibleItemIndex)
+            container.appScope.launch(Dispatchers.IO) {
+                runCatching {
+                    container.database.downloadDao().updateReadProgress(recordId, pct, System.currentTimeMillis())
+                }
+            }
+        }
+        onClose()
+    }
+
+    BackHandler(onBack = ::persistDocxProgressAndClose)
 
     if (isVault) {
         DisposableEffect(Unit) {
@@ -244,15 +282,11 @@ fun DocxReaderOverlay(
         }
     }
 
-    var blocks by remember { mutableStateOf<List<DocxBlock>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var showDistillSheet by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
-
     LaunchedEffect(contentUri, sourceFile) {
         loading = true
         errorMsg = null
+        initialRestored = false
+        userScrolled = false
         val res = withContext(Dispatchers.IO) {
             runCatching {
                 val stream = when {
@@ -275,14 +309,41 @@ fun DocxReaderOverlay(
                         initialProgressPercent,
                         list.size,
                     )
+                    restoredAnchorIndex = targetIdx
                     if (targetIdx > 0) listState.scrollToItem(targetIdx)
                 }
+                initialRestored = true
             },
-            onFailure = { err -> errorMsg = context.getString(R.string.aim_docx_read_failed, err.message?.take(80).orEmpty()) },
+            onFailure = { err ->
+                errorMsg = context.getString(R.string.aim_docx_read_failed, err.message?.take(80).orEmpty())
+                initialRestored = true
+            },
         )
     }
 
+    // 滚动防抖持久化 .docx 阅读进度（仅非保险箱模式）
+    LaunchedEffect(initialRestored, blocks.size, recordId) {
+        if (isVault || container == null || recordId == null || !initialRestored || blocks.isEmpty()) return@LaunchedEffect
+        snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .collectLatest { (scrolling, idx) ->
+                if (scrolling && kotlin.math.abs(idx - restoredAnchorIndex) >= 1) {
+                    userScrolled = true
+                }
+                if (userScrolled) {
+                    delay(500L)
+                    val pct = computeDocxProgressPercent(idx)
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            container.database.downloadDao().updateReadProgress(recordId, pct, System.currentTimeMillis())
+                        }
+                    }
+                }
+            }
+    }
+
     val anchoredText = remember(blocks) { DocxXmlParser.toAnchoredPlainText(blocks) }
+    val markdownBody = remember(blocks) { DocxXmlParser.toMarkdown(blocks) }
 
     Column(
         Modifier
@@ -295,7 +356,7 @@ fun DocxReaderOverlay(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CircleIconButton(R.drawable.ic_back, stringResource(R.string.aim_back), onClick = onClose)
+            CircleIconButton(R.drawable.ic_back, stringResource(R.string.aim_back), onClick = ::persistDocxProgressAndClose)
             Spacer(Modifier.width(8.dp))
             Text(
                 text = title.removeSuffix(".docx").removeSuffix(".DOCX"),
@@ -306,7 +367,10 @@ fun DocxReaderOverlay(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (!isVault && container != null && blocks.isNotEmpty()) {
+            if (!isVault && onAskAi != null && markdownBody.isNotBlank()) {
+                Spacer(Modifier.width(6.dp))
+                PillButton(stringResource(R.string.v13_action_ask_siftkeep), filled = true) { onAskAi(markdownBody) }
+            } else if (!isVault && container != null && blocks.isNotEmpty()) {
                 Spacer(Modifier.width(6.dp))
                 PillButton(stringResource(R.string.aim_ai_distill_title), filled = true) { showDistillSheet = true }
             }
@@ -373,6 +437,61 @@ fun DocxReaderOverlay(
                                             lineHeight = 19.sp,
                                         )
                                     }
+                                }
+                            }
+                        }
+                        if (!isVault && relatedItems.isNotEmpty() && onOpenRelated != null) {
+                            item(key = "docx_related_header") {
+                                Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 4.dp)) {
+                                    Box(Modifier.fillMaxWidth().height(1.dp).background(p.hairline))
+                                    Spacer(Modifier.height(14.dp))
+                                    Text(
+                                        text = stringResource(R.string.v12_related_title),
+                                        color = p.inkSecondary,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                            items(relatedItems.size, key = { i -> "docx_related_${relatedItems[i].record.id}" }) { i ->
+                                val rel = relatedItems[i]
+                                val reasonText = when (rel.reasonKind) {
+                                    com.bx.xiutanmu.core.storage.RelatedReasonKind.TAG ->
+                                        stringResource(R.string.v12_related_reason_tag, rel.reasonDetail)
+                                    com.bx.xiutanmu.core.storage.RelatedReasonKind.DOMAIN ->
+                                        stringResource(R.string.v12_related_reason_domain, rel.reasonDetail)
+                                    com.bx.xiutanmu.core.storage.RelatedReasonKind.CONTENT ->
+                                        stringResource(R.string.v12_related_reason_content)
+                                }
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(p.surfaceMuted)
+                                        .clickable { onOpenRelated(rel.record) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            text = rel.record.fileName.substringBeforeLast('.', rel.record.fileName),
+                                            color = p.ink,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = reasonText,
+                                            color = p.inkMuted,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("›", color = p.inkMuted, fontSize = 16.sp)
                                 }
                             }
                         }

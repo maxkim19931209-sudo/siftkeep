@@ -1100,14 +1100,28 @@ class DownloadRepository(
                         folderPath = finalFolderPath,
                     )
                     val id = dao.insert(entity)
-                    // 文本类文档自动读取前 32KB 正文写入本地知识库与 FTS 全文索引
+                    // 文本类与 .docx 文档自动读取前 32KB 正文写入本地知识库与 FTS 全文索引（纯离线）
                     var bodyText = ""
-                    if (isTextDoc || safeName.endsWith(".md", true) || safeName.endsWith(".txt", true)) {
+                    val isDocxFile = safeName.endsWith(".docx", true) ||
+                        mime.contains("wordprocessingml", ignoreCase = true)
+                    if (isDocxFile || isTextDoc || safeName.endsWith(".md", true) || safeName.endsWith(".txt", true)) {
                         bodyText = runCatching {
-                            context.contentResolver.openInputStream(Uri.parse(finalUriStr))?.use { inp ->
-                                val buf = ByteArray(32 * 1024)
-                                val n = inp.read(buf)
-                                if (n > 0) String(buf, 0, n, Charsets.UTF_8) else ""
+                            val parsedUri = Uri.parse(finalUriStr)
+                            val input = if (parsedUri.scheme.equals("file", ignoreCase = true)) {
+                                parsedUri.path?.let { File(it).takeIf { f -> f.exists() }?.inputStream() }
+                            } else {
+                                context.contentResolver.openInputStream(parsedUri)
+                            }
+                            input?.use { inp ->
+                                if (isDocxFile) {
+                                    com.bx.xiutanmu.ui.library.DocxXmlParser.extractMarkdownFromStream(inp)
+                                        .getOrDefault("")
+                                        .take(32 * 1024)
+                                } else {
+                                    val buf = ByteArray(32 * 1024)
+                                    val n = inp.read(buf)
+                                    if (n > 0) String(buf, 0, n, Charsets.UTF_8) else ""
+                                }
                             }.orEmpty()
                         }.getOrDefault("")
                         if (bodyText.isNotBlank()) {

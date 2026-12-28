@@ -342,32 +342,45 @@ fun TextBookReaderOverlay(
         chapterAnchors = parsedAnchors
         loading = false
 
-        // 内容加载完成后自动恢复上次阅读位置，避免顶部显示错误百分比
+        // 内容加载完成后自动恢复上次阅读位置，避免顶部显示错误百分比（同步兼容翻页与滚动模式）
         val targetIndex = TextBookLayoutEngine.itemIndexForPercent(record.readProgressPercent, parsedItems.size)
         restoredAnchorIndex = targetIndex
-        if (targetIndex > 0) {
+        val totalPages = ((parsedItems.size + 7) / 8).coerceAtLeast(1)
+        currentPageIdx = (targetIndex / 8).coerceIn(0, totalPages - 1)
+        if (!pagedMode && targetIndex > 0) {
             listState.scrollToItem(targetIndex)
         }
         initialRestored = true
     }
 
-    val progressState by remember(readerItems.size, chapterAnchors) {
+    val progressState by remember(readerItems.size, chapterAnchors, pagedMode, currentPageIdx) {
         derivedStateOf {
+            val activeIdx = if (pagedMode) {
+                (currentPageIdx * 8).coerceIn(0, (readerItems.size - 1).coerceAtLeast(0))
+            } else {
+                listState.firstVisibleItemIndex
+            }
             TextBookLayoutEngine.computeProgress(
-                firstVisibleIndex = listState.firstVisibleItemIndex,
+                firstVisibleIndex = activeIdx,
                 totalItems = readerItems.size,
                 anchors = chapterAnchors,
             )
         }
     }
 
-    // 仅当用户主动滚动且离开初始位置达到阈值后，以 500ms 防抖写库，防布局未稳误覆盖
-    LaunchedEffect(initialRestored, readerItems.size) {
+    // 仅当用户主动滚动/翻页且离开初始位置后，以 500ms 防抖写库，防布局未稳误覆盖
+    LaunchedEffect(initialRestored, readerItems.size, pagedMode) {
         if (!initialRestored || readerItems.isEmpty()) return@LaunchedEffect
-        snapshotFlow { listState.isScrollInProgress to listState.firstVisibleItemIndex }
+        snapshotFlow {
+            if (pagedMode) {
+                true to (currentPageIdx * 8).coerceIn(0, (readerItems.size - 1).coerceAtLeast(0))
+            } else {
+                listState.isScrollInProgress to listState.firstVisibleItemIndex
+            }
+        }
             .distinctUntilChanged()
             .collectLatest { (scrolling, idx) ->
-                if (scrolling && kotlin.math.abs(idx - restoredAnchorIndex) >= 1) {
+                if (!pagedMode && scrolling && kotlin.math.abs(idx - restoredAnchorIndex) >= 1) {
                     userScrolled = true
                 }
                 if (userScrolled) {

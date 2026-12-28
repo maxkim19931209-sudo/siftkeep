@@ -986,12 +986,17 @@ fun LibraryScreen(
                         )
                     }
                     val openRecord: () -> Unit = {
-                        if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/") || rec.fileName.endsWith(".md", true) || rec.fileName.endsWith(".txt", true)) {
+                        val isLegacyDoc = rec.fileName.endsWith(".doc", true) && !rec.fileName.endsWith(".docx", true)
+                        val isDocx = rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)
+                        if (isLegacyDoc) {
+                            context.toast(context.getString(R.string.v13_doc_legacy_tip))
+                            withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
+                        } else if (rec.kind == "NOTE" || rec.mimeType.startsWith("text/") || rec.fileName.endsWith(".md", true) || rec.fileName.endsWith(".txt", true)) {
                             viewingTextBookItem = rec
+                        } else if (isDocx) {
+                            withExistingFile(rec) { viewingTextBookItem = rec }
                         } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
                             withExistingFile(rec) { viewingPdfItem = rec }
-                        } else if (rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)) {
-                            withExistingFile(rec) { viewingDocxItem = rec }
                         } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/")) {
                             withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
                         } else {
@@ -1083,14 +1088,57 @@ fun LibraryScreen(
     actionItem?.let { rec ->
         val isMp4 = rec.fileName.endsWith(".mp4", ignoreCase = true) || rec.mimeType.equals("video/mp4", ignoreCase = true)
         val isPlayableMedia = rec.kind == "VIDEO" || rec.kind == "AUDIO" || rec.mimeType.startsWith("video/") || rec.mimeType.startsWith("audio/")
-        val isNoteOrText = rec.kind == "NOTE" || rec.mimeType.startsWith("text/")
+        val isNoteOrText = rec.kind == "NOTE" || rec.mimeType.startsWith("text/") || rec.fileName.endsWith(".md", true) || rec.fileName.endsWith(".txt", true)
+        val isDocx = rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)
+        val isLegacyDoc = rec.fileName.endsWith(".doc", true) && !isDocx
         XiuBottomSheet(onDismiss = { actionItem = null }, title = stripMediaExtension(rec.fileName)) {
             Text("${formatBytes(rec.totalBytes)}" + if (rec.tag.isNotBlank()) " · #${rec.tag}" else "", color = p.inkSecondary, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
-            if (isNoteOrText) {
-                SheetAction(stringResource(R.string.fin_lib_action_view_edit_note)) {
+            if (isNoteOrText || isDocx) {
+                SheetAction(stringResource(if (rec.kind == "NOTE") R.string.fin_lib_action_view_edit_note else R.string.v13_action_in_app_read)) {
                     actionItem = null
-                    viewingTextBookItem = rec
+                    if (isDocx) {
+                        withExistingFile(rec) { viewingTextBookItem = rec }
+                    } else {
+                        viewingTextBookItem = rec
+                    }
+                }
+                SheetAction(stringResource(R.string.v13_action_ask_siftkeep)) {
+                    actionItem = null
+                    uiScope.launch(Dispatchers.IO) {
+                        val extracted = if (isDocx) {
+                            rec.contentUri?.let { uriStr ->
+                                runCatching {
+                                    val u = Uri.parse(uriStr)
+                                    val inp = if (u.scheme.equals("file", true)) {
+                                        u.path?.let { java.io.File(it).takeIf { f -> f.exists() }?.inputStream() }
+                                    } else {
+                                        context.contentResolver.openInputStream(u)
+                                    }
+                                    inp?.use { DocxXmlParser.extractMarkdownFromStream(it).getOrDefault("") }.orEmpty()
+                                }.getOrDefault("")
+                            }.orEmpty()
+                        } else {
+                            knowledgeMap[rec.id]?.transcript?.takeIf { it.isNotBlank() }
+                                ?: rec.contentUri?.let { uriStr ->
+                                    runCatching {
+                                        val u = Uri.parse(uriStr)
+                                        val inp = if (u.scheme.equals("file", true)) {
+                                            u.path?.let { java.io.File(it).takeIf { f -> f.exists() }?.inputStream() }
+                                        } else {
+                                            context.contentResolver.openInputStream(u)
+                                        }
+                                        inp?.use {
+                                            val bytes = com.bx.xiutanmu.core.storage.TxtBookReaderSupport.readUpToBytes(it, 256 * 1024)
+                                            com.bx.xiutanmu.core.storage.TxtBookReaderSupport.decodeBytesSmart(bytes).first
+                                        }.orEmpty()
+                                    }.getOrDefault("")
+                                }.orEmpty()
+                        }
+                        val snippet = extracted.trim().take(4000)
+                        val titleClean = stripMediaExtension(rec.fileName)
+                        container.pendingAiPrompt.value = context.getString(R.string.v13_ask_doc_prompt, titleClean, snippet)
+                    }
                 }
             } else if (isPlayableMedia) {
                 SheetAction(stringResource(R.string.library_action_play)) { actionItem = null; withExistingFile(rec) { onPlayItem(rec) } }
@@ -1107,12 +1155,14 @@ fun LibraryScreen(
                 }
             } else {
                 val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
-                val isDocx = rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)
                 SheetAction(stringResource(R.string.fin_lib_action_preview_open)) {
                     actionItem = null
                     when {
+                        isLegacyDoc -> {
+                            context.toast(context.getString(R.string.v13_doc_legacy_tip))
+                            withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
+                        }
                         isPdf -> withExistingFile(rec) { viewingPdfItem = rec }
-                        isDocx -> withExistingFile(rec) { viewingDocxItem = rec }
                         else -> withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
                     }
                 }
@@ -1234,7 +1284,8 @@ fun LibraryScreen(
                 PillButton(stringResource(if (generating) R.string.fin_lib_generating else R.string.fin_lib_export_md), enabled = !generating, modifier = Modifier.weight(1f)) {
                     generating = true
                     uiScope.launch {
-                        val tr = knowledgeMap[rec.id]?.transcript
+                        val tr = knowledgeMap[rec.id]?.transcript?.takeIf { it.isNotBlank() }
+                            ?: withContext(Dispatchers.IO) { container.database.mediaKnowledgeDao().getByDownloadId(rec.id)?.transcript }
                         com.bx.xiutanmu.core.ai.MediaStudioEngine.buildVideoStepCard(context, rec, tr).fold(
                             onSuccess = { rawSteps ->
                                 val aiOn = container.settings.aiEnabled.first() && container.aiKeyStore.hasApiKey()
@@ -1259,7 +1310,8 @@ fun LibraryScreen(
                 PillButton(stringResource(if (generating) R.string.fin_lib_compositing else R.string.fin_lib_export_long_img), filled = true, enabled = !generating, modifier = Modifier.weight(1f)) {
                     generating = true
                     uiScope.launch {
-                        val tr = knowledgeMap[rec.id]?.transcript
+                        val tr = knowledgeMap[rec.id]?.transcript?.takeIf { it.isNotBlank() }
+                            ?: withContext(Dispatchers.IO) { container.database.mediaKnowledgeDao().getByDownloadId(rec.id)?.transcript }
                         com.bx.xiutanmu.core.ai.MediaStudioEngine.buildVideoStepCard(context, rec, tr).fold(
                             onSuccess = { rawSteps ->
                                 val aiOn = container.settings.aiEnabled.first() && container.aiKeyStore.hasApiKey()
@@ -2091,6 +2143,11 @@ fun LibraryScreen(
                     }
                 } else {
                     null
+                },
+                onAskAi = { body ->
+                    viewingTextBookItem = null
+                    val titleClean = stripMediaExtension(rec.fileName)
+                    container.pendingAiPrompt.value = context.getString(R.string.v13_ask_doc_prompt, titleClean, body.trim().take(4000))
                 },
                 onTimestampClick = { sec, _ ->
                     val linkedMedia = findLinkedMediaForNote(rec, doneItems)

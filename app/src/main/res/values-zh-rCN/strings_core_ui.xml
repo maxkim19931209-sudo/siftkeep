@@ -407,4 +407,8 @@
     <string name="v13_missing_relocated_ok">已将新文件重新复制入库</string>
     <string name="v13_no_linked_media">当前笔记未关联音视频</string>
     <string name="v13_greeting_tap_organize">帮我整理一下近 24 小时新收的内容</string>
+    <string name="v13_doc_legacy_tip">暂仅支持 .docx 直接解析，.doc 请转存为 .docx 或用外部应用打开</string>
+    <string name="v13_action_in_app_read">页内阅读</string>
+    <string name="v13_action_ask_siftkeep">问澄镜 / AI 整理</string>
+    <string name="v13_ask_doc_prompt">请帮我总结并提炼《%1$s》的核心要点，后续我可能继续追问：\n\n%2$s</string>
 </resources>

@@ -80,4 +80,24 @@ class MediaStudioStepCardTest {
         assertFalse(block.contains("已进回收站"))
         assertFalse(block.contains("三天前的旧文"))
     }
+
+    @Test
+    fun fillerStripNeverWipesOutUnpunctuatedContentAndHandlesPlainTranscriptOrEmpty() {
+        // 1. 无标点长句里含“关注/分享”字样绝不能被洗空
+        val unpunctuated = "今天重点关注一下本地文件整理的核心原理并分享三个实用技巧"
+        val kept = MediaStudioEngine.trimToSentenceBoundary(unpunctuated, maxChars = 180)
+        assertTrue(kept.contains("本地文件整理"))
+
+        // 2. 纯文本无 [MM:SS] 时间戳转写稿也能均分给各步骤，绝不变成占位符
+        val plainTranscript = "第一步先打开系统设置页面。第二步选择需要授权的文件夹。第三步确认保存并回到首页。"
+        val steps = MediaStudioEngine.alignFramesWithTranscript(listOf(5, 20, 45), plainTranscript)
+        assertEquals(3, steps.size)
+        assertTrue(steps.all { it.caption.isNotBlank() && !it.caption.contains("关键画面节点") })
+
+        // 3. 确实无字幕时导出明确提示，不重复空洞占位符
+        val noSubSteps = MediaStudioEngine.alignFramesWithTranscript(listOf(10, 30), "")
+        val md = MediaStudioEngine.exportStepCardMarkdown("无声演示.mp4", noSubSteps)
+        assertTrue(md.contains("未检测到字幕，仅按关键帧提取"))
+        assertFalse(md.contains("关键画面节点"))
+    }
 }

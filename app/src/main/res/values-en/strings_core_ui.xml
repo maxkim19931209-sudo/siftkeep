@@ -407,4 +407,8 @@
     <string name="v13_missing_relocated_ok">File copied back into Library</string>
     <string name="v13_no_linked_media">No linked audio or video for this note</string>
     <string name="v13_greeting_tap_organize">Please organize my new items from the last 24 hours</string>
+    <string name="v13_doc_legacy_tip">Only .docx can be parsed directly; please save .doc as .docx or open in an external app</string>
+    <string name="v13_action_in_app_read">Read In-App</string>
+    <string name="v13_action_ask_siftkeep">Ask Siftkeep / AI Organize</string>
+    <string name="v13_ask_doc_prompt">Please summarize the key points of "%1$s" and help me organize it:\n\n%2$s</string>
 </resources>

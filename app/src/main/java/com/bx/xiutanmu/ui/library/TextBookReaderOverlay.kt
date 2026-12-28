@@ -215,6 +215,7 @@ fun TextBookReaderOverlay(
     relatedItems: List<com.bx.xiutanmu.core.storage.LocalRelatedItem> = emptyList(),
     onOpenRelated: ((DownloadEntity) -> Unit)? = null,
     onSaveNote: ((title: String, body: String) -> Unit)? = null,
+    onAskAi: ((extractedBody: String) -> Unit)? = null,
     onTimestampClick: ((timeSec: Int, itemIndex: Int) -> Unit)? = null,
     onOpenExternal: (() -> Unit)? = null,
     onClose: () -> Unit,
@@ -289,14 +290,20 @@ fun TextBookReaderOverlay(
                         context.contentResolver.openInputStream(uri)
                     }
                     input?.use { stream ->
-                        val bytes = TxtBookReaderSupport.readUpToBytes(stream, 2 * 1024 * 1024)
-                        val isMd = record.fileName.endsWith(".md", ignoreCase = true) ||
-                            record.mimeType.equals("text/markdown", ignoreCase = true)
-                        if (isMd) {
-                            val offset = if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) 3 else 0
-                            String(bytes, offset, bytes.size - offset, Charsets.UTF_8)
+                        val isDocx = record.fileName.endsWith(".docx", ignoreCase = true) ||
+                            record.mimeType.contains("wordprocessingml", ignoreCase = true)
+                        if (isDocx) {
+                            DocxXmlParser.extractMarkdownFromStream(stream).getOrDefault("")
                         } else {
-                            TxtBookReaderSupport.decodeBytesSmart(bytes).first
+                            val bytes = TxtBookReaderSupport.readUpToBytes(stream, 2 * 1024 * 1024)
+                            val isMd = record.fileName.endsWith(".md", ignoreCase = true) ||
+                                record.mimeType.equals("text/markdown", ignoreCase = true)
+                            if (isMd) {
+                                val offset = if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) 3 else 0
+                                String(bytes, offset, bytes.size - offset, Charsets.UTF_8)
+                            } else {
+                                TxtBookReaderSupport.decodeBytesSmart(bytes).first
+                            }
                         }
                     }.orEmpty()
                 }.getOrDefault("")
@@ -390,7 +397,11 @@ fun TextBookReaderOverlay(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        // 顶部阅读栏（返回 + 书名 + 排版 + 目录 + 用其他应用打开）
+        // 主顶栏：返回 + 充裕宽度的标题与进度 + 至多 1 个核心按钮（编辑/保存），彻底告别标题被挤成单字
+        val cleanDisplayTitle = record.fileName
+            .removeSuffix(".docx").removeSuffix(".DOCX")
+            .removeSuffix(".md").removeSuffix(".MD")
+            .removeSuffix(".txt").removeSuffix(".TXT")
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -399,14 +410,15 @@ fun TextBookReaderOverlay(
             Spacer(Modifier.width(8.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = record.fileName.removeSuffix(".md").removeSuffix(".MD").removeSuffix(".txt").removeSuffix(".TXT"),
+                    text = cleanDisplayTitle,
                     color = readerInk,
-                    fontSize = 15.sp,
+                    fontSize = 15.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
+                    lineHeight = 20.sp,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (!loading && readerItems.isNotEmpty()) {
+                if (!loading && readerItems.isNotEmpty() && !editMode) {
                     val progressLabel = if (progressState.totalChapters > 0) {
                         stringResource(
                             R.string.coreui_book_progress_chapter,
@@ -425,28 +437,14 @@ fun TextBookReaderOverlay(
                     )
                 }
             }
-            Spacer(Modifier.width(6.dp))
-            if (!editMode) {
-                PillButton(stringResource(R.string.v13_reader_style_btn), filled = showStyleSheet) {
-                    showStyleSheet = true
-                }
-            }
-            if (!editMode && chapterAnchors.size > 1) {
-                Spacer(Modifier.width(6.dp))
-                PillButton(stringResource(R.string.coreui_book_toc_btn, chapterAnchors.size), filled = showTocSheet) {
-                    showTocSheet = true
-                }
-            }
             if (onSaveNote != null) {
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(8.dp))
                 PillButton(
                     stringResource(if (editMode) R.string.action_save else R.string.fin_edit),
                     filled = editMode,
                 ) {
                     if (editMode) {
-                        val cleanTitle = editTitle.trim().ifBlank {
-                            record.fileName.removeSuffix(".md").removeSuffix(".MD").removeSuffix(".txt").removeSuffix(".TXT")
-                        }
+                        val cleanTitle = editTitle.trim().ifBlank { cleanDisplayTitle }
                         val updatedBody = editBody
                         onSaveNote(cleanTitle, updatedBody)
                         rawFullText = updatedBody
@@ -455,7 +453,7 @@ fun TextBookReaderOverlay(
                         chapterAnchors = reanchors
                         editMode = false
                     } else {
-                        editTitle = record.fileName.removeSuffix(".md").removeSuffix(".MD").removeSuffix(".txt").removeSuffix(".TXT")
+                        editTitle = cleanDisplayTitle
                         editBody = rawFullText
                         showTocSheet = false
                         showStyleSheet = false
@@ -463,9 +461,33 @@ fun TextBookReaderOverlay(
                     }
                 }
             }
-            if (!editMode && onOpenExternal != null) {
-                Spacer(Modifier.width(6.dp))
-                CircleIconButton(R.drawable.ic_share, stringResource(R.string.aim_open_external_cd), onClick = onOpenExternal)
+        }
+        // 次级轻量工具条：收纳「目录」「排版」「问澄镜」与「外部打开」，不占用标题空间
+        if (!editMode) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 14.dp, bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (chapterAnchors.size > 1) {
+                    PillButton(stringResource(R.string.coreui_book_toc_btn, chapterAnchors.size), filled = showTocSheet) {
+                        showTocSheet = true
+                    }
+                }
+                PillButton(stringResource(R.string.v13_reader_style_btn), filled = showStyleSheet) {
+                    showStyleSheet = true
+                }
+                if (onAskAi != null && rawFullText.isNotBlank()) {
+                    PillButton(stringResource(R.string.v13_action_ask_siftkeep)) {
+                        onAskAi(rawFullText)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (onOpenExternal != null) {
+                    CircleIconButton(R.drawable.ic_share, stringResource(R.string.aim_open_external_cd), size = 32.dp, iconSize = 16.dp, onClick = onOpenExternal)
+                }
             }
         }
 

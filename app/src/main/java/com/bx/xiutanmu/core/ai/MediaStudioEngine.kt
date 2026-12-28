@@ -51,36 +51,55 @@ data class CitationAnchor(
 object MediaStudioEngine {
 
     private val STAMP_LINE = Regex("""\[?(\d{1,2}):(\d{2})\]?\s*(.+)""")
-    private val FILLER_PATTERNS = listOf(
-        Regex("""(?:大家好|大家|哈喽|hello|嗨)[，,\s]*(?:欢迎来到|欢迎收看|今天给大家|本期视频)[^。！？!?\n]*[。！？!?\n]?""", RegexOption.IGNORE_CASE),
-        Regex("""(?:别忘了|记得|请|麻烦)?(?:点赞|点个赞|关注|点关注|收藏|一键三连|投币|转发|分享|订阅|开启小铃铛)[^。！？!?\n]*[。！？!?\n]?"""),
-        Regex("""(?:评论区|弹幕里|下方)(?:告诉我|留言|扣|打在|见)[^。！？!?\n]*[。！？!?\n]?"""),
-        Regex("""(?:下期|下次|咱们下期|我们下期|下个视频)(?:再见|见|聊|继续)[^。！？!?\n]*[。！？!?\n]?"""),
+    private val FILLER_SENTENCE_PATTERNS = listOf(
+        Regex("""^(?:大家好|大家|哈喽|hello|嗨)[，,\s]*(?:欢迎来到|欢迎收看|今天给大家|本期视频)""", RegexOption.IGNORE_CASE),
+        Regex("""(?:别忘了|记得|请|麻烦)?(?:点赞|点个赞|点关注|一键三连|投币|开启小铃铛)"""),
+        Regex("""(?:评论区|弹幕里|下方)(?:告诉我|留言|扣|打在|见)"""),
+        Regex("""(?:下期|下次|咱们下期|我们下期|下个视频)(?:再见|见|聊|继续)"""),
     )
 
-    /** 过滤视频片头片尾常见互动套话（点赞/关注/收藏/评论区/下期再见等），保留干货正文 */
+    /**
+     * 过滤视频片头片尾常见互动套话（仅按单句精确过滤，严禁因无标点长段误删整段正文；
+     * 若过滤后为空或过短，强制回退保留原始有效文本）。
+     */
     fun stripFillerChatter(raw: String): String {
-        var text = raw.replace(Regex("""\s+"""), " ").trim()
-        for (pattern in FILLER_PATTERNS) {
-            text = text.replace(pattern, " ")
+        val normalized = raw.replace(Regex("""\s+"""), " ").trim()
+        if (normalized.isEmpty()) return ""
+        val sentences = Regex("""[^。！？!?；;\n]+[。！？!?；;]?""")
+            .findAll(normalized)
+            .map { it.value.trim() }
+            .filter { it.isNotEmpty() }
+            .toList()
+        if (sentences.size <= 1) {
+            // 无标点单段文本：只去掉句首/句尾短套话，绝不整段洗空
+            val single = normalized
+                .replace(Regex("""^(?:大家好|哈喽|hello|嗨)[，,\s]*(?:欢迎来到|欢迎收看)[^，,。！？!?\s]{0,20}[，,。！？!?\s]*""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""[，,。\s]*(?:别忘了|记得)?(?:点赞|点关注|一键三连|评论区见|下期再见)[^。！？!?]{0,20}[。！？!?]*$"""), "")
+                .trim()
+            return if (single.length >= 4) single else normalized
         }
-        return text.replace(Regex("""\s+"""), " ").trim().trimStart('，', ',', '、', '；', ';', '。', ' ')
+        val kept = sentences.filterNot { s ->
+            // 仅当该短句本身不超过 45 字且命中套话模式时才剔除，防止误杀含“关注/分享”的长干货句
+            s.length <= 45 && FILLER_SENTENCE_PATTERNS.any { it.containsMatchIn(s) }
+        }
+        val joined = kept.joinToString("").trim().trimStart('，', ',', '、', '；', ';', '。', ' ')
+        return if (joined.length >= 4) joined else normalized
     }
 
     /**
-     * 按标点/语义边界切分单步正文，绝不在词句中间硬截断：
-     * 优先保留若干完整句子（以 `。！？!?；;` 结尾），确保每张卡开头和结尾都是完整句子。
+     * 按标点/语义边界切分单步正文，绝不在词句中间硬截断；
+     * 若清洗/断句后为空或过短，必须回退保留原始片段文本，绝不洗空。
      */
     fun trimToSentenceBoundary(raw: String, maxChars: Int = 180): String {
-        val cleaned = stripFillerChatter(raw)
-        if (cleaned.isEmpty()) return ""
-        // 按句末标点拆分成带标点的完整句子
+        val original = raw.replace(Regex("""\s+"""), " ").trim()
+        if (original.isEmpty()) return ""
+        val cleaned = stripFillerChatter(original).ifBlank { original }
         val sentences = Regex("""[^。！？!?；;\n]+[。！？!?；;]?""")
             .findAll(cleaned)
             .map { it.value.trim() }
             .filter { it.isNotEmpty() }
             .toList()
-        if (sentences.isEmpty()) return cleaned.take(maxChars)
+        if (sentences.isEmpty()) return original.take(maxChars)
 
         val sb = StringBuilder()
         for (s in sentences) {
@@ -88,9 +107,8 @@ object MediaStudioEngine {
                 if (s.length <= maxChars) {
                     sb.append(s)
                 } else {
-                    // 单句超长时优先在逗号/分号等语义停顿处截断，避免半个词断裂
                     val slice = s.take(maxChars)
-                    val lastComma = slice.lastIndexOfAny(charArrayOf('，', ',', '、', '：', ':'))
+                    val lastComma = slice.lastIndexOfAny(charArrayOf('，', ',', '、', '：', ':', ' '))
                     val neat = if (lastComma >= maxChars / 2) slice.substring(0, lastComma) else slice
                     sb.append(neat.trimEnd()).append("…")
                     break
@@ -103,7 +121,7 @@ object MediaStudioEngine {
                 }
             }
         }
-        val out = sb.toString().trim()
+        val out = sb.toString().trim().ifBlank { original.take(maxChars) }
         return if (out.isNotEmpty() && out.last() !in charArrayOf('。', '！', '？', '!', '?', '…', '.')) {
             "$out。"
         } else {
@@ -111,24 +129,61 @@ object MediaStudioEngine {
         }
     }
 
-    /** 将关键帧时间戳与本地转写逐字稿按最邻近秒数自动对齐，并按完整句语义边界切分 */
+    /**
+     * 将关键帧时间戳与本地转写逐字稿对齐并按完整句语义切分：
+     * - 有 `[MM:SS]` 时间戳：按最邻近时间窗口对齐；
+     * - 仅有纯文本转写稿（无时间戳）：按句均分到各关键帧，绝不丢弃变成占位符；
+     * - 确实无任何字幕/转写文本：caption 留空，导出时顶部统一提示「未检测到字幕，仅按关键帧提取」。
+     */
     fun alignFramesWithTranscript(
         frameSeconds: List<Int>,
         transcript: String?,
         frameBytesList: List<ByteArray?> = emptyList(),
     ): List<StepCardEntry> {
-        val parsedLines = parseTimestampedLines(transcript.orEmpty())
+        val rawTranscript = transcript.orEmpty().trim()
+        val parsedLines = parseTimestampedLines(rawTranscript)
         val sortedFrames = frameSeconds.distinct().sorted()
+        if (sortedFrames.isEmpty()) return emptyList()
+
+        // 兜底：存在转写文本但无 [MM:SS] 时间戳时，按句均匀切分给各关键帧
+        val plainChunks: List<String> = if (parsedLines.isEmpty() && rawTranscript.isNotBlank()) {
+            val cleanedAll = stripFillerChatter(rawTranscript).ifBlank { rawTranscript }
+            val sentences = Regex("""[^。！？!?；;\n]+[。！？!?；;]?""")
+                .findAll(cleanedAll)
+                .map { it.value.trim() }
+                .filter { it.isNotEmpty() }
+                .toList()
+            if (sentences.isEmpty()) {
+                List(sortedFrames.size) { "" }
+            } else {
+                val perStep = ((sentences.size + sortedFrames.size - 1) / sortedFrames.size).coerceAtLeast(1)
+                sortedFrames.indices.map { i ->
+                    val from = (i * perStep).coerceAtMost(sentences.size)
+                    val to = ((i + 1) * perStep).coerceAtMost(sentences.size)
+                    if (from < to) sentences.subList(from, to).joinToString("") else ""
+                }
+            }
+        } else {
+            emptyList()
+        }
+
         return sortedFrames.mapIndexed { idx, sec ->
             val nextSec = sortedFrames.getOrNull(idx + 1) ?: Int.MAX_VALUE
-            val rawJoined = parsedLines
-                .filter { (t, _) -> t in sec until nextSec }
-                .joinToString(" ") { it.second }
-                .ifBlank {
-                    parsedLines.minByOrNull { kotlin.math.abs(it.first - sec) }?.second.orEmpty()
-                }
-            val polished = trimToSentenceBoundary(rawJoined, maxChars = 180)
-                .ifBlank { "关键画面节点（${formatStamp(sec)}）" }
+            val rawJoined = if (parsedLines.isNotEmpty()) {
+                parsedLines
+                    .filter { (t, _) -> t in sec until nextSec }
+                    .joinToString(" ") { it.second }
+                    .ifBlank {
+                        parsedLines.minByOrNull { kotlin.math.abs(it.first - sec) }?.second.orEmpty()
+                    }
+            } else {
+                plainChunks.getOrNull(idx).orEmpty()
+            }
+            val polished = if (rawJoined.isNotBlank()) {
+                trimToSentenceBoundary(rawJoined, maxChars = 180).ifBlank { rawJoined.take(180) }
+            } else {
+                ""
+            }
             StepCardEntry(
                 stepNo = idx + 1,
                 timeSec = sec,
@@ -208,8 +263,13 @@ object MediaStudioEngine {
     /** 导出带时间戳锚点的 Markdown 图文教程 */
     fun exportStepCardMarkdown(title: String, steps: List<StepCardEntry>): String = buildString {
         val cleanTitle = title.substringBeforeLast('.').ifBlank { title }
+        val hasAnyCaption = steps.any { it.caption.isNotBlank() }
         appendLine("# $cleanTitle · 带图步骤卡")
         appendLine()
+        if (!hasAnyCaption) {
+            appendLine("> 未检测到字幕，仅按关键帧提取（可先对视频执行语音转写后再重新生成）")
+            appendLine()
+        }
         steps.forEach { step ->
             val headingTitle = if (step.shortTitle.isNotBlank()) {
                 "## 步骤 ${step.stepNo}：${step.shortTitle} · `${formatStamp(step.timeSec)}`"
@@ -218,8 +278,10 @@ object MediaStudioEngine {
             }
             appendLine(headingTitle)
             appendLine()
-            appendLine(step.caption)
-            appendLine()
+            if (step.caption.isNotBlank()) {
+                appendLine(step.caption)
+                appendLine()
+            }
         }
         appendLine("---")
         appendLine("_由澄镜 · Siftkeep 本地离线生成_")
@@ -270,13 +332,21 @@ object MediaStudioEngine {
                 } else {
                     0
                 }
-                val textLayout = StaticLayout.Builder.obtain(s.caption, 0, s.caption.length, bodyPaint, innerW - 32)
+                val displayCap = s.caption.ifBlank { " " }
+                val textLayout = StaticLayout.Builder.obtain(displayCap, 0, displayCap.length, bodyPaint, innerW - 32)
                     .setLineSpacing(8f, 1.0f)
                     .build()
-                val blockH = 56 + (if (imgH > 0) imgH + 20 else 0) + textLayout.height + 36
+                val textH = if (s.caption.isBlank()) 0 else textLayout.height
+                val blockH = 56 + (if (imgH > 0) imgH + 20 else 0) + textH + 36
                 MeasuredStep(s, bmp, imgH, textLayout, blockH)
             }
 
+            val hasAnyCaption = steps.any { it.caption.isNotBlank() }
+            val subtitleLine = if (hasAnyCaption) {
+                "带图步骤卡 · 共 ${steps.size} 步 · Siftkeep 本地离线合成"
+            } else {
+                "未检测到字幕，仅按关键帧提取 · 共 ${steps.size} 帧"
+            }
             val headerH = pad + titleLayout.height + 16 + 34 + 32
             val footerH = 84
             val totalH = (headerH + measured.sumOf { it.blockH + 24 } + footerH).coerceAtMost(14_000)
@@ -298,7 +368,7 @@ object MediaStudioEngine {
             titleLayout.draw(canvas)
             canvas.restore()
             y += titleLayout.height + 16f
-            canvas.drawText("带图步骤卡 · 共 ${steps.size} 步 · Siftkeep 本地离线合成", pad.toFloat(), y + 24f, metaPaint)
+            canvas.drawText(subtitleLine, pad.toFloat(), y + 24f, metaPaint)
             y += 60f
 
             measured.forEach { m ->

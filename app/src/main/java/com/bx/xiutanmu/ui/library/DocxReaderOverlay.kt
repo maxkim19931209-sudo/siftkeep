@@ -67,19 +67,74 @@ sealed interface DocxBlock {
  */
 object DocxXmlParser {
 
+    /** 防 zip bomb：单 document.xml 上限 10 MB，最多扫描 256 个 ZIP 条目 */
+    const val MAX_DOCUMENT_XML_BYTES = 10 * 1024 * 1024
+    private const val MAX_ZIP_ENTRIES = 256
+
     fun parseFromStream(input: InputStream): List<DocxBlock> {
         var xml = ""
-        ZipInputStream(input).use { zis ->
-            while (true) {
-                val entry = zis.nextEntry ?: break
-                if (entry.name.equals("word/document.xml", ignoreCase = true)) {
-                    xml = zis.readBytes().toString(Charsets.UTF_8)
-                    break
+        runCatching {
+            ZipInputStream(input).use { zis ->
+                var entries = 0
+                while (entries < MAX_ZIP_ENTRIES) {
+                    val entry = zis.nextEntry ?: break
+                    entries++
+                    if (entry.name.equals("word/document.xml", ignoreCase = true)) {
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val n = zis.read(buf)
+                            if (n <= 0) break
+                            val toWrite = n.coerceAtMost(MAX_DOCUMENT_XML_BYTES - total)
+                            if (toWrite > 0) {
+                                out.write(buf, 0, toWrite)
+                                total += toWrite
+                            }
+                            if (total >= MAX_DOCUMENT_XML_BYTES) break
+                        }
+                        xml = out.toString(Charsets.UTF_8.name())
+                        break
+                    }
                 }
             }
         }
         return parseDocumentXml(xml)
     }
+
+    /** 将 `.docx` 输入流安全提取为干净 Markdown 文本（含标题、段落与表格），损坏文件返回空串不抛崩溃 */
+    fun extractMarkdownFromStream(input: InputStream): Result<String> = runCatching {
+        val blocks = parseFromStream(input)
+        toMarkdown(blocks)
+    }
+
+    /** 将结构化块渲染为干净 Markdown（供 TextBookReaderOverlay 页内阅读与「问澄镜 / AI 整理」） */
+    fun toMarkdown(blocks: List<DocxBlock>): String = buildString {
+        blocks.forEach { b ->
+            when (b) {
+                is DocxBlock.Heading -> {
+                    val hashes = "#".repeat(b.level.coerceIn(1, 3))
+                    appendLine("$hashes ${b.text.trim()}")
+                    appendLine()
+                }
+                is DocxBlock.Paragraph -> {
+                    appendLine(b.text.trim())
+                    appendLine()
+                }
+                is DocxBlock.Table -> {
+                    if (b.rows.isNotEmpty()) {
+                        b.rows.forEachIndexed { idx, row ->
+                            appendLine("| ${row.joinToString(" | ") { it.replace("\n", " ").trim() }} |")
+                            if (idx == 0) {
+                                appendLine("| ${row.joinToString(" | ") { "---" }} |")
+                            }
+                        }
+                        appendLine()
+                    }
+                }
+            }
+        }
+    }.trim()
 
     fun parseDocumentXml(xml: String): List<DocxBlock> {
         if (xml.isBlank()) return emptyList()

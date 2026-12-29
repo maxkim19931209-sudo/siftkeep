@@ -79,7 +79,6 @@
     scroll-behavior: smooth;
     width: 100%;
     max-width: 100%;
-    overflow-x: hidden;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -92,8 +91,6 @@
     line-height: 1.65;
     width: 100%;
     max-width: 100%;
-    transition: background-color 0.45s cubic-bezier(0.22, 1, 0.36, 1), color 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-    overflow-x: hidden;
     position: relative;
   }
 
@@ -109,14 +106,12 @@
     padding: 0 24px;
   }
 
-  /* Sticky Header (solid surface for maximum WebView compatibility) */
+  /* Header (normal flow, solid surface for maximum WebView compatibility) */
   header {
-    position: sticky;
-    top: 0;
+    position: relative;
     z-index: 100;
     background: var(--bg-elevated);
     border-bottom: 1px solid var(--hairline);
-    transition: background-color 0.3s ease, border-color 0.3s ease;
   }
 
   main, section {
@@ -238,31 +233,15 @@
     flex-shrink: 0;
   }
 
-  .hero-mascot-glow::before {
-    content: "";
-    position: absolute;
-    inset: -20px;
-    z-index: 0;
-    border-radius: 50%;
-    background: var(--mascot-glow);
-    pointer-events: none;
-  }
-
   .hero-mascot-glow img {
-    position: relative;
-    z-index: 1;
+    display: block;
     width: 84px;
     height: 84px;
     object-fit: contain;
-    filter: drop-shadow(0 10px 18px rgba(40, 62, 92, 0.14));
-  }
-
-  [data-theme="dark"] .hero-mascot-glow img {
-    filter: drop-shadow(0 10px 24px rgba(130, 178, 232, 0.28));
   }
 
   .hero-mascot-glow:hover img {
-    transform: translateY(-2px) scale(1.03);
+    transform: translateY(-2px);
   }
 
   .version-tag {
@@ -370,7 +349,7 @@
     z-index: 1;
   }
 
-  /* Hero Phone Mockup */
+  /* Hero Phone Mockup (pure flow, zero pseudo-element overlays or blur filters) */
   .hero-visual {
     display: flex;
     justify-content: center;
@@ -378,30 +357,16 @@
     position: relative;
   }
 
-  .hero-visual::before {
-    content: "";
-    position: absolute;
-    z-index: 0;
-    width: 320px;
-    height: 320px;
-    max-width: 100%;
-    border-radius: 50%;
-    background: var(--mascot-glow);
-    pointer-events: none;
-  }
-
   .phone-frame {
     position: relative;
     z-index: 1;
     width: 100%;
     max-width: 286px;
-    aspect-ratio: 1080 / 2094;
     border-radius: 36px;
     padding: 9px;
     background: var(--phone-bezel);
     box-shadow: var(--phone-shadow);
     cursor: zoom-in;
-    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.45s ease;
   }
 
   .phone-frame:hover {
@@ -410,7 +375,7 @@
 
   .phone-frame img {
     width: 100%;
-    height: 100%;
+    height: auto;
     object-fit: cover;
     border-radius: 27px;
     display: block;
@@ -487,11 +452,6 @@
     width: 78px;
     height: 78px;
     object-fit: contain;
-    filter: drop-shadow(0 8px 16px rgba(45, 72, 108, 0.14));
-  }
-
-  [data-theme="dark"] .feature-icon img {
-    filter: drop-shadow(0 10px 20px rgba(130, 178, 232, 0.22));
   }
 
   .feature-card h3 {
@@ -1016,9 +976,11 @@
   /* Responsive */
   @media (max-width: 980px) {
     .hero-grid {
-      grid-template-columns: 1fr;
-      gap: 44px;
+      display: block;
       text-align: center;
+    }
+    .hero-visual {
+      margin-top: 36px;
     }
     .hero-mascot-wrap {
       justify-content: center;
@@ -1417,6 +1379,9 @@
       </details>
     </div>
   </section>
+  <div class="container" style="padding: 16px 12px 24px; text-align: center; font-size: 13px; line-height: 1.7; color: #4B4740;">
+    <p style="margin: 0;">澄镜 · Siftkeep v1.1.1 (versionCode 43) — <a href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-arm64.apk" style="color: #1A1916; text-decoration: underline;">直接下载 arm64-v8a APK</a> · <a href="https://github.com/maxkim19931209-sudo/siftkeep/releases/latest" style="color: #1A1916; text-decoration: underline;">GitHub Releases</a></p>
+  </div>
 </main>
 
 <footer>

@@ -19,8 +19,8 @@
     <string name="aim_go_plugin_center">前往插件中心</string>
     <string name="aim_copy_full_text">复制全文</string>
     <string name="aim_copy_all_source">复制全部原文</string>
-    <string name="aim_copy_paragraph_n">复制第 §%1$d 段</string>
-    <string name="aim_copied_paragraph_n">已复制第 §%1$d 段</string>
+    <string name="aim_copy_paragraph_n">复制第 %1$d 段</string>
+    <string name="aim_copied_paragraph_n">已复制第 %1$d 段</string>
     <string name="aim_redistill">重新提炼</string>
     <string name="aim_copied_distill_result">已复制提炼结果</string>
     <string name="aim_ai_distill_title">AI 提炼</string>

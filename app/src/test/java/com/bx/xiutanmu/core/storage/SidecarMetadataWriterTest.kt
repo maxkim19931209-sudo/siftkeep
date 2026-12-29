@@ -239,4 +239,65 @@ class SidecarMetadataWriterTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun formatUsesNaturalParagraphLabelAndParsesLegacyAndEnglishFormats() {
+        val entry = HighlightEntry(
+            quote = "保持克制与透明。",
+            chapterTitle = "（一）出台背景",
+            paragraphNo = 6,
+            note = "重点背景",
+            tone = HighlightTone.AMBER,
+            createdAtMs = 1_766_966_400_000L,
+        )
+        val block = SidecarMetadataWriter.formatHighlightBlock(entry)
+        assertTrue(block.contains("（一）出台背景 · 第 6 段 · [琥珀]"))
+        assertFalse("面向用户的记录不应再输出 § 符号", block.contains("§"))
+
+        assertEquals(
+            "（一）出台背景 · 第 6 段",
+            SidecarMetadataWriter.formatHighlightLocation(entry, isEnglish = false),
+        )
+        assertEquals(
+            "（一）出台背景 · Para 6",
+            SidecarMetadataWriter.formatHighlightLocation(entry, isEnglish = true),
+        )
+        assertEquals(
+            "第 6 段",
+            SidecarMetadataWriter.formatHighlightLocation(entry.copy(chapterTitle = ""), isEnglish = false),
+        )
+        assertEquals(
+            "（一）出台背景 · 第 6 段",
+            SidecarMetadataWriter.formatHighlightLocation(
+                entry.copy(chapterTitle = ""),
+                fallbackChapterTitle = "（一）出台背景",
+                isEnglish = false,
+            ),
+        )
+
+        val mixedMd = """
+            ---
+            source_file: "报告.docx"
+            ---
+
+            ## 划线与批注
+
+            > 新格式中文段号
+            > — （一）出台背景 · 第 6 段 · [琥珀]（2026-12-29）
+
+            > 旧格式符号段号
+            > — （二）起草过程 · §7 · [青苔]（2026-12-28）
+
+            > 英文格式段号
+            > — Overview · Para 12 · [烟蓝]（2026-12-27）
+        """.trimIndent()
+        val parsed = SidecarMetadataWriter.parseHighlightsFromMetaMarkdown(mixedMd)
+        assertEquals(3, parsed.size)
+        assertEquals(6, parsed[0].paragraphNo)
+        assertEquals("（一）出台背景", parsed[0].chapterTitle)
+        assertEquals(7, parsed[1].paragraphNo)
+        assertEquals("（二）起草过程", parsed[1].chapterTitle)
+        assertEquals(12, parsed[2].paragraphNo)
+        assertEquals("Overview", parsed[2].chapterTitle)
+    }
 }

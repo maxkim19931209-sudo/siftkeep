@@ -65,4 +65,46 @@ class TextBookLayoutEngineTest {
         // 无重复嵌套的 `##` 标题
         assertTrue(readerAnchors.none { it.title.startsWith("#") })
     }
+
+    @Test
+    fun resolvesChineseSubheadingsConsistentlyEvenWithoutMarkdownPrefix() {
+        val rawDoc = """
+            # 关于住宿业发展的说明
+
+            前言简介段落。
+
+            （一）出台背景
+
+            我市住宿业近年来保持稳步增长，需进一步规范服务标准。
+
+            ## （二）起草过程
+
+            起草组先后调研了十二家重点单位，广泛听取了行业协会意见。
+
+            一、总体要求
+
+            坚持本地优先、简洁透明的原则推进落地。
+        """.trimIndent()
+
+        val (items, anchors) = TextBookLayoutEngine.parseItems(rawDoc)
+
+        val introIdx = items.indexOfFirst { it is ReaderItem.Paragraph && it.text.contains("前言简介") }
+        val bgParaIdx = items.indexOfFirst { it is ReaderItem.Paragraph && it.text.contains("我市住宿业") }
+        val draftParaIdx = items.indexOfFirst { it is ReaderItem.Paragraph && it.text.contains("起草组先后") }
+        val reqParaIdx = items.indexOfFirst { it is ReaderItem.Paragraph && it.text.contains("坚持本地优先") }
+
+        // 无上级小标题时返回空（不误取全文 H1）
+        assertEquals("", TextBookLayoutEngine.resolveSectionTitle(items, anchors, introIdx))
+        // 纯段落形态的「（一）出台背景」也能一致回溯
+        assertEquals("（一）出台背景", TextBookLayoutEngine.resolveSectionTitle(items, anchors, bgParaIdx))
+        // 标准 ## 形态的「（二）起草过程」一致回溯
+        assertEquals("（二）起草过程", TextBookLayoutEngine.resolveSectionTitle(items, anchors, draftParaIdx))
+        // 纯段落形态的「一、总体要求」也能一致回溯
+        assertEquals("一、总体要求", TextBookLayoutEngine.resolveSectionTitle(items, anchors, reqParaIdx))
+
+        // 叙述长句即使包含序号特征也不误判为小标题
+        assertTrue(TextBookLayoutEngine.isInlineHeadingText("（一）出台背景"))
+        assertTrue(TextBookLayoutEngine.isInlineHeadingText("一、总体要求"))
+        assertTrue(!TextBookLayoutEngine.isInlineHeadingText("（一）近年来我市住宿业稳步增长，服务质量持续提升。"))
+    }
 }

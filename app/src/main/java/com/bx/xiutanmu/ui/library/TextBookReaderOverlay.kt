@@ -103,6 +103,55 @@ object TextBookLayoutEngine {
         RegexOption.IGNORE_CASE,
     )
 
+    // 中文公文与常见文档小标题层级（如「一、总体要求」「（一）出台背景」「（二）起草过程」「第一章 总则」）
+    private val CHINESE_SUBHEADING_REGEX = Regex(
+        """^(?:第[一二三四五六七八九十百千万零〇○\d]{1,8}[章节回卷集部篇条款部分](?:[\s　：:、.-].*)?|[一二三四五六七八九十百]+、.+|（[一二三四五六七八九十百]+）.+|\([一二三四五六七八九十百]+\).+|Chapter\s+\d+(?:[\s:.-].*)?|序章(?:[\s　：:].*)?|楔子(?:[\s　：:].*)?|尾声(?:[\s　：:].*)?)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /** 判断纯文本段落是否属于中文/常见文档小标题（如「（一）出台背景」「一、总体要求」） */
+    fun isInlineHeadingText(rawText: String): Boolean {
+        val text = rawText.replace(Regex("""^#{1,6}\s*"""), "").trim()
+        if (text.isEmpty() || text.length > 36 || text.contains('\n')) return false
+        val hasSentencePunctuation = text.any { it == '。' || it == '；' || it == '？' || it == '！' || it == ';' }
+        if (hasSentencePunctuation) return false
+        if (text.count { it == '，' || it == ',' } >= 2) return false
+        return CHINESE_SUBHEADING_REGEX.matches(text)
+    }
+
+    /**
+     * 向上回溯某段落所属的最近小标题：
+     * - 倒序扫描 `targetItemIndex - 1` 至 `0`：
+     *   优先命中 `ReaderItem.H2`，其次命中符合中文小标题规则的 `ReaderItem.Paragraph`（如「（一）出台背景」），
+     *   兼容未挂 Word Heading 样式但文本层级清晰的小标题；
+     * - 若确实无上级小标题，返回空字符串 `""`（绝不误拿全文 H1 当小标题）。
+     */
+    fun resolveSectionTitle(
+        items: List<ReaderItem>,
+        anchors: List<ReaderChapterAnchor>,
+        targetItemIndex: Int,
+    ): String {
+        if (items.isEmpty() || targetItemIndex <= 0) return ""
+        val upper = (targetItemIndex - 1).coerceAtMost(items.lastIndex)
+        for (i in upper downTo 0) {
+            when (val it = items[i]) {
+                is ReaderItem.H2 -> {
+                    val clean = it.text.replace(Regex("""^#{1,6}\s*"""), "").trim()
+                    if (clean.isNotEmpty() && clean != "目录" && !clean.equals("Table of Contents", ignoreCase = true)) {
+                        return clean
+                    }
+                }
+                is ReaderItem.Paragraph -> {
+                    if (isInlineHeadingText(it.text)) {
+                        return it.text.replace(Regex("""^#{1,6}\s*"""), "").trim()
+                    }
+                }
+                else -> {}
+            }
+        }
+        return anchors.lastOrNull { it.itemIndex < targetItemIndex }?.title.orEmpty()
+    }
+
     /** 将清洗后的 Markdown / TXT 拆分为 LazyColumn 惰性段落条目与精确章节锚点 */
     fun parseItems(rawText: String): Pair<List<ReaderItem>, List<ReaderChapterAnchor>> {
         if (rawText.isBlank()) return emptyList<ReaderItem>() to emptyList()
@@ -275,6 +324,14 @@ fun TextBookReaderOverlay(
     var restoredAnchorIndex by remember(record.id) { mutableStateOf(0) }
     var userScrolled by remember(record.id) { mutableStateOf(false) }
     var currentPageIdx by remember(record.id) { mutableStateOf(0) }
+    var readerToastMessage by remember(record.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(readerToastMessage) {
+        if (readerToastMessage != null) {
+            delay(2200L)
+            readerToastMessage = null
+        }
+    }
 
     // 沉浸阅读器偏好（按本机全局记住字号、行距、纸张主题与滚动/翻页模式）
     val readerPrefs = remember { context.getSharedPreferences("siftkeep_reader_prefs", android.content.Context.MODE_PRIVATE) }
@@ -482,13 +539,14 @@ fun TextBookReaderOverlay(
         }
     }
 
-    Column(
+    Box(
         Modifier
             .fillMaxSize()
             .background(readerBg)
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
+    Column(Modifier.fillMaxSize()) {
         // 主顶栏：返回 + 充裕宽度的标题与进度 + 至多 1 个核心按钮（编辑/保存），彻底告别标题被挤成单字
         val cleanDisplayTitle = record.fileName
             .removeSuffix(".docx").removeSuffix(".DOCX")
@@ -878,7 +936,9 @@ fun TextBookReaderOverlay(
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
                 if (selIdx != null && selParaNo != null) {
                     val quoteText = (readerItems.getOrNull(selIdx) as? ReaderItem.Paragraph)?.text.orEmpty()
-                    val chapterName = chapterAnchors.lastOrNull { it.itemIndex <= selIdx }?.title.orEmpty()
+                    val chapterName = remember(selIdx, readerItems, chapterAnchors) {
+                        TextBookLayoutEngine.resolveSectionTitle(readerItems, chapterAnchors, selIdx)
+                    }
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -933,7 +993,7 @@ fun TextBookReaderOverlay(
                                             )
                                             withContext(Dispatchers.Main) {
                                                 savedHighlights = latest
-                                                android.widget.Toast.makeText(context, savedToast, android.widget.Toast.LENGTH_SHORT).show()
+                                                readerToastMessage = savedToast
                                             }
                                         }
                                     }
@@ -974,7 +1034,7 @@ fun TextBookReaderOverlay(
                                             withContext(Dispatchers.Main) {
                                                 savedHighlights = latest
                                                 selectedParaIndex = null
-                                                android.widget.Toast.makeText(context, removedToast, android.widget.Toast.LENGTH_SHORT).show()
+                                                readerToastMessage = removedToast
                                             }
                                         }
                                     }
@@ -1035,7 +1095,7 @@ fun TextBookReaderOverlay(
                             }
                         }
                         clipboard.setText(androidx.compose.ui.text.AnnotatedString(copyText))
-                        android.widget.Toast.makeText(context, copiedToast, android.widget.Toast.LENGTH_SHORT).show()
+                        readerToastMessage = copiedToast
                     }
                     if (selIdx != null && selParaNo != null) {
                         val noteBtnLabel = if (selExistingHighlight != null) {
@@ -1053,6 +1113,44 @@ fun TextBookReaderOverlay(
             }
         }
         }
+    }
+
+    // 应用内底部轻提示胶囊：图标与文本明确保持 10dp 水平间距与充裕内边距，避免 ROM 原生 Toast 头像遮挡文字
+    androidx.compose.animation.AnimatedVisibility(
+        visible = readerToastMessage != null,
+        enter = androidx.compose.animation.fadeIn(),
+        exit = androidx.compose.animation.fadeOut(),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(start = 20.dp, end = 20.dp, bottom = 78.dp),
+    ) {
+        val msg = readerToastMessage.orEmpty()
+        val toastBg = if (isDarkPaper) androidx.compose.ui.graphics.Color(0xFF253041) else androidx.compose.ui.graphics.Color(0xFF1F242D)
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(toastBg)
+                .border(0.5.dp, androidx.compose.ui.graphics.Color(0x33FFFFFF), RoundedCornerShape(999.dp))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Icon(
+                painter = androidx.compose.ui.res.painterResource(R.drawable.ic_sparkles),
+                contentDescription = null,
+                tint = androidx.compose.ui.graphics.Color(0xFFE2E8F0),
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = msg,
+                color = androidx.compose.ui.graphics.Color(0xFFF8FAFC),
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
     }
 
     if (showStyleSheet) {
@@ -1119,7 +1217,9 @@ fun TextBookReaderOverlay(
         val quoteText = selIdx?.let { readerItems.getOrNull(it) as? ReaderItem.Paragraph }?.text.orEmpty()
         val paraNo = selIdx?.let { paragraphNoByItemIndex[it] } ?: 1
         val existingEntry = selIdx?.let { highlightByItemIndex[it] }
-        val chapterName = chapterAnchors.lastOrNull { selIdx != null && it.itemIndex <= selIdx }?.title.orEmpty()
+        val chapterName = remember(selIdx, readerItems, chapterAnchors) {
+            if (selIdx == null) "" else TextBookLayoutEngine.resolveSectionTitle(readerItems, chapterAnchors, selIdx)
+        }
         val savedToast = stringResource(R.string.v13_reader_note_saved)
         val removedToast = stringResource(R.string.v13_reader_highlight_removed)
         com.bx.xiutanmu.ui.common.XiuDialog(
@@ -1218,7 +1318,7 @@ fun TextBookReaderOverlay(
                             )
                             withContext(Dispatchers.Main) {
                                 savedHighlights = latest
-                                android.widget.Toast.makeText(context, removedToast, android.widget.Toast.LENGTH_SHORT).show()
+                                readerToastMessage = removedToast
                             }
                         }
                     }
@@ -1246,7 +1346,7 @@ fun TextBookReaderOverlay(
                         )
                         withContext(Dispatchers.Main) {
                             savedHighlights = latest
-                            android.widget.Toast.makeText(context, savedToast, android.widget.Toast.LENGTH_SHORT).show()
+                            readerToastMessage = savedToast
                         }
                     }
                 }
@@ -1307,10 +1407,16 @@ fun TextBookReaderOverlay(
                         )
                         Spacer(Modifier.width(9.dp))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            val loc = listOfNotNull(
-                                entry.chapterTitle.takeIf { it.isNotBlank() },
-                                if (entry.paragraphNo > 0) "§${entry.paragraphNo}" else null,
-                            ).joinToString(" · ")
+                            val fallbackChapter = targetIdx?.let {
+                                TextBookLayoutEngine.resolveSectionTitle(readerItems, chapterAnchors, it)
+                            }.orEmpty()
+                            val chapterLabel = entry.chapterTitle.trim().ifBlank { fallbackChapter }
+                            val paraLabel = if (entry.paragraphNo > 0) {
+                                stringResource(R.string.v13_reader_para_label, entry.paragraphNo)
+                            } else {
+                                ""
+                            }
+                            val loc = listOf(chapterLabel, paraLabel).filter { it.isNotEmpty() }.joinToString(" · ")
                             if (loc.isNotBlank()) {
                                 Text(loc, color = readerInkMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }

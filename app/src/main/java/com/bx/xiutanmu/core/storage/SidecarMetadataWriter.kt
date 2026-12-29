@@ -346,12 +346,31 @@ object SidecarMetadataWriter {
         deleted
     }
 
+    /** 纯 Kotlin 可单测：将段号格式化为自然语言（中文「第 N 段」/ 英文「Para N」） */
+    fun formatParagraphLabel(paragraphNo: Int, isEnglish: Boolean = false): String =
+        if (isEnglish) "Para $paragraphNo" else "第 $paragraphNo 段"
+
+    /**
+     * 纯 Kotlin 可单测：格式化高亮卡片顶部位置标签。
+     * 优先使用记录自身的小标题，若为空则回退动态回溯的小标题；
+     * 最终统一输出「小标题 · 第 N 段」（若确实无上级小标题则仅输出「第 N 段」）。
+     */
+    fun formatHighlightLocation(
+        entry: HighlightEntry,
+        fallbackChapterTitle: String = "",
+        isEnglish: Boolean = false,
+    ): String {
+        val chapter = entry.chapterTitle.trim().ifBlank { fallbackChapterTitle.trim() }
+        val para = if (entry.paragraphNo > 0) formatParagraphLabel(entry.paragraphNo, isEnglish) else ""
+        return listOf(chapter, para).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+
     /** 纯 Kotlin 可单测：将单条划线与批注格式化为统一、脱离 App 亦可直读的 Markdown 引用块 */
     fun formatHighlightBlock(entry: HighlightEntry): String {
         val cleanQuote = entry.quote.replace(Regex("""\s+"""), " ").trim()
         val locParts = ArrayList<String>()
         if (entry.chapterTitle.isNotBlank()) locParts += entry.chapterTitle.trim()
-        if (entry.paragraphNo > 0) locParts += "§${entry.paragraphNo}"
+        if (entry.paragraphNo > 0) locParts += formatParagraphLabel(entry.paragraphNo, isEnglish = false)
         locParts += "[${entry.tone.labelZh}]"
         val dateStr = formatDateOnlyUtc(entry.createdAtMs)
         val metaLine = buildString {
@@ -463,6 +482,13 @@ object SidecarMetadataWriter {
                 }
                 Regex("""^§(\d+)$""").matches(tok) -> {
                     paragraphNo = tok.removePrefix("§").toIntOrNull() ?: paragraphNo
+                }
+                Regex("""^第\s*(\d+)\s*段$""").find(tok) != null -> {
+                    paragraphNo = Regex("""^第\s*(\d+)\s*段$""").find(tok)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: paragraphNo
+                }
+                Regex("""^(?:Para(?:graph)?)\s+(\d+)$""", RegexOption.IGNORE_CASE).find(tok) != null -> {
+                    paragraphNo = Regex("""^(?:Para(?:graph)?)\s+(\d+)$""", RegexOption.IGNORE_CASE)
+                        .find(tok)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: paragraphNo
                 }
                 tok == "正文" -> {
                     // 缺省定位标记，不作为章节名

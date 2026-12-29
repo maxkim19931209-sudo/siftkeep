@@ -389,7 +389,8 @@
     <string name="v13_reader_prev_page">Prev</string>
     <string name="v13_reader_next_page">Next</string>
     <string name="v13_reader_copy_all">Copy Full Text</string>
-    <string name="v13_reader_copy_para">Copy §%1$d</string>
+    <string name="v13_reader_copy_para">Copy Para %1$d</string>
+    <string name="v13_reader_para_label">Para %1$d</string>
     <string name="v13_reader_note_btn">Highlight &amp; Note</string>
     <string name="v13_reader_note_dialog_title">Save Highlight to .meta.md</string>
     <string name="v13_reader_note_hint">Add a note (optional; written to .meta.md only, original text untouched)</string>

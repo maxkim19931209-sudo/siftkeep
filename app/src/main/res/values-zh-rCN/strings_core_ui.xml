@@ -389,7 +389,8 @@
     <string name="v13_reader_prev_page">上一页</string>
     <string name="v13_reader_next_page">下一页</string>
     <string name="v13_reader_copy_all">复制全部原文</string>
-    <string name="v13_reader_copy_para">复制第 §%1$d 段</string>
+    <string name="v13_reader_copy_para">复制第 %1$d 段</string>
+    <string name="v13_reader_para_label">第 %1$d 段</string>
     <string name="v13_reader_note_btn">记一句 / 加批注</string>
     <string name="v13_reader_note_dialog_title">记一句 · 写入 .meta.md</string>
     <string name="v13_reader_note_hint">写点想法（可选，只写入同目录 .meta.md，不改动原正文）</string>

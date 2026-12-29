@@ -51,7 +51,7 @@ class SiftkeepV13Test {
             assertFalse(metaText.contains("（暂无划线批注）"))
             assertTrue(metaText.contains("## 划线与批注"))
             assertTrue(metaText.contains("第一段原正文内容"))
-            assertTrue(metaText.contains("序章 · §1"))
+            assertTrue(metaText.contains("序章 · 第 1 段"))
             assertTrue(metaText.contains("批注：非常克制的开头"))
         } finally {
             tempDir.deleteRecursively()

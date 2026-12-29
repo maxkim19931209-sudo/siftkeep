@@ -1,0 +1,5 @@
+- Unified offline search across full text (including .docx), highlights, tags, and domains, strictly excluding Vault and Recycle Bin.
+- Persistent reading progress and auto-resume for long .md, .docx, and step-card notes (scroll & paged modes).
+- Up to 3 zero-network local related note recommendations in readers and Ask Siftkeep context.
+- Asynchronous image thumbnails with EXIF orientation correction and a new in-app full-screen ImageViewerOverlay (pinch zoom, pan, double-tap reset).
+- Hardened true-copy imports, Recycle Bin messaging, and BrowserSaveBridge concurrency isolation.

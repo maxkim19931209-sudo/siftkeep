@@ -2,6 +2,24 @@
 
 All notable changes to Siftkeep are documented here.
 
+## [1.2.0] - 2026-12-29
+
+### English
+- **Unified Local Offline Search**: Search across titles, full text (including locally indexed `.docx` content), highlights, tags, and source domains — strictly offline and excluding both Private Vault and Recycle Bin entries.
+- **Persistent Reading Progress & Auto-Resume**: Automatically saves and restores reading position across long `.md`, `.docx`, and step-card notes (supporting both scrolling and paged reading modes).
+- **Local Related Notes (Up to 3, Zero Network)**: Offline TF-IDF & tag/title similarity recommendations inside document readers, and automatic cross-reference attachment when triggering "Ask Siftkeep / AI Organize".
+- **Image Thumbnails with EXIF Orientation**: Dedicated asynchronous thumbnail decoding across `jpg/jpeg/png/webp/gif/heic/heif/bmp/avif` with power-of-two sampling, EXIF rotation/flip correction, and support for raw paths, encoded `file://`, and SAF `content://` URIs.
+- **In-App Full-Screen Image Viewer (`ImageViewerOverlay`)**: Dark immersive viewer supporting pinch-to-zoom (`1x–5x`), pan, double-tap zoom/reset, tap-to-toggle chrome, and an overflow menu for sharing or opening with external apps.
+- **Reliability & Concurrency Hardening**: Verified true byte-copying on library import (originals untouched), accurate Recycle Bin availability messaging (never misreporting trashed items as deleted/moved), and hardened `BrowserSaveBridge` concurrency locking and cross-book write isolation.
+
+### 简体中文
+- **统一本地离线搜索**：支持同时检索标题、正文（含导入即建索引的 `.docx` 文档）、划线批注、标签与来源域名，纯离线运行并严格排除保险箱与回收站条目。
+- **长文档阅读进度持久化与自动恢复**：覆盖 `.md`、`.docx` 与步骤卡笔记（兼容连续滚动与翻页模式），重进自动恢复上次阅读位置。
+- **纯本地相关推荐（最多 3 条，零联网）**：基于离线 TF-IDF 与标签/标题相似度在阅读页推荐最多 3 条相关笔记，并在触发「问澄镜 / AI 整理」时自动关联参考上下文。
+- **库内图片异步缩略图与 EXIF 方向校正**：覆盖 `jpg/jpeg/png/webp/gif/heic/heif/bmp/avif` 等常见格式，支持 2 的幂次采样防 OOM、EXIF 旋转与镜像校正，兼容裸路径、编码 `file://` 与 SAF `content://` URI。
+- **应用内全屏沉浸看图器（`ImageViewerOverlay`）**：点击库内图片直接页内全屏浏览，支持双指缩放（`1x–5x`）、拖动、双击放大还原与单击显隐顶栏，「用外部应用打开」降级收进右上角更多菜单。
+- **边界与并发加固**：复核库导入默认真复制独立副本并保留原件、回收站准确提示可恢复（不误报文件已删除或移动），以及 `BrowserSaveBridge` 并发互斥锁与防跨书串写加固。
+
 ## [1.1.1] - 2026-12-28
 
 ### English

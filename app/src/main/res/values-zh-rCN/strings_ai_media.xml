@@ -110,8 +110,6 @@
     <string name="aim_resume">续播</string>
     <string name="aim_forward_15s">快进 15s</string>
     <string name="aim_detect_save_page">识别并保存当前页</string>
-    <string name="aim_tile_echo">昨日回响</string>
-    <string name="aim_tile_echo_sub">本地足迹</string>
     <string name="aim_tile_search">找资料</string>
     <string name="aim_tile_search_sub">搜库定位</string>
     <string name="aim_tile_note">记一句</string>

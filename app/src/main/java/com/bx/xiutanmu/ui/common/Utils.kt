@@ -109,3 +109,20 @@ fun formatDuration(seconds: Double?): String? {
 /** 取 URL 主机名用于展示 */
 fun hostOf(url: String?): String =
     url?.substringAfter("://")?.substringBefore('/')?.substringBefore('?')?.removePrefix("www.").orEmpty()
+
+/**
+ * 按本地自然日计算守护天数（跨午夜自动 +1，覆盖安装不归零）。
+ * 取 [firstLaunchMs] 与 [packageFirstInstallMs] 中有效的更早值。
+ */
+fun computeCompanionDays(
+    firstLaunchMs: Long,
+    packageFirstInstallMs: Long,
+    today: java.time.LocalDate = java.time.LocalDate.now(),
+    zoneId: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+): Long {
+    val candidates = listOf(firstLaunchMs, packageFirstInstallMs).filter { it > 0L }
+    val earliestMs = candidates.minOrNull() ?: return 1L
+    val startDate = java.time.Instant.ofEpochMilli(earliestMs).atZone(zoneId).toLocalDate()
+    val diff = java.time.temporal.ChronoUnit.DAYS.between(startDate, today)
+    return (diff + 1L).coerceAtLeast(1L)
+}

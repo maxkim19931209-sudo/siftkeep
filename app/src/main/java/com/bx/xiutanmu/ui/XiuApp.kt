@@ -85,7 +85,6 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
     val pendingAiPrompt by container.pendingAiPrompt.collectAsStateWithLifecycle()
     val pendingOpenSettings by container.pendingOpenSettings.collectAsStateWithLifecycle()
     val pendingOpenPlugins by container.pendingOpenPlugins.collectAsStateWithLifecycle()
-    val pendingOpenEcho by container.pendingOpenEcho.collectAsStateWithLifecycle()
     val playerState by container.player.state.collectAsStateWithLifecycle()
     val allRecords by container.downloads.records.collectAsStateWithLifecycle(initialValue = emptyList())
     var dismissedMiniId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -227,8 +226,8 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
             showCompanionChat = true
         }
     }
-    LaunchedEffect(pendingOpenSettings, pendingOpenPlugins, pendingOpenEcho) {
-        if (pendingOpenSettings || pendingOpenPlugins || pendingOpenEcho) {
+    LaunchedEffect(pendingOpenSettings, pendingOpenPlugins) {
+        if (pendingOpenSettings || pendingOpenPlugins) {
             container.player.close()
             showProcess = false
             tab = XiuTab.Mine
@@ -403,7 +402,6 @@ fun XiuApp(container: AppContainer, inPip: Boolean = false) {
                 isBrowseTabActive = tab == XiuTab.Browse,
                 hasAiKey = hasAiKeyNow,
                 detectedMediaCount = activePageMediaCount,
-                onOpenEcho = { container.pendingOpenEcho.value = true },
                 onJumpLibrarySearch = { tab = XiuTab.Library },
                 onOpenPluginClean = { container.pendingOpenPlugins.value = true },
                 onOpenAiSettings = { container.pendingOpenSettings.value = true },

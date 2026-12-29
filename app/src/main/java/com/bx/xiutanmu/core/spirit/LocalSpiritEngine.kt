@@ -7,8 +7,6 @@ import com.bx.xiutanmu.core.database.DailyActivityEntity
 import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.database.LibraryFtsIndex
 import com.bx.xiutanmu.core.download.DownloadStatus
-import com.bx.xiutanmu.core.echo.DailyEchoRepository
-import com.bx.xiutanmu.core.echo.EchoRange
 import com.bx.xiutanmu.core.resolver.AuthorFeedFetcher
 import com.bx.xiutanmu.ui.common.ProactiveBubble
 import com.bx.xiutanmu.ui.common.ProactiveBubbleTracker
@@ -31,7 +29,6 @@ sealed interface LocalQuickIntent {
     data class OpenSharedUrl(val url: String) : LocalQuickIntent
     data object CleanOrphanCache : LocalQuickIntent
     data class SetSilentShield(val enabled: Boolean) : LocalQuickIntent
-    data object ShowYesterdayEcho : LocalQuickIntent
     data object OpenBackupGuide : LocalQuickIntent
     data class CleanPunctuation(val text: String) : LocalQuickIntent
     data class ConvertTradSimp(val text: String) : LocalQuickIntent
@@ -51,7 +48,7 @@ data class LocalQuickActionResult(
  * - 严格隔离加密保险箱（`inVault == true` 时一切主动扫描与气泡提醒全部静默跳过）；
  * - 两大能力：
  *   1) [evaluateProactiveBubble]：续播接力 / 本地记忆关键词呼应 / 7 天习惯时段 / 数据健康提醒（24h 冷却 + 单屏最多 1 条）；
- *   2) [tryHandleQuickAction]：零 AI 确定性快捷意图路由（搜库、播控、睡眠定时、存笔记、提纯链接、清理残留、昨日回响、标点/繁简轻处理）。
+ *   2) [tryHandleQuickAction]：零 AI 确定性快捷意图路由（搜库、播控、睡眠定时、存笔记、提纯链接、清理残留、标点/繁简轻处理）。
  */
 object LocalSpiritEngine {
 
@@ -298,11 +295,10 @@ object LocalSpiritEngine {
             return LocalQuickIntent.SleepTimer(mins)
         }
 
-        // 4. 备份 / 清理残留 / 静音护盾 / 昨日回响
+        // 4. 备份 / 清理残留 / 静音护盾
         if (text in setOf("清理残留", "清理插件残留", "清残留")) return LocalQuickIntent.CleanOrphanCache
         if (text in setOf("开启静音护盾", "打开静音护盾", "静音护盾")) return LocalQuickIntent.SetSilentShield(true)
         if (text in setOf("关闭静音护盾", "关掉静音护盾")) return LocalQuickIntent.SetSilentShield(false)
-        if (text in setOf("昨日回响", "看看昨日回响", "今日足迹", "澄镜足迹")) return LocalQuickIntent.ShowYesterdayEcho
         if (text in setOf("备份", "本地备份", "导出备份", "导出本地备份")) return LocalQuickIntent.OpenBackupGuide
         if (text in setOf("查看失败任务", "失败任务", "查看下载失败", "失败的下载")) return LocalQuickIntent.InspectFailedTasks
 
@@ -416,7 +412,6 @@ object LocalSpiritEngine {
                 runCatching {
                     LibraryFtsIndex.upsert(container.database, saved.id, title, tag, intent.content)
                 }
-                container.dailyEcho.recordActivity(itemId = saved.id, itemType = "note", title = title, action = "note_created")
                 val reply = if (isEn) {
                     "Saved note \"$title\" to Library for offline search."
                 } else {
@@ -475,34 +470,6 @@ object LocalSpiritEngine {
                     if (intent.enabled) "已开启静音护盾，网页弹窗与唤起提示将静默拦截。" else "已关闭静默拦截提示。"
                 }
                 LocalQuickActionResult(handled = true, replyText = msg)
-            }
-
-            LocalQuickIntent.ShowYesterdayEcho -> {
-                val isEn = java.util.Locale.getDefault().language.startsWith("en")
-                val stats = container.dailyEcho.loadStats(EchoRange.YESTERDAY)
-                val reply = if (stats.isQuiet) {
-                    if (isEn) "Yesterday's Echo (local): quiet day with no logged activity." else "昨日回响（本地零 Token 统计）：昨天很安静，暂无听看读记录。"
-                } else {
-                    val dur = DailyEchoRepository.formatDurationCompact(stats.totalDurationSeconds)
-                    if (isEn) {
-                        buildString {
-                            append("Yesterday's Echo (${stats.startDate} · Local):\n")
-                            append("· Focus time: $dur\n")
-                            append("· ${stats.videoCount} videos / ${stats.audioCount} audio / ${stats.documentCount} docs / ${stats.noteCount} notes\n")
-                            if (stats.mutedPopupsCount > 0) append("· Muted popups & redirects: ${stats.mutedPopupsCount}\n")
-                            if (!stats.topReplayedTitle.isNullOrBlank()) append("· Most replayed: \"${stats.topReplayedTitle}\" (${stats.topReplayedCount})")
-                        }.trim()
-                    } else {
-                        buildString {
-                            append("昨日回响（${stats.startDate} · 纯本地统计）：\n")
-                            append("· 沉浸时长：$dur\n")
-                            append("· 视频 ${stats.videoCount} 条 / 音频 ${stats.audioCount} 条 / 文档 ${stats.documentCount} 份 / 笔记 ${stats.noteCount} 篇\n")
-                            if (stats.mutedPopupsCount > 0) append("· 静音弹窗与跳转：${stats.mutedPopupsCount} 次\n")
-                            if (!stats.topReplayedTitle.isNullOrBlank()) append("· 最常回放：《${stats.topReplayedTitle}》（${stats.topReplayedCount} 次）")
-                        }.trim()
-                    }
-                }
-                LocalQuickActionResult(handled = true, replyText = reply)
             }
 
             LocalQuickIntent.OpenBackupGuide -> {

@@ -142,14 +142,6 @@
     <string name="fin_mine_card_ai">AI Assistant</string>
     <string name="fin_mine_card_sync">Sync &amp; Archive</string>
     <string name="fin_mine_card_plugins">Plugins</string>
-    <string name="fin_mine_echo_title">Daily Echo</string>
-    <string name="fin_mine_echo_quiet">· Quiet yesterday</string>
-    <string name="fin_mine_echo_view">Footprints ›</string>
-    <string name="fin_mine_echo_short">Echo ›</string>
-    <string name="fin_mine_echo_focus">Focused %1$s</string>
-    <string name="fin_mine_echo_events">%1$d actions</string>
-    <string name="fin_mine_echo_muted">Muted %1$d</string>
-    <string name="fin_mine_echo_fallback">Local footprints recorded yesterday. Tap to review or share.</string>
     <string name="fin_mine_group_workspace">Workspace &amp; Privacy</string>
     <string name="fin_mine_ai_memory">AI Memory</string>
     <string name="fin_mine_items_count">%1$d items</string>

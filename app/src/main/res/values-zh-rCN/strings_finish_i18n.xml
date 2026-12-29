@@ -142,14 +142,6 @@
     <string name="fin_mine_card_ai">AI 助手</string>
     <string name="fin_mine_card_sync">归档同步</string>
     <string name="fin_mine_card_plugins">插件空间</string>
-    <string name="fin_mine_echo_title">昨日回响</string>
-    <string name="fin_mine_echo_quiet">· 昨天很安静</string>
-    <string name="fin_mine_echo_view">查看足迹 ›</string>
-    <string name="fin_mine_echo_short">足迹 ›</string>
-    <string name="fin_mine_echo_focus">沉浸 %1$s</string>
-    <string name="fin_mine_echo_events">互动 %1$d 次</string>
-    <string name="fin_mine_echo_muted">静音 %1$d 次</string>
-    <string name="fin_mine_echo_fallback">昨日已有本地足迹，点开查看回顾与分享长图</string>
     <string name="fin_mine_group_workspace">工作台与隐私</string>
     <string name="fin_mine_ai_memory">AI 记忆</string>
     <string name="fin_mine_items_count">%1$d 条</string>

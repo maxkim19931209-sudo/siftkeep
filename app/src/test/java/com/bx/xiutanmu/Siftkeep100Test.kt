@@ -165,12 +165,6 @@ class Siftkeep100Test {
         assertTrue(PluginRepository.isTruncatedTransfer(writtenBytes = 1110000000L, expectedTotalBytes = 1117320736L))
         assertFalse(PluginRepository.isTruncatedTransfer(writtenBytes = 1117320736L, expectedTotalBytes = 1117320736L))
         assertFalse(PluginRepository.isTruncatedTransfer(writtenBytes = 1024L, expectedTotalBytes = -1L))
-
-        // 足迹页与分享长图去扩展名校验
-        assertEquals("语音 261225_104227", com.bx.xiutanmu.core.echo.DailyEchoRepository.stripFileExtension("语音 261225_104227.m4a"))
-        assertEquals("示例视频", com.bx.xiutanmu.core.echo.DailyEchoRepository.stripFileExtension("示例视频.MP4"))
-        assertEquals("研究报告 v1.0", com.bx.xiutanmu.core.echo.DailyEchoRepository.stripFileExtension("研究报告 v1.0.pdf"))
-        assertEquals("纯标题无后缀", com.bx.xiutanmu.core.echo.DailyEchoRepository.stripFileExtension("纯标题无后缀"))
     }
 
     @Test
@@ -392,7 +386,7 @@ class Siftkeep100Test {
         val installMs = java.time.ZonedDateTime.of(2026, 12, 24, 23, 55, 0, 0, zone).toInstant().toEpochMilli()
         val today = java.time.LocalDate.of(2026, 12, 25)
 
-        val daysAcrossMidnight = com.bx.xiutanmu.core.echo.DailyEchoRepository.computeCompanionDays(
+        val daysAcrossMidnight = com.bx.xiutanmu.ui.common.computeCompanionDays(
             firstLaunchMs = installMs,
             packageFirstInstallMs = 0L,
             today = today,
@@ -402,58 +396,13 @@ class Siftkeep100Test {
 
         // 覆盖安装导致 firstLaunchMs 晚于真实安装时间时，应以更早的 packageFirstInstallMs 兜底不归零
         val earlierInstallMs = java.time.ZonedDateTime.of(2026, 12, 20, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
-        val daysWithFallback = com.bx.xiutanmu.core.echo.DailyEchoRepository.computeCompanionDays(
+        val daysWithFallback = com.bx.xiutanmu.ui.common.computeCompanionDays(
             firstLaunchMs = installMs,
             packageFirstInstallMs = earlierInstallMs,
             today = today,
             zoneId = zone,
         )
         assertEquals(6L, daysWithFallback)
-    }
-
-    @Test
-    fun dailyEchoAggregatesLocalStatsAccurately() {
-        val zone = java.time.ZoneId.of("Asia/Shanghai")
-        val ts1 = java.time.ZonedDateTime.of(2026, 12, 24, 9, 30, 0, 0, zone).toInstant().toEpochMilli()
-        val ts2 = java.time.ZonedDateTime.of(2026, 12, 24, 22, 45, 0, 0, zone).toInstant().toEpochMilli()
-        val logs = listOf(
-            com.bx.xiutanmu.core.database.DailyActivityEntity(
-                date = "2026-12-24", itemId = 1L, itemType = "video", title = "架构设计课",
-                action = "play", durationSeconds = 1200, activeHour = 9, timestamp = ts1,
-            ),
-            com.bx.xiutanmu.core.database.DailyActivityEntity(
-                date = "2026-12-24", itemId = 1L, itemType = "video", title = "架构设计课",
-                action = "play", durationSeconds = 600, activeHour = 22, timestamp = ts2,
-            ),
-            com.bx.xiutanmu.core.database.DailyActivityEntity(
-                date = "2026-12-24", itemId = 2L, itemType = "audio", title = "播客录音",
-                action = "summary", durationSeconds = 300, activeHour = 14, timestamp = ts1,
-            ),
-            com.bx.xiutanmu.core.database.DailyActivityEntity(
-                date = "2026-12-24", itemId = 3L, itemType = "note", title = "会议纪要",
-                action = "note_created", durationSeconds = 0, activeHour = 15, timestamp = ts1,
-            ),
-            com.bx.xiutanmu.core.database.DailyActivityEntity(
-                date = "2026-12-24", itemId = 0L, itemType = "shield", title = "",
-                action = "muted", durationSeconds = 0, activeHour = 16, timestamp = ts1, mutedPopupsCount = 7,
-            ),
-        )
-        val stats = com.bx.xiutanmu.core.echo.DailyEchoRepository.aggregateStats(
-            range = com.bx.xiutanmu.core.echo.EchoRange.YESTERDAY,
-            startDate = "2026-12-24",
-            endDate = "2026-12-24",
-            records = logs,
-            zoneId = zone,
-        )
-        assertEquals(2100L, stats.totalDurationSeconds)
-        assertEquals(2, stats.videoCount)
-        assertEquals(1, stats.audioCount)
-        assertEquals(1, stats.noteCount)
-        assertEquals(1, stats.aiActionCount)
-        assertEquals(7, stats.mutedPopupsCount)
-        assertEquals("架构设计课", stats.topReplayedTitle)
-        assertEquals(2, stats.topReplayedCount)
-        assertEquals("22:45", stats.latestActiveTime)
     }
 
     @Test
@@ -570,34 +519,6 @@ class Siftkeep100Test {
         assertTrue(com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.isQuietHour(23))
         assertTrue(com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.isQuietHour(6))
         assertFalse(com.bx.xiutanmu.ui.common.MirrorSpiritStateResolver.isQuietHour(10))
-
-        // 4. DailyEchoRepository 按 itemId 聚合回放：同一 itemId 改名仍合并计数，不同 itemId 重名不误合并
-        val logs = listOf(
-            com.bx.xiutanmu.core.database.DailyActivityEntity(
-                date = "2026-12-24", itemId = 10L, itemType = "audio", title = "旧标题",
-                action = "play", durationSeconds = 120, activeHour = 9, timestamp = 1000L,
-            ),
-            com.bx.xiutanmu.core.database.DailyActivityEntity(
-                date = "2026-12-24", itemId = 10L, itemType = "audio", title = "改名后新标题",
-                action = "play", durationSeconds = 120, activeHour = 10, timestamp = 2000L,
-            ),
-            com.bx.xiutanmu.core.database.DailyActivityEntity(
-                date = "2026-12-24", itemId = 20L, itemType = "audio", title = "同名录音",
-                action = "play", durationSeconds = 60, activeHour = 11, timestamp = 3000L,
-            ),
-            com.bx.xiutanmu.core.database.DailyActivityEntity(
-                date = "2026-12-24", itemId = 21L, itemType = "audio", title = "同名录音",
-                action = "play", durationSeconds = 60, activeHour = 12, timestamp = 4000L,
-            ),
-        )
-        val stats = com.bx.xiutanmu.core.echo.DailyEchoRepository.aggregateStats(
-            range = com.bx.xiutanmu.core.echo.EchoRange.YESTERDAY,
-            startDate = "2026-12-24",
-            endDate = "2026-12-24",
-            records = logs,
-        )
-        assertEquals(2, stats.topReplayedCount)
-        assertEquals("改名后新标题", stats.topReplayedTitle)
     }
 
     @Test
@@ -686,10 +607,6 @@ class Siftkeep100Test {
             com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent("存笔记：今晚整理备份"),
         )
         assertEquals(
-            com.bx.xiutanmu.core.spirit.LocalQuickIntent.ShowYesterdayEcho,
-            com.bx.xiutanmu.core.spirit.LocalSpiritEngine.parseQuickIntent("昨日回响"),
-        )
-        assertEquals(
             "学习离线语音转写",
             com.bx.xiutanmu.core.spirit.LocalSpiritEngine.convertTraditionalToSimplified("學習離線語音轉寫"),
         )
@@ -770,8 +687,8 @@ class Siftkeep100Test {
             mimeType = "video/mp4", kind = "VIDEO", status = "FAILED", createdAt = nowMs - 1000L,
         )
         val nightHabitStats = mapOf(
-            ContextSuggestionResolver.ACTION_YESTERDAY_ECHO to SuggestionActionStats(
-                actionId = ContextSuggestionResolver.ACTION_YESTERDAY_ECHO,
+            ContextSuggestionResolver.ACTION_QUICK_NOTE to SuggestionActionStats(
+                actionId = ContextSuggestionResolver.ACTION_QUICK_NOTE,
                 clickCount = 6, impressionCount = 10, consecutiveSkips = 0, lastUsedAtMs = nowMs - 1000L,
             ),
             ContextSuggestionResolver.ACTION_SLEEP_TIMER to SuggestionActionStats(
@@ -792,7 +709,7 @@ class Siftkeep100Test {
         )
         assertEquals(ContextSuggestionResolver.SceneKind.FAILED_TASKS, failedKind)
         assertEquals(ContextSuggestionResolver.ACTION_FAILED_TASKS, failedChips[0].actionId)
-        assertEquals(ContextSuggestionResolver.ACTION_YESTERDAY_ECHO, failedChips[1].actionId)
+        assertEquals(ContextSuggestionResolver.ACTION_QUICK_NOTE, failedChips[1].actionId)
         assertEquals(ContextSuggestionResolver.ACTION_SLEEP_TIMER, failedChips[2].actionId)
         assertEquals(
             com.bx.xiutanmu.core.spirit.LocalQuickIntent.InspectFailedTasks,

@@ -1676,12 +1676,6 @@ class SiftkeepToolExecutor(
                     markdownContent,
                 )
             }
-            container.dailyEcho.recordActivity(
-                itemId = createdId,
-                itemType = "note",
-                title = safeTitle,
-                action = "note_created",
-            )
             JSONObject().put("ok", true).put("item_id", createdId).put("title", safeTitle).toString()
         }
 
@@ -2367,13 +2361,6 @@ class SiftkeepToolExecutor(
 
         MediaKnowledgeEngine.getOrDistill(context, container, target, forceRefresh = false).fold(
             onSuccess = { sum ->
-                container.dailyEcho.recordActivity(
-                    itemId = target.id,
-                    itemType = if (target.mimeType.startsWith("audio/") || target.kind == "AUDIO") "audio" else "video",
-                    title = target.fileName,
-                    action = "summary",
-                    durationSeconds = (target.durationMs / 1000L).toInt().coerceAtLeast(0),
-                )
                 JSONObject()
                     .put("ok", true)
                     .put("item_id", target.id)

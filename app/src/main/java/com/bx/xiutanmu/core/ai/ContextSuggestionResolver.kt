@@ -142,7 +142,6 @@ object ContextSuggestionResolver {
     const val ACTION_COMPARE_RELATED = "compare_related"
     const val ACTION_SEARCH_LIBRARY = "search_library"
     const val ACTION_QUICK_NOTE = "quick_note"
-    const val ACTION_YESTERDAY_ECHO = "yesterday_echo"
     const val ACTION_SLEEP_TIMER = "sleep_timer"
     const val ACTION_PLAY_RESUME = "play_resume"
     const val ACTION_CLEAN_CACHE = "clean_cache"
@@ -411,7 +410,7 @@ object ContextSuggestionResolver {
             prompt = if (hasAiKey) {
                 if (isEn) "Browse videos, audio, documents, and notes in my Library" else "看看我库里有哪些视频、音频、文档和笔记"
             } else {
-                if (isEn) "Yesterday's Echo" else "昨日回响"
+                if (isEn) "Search recent" else "搜 最近"
             },
         )
     }
@@ -621,11 +620,6 @@ object ContextSuggestionResolver {
             if (isEn) "Quick note" else "记一条",
             if (isEn) "Save note: quick memo" else "存笔记：快速记录",
         )
-        ACTION_YESTERDAY_ECHO -> ContextSuggestion(
-            ACTION_YESTERDAY_ECHO,
-            if (isEn) "Yesterday's Echo" else "昨日回响",
-            if (isEn) "Yesterday's Echo" else "昨日回响",
-        )
         ACTION_SLEEP_TIMER -> ContextSuggestion(
             ACTION_SLEEP_TIMER,
             if (isEn) "Sleep timer 30m" else "睡眠定时 30 分",
@@ -680,14 +674,6 @@ object ContextSuggestionResolver {
                     ACTION_WEB_SUMMARIZE,
                     if (isEn) "Summarize page" else "总结本页",
                     if (isEn) "Read and summarize the key takeaways of the current public web page" else "帮我读取并总结当前公开网页的核心要点",
-                ),
-            )
-        } else {
-            add(
-                ContextSuggestion(
-                    ACTION_YESTERDAY_ECHO,
-                    if (isEn) "Yesterday's Echo" else "昨日回响",
-                    if (isEn) "Yesterday's Echo" else "昨日回响",
                 ),
             )
         }

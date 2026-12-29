@@ -209,34 +209,12 @@ fun MineScreen(
         container.plugins.loadCatalog()
     }
     val guardDays = remember(firstLaunchAt, packageFirstInstallMs) {
-        com.bx.xiutanmu.core.echo.DailyEchoRepository.computeCompanionDays(
+        com.bx.xiutanmu.ui.common.computeCompanionDays(
             firstLaunchMs = firstLaunchAt,
             packageFirstInstallMs = packageFirstInstallMs,
         )
     }
-    val yesterdayEcho by remember {
-        container.dailyEcho.observeStats(com.bx.xiutanmu.core.echo.EchoRange.YESTERDAY)
-    }.collectAsStateWithLifecycle(
-        initialValue = com.bx.xiutanmu.core.echo.EchoStats(
-            range = com.bx.xiutanmu.core.echo.EchoRange.YESTERDAY,
-            startDate = "",
-            endDate = "",
-            totalDurationSeconds = 0L,
-            totalEvents = 0,
-            videoCount = 0,
-            audioCount = 0,
-            documentCount = 0,
-            noteCount = 0,
-            aiActionCount = 0,
-            mutedPopupsCount = 0,
-            topReplayedTitle = null,
-            topReplayedCount = 0,
-            latestActiveTime = null,
-            activeDaysCount = 0,
-        ),
-    )
 
-    var showDailyEcho by remember { mutableStateOf(false) }
     var showHistory by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showAiAssistant by remember { mutableStateOf(false) }
@@ -265,7 +243,7 @@ fun MineScreen(
     var brokenLibraryIds by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     // 任意二级页/抽屉打开时自动隐藏悬浮底栏，避免遮挡设置底部与 AI 输入框
-    val anySecondary = showDailyEcho || showSettings || showAiAssistant || showAiMemory || showVault || showPluginCenter || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
+    val anySecondary = showSettings || showAiAssistant || showAiMemory || showVault || showPluginCenter || showDomainManager || showChangelog || showUserGuide || showStorageAudit ||
         showAbout || showFeedback || showAuthorBatch || showHistory || showBookmarkSheet || showThemeSheet
     LaunchedEffect(anySecondary) { onSecondaryPageChanged(anySecondary) }
     LaunchedEffect(showVault) { container.inVaultSession.value = showVault }
@@ -280,7 +258,6 @@ fun MineScreen(
     val pendingAiPrompt by container.pendingAiPrompt.collectAsStateWithLifecycle()
     val pendingOpenSettings by container.pendingOpenSettings.collectAsStateWithLifecycle()
     val pendingOpenPlugins by container.pendingOpenPlugins.collectAsStateWithLifecycle()
-    val pendingOpenEcho by container.pendingOpenEcho.collectAsStateWithLifecycle()
     LaunchedEffect(pendingAiPrompt) {
         if (!pendingAiPrompt.isNullOrBlank()) showAiAssistant = true
     }
@@ -294,12 +271,6 @@ fun MineScreen(
         if (pendingOpenPlugins) {
             showPluginCenter = true
             container.pendingOpenPlugins.value = false
-        }
-    }
-    LaunchedEffect(pendingOpenEcho) {
-        if (pendingOpenEcho) {
-            showDailyEcho = true
-            container.pendingOpenEcho.value = false
         }
     }
 
@@ -657,69 +628,6 @@ fun MineScreen(
                         modifier = Modifier.weight(1f),
                         onClick = { showPluginCenter = true },
                     )
-                }
-            }
-
-            // 轻量冷雾风「昨日回响」入口卡（有昨日记录时自动浮现摘要，无记录时折叠为“昨天很安静”）
-            item {
-                val hasYesterday = !yesterdayEcho.isQuiet
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .xiuSurface(p, RoundedCornerShape(XiuRadius.Card), elevation = 3.dp)
-                        .clip(RoundedCornerShape(XiuRadius.Card))
-                        .clickable {
-                            SiftkeepHaptics.tick(view)
-                            showDailyEcho = true
-                        }
-                        .padding(horizontal = 16.dp, vertical = if (hasYesterday) 14.dp else 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (hasYesterday) 6.dp else 0.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.fin_mine_echo_title),
-                                color = p.ink,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            if (!hasYesterday) {
-                                Text(
-                                    text = stringResource(R.string.fin_mine_echo_quiet),
-                                    color = p.inkSecondary,
-                                    fontSize = 12.5.sp,
-                                )
-                            }
-                        }
-                        Text(
-                            text = stringResource(if (hasYesterday) R.string.fin_mine_echo_view else R.string.fin_mine_echo_short),
-                            color = p.inkSecondary,
-                            fontSize = 12.sp,
-                        )
-                    }
-                    if (hasYesterday) {
-                        val durText = formatEchoDuration(yesterdayEcho.totalDurationSeconds)
-                        val detailParts = buildList {
-                            if (yesterdayEcho.totalDurationSeconds > 0L) add(stringResource(R.string.fin_mine_echo_focus, durText))
-                            if (yesterdayEcho.totalEvents > 0) add(stringResource(R.string.fin_mine_echo_events, yesterdayEcho.totalEvents))
-                            if (yesterdayEcho.mutedPopupsCount > 0) add(stringResource(R.string.fin_mine_echo_muted, yesterdayEcho.mutedPopupsCount))
-                        }.joinToString(" · ")
-                        Text(
-                            text = detailParts.ifBlank { stringResource(R.string.fin_mine_echo_fallback) },
-                            color = p.inkSecondary,
-                            fontSize = 12.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                        )
-                    }
                 }
             }
 
@@ -2551,18 +2459,6 @@ fun MineScreen(
                 ) { showAbout = false }
             }
         }
-    }
-
-    if (showDailyEcho) {
-        DailyEchoOverlay(
-            container = container,
-            companionDays = guardDays,
-            onPlayItem = { rec ->
-                showDailyEcho = false
-                onPlayItem(rec)
-            },
-            onClose = { showDailyEcho = false },
-        )
     }
 }
 

@@ -313,12 +313,6 @@ private fun PlainTextNoteShareSheet(
                             rawText,
                         )
                     }
-                    container.dailyEcho.recordActivity(
-                        itemId = saved.id,
-                        itemType = "note",
-                        title = title,
-                        action = "note_created",
-                    )
                     withContext(Dispatchers.Main) {
                         context.toast("已存为库内短笔记")
                         onDismiss()

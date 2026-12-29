@@ -44,8 +44,6 @@ import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.browser.BrowserController
 import com.bx.xiutanmu.core.database.LibraryFtsIndex
-import com.bx.xiutanmu.core.echo.EchoRange
-import com.bx.xiutanmu.core.echo.EchoStats
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.XiuRadius
@@ -56,7 +54,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * 未接 AI 纯本地快捷面板（点击悬浮球直接呼出，零假输入框、零大卡片推销）：
- * - 6 个纯本地原地秒执行动作：记一句 / 找资料 / 睡眠定时 / 昨日回响 / 导入文件 / 一键清缓存；
+ * - 6 个纯本地原地秒执行动作：记一句 / 找资料 / 睡眠定时 / 清理检查 / 导入文件 / 切换主题；
  * - 6 个按钮正下方仅保留一行克制小字链接：「想开启澄镜对话？接入 AI ›」。
  */
 @Composable
@@ -66,7 +64,6 @@ fun LocalQuickPanelSheet(
     isBrowseTabActive: Boolean,
     hasAiKey: Boolean = false,
     detectedMediaCount: Int = 0,
-    onOpenEcho: () -> Unit,
     onJumpLibrarySearch: () -> Unit,
     onOpenPluginClean: () -> Unit,
     onOpenAiSettings: () -> Unit,
@@ -98,32 +95,10 @@ fun LocalQuickPanelSheet(
     val isCurrentAllowed = currentHost != null && currentHost in allowedHosts
     var showShieldExpand by remember { mutableStateOf(false) }
     val orphanBytes by container.plugins.orphanCacheBytes.collectAsStateWithLifecycle()
-    val yesterdayEcho by remember {
-        container.dailyEcho.observeStats(EchoRange.YESTERDAY)
-    }.collectAsStateWithLifecycle(
-        initialValue = EchoStats(
-            range = EchoRange.YESTERDAY,
-            startDate = "",
-            endDate = "",
-            totalDurationSeconds = 0L,
-            totalEvents = 0,
-            videoCount = 0,
-            audioCount = 0,
-            documentCount = 0,
-            noteCount = 0,
-            aiActionCount = 0,
-            mutedPopupsCount = 0,
-            topReplayedTitle = null,
-            topReplayedCount = 0,
-            latestActiveTime = null,
-            activeDaysCount = 0,
-        ),
-    )
 
     var showQuickNote by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf("") }
     var showSleepPicker by remember { mutableStateOf(false) }
-    var showEchoPreview by remember { mutableStateOf(false) }
     var cleaningCache by remember { mutableStateOf(false) }
     var savingWebArticle by remember { mutableStateOf(false) }
     var pendingWebSource by remember { mutableStateOf<com.bx.xiutanmu.core.storage.DetectedSource?>(null) }
@@ -508,7 +483,6 @@ fun LocalQuickPanelSheet(
                         modifier = Modifier.weight(1f),
                     ) {
                         showSleepPicker = false
-                        showEchoPreview = false
                         showQuickNote = !showQuickNote
                     }
                     QuickGridTile(
@@ -533,18 +507,16 @@ fun LocalQuickPanelSheet(
                         modifier = Modifier.weight(1f),
                     ) {
                         showQuickNote = false
-                        showEchoPreview = false
                         showSleepPicker = !showSleepPicker
                     }
                     QuickGridTile(
-                        icon = R.drawable.ic_sparkles,
-                        title = stringResource(R.string.aim_tile_echo),
-                        subtitle = stringResource(R.string.aim_tile_echo_sub),
+                        icon = R.drawable.ic_trash,
+                        title = stringResource(R.string.aim_tile_clean),
+                        subtitle = stringResource(R.string.aim_tile_clean_sub),
                         modifier = Modifier.weight(1f),
                     ) {
-                        showQuickNote = false
-                        showSleepPicker = false
-                        showEchoPreview = !showEchoPreview
+                        onDismiss()
+                        onOpenPluginClean()
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -614,7 +586,6 @@ fun LocalQuickPanelSheet(
                                 val title = body.lineSequence().firstOrNull { it.isNotBlank() }?.take(22) ?: defaultTitle
                                 val saved = container.downloads.saveQuickNote(title = title, body = body, tag = noteTag)
                                 runCatching { LibraryFtsIndex.upsert(container.database, saved.id, title, noteTag, body) }
-                                container.dailyEcho.recordActivity(itemId = saved.id, itemType = "note", title = title, action = "note_created")
                                 withContext(Dispatchers.Main) {
                                     context.toast(context.getString(R.string.aim_quick_note_saved, title))
                                 }
@@ -643,39 +614,6 @@ fun LocalQuickPanelSheet(
                         container.player.setSleepTimer(0)
                         showSleepPicker = false
                         context.toast(context.getString(R.string.local_panel_sleep_off_toast))
-                    }
-                }
-            }
-
-            // 原地昨日回响摘要（有记录展示摘要，无记录展示「昨天很安静」）
-            if (showEchoPreview) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(p.surfaceMuted)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (yesterdayEcho.isQuiet) {
-                        Text(
-                            text = stringResource(R.string.local_panel_echo_quiet),
-                            color = p.ink,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    } else {
-                        val mins = (yesterdayEcho.totalDurationSeconds / 60L).coerceAtLeast(1L)
-                        Text(
-                            text = stringResource(
-                                R.string.local_panel_echo_summary,
-                                yesterdayEcho.totalEvents,
-                                mins,
-                            ),
-                            color = p.ink,
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp,
-                        )
                     }
                 }
             }

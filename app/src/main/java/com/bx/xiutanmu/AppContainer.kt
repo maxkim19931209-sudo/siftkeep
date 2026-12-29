@@ -149,24 +149,10 @@ class AppContainer(context: Context) {
     }
     val thumbnails: ThumbnailCache by lazy { ThumbnailCache(app, database.downloadDao()) }
     val player: NativePlayerController by lazy {
-        NativePlayerController(app, database.downloadDao(), appScope) { item ->
-            appScope.launch {
-                val isAudio = item.kind == "AUDIO" || item.mimeType.startsWith("audio/")
-                dailyEcho.recordActivity(
-                    itemId = item.id,
-                    itemType = if (isAudio) "audio" else "video",
-                    title = item.fileName,
-                    action = "play",
-                    durationSeconds = (item.durationMs / 1000L).toInt().coerceAtLeast(0),
-                )
-            }
-        }
+        NativePlayerController(app, database.downloadDao(), appScope)
     }
     val playlists: PlaylistRepository by lazy { PlaylistRepository(database.playlistDao(), database.downloadDao()) }
     val storageAudit: StorageAuditEngine by lazy { StorageAuditEngine(app, database.downloadDao()) }
-    val dailyEcho: com.bx.xiutanmu.core.echo.DailyEchoRepository by lazy {
-        com.bx.xiutanmu.core.echo.DailyEchoRepository(app, database.dailyActivityDao(), aiClient, mediaStore)
-    }
 
     /** 来自分享/外部打开的待处理链接，由界面消费后置空 */
     val pendingLink = MutableStateFlow<String?>(null)
@@ -179,9 +165,6 @@ class AppContainer(context: Context) {
 
     /** 跨页联动：一键跳转到「插件中心」（如断网下载离线语音/OCR 插件） */
     val pendingOpenPlugins = MutableStateFlow(false)
-
-    /** 跨页联动：一键跳转到「澄镜足迹 / 昨日回响」 */
-    val pendingOpenEcho = MutableStateFlow(false)
 
     /** 跨页联动：从澄镜引用问答角标直达库内对应文档 */
     val pendingOpenRecordId = MutableStateFlow<Long?>(null)

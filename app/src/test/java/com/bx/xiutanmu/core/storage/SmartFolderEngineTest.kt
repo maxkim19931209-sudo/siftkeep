@@ -222,5 +222,20 @@ class SmartFolderEngineTest {
         assertEquals(270 to false, com.bx.xiutanmu.core.download.ThumbnailCache.exifTransformForOrientation(android.media.ExifInterface.ORIENTATION_ROTATE_270))
         assertEquals(0 to true, com.bx.xiutanmu.core.download.ThumbnailCache.exifTransformForOrientation(android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL))
         assertEquals(0 to false, com.bx.xiutanmu.core.download.ThumbnailCache.exifTransformForOrientation(android.media.ExifInterface.ORIENTATION_NORMAL))
+
+        // 本地文件路径解析：兼容裸绝对路径、file://、URL 编码中文/空格，以及 content:// 返回 null
+        assertEquals(
+            "/data/user/0/com.bx.xiutanmu.debug/files/imported/Screenshot_1.jpg",
+            com.bx.xiutanmu.core.download.ThumbnailCache.resolveLocalFilePath("/data/user/0/com.bx.xiutanmu.debug/files/imported/Screenshot_1.jpg"),
+        )
+        assertEquals(
+            "/data/user/0/com.bx.xiutanmu.debug/files/imported/微信 截图+1.jpg",
+            com.bx.xiutanmu.core.download.ThumbnailCache.resolveLocalFilePath("file:///data/user/0/com.bx.xiutanmu.debug/files/imported/%E5%BE%AE%E4%BF%A1%20%E6%88%AA%E5%9B%BE+1.jpg"),
+        )
+        assertEquals(
+            null,
+            com.bx.xiutanmu.core.download.ThumbnailCache.resolveLocalFilePath("content://com.android.externalstorage.documents/document/primary%3ASiftkeep%2Fa.jpg"),
+        )
+        assertEquals(null, com.bx.xiutanmu.core.download.ThumbnailCache.resolveLocalFilePath(""))
     }
 }

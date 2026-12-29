@@ -128,24 +128,40 @@ class ThumbnailCache(
         return scaled
     }
 
-    /** 统一打开 file:// 本地独立副本或 SAF content:// 输入流 */
+    /** 统一打开裸绝对路径、file:// 本地独立副本（含 URL 编码）或 SAF content:// 输入流 */
     private fun openUriInputStream(contentUri: String): InputStream? {
-        val uri = runCatching { Uri.parse(contentUri) }.getOrNull() ?: return null
-        if (uri.scheme.equals("file", ignoreCase = true)) {
-            val path = uri.path ?: return null
-            val f = File(path)
-            return if (f.isFile && f.canRead()) f.inputStream() else null
+        val localPath = resolveLocalFilePath(contentUri)
+        if (localPath != null) {
+            val f = File(localPath)
+            if (f.isFile && f.canRead()) return f.inputStream()
+            runCatching { android.util.Log.w(LOG_TAG, "openUriInputStream: local file missing or unreadable: $localPath") }
+            return null
         }
-        return runCatching { context.contentResolver.openInputStream(uri) }.getOrNull()
+        val uri = runCatching { Uri.parse(contentUri) }.getOrNull() ?: return null
+        return runCatching { context.contentResolver.openInputStream(uri) }
+            .onFailure { e ->
+                runCatching { android.util.Log.w(LOG_TAG, "openUriInputStream: contentResolver failed for $contentUri: ${e.javaClass.simpleName}: ${e.message}") }
+            }
+            .getOrNull()
     }
 
     /** 按目标最大边长采样解码并应用 EXIF 方向校正 */
     private fun decodeSampledOrientedBitmap(contentUri: String, reqMaxDim: Int): Bitmap? {
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            openUriInputStream(contentUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                ?: return null
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            // 注意：inJustDecodeBounds = true 时 BitmapFactory.decodeStream 恒返回 null，绝不能对返回值判 null 提前退出
+            val boundsOpened = openUriInputStream(contentUri)?.use { inp ->
+                BitmapFactory.decodeStream(inp, null, bounds)
+                true
+            } ?: false
+            if (!boundsOpened) {
+                runCatching { android.util.Log.w(LOG_TAG, "decodeSampledOrientedBitmap: stream open failed for $contentUri") }
+                return null
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                runCatching { android.util.Log.w(LOG_TAG, "decodeSampledOrientedBitmap: invalid bounds (${bounds.outWidth}x${bounds.outHeight}) for $contentUri") }
+                return null
+            }
 
             val sampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, reqMaxDim)
             val decodeOpts = BitmapFactory.Options().apply {
@@ -153,18 +169,22 @@ class ThumbnailCache(
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
             val raw = openUriInputStream(contentUri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
-                ?: return null
+            if (raw == null) {
+                runCatching { android.util.Log.w(LOG_TAG, "decodeSampledOrientedBitmap: decodeStream returned null (sample=$sampleSize) for $contentUri") }
+                return null
+            }
 
             val orientation = readExifOrientation(contentUri)
             applyExifOrientation(raw, orientation)
+        }.onFailure { e ->
+            runCatching { android.util.Log.w(LOG_TAG, "decodeSampledOrientedBitmap: exception for $contentUri: ${e.javaClass.simpleName}: ${e.message}") }
         }.getOrNull()
     }
 
     private fun readExifOrientation(contentUri: String): Int = runCatching {
-        val uri = Uri.parse(contentUri)
-        if (uri.scheme.equals("file", ignoreCase = true)) {
-            val path = uri.path ?: return ExifInterface.ORIENTATION_NORMAL
-            ExifInterface(path).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        val localPath = resolveLocalFilePath(contentUri)
+        if (localPath != null) {
+            ExifInterface(localPath).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             openUriInputStream(contentUri)?.use { inp ->
                 ExifInterface(inp).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -275,8 +295,27 @@ class ThumbnailCache(
     }
 
     companion object {
+        private const val LOG_TAG = "ThumbnailCache"
         private const val MAX_MEM_ENTRIES = 48
         private const val TARGET_WIDTH = 360
+
+        /**
+         * 将 `contentUri` 解析为本地文件系统路径（兼容裸绝对路径、`file://` 与百分号编码的中文/空格路径）；
+         * 若为 `content://` 或空串则返回 `null`（交由 `ContentResolver` 打开）。纯 Kotlin 便于单测。
+         */
+        fun resolveLocalFilePath(contentUri: String?): String? {
+            val raw = contentUri?.trim().orEmpty()
+            if (raw.isEmpty()) return null
+            if (raw.startsWith("/")) return raw
+            if (raw.startsWith("file://", ignoreCase = true)) {
+                val stripped = raw.substring("file://".length)
+                if (stripped.isEmpty()) return null
+                return runCatching {
+                    java.net.URLDecoder.decode(stripped.replace("+", "%2B"), "UTF-8")
+                }.getOrDefault(stripped)
+            }
+            return null
+        }
 
         /** 计算 2 的幂次采样率，避免高清原图解码 OOM（纯 Kotlin，便于单元测试） */
         fun computeInSampleSize(srcWidth: Int, srcHeight: Int, reqMaxDim: Int): Int {

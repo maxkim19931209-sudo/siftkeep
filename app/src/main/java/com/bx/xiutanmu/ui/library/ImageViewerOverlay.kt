@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -72,11 +73,13 @@ fun ImageViewerOverlay(
     onOpenExternal: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
+    val context = LocalContext.current
     val p = Xiu.palette
     BackHandler(onBack = onClose)
 
     var bitmap by remember(contentUri) { mutableStateOf<Bitmap?>(null) }
     var loading by remember(contentUri) { mutableStateOf(true) }
+    var fileMissing by remember(contentUri) { mutableStateOf(false) }
     var showChrome by remember { mutableStateOf(true) }
     var showMoreMenu by remember { mutableStateOf(false) }
 
@@ -86,9 +89,21 @@ fun ImageViewerOverlay(
 
     LaunchedEffect(contentUri) {
         loading = true
+        fileMissing = false
         scale = 1f
         offset = Offset.Zero
-        bitmap = container.thumbnails.loadFullImage(contentUri, maxEdgePx = 2048)
+        val decoded = container.thumbnails.loadFullImage(contentUri, maxEdgePx = 2048)
+        bitmap = decoded
+        if (decoded == null) {
+            fileMissing = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val localPath = com.bx.xiutanmu.core.download.ThumbnailCache.resolveLocalFilePath(contentUri)
+                if (localPath != null) {
+                    !java.io.File(localPath).isFile
+                } else {
+                    !com.bx.xiutanmu.core.download.ExternalShare.fileExists(context, android.net.Uri.parse(contentUri))
+                }
+            }
+        }
         loading = false
     }
 
@@ -181,7 +196,11 @@ fun ImageViewerOverlay(
                         modifier = Modifier.size(44.dp),
                     )
                     Text(
-                        text = stringResource(R.string.library_missing_title),
+                        text = if (fileMissing) {
+                            stringResource(R.string.library_missing_title)
+                        } else {
+                            stringResource(R.string.aim_open_with_external_app)
+                        },
                         color = Color(0xFFE2E8F0),
                         fontSize = 14.sp,
                     )

@@ -97,18 +97,6 @@
     position: relative;
   }
 
-  /* Subtle tactile rice-paper grain overlay */
-  body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 999;
-    opacity: var(--grain-opacity);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220' viewBox='0 0 220 220'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23g)' opacity='1'/%3E%3C/svg%3E");
-    background-repeat: repeat;
-  }
-
   .serif {
     font-family: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
     letter-spacing: -0.015em;
@@ -121,16 +109,19 @@
     padding: 0 24px;
   }
 
-  /* Sticky Header */
+  /* Sticky Header (solid surface for maximum WebView compatibility) */
   header {
     position: sticky;
     top: 0;
     z-index: 100;
-    background: var(--bg-nav);
-    backdrop-filter: blur(18px) saturate(140%);
-    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    background: var(--bg-elevated);
     border-bottom: 1px solid var(--hairline);
-    transition: background-color 0.45s ease, border-color 0.45s ease;
+    transition: background-color 0.3s ease, border-color 0.3s ease;
+  }
+
+  main, section {
+    position: relative;
+    z-index: 1;
   }
 
   .nav-inner {
@@ -250,20 +241,20 @@
   .hero-mascot-glow::before {
     content: "";
     position: absolute;
-    inset: -24px;
+    inset: -20px;
+    z-index: 0;
     border-radius: 50%;
     background: var(--mascot-glow);
     pointer-events: none;
-    transition: opacity 0.45s ease;
   }
 
   .hero-mascot-glow img {
     position: relative;
+    z-index: 1;
     width: 84px;
     height: 84px;
     object-fit: contain;
     filter: drop-shadow(0 10px 18px rgba(40, 62, 92, 0.14));
-    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), filter 0.45s ease;
   }
 
   [data-theme="dark"] .hero-mascot-glow img {
@@ -374,6 +365,11 @@
     color: var(--ink-muted);
   }
 
+  .hero-grid > * {
+    position: relative;
+    z-index: 1;
+  }
+
   /* Hero Phone Mockup */
   .hero-visual {
     display: flex;
@@ -385,16 +381,18 @@
   .hero-visual::before {
     content: "";
     position: absolute;
-    width: 360px;
-    height: 360px;
+    z-index: 0;
+    width: 320px;
+    height: 320px;
+    max-width: 100%;
     border-radius: 50%;
     background: var(--mascot-glow);
-    filter: blur(28px);
     pointer-events: none;
   }
 
   .phone-frame {
     position: relative;
+    z-index: 1;
     width: 100%;
     max-width: 286px;
     aspect-ratio: 1080 / 2094;
@@ -1002,18 +1000,8 @@
     color: var(--ink);
   }
 
-  /* Scroll Reveal: visible by default so content NEVER goes blank if JS fails or is blocked */
-  .reveal {
-    opacity: 1;
-    transform: none;
-    transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .reveal.reveal-pending {
-    opacity: 0;
-    transform: translateY(16px);
-  }
-
+  /* Scroll Reveal: always 100% visible, zero hidden-content states */
+  .reveal,
   .reveal.visible {
     opacity: 1;
     transform: none;

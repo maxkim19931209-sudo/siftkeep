@@ -560,7 +560,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px 26px;
+    gap: 8px 14px;
     font-size: 13.5px;
     color: var(--ink-secondary);
     font-weight: 500;
@@ -1045,7 +1045,7 @@
       margin-bottom: 18px;
     }
     .hero h1 {
-      font-size: 1.9rem;
+      font-size: clamp(1.42rem, 5.8vw, 1.72rem);
       max-width: 100%;
       word-break: break-word;
     }
@@ -1066,6 +1066,9 @@
       line-height: 1.6;
       word-break: break-word;
     }
+    .hero-note a {
+      white-space: nowrap;
+    }
     section {
       padding: 44px 0;
     }
@@ -1082,7 +1085,11 @@
       scroll-snap-align: start;
     }
     .trust-strip {
-      padding: 20px 20px;
+      padding: 16px 16px;
+    }
+    .trust-items {
+      gap: 6px 10px;
+      font-size: 12.5px;
     }
     details.drawer summary {
       padding: 18px 20px;
@@ -1157,7 +1164,7 @@
           </div>
           <span class="version-tag">
             <span class="version-dot"></span>
-            <span data-i18n="versionBadge">Android 开源正式版 · v1.1.1</span>
+            <span data-i18n="versionBadge">Android 开源正式版 · v1.2.0</span>
           </span>
         </div>
 
@@ -1165,15 +1172,15 @@
         <p class="hero-subtitle" data-i18n="heroSubtitle">内部是小模型团队，对外是温暖的家人 · 纯本地、零广告、GPL-3.0 开源</p>
 
         <div class="hero-actions">
-          <a class="btn-primary" id="heroDownloadBtn" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-arm64.apk" rel="noopener">
-            <span data-i18n="ctaDownload">下载 v1.1.1 APK</span>
+          <a class="btn-primary" id="heroDownloadBtn" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.2.0/Siftkeep-v1.2.0-arm64.apk" rel="noopener">
+            <span data-i18n="ctaDownload">下载 v1.2.0 APK</span>
           </a>
           <a class="btn-quiet" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/latest" target="_blank" rel="noopener noreferrer">
             <span data-i18n="ctaReleases">Releases 备用</span>
           </a>
         </div>
         <p class="hero-note">
-          <span data-i18n="heroNote">默认直链 arm64-v8a（65.57 MB）· 全架构校验见页底抽屉 · </span>
+          <span data-i18n="heroNote">默认直链 arm64-v8a（65.58 MB）· 全架构校验见页底抽屉 · </span>
           <a href="https://github.com/maxkim19931209-sudo/siftkeep" target="_blank" rel="noopener noreferrer" data-i18n="ctaGithub">GitHub 开源</a>
         </p>
       </div>
@@ -1249,7 +1256,7 @@
         </div>
 
         <div class="trust-items">
-          <span class="trust-item">v1.1.1 (code 43)</span>
+          <span class="trust-item">v1.2.0 (code 44)</span>
           <span class="trust-sep" aria-hidden="true"></span>
           <span class="trust-item">GPL-3.0-only</span>
           <span class="trust-sep" aria-hidden="true"></span>
@@ -1268,7 +1275,7 @@
         <summary>
           <span class="summary-left">
             <span data-i18n="drawerTitle">验证与高级安装</span>
-            <span class="summary-sub" data-i18n="drawerSub">v1.1.1 更新日志、全架构 APK 校验和、签名指纹与 Obtainium / F-Droid 状态</span>
+            <span class="summary-sub" data-i18n="drawerSub">v1.2.0 更新日志、全架构 APK 校验和、签名指纹与 Obtainium / F-Droid 状态</span>
           </span>
           <svg class="summary-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="6 9 12 15 18 9"></polyline>
@@ -1277,70 +1284,70 @@
 
         <div class="drawer-body">
           <div class="changelog-box">
-            <div class="changelog-title" data-i18n="changelogTitle">v1.1.1 更新日志</div>
+            <div class="changelog-title" data-i18n="changelogTitle">v1.2.0 更新日志</div>
             <ul class="changelog-list">
-              <li data-i18n="cl1">全屏文档与步骤卡阅读 / 编辑页：双层顶栏释放标题宽度，支持加粗、引用块与可点击时间戳跳转本地音视频</li>
-              <li data-i18n="cl2">.docx 零依赖页内阅读：本地直接解析 Word 文档正文，支持一键「问澄镜 / AI 整理」</li>
-              <li data-i18n="cl3">保险箱强认证收紧：仅允许强生物识别或系统锁屏密码（BIOMETRIC_STRONG | DEVICE_CREDENTIAL）</li>
-              <li data-i18n="cl4">澄镜对话离线语音优先：优先调用本机离线语音识别，并完善网络超时时的引导提示</li>
-              <li data-i18n="cl5">澄镜主动气泡上下文修复：打通近期新增内容上下文，点击主动开场气泡即可一键整理</li>
+              <li data-i18n="cl1">统一本地离线搜索：支持跨正文、划线与标签检索，严格排除保险箱与回收站条目</li>
+              <li data-i18n="cl2">长文档续读与本地相关推荐：.md / .docx / 步骤卡自动记住阅读进度，并纯本地推荐最多 3 条相关笔记</li>
+              <li data-i18n="cl3">库内图片异步缩略图：按需采样缩放并自动校正 EXIF 旋转方向，兼容本地文件与 SAF 目录</li>
+              <li data-i18n="cl4">应用内全屏沉浸看图器：支持双指缩放、拖动与双击还原，外部打开收进更多菜单</li>
+              <li data-i18n="cl5">导入真复制与边界加固：导入文件默认独立复制、回收站提示更准确，并加固连载并发写入隔离</li>
             </ul>
           </div>
 
           <div class="apk-list">
             <div class="apk-row">
               <div class="apk-top">
-                <span class="apk-name">Siftkeep-v1.1.1-arm64.apk</span>
+                <span class="apk-name">Siftkeep-v1.2.0-arm64.apk</span>
                 <span class="apk-meta">
-                  <span>65.57 MB (68,753,079 bytes)</span>
-                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-arm64.apk" rel="noopener" data-i18n="dlBtn">下载</a>
+                  <span>65.58 MB (68,768,955 bytes)</span>
+                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.2.0/Siftkeep-v1.2.0-arm64.apk" rel="noopener" data-i18n="dlBtn">下载</a>
                 </span>
               </div>
               <div class="sha-line">
-                <span>SHA-256: 37c59c76a5c44691721ccc060b6ae0be50abb122e91c2a2b35616ba48eda677f</span>
-                <button type="button" class="copy-btn" data-copy="37c59c76a5c44691721ccc060b6ae0be50abb122e91c2a2b35616ba48eda677f" data-i18n="copyBtn">复制</button>
+                <span>SHA-256: a0889fa5c2abcd92367662dc36c30f288f111d5accb5f32fac7cb519d304f349</span>
+                <button type="button" class="copy-btn" data-copy="a0889fa5c2abcd92367662dc36c30f288f111d5accb5f32fac7cb519d304f349" data-i18n="copyBtn">复制</button>
               </div>
             </div>
 
             <div class="apk-row">
               <div class="apk-top">
-                <span class="apk-name">Siftkeep-v1.1.1-armeabi-v7a.apk</span>
+                <span class="apk-name">Siftkeep-v1.2.0-armeabi-v7a.apk</span>
                 <span class="apk-meta">
-                  <span>59.22 MB (62,099,351 bytes)</span>
-                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-armeabi-v7a.apk" rel="noopener" data-i18n="dlBtn">下载</a>
+                  <span>59.24 MB (62,115,227 bytes)</span>
+                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.2.0/Siftkeep-v1.2.0-armeabi-v7a.apk" rel="noopener" data-i18n="dlBtn">下载</a>
                 </span>
               </div>
               <div class="sha-line">
-                <span>SHA-256: 688b4b4e21bec28505602c78fb11b9e60bdf55687c6b2ef7499197a8ee533ef9</span>
-                <button type="button" class="copy-btn" data-copy="688b4b4e21bec28505602c78fb11b9e60bdf55687c6b2ef7499197a8ee533ef9" data-i18n="copyBtn">复制</button>
+                <span>SHA-256: c03193f333f053c1d56465d81977f8db2a13a32081b92203f494f73b226a3f2d</span>
+                <button type="button" class="copy-btn" data-copy="c03193f333f053c1d56465d81977f8db2a13a32081b92203f494f73b226a3f2d" data-i18n="copyBtn">复制</button>
               </div>
             </div>
 
             <div class="apk-row">
               <div class="apk-top">
-                <span class="apk-name">Siftkeep-v1.1.1-x86_64.apk</span>
+                <span class="apk-name">Siftkeep-v1.2.0-x86_64.apk</span>
                 <span class="apk-meta">
-                  <span>68.42 MB (71,744,759 bytes)</span>
-                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-x86_64.apk" rel="noopener" data-i18n="dlBtn">下载</a>
+                  <span>68.44 MB (71,760,635 bytes)</span>
+                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.2.0/Siftkeep-v1.2.0-x86_64.apk" rel="noopener" data-i18n="dlBtn">下载</a>
                 </span>
               </div>
               <div class="sha-line">
-                <span>SHA-256: 576a07e834a3eb67e9875cf34f4fde86f3e3938895129c6f0df025c59749be29</span>
-                <button type="button" class="copy-btn" data-copy="576a07e834a3eb67e9875cf34f4fde86f3e3938895129c6f0df025c59749be29" data-i18n="copyBtn">复制</button>
+                <span>SHA-256: f50474c0982a929d7a136f3af1e32affb3a007e3fc5f6a67920e244fbb1db9dd</span>
+                <button type="button" class="copy-btn" data-copy="f50474c0982a929d7a136f3af1e32affb3a007e3fc5f6a67920e244fbb1db9dd" data-i18n="copyBtn">复制</button>
               </div>
             </div>
 
             <div class="apk-row">
               <div class="apk-top">
-                <span class="apk-name">Siftkeep-v1.1.1-universal.apk</span>
+                <span class="apk-name">Siftkeep-v1.2.0-universal.apk</span>
                 <span class="apk-meta">
-                  <span>204.22 MB (214,144,963 bytes)</span>
-                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-universal.apk" rel="noopener" data-i18n="dlBtn">下载</a>
+                  <span>204.24 MB (214,160,839 bytes)</span>
+                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.2.0/Siftkeep-v1.2.0-universal.apk" rel="noopener" data-i18n="dlBtn">下载</a>
                 </span>
               </div>
               <div class="sha-line">
-                <span>SHA-256: 8a002801b1be463d8c2faad6576b87caf49df7133b5c796db23b287ac59827f2</span>
-                <button type="button" class="copy-btn" data-copy="8a002801b1be463d8c2faad6576b87caf49df7133b5c796db23b287ac59827f2" data-i18n="copyBtn">复制</button>
+                <span>SHA-256: bbc11a1b707c10b1dc1d9aa2fe57e8581cbadbfb5e00754ccffefcdfdc7feac4</span>
+                <button type="button" class="copy-btn" data-copy="bbc11a1b707c10b1dc1d9aa2fe57e8581cbadbfb5e00754ccffefcdfdc7feac4" data-i18n="copyBtn">复制</button>
               </div>
             </div>
           </div>
@@ -1352,7 +1359,7 @@
             </div>
             <div class="meta-box">
               <div class="meta-label" data-i18n="metaVer">版本信息</div>
-              <div class="meta-val"><code>v1.1.1 (versionCode 43)</code></div>
+              <div class="meta-val"><code>v1.2.0 (versionCode 44)</code></div>
             </div>
             <div class="meta-box">
               <div class="meta-label" data-i18n="metaRelease">发布页面</div>
@@ -1380,7 +1387,7 @@
     </div>
   </section>
   <div class="container" style="padding: 16px 12px 24px; text-align: center; font-size: 13px; line-height: 1.7; color: #4B4740;">
-    <p style="margin: 0;">澄镜 · Siftkeep v1.1.1 (versionCode 43) — <a href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-arm64.apk" style="color: #1A1916; text-decoration: underline;">直接下载 arm64-v8a APK</a> · <a href="https://github.com/maxkim19931209-sudo/siftkeep/releases/latest" style="color: #1A1916; text-decoration: underline;">GitHub Releases</a></p>
+    <p style="margin: 0;"><span data-i18n="fallbackVer">澄镜 · Siftkeep v1.2.0 (versionCode 44) — </span><a href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.2.0/Siftkeep-v1.2.0-arm64.apk" style="color: #1A1916; text-decoration: underline;" data-i18n="fallbackDl">直接下载 arm64-v8a APK</a> · <a href="https://github.com/maxkim19931209-sudo/siftkeep/releases/latest" style="color: #1A1916; text-decoration: underline;">GitHub Releases</a></p>
   </div>
 </main>
 
@@ -1418,13 +1425,13 @@
       navDownload: "下载",
       themePaper: "纸白",
       themeDark: "暗房",
-      versionBadge: "Android 开源正式版 · v1.1.1",
+      versionBadge: "Android 开源正式版 · v1.2.0",
       heroTitle: "安静、整洁，手机里另一个家",
       heroSubtitle: "内部是小模型团队，对外是温暖的家人 · 纯本地、零广告、GPL-3.0 开源",
-      ctaDownload: "下载 v1.1.1 APK",
+      ctaDownload: "下载 v1.2.0 APK",
       ctaReleases: "Releases 备用",
       ctaGithub: "GitHub 开源",
-      heroNote: "默认直链 arm64-v8a（65.57 MB）· 全架构校验见页底抽屉 · ",
+      heroNote: "默认直链 arm64-v8a（65.58 MB）· 全架构校验见页底抽屉 · ",
       wechatTip: "请点击右上角在浏览器中打开下载",
       featEyebrow: "设计初衷",
       featTitle: "把复杂留给后台，把清净留给你",
@@ -1442,13 +1449,15 @@
       trustSub: "支持 Obtainium 直接订阅 GitHub Releases 自动更新",
       trustNoAds: "零广告 · 零追踪",
       drawerTitle: "验证与高级安装",
-      drawerSub: "v1.1.1 更新日志、全架构 APK 校验和、签名指纹与 Obtainium / F-Droid 状态",
-      changelogTitle: "v1.1.1 更新日志",
-      cl1: "全屏文档与步骤卡阅读 / 编辑页：双层顶栏释放标题宽度，支持加粗、引用块与可点击时间戳跳转本地音视频",
-      cl2: ".docx 零依赖页内阅读：本地直接解析 Word 文档正文，支持一键「问澄镜 / AI 整理」",
-      cl3: "保险箱强认证收紧：仅允许强生物识别或系统锁屏密码（BIOMETRIC_STRONG | DEVICE_CREDENTIAL）",
-      cl4: "澄镜对话离线语音优先：优先调用本机离线语音识别，并完善网络超时时的引导提示",
-      cl5: "澄镜主动气泡上下文修复：打通近期新增内容上下文，点击主动开场气泡即可一键整理",
+      drawerSub: "v1.2.0 更新日志、全架构 APK 校验和、签名指纹与 Obtainium / F-Droid 状态",
+      changelogTitle: "v1.2.0 更新日志",
+      cl1: "统一本地离线搜索：支持跨正文、划线与标签检索，严格排除保险箱与回收站条目",
+      cl2: "长文档续读与本地相关推荐：.md / .docx / 步骤卡自动记住阅读进度，并纯本地推荐最多 3 条相关笔记",
+      cl3: "库内图片异步缩略图：按需采样缩放并自动校正 EXIF 旋转方向，兼容本地文件与 SAF 目录",
+      cl4: "应用内全屏沉浸看图器：支持双指缩放、拖动与双击还原，外部打开收进更多菜单",
+      cl5: "导入真复制与边界加固：导入文件默认独立复制、回收站提示更准确，并加固连载并发写入隔离",
+      fallbackVer: "澄镜 · Siftkeep v1.2.0 (versionCode 44) — ",
+      fallbackDl: "直接下载 arm64-v8a APK",
       dlBtn: "下载",
       copyBtn: "复制",
       copiedBtn: "已复制",
@@ -1469,13 +1478,13 @@
       navDownload: "Download",
       themePaper: "Paper",
       themeDark: "Dark",
-      versionBadge: "Open-source Android · v1.1.1",
+      versionBadge: "Open-source Android · v1.2.0",
       heroTitle: "A quiet, local-first home for your files",
       heroSubtitle: "A small team of models inside, warm family outside · Local-first, zero ads, GPL-3.0 open source",
-      ctaDownload: "Download v1.1.1 APK",
+      ctaDownload: "Download v1.2.0 APK",
       ctaReleases: "Releases Page",
       ctaGithub: "GitHub Repo",
-      heroNote: "Direct link: arm64-v8a (65.57 MB) · All ABIs in the bottom drawer · ",
+      heroNote: "Direct link: arm64-v8a (65.58 MB) · All ABIs in the bottom drawer · ",
       wechatTip: "Tap the top-right menu and open in your browser to download",
       featEyebrow: "Philosophy",
       featTitle: "Quietly capable behind the scenes",
@@ -1493,13 +1502,15 @@
       trustSub: "Subscribe directly via Obtainium for seamless GitHub Releases updates",
       trustNoAds: "Zero ads · Zero tracking",
       drawerTitle: "Verify & Advanced Install",
-      drawerSub: "v1.1.1 changelog, all APK SHA-256 checksums, signing certificate, and Obtainium / F-Droid status",
-      changelogTitle: "What's new in v1.1.1",
-      cl1: "Full-screen document & step-card reader/editor: two-row top bar, bold text, blockquotes, and tappable timestamp pills for local media",
-      cl2: "Zero-dependency in-app .docx reader: reads Word documents locally with one-tap Ask Siftkeep / AI summarize",
-      cl3: "Stronger Vault biometrics: tightened to BIOMETRIC_STRONG | DEVICE_CREDENTIAL only",
-      cl4: "Offline-first voice input in Siftkeep Chat with clearer guidance on network timeouts",
-      cl5: "Proactive greeting bubble context fix: injects recent additions and supports one-tap organizing",
+      drawerSub: "v1.2.0 changelog, all APK SHA-256 checksums, signing certificate, and Obtainium / F-Droid status",
+      changelogTitle: "What's new in v1.2.0",
+      cl1: "Unified offline local search across body text, highlights, and tags — Vault and Recycle Bin strictly excluded",
+      cl2: "Reading progress resume for .md, .docx & step cards plus up to 3 fully offline related-note suggestions",
+      cl3: "Async library image thumbnails with downsampling, EXIF orientation correction, and full SAF/local URI support",
+      cl4: "In-app full-screen immersive image viewer with pinch-to-zoom, pan, and double-tap reset",
+      cl5: "True-copy imports by default, clearer Recycle Bin status messages, and hardened concurrent chapter-save isolation",
+      fallbackVer: "Siftkeep · 澄镜 v1.2.0 (versionCode 44) — ",
+      fallbackDl: "Download arm64-v8a APK",
       dlBtn: "Download",
       copyBtn: "Copy",
       copiedBtn: "Copied",

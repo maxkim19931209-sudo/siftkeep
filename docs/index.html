@@ -934,6 +934,64 @@
     justify-content: center;
   }
 
+  /* WeChat Built-in Browser Notice */
+  .wechat-banner {
+    display: none;
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 90;
+    width: min(calc(100% - 24px), 540px);
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--hairline-strong);
+    box-shadow: var(--shadow-soft);
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.5;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .wechat-banner.open {
+    display: flex;
+  }
+
+  .wechat-banner-text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .wechat-banner-close {
+    appearance: none;
+    border: 1px solid var(--hairline-strong);
+    background: transparent;
+    color: var(--ink-secondary);
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    cursor: pointer;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  .hero-note a {
+    color: var(--ink-secondary);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+
+  .hero-note a:hover {
+    color: var(--ink);
+  }
+
   /* Scroll Reveal */
   .reveal {
     opacity: 0;
@@ -975,32 +1033,7 @@
     .gallery-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
-    .changelog-box {
-    margin-bottom: 20px;
-    padding: 16px 18px;
-    border-radius: 12px;
-    background: var(--bg);
-    border: 1px solid var(--hairline);
-  }
-
-  .changelog-title {
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink);
-    margin: 0 0 10px;
-  }
-
-  .changelog-list {
-    margin: 0;
-    padding-left: 18px;
-    display: grid;
-    gap: 6px;
-    font-size: 13px;
-    line-height: 1.65;
-    color: var(--ink-secondary);
-  }
-
-  .meta-grid {
+    .meta-grid {
       grid-template-columns: 1fr;
     }
   }
@@ -1086,14 +1119,17 @@
         <p class="hero-subtitle" data-i18n="heroSubtitle">内部是小模型团队，对外是温暖的家人 · 纯本地、零广告、GPL-3.0 开源</p>
 
         <div class="hero-actions">
-          <a class="btn-primary" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/latest" target="_blank" rel="noopener noreferrer">
+          <a class="btn-primary" id="heroDownloadBtn" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-arm64.apk" rel="noopener">
             <span data-i18n="ctaDownload">下载 v1.1.1 APK</span>
           </a>
-          <a class="btn-quiet" href="https://github.com/maxkim19931209-sudo/siftkeep" target="_blank" rel="noopener noreferrer">
-            <span data-i18n="ctaGithub">GitHub 开源</span>
+          <a class="btn-quiet" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/latest" target="_blank" rel="noopener noreferrer">
+            <span data-i18n="ctaReleases">Releases 备用</span>
           </a>
         </div>
-        <p class="hero-note" data-i18n="heroNote">默认推荐 arm64-v8a（65.57 MB）· 全架构包与 SHA-256 校验见页底抽屉</p>
+        <p class="hero-note">
+          <span data-i18n="heroNote">默认直链 arm64-v8a（65.57 MB）· 全架构校验见页底抽屉 · </span>
+          <a href="https://github.com/maxkim19931209-sudo/siftkeep" target="_blank" rel="noopener noreferrer" data-i18n="ctaGithub">GitHub 开源</a>
+        </p>
       </div>
 
       <div class="hero-visual reveal">
@@ -1211,7 +1247,7 @@
                 <span class="apk-name">Siftkeep-v1.1.1-arm64.apk</span>
                 <span class="apk-meta">
                   <span>65.57 MB (68,753,079 bytes)</span>
-                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="dlBtn">下载</a>
+                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-arm64.apk" rel="noopener" data-i18n="dlBtn">下载</a>
                 </span>
               </div>
               <div class="sha-line">
@@ -1225,7 +1261,7 @@
                 <span class="apk-name">Siftkeep-v1.1.1-armeabi-v7a.apk</span>
                 <span class="apk-meta">
                   <span>59.22 MB (62,099,351 bytes)</span>
-                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="dlBtn">下载</a>
+                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-armeabi-v7a.apk" rel="noopener" data-i18n="dlBtn">下载</a>
                 </span>
               </div>
               <div class="sha-line">
@@ -1239,7 +1275,7 @@
                 <span class="apk-name">Siftkeep-v1.1.1-x86_64.apk</span>
                 <span class="apk-meta">
                   <span>68.42 MB (71,744,759 bytes)</span>
-                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="dlBtn">下载</a>
+                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-x86_64.apk" rel="noopener" data-i18n="dlBtn">下载</a>
                 </span>
               </div>
               <div class="sha-line">
@@ -1253,7 +1289,7 @@
                 <span class="apk-name">Siftkeep-v1.1.1-universal.apk</span>
                 <span class="apk-meta">
                   <span>204.22 MB (214,144,963 bytes)</span>
-                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/latest" target="_blank" rel="noopener noreferrer" data-i18n="dlBtn">下载</a>
+                  <a class="apk-dl-link" href="https://github.com/maxkim19931209-sudo/siftkeep/releases/download/v1.1.1/Siftkeep-v1.1.1-universal.apk" rel="noopener" data-i18n="dlBtn">下载</a>
                 </span>
               </div>
               <div class="sha-line">
@@ -1311,6 +1347,12 @@
   </div>
 </footer>
 
+<!-- WeChat Browser Notice -->
+<div class="wechat-banner" id="wechatBanner" role="status" aria-live="polite">
+  <span class="wechat-banner-text" data-i18n="wechatTip">请点击右上角在浏览器中打开下载</span>
+  <button type="button" class="wechat-banner-close" id="wechatBannerClose" aria-label="Close">×</button>
+</div>
+
 <!-- Lightbox -->
 <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-hidden="true">
   <button type="button" class="lightbox-close" id="lightboxClose" aria-label="Close">×</button>
@@ -1337,8 +1379,10 @@
       heroTitle: "安静、整洁，手机里另一个家",
       heroSubtitle: "内部是小模型团队，对外是温暖的家人 · 纯本地、零广告、GPL-3.0 开源",
       ctaDownload: "下载 v1.1.1 APK",
+      ctaReleases: "Releases 备用",
       ctaGithub: "GitHub 开源",
-      heroNote: "默认推荐 arm64-v8a（65.57 MB）· 全架构包与 SHA-256 校验见页底抽屉",
+      heroNote: "默认直链 arm64-v8a（65.57 MB）· 全架构校验见页底抽屉 · ",
+      wechatTip: "请点击右上角在浏览器中打开下载",
       featEyebrow: "设计初衷",
       featTitle: "把复杂留给后台，把清净留给你",
       featDesc: "不制造新的信息噪音，不擅自搬动你的原文件，像一位可靠又克制的家人一样照顾手机里的资料。",
@@ -1386,8 +1430,10 @@
       heroTitle: "A quiet, local-first home for your files",
       heroSubtitle: "A small team of models inside, warm family outside · Local-first, zero ads, GPL-3.0 open source",
       ctaDownload: "Download v1.1.1 APK",
+      ctaReleases: "Releases Page",
       ctaGithub: "GitHub Repo",
-      heroNote: "Recommended: arm64-v8a (65.57 MB) · All ABIs & SHA-256 checksums in the bottom drawer",
+      heroNote: "Direct link: arm64-v8a (65.57 MB) · All ABIs in the bottom drawer · ",
+      wechatTip: "Tap the top-right menu and open in your browser to download",
       featEyebrow: "Philosophy",
       featTitle: "Quietly capable behind the scenes",
       featDesc: "No extra noise, no silent changes to your originals. Built to look after your files like a calm, thoughtful family member.",
@@ -1563,6 +1609,23 @@
     document.querySelectorAll(".reveal").forEach(el => io.observe(el));
   } else {
     document.querySelectorAll(".reveal").forEach(el => el.classList.add("visible"));
+  }
+
+  // WeChat built-in browser detection (avoid download interception)
+  const isWeChatBrowser = /MicroMessenger/i.test(navigator.userAgent || "");
+  const wechatBanner = document.getElementById("wechatBanner");
+  const wechatBannerClose = document.getElementById("wechatBannerClose");
+  function showWeChatBanner() {
+    if (wechatBanner) wechatBanner.classList.add("open");
+  }
+  if (wechatBannerClose) {
+    wechatBannerClose.addEventListener("click", () => wechatBanner.classList.remove("open"));
+  }
+  if (isWeChatBrowser) {
+    showWeChatBanner();
+    document.querySelectorAll('#heroDownloadBtn, .apk-dl-link').forEach(link => {
+      link.addEventListener("click", () => showWeChatBanner());
+    });
   }
 
   // Initialize saved preferences

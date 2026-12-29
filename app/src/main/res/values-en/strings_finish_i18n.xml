@@ -234,11 +234,11 @@
     <string name="fin_mine_batch_queue_ok">Queued %1$d/%2$d items</string>
     <string name="fin_mine_batch_queue_fail">Could not auto-detect stream. Tap \"Open\" to play and save in browser.</string>
     <string name="fin_mine_backup_sheet_title">Local Backup &amp; Restore</string>
-    <string name="fin_mine_backup_sheet_desc">Includes Library metadata, notes, playlists, AI memories, bookmarks, Daily Echo footprints, and preferences. Strictly excludes AI keys, cookies, sessions, and Vault files.</string>
+    <string name="fin_mine_backup_sheet_desc">Includes Library metadata, notes, playlists, AI memories, bookmarks, and preferences. Strictly excludes AI keys, cookies, sessions, and Vault files.</string>
     <string name="fin_mine_backup_export_btn">Export Local Backup (.zip)</string>
     <string name="fin_mine_backup_restore_btn">Verify &amp; Restore Backup File</string>
     <string name="fin_mine_restore_title">Confirm Merge Restore</string>
-    <string name="fin_mine_restore_desc">Structure verified (no plaintext keys):\n· Library &amp; notes: %1$d\n· Playlists: %2$d\n· AI memories: %3$d\n· Bookmarks: %4$d\n· Daily Echo logs: %5$d\n\nSafe merge mode will not overwrite existing non-conflicting records.</string>
+    <string name="fin_mine_restore_desc">Structure verified (no plaintext keys):\n· Library &amp; notes: %1$d\n· Playlists: %2$d\n· AI memories: %3$d\n· Bookmarks: %4$d\n· Legacy logs: %5$d\n\nSafe merge mode will not overwrite existing non-conflicting records.</string>
     <string name="fin_mine_restore_confirm">Restore Now</string>
     <string name="fin_mine_restore_ok">Local backup merged and restored</string>
     <string name="fin_mine_restore_fail">Restore failed: %1$s</string>

@@ -1,0 +1,6 @@
+v1.3.0:
+- Three-color highlights & notes in the full-screen reader written atomically to companion .meta.md files (zero lock-in, indexed offline).
+- Consistent section-heading attribution and natural "Para N" locators across reader, drawer, and cited Q&A.
+- Clean non-overlapping in-app toast capsule.
+- Added "Save to Gallery" and "Move to Recycle Bin" (30-day undo) to the full-screen image viewer.
+- Removed redundant Footprint / Daily Echo module for a calmer, cleaner main flow.

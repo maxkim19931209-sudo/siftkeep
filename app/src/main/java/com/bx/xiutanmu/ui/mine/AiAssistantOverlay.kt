@@ -383,7 +383,8 @@ fun AiAssistantOverlay(
                     "${if (isEn) com.bx.xiutanmu.core.ai.LocalCitedQaEngine.NO_EVIDENCE_EN else com.bx.xiutanmu.core.ai.LocalCitedQaEngine.NO_EVIDENCE_ZH}\n${context.getString(R.string.aim_need_ai_key_reply)}"
                 }
                 val sources = evidences.map { ev ->
-                    val loc = if (ev.chapterTitle.isNotBlank()) "${ev.chapterTitle} · §${ev.paragraphNo}" else "§${ev.paragraphNo}"
+                    val paraLabel = if (isEn) "Para ${ev.paragraphNo}" else "第 ${ev.paragraphNo} 段"
+                    val loc = if (ev.chapterTitle.isNotBlank()) "${ev.chapterTitle} · $paraLabel" else paraLabel
                     AiChatSource(
                         itemId = ev.downloadId,
                         title = "[${ev.index}] ${ev.fileName.substringBeforeLast('.', ev.fileName)}",
@@ -498,9 +499,11 @@ fun AiAssistantOverlay(
                             runRes.reply,
                             citedEvidences.size,
                         )
+                        val isEnNow = com.bx.xiutanmu.core.ai.AiLocale.isEnglish()
                         val citedSources = citedIndices.mapNotNull { idx ->
                             val ev = citedEvidences.getOrNull(idx - 1) ?: return@mapNotNull null
-                            val loc = if (ev.chapterTitle.isNotBlank()) "${ev.chapterTitle} · §${ev.paragraphNo}" else "§${ev.paragraphNo}"
+                            val paraLabel = if (isEnNow) "Para ${ev.paragraphNo}" else "第 ${ev.paragraphNo} 段"
+                            val loc = if (ev.chapterTitle.isNotBlank()) "${ev.chapterTitle} · $paraLabel" else paraLabel
                             AiChatSource(
                                 itemId = ev.downloadId,
                                 title = "[${ev.index}] ${ev.fileName.substringBeforeLast('.', ev.fileName)}",

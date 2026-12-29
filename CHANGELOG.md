@@ -2,6 +2,22 @@
 
 All notable changes to Siftkeep are documented here.
 
+## [1.3.0] - 2026-12-29
+
+### English
+- **Three-Color Highlights & Open `.meta.md` Write-Back**: Highlight passages in the full-screen reader (`.md`, `.docx`, and step-card notes) with 3 gentle palettes (Amber, Sage, Slate) and optional notes. Every highlight is written atomically under a mutex lock to the companion `<filename>.meta.md` file in the same folder—zero lock-in, readable in any editor, automatically restored on reopen, and indexed by local offline search (strictly excluding Vault and Recycle Bin).
+- **Consistent Heading Attribution & `Para N` Locators**: Unified all user-facing paragraph locators across the reader, annotation drawer, and local cited Q&A from `§N` to natural `Para N` (while keeping backward-compatible parsing for older `.meta.md` files), with consistent upward lookup for numbered section headings.
+- **Non-Overlapping In-App Toast Capsule**: Replaced overlapping system toasts with a clean in-app floating pill with proper icon spacing and dark/light theme parity.
+- **Image Viewer Enhancements**: Added "Save to Gallery" and "Move to Recycle Bin" (30-day undo/restore) directly inside `ImageViewerOverlay`'s overflow menu without disturbing list scroll position.
+- **Streamlined Navigation**: Removed the redundant Footprint / Daily Echo / Story Deck module and its entries while preserving legacy SQLite tables for crash-free upgrades.
+
+### 简体中文
+- **阅读器三色高亮与 `.meta.md` 开放写回**：全屏阅读器（`.md` / `.docx` / 步骤卡笔记）支持柔和三色高亮（琥珀 / 青苔 / 烟蓝）与批注，严格在互斥锁保护下原子写回同目录 `<原件>.meta.md` 侧车文件；零格式锁定、脱离应用可直接阅读、重进自动还原，并纳入纯本地离线搜索（严格排除保险箱与回收站）。
+- **小标题自动归属与「第 N 段」统一展示**：批注抽屉、高亮卡片与本地引用问答统一将面向用户的 `§N` 改为自然表达「第 N 段 / Para N」（保留对旧格式 `.meta.md` 的向后兼容解析），并修复中文多级小标题向上回溯一致性。
+- **应用内不重叠轻提示胶囊**：用自适应图文间距的应用内轻提示胶囊替代易遮挡文字的系统 Toast，单行与双行均清晰可读。
+- **看图器功能补齐与 30 天回收站**：在 `ImageViewerOverlay` 右上角「…」菜单新增「保存到相册」与「移入回收站」（支持 30 天内撤销与恢复），返回列表保持原滚动位置。
+- **主线精简瘦身**：彻底移除冗余的「足迹 / 昨日回响 / Story Deck」模块与入口，保留历史 SQLite 表结构确保覆盖升级零崩溃。
+
 ## [1.2.0] - 2026-12-29
 
 ### English

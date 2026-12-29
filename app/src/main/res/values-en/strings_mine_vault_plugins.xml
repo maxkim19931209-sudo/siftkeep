@@ -149,11 +149,11 @@
     <string name="mvp_author_no_stream">Could not auto-detect stream; tap \"Open\" to play and save in page</string>
     <string name="mvp_author_invalid_link_short">Invalid link</string>
     <string name="mvp_backup_sheet_title">Export &amp; Restore Local Backup</string>
-    <string name="mvp_backup_sheet_desc">Includes library metadata, notes, playlists, AI memories, bookmarks, footprint logs, and appearance settings. Strictly excludes AI keys, cookies, and sessions; never decrypts Vault.</string>
+    <string name="mvp_backup_sheet_desc">Includes library metadata, notes, playlists, AI memories, bookmarks, and appearance settings. Strictly excludes AI keys, cookies, and sessions; never decrypts Vault.</string>
     <string name="mvp_backup_export_btn">Export Local Backup (.zip)</string>
     <string name="mvp_backup_restore_btn">Select Backup to Verify &amp; Restore</string>
     <string name="mvp_backup_confirm_title">Confirm Merge Restore</string>
-    <string name="mvp_backup_confirm_body">Structure verified (no plaintext keys):\n· Library metadata &amp; notes: %1$d\n· Playlists: %2$d\n· AI memories: %3$d\n· Bookmarks: %4$d\n· Footprint logs: %5$d\n\nWill merge safely without overwriting non-conflicting existing records.</string>
+    <string name="mvp_backup_confirm_body">Structure verified (no plaintext keys):\n· Library metadata &amp; notes: %1$d\n· Playlists: %2$d\n· AI memories: %3$d\n· Bookmarks: %4$d\n· Legacy logs: %5$d\n\nWill merge safely without overwriting non-conflicting existing records.</string>
     <string name="mvp_backup_confirm_btn">Restore</string>
     <string name="mvp_backup_restored_toast">Local backup merged and restored</string>
     <string name="mvp_backup_restore_fail">Restore failed: %1$s</string>
@@ -448,7 +448,7 @@
 
     <!-- ComplianceNotices & UserGuideOverlay -->
     <string name="mvp_comp_section_title">Compliance &amp; Liability Notice</string>
-    <string name="mvp_comp_short_summary">1. Neutral Local Tool: Siftkeep is an independent open-source local tool (GPL-3.0). It does not provide, host, or aggregate any media content and contains no access-control circumvention modules.\n2. User Responsibility: You are solely responsible for verifying the legality and authorization of any content you access, save, transcribe, push, or share, and for complying with applicable laws and site terms.\n3. Prohibited Uses: Strictly prohibited for circumventing DRM, encryption, or paywalls, automated high-frequency requests, or unauthorized distribution of protected content.\n4. Local-Only &amp; Network Security: Zero analytics, zero ads, zero developer servers. User CA certificates are not trusted; all data and Keystore-encrypted credentials stay on-device. Provided AS IS under GPL-3.0.\n5. AI Scope: AI only processes the current public webpage in the built-in browser or files you explicitly save to Library upon your request. It never scans other folders or apps.\n6. Third-Party AI &amp; Plugin Sources: BYOK requests go directly to your chosen provider under their privacy policy; offline models come from third-party open-source repos/mirrors with SHA-256 integrity checks.\n7. Vault &amp; AI Disclaimer: Encrypted Vault is physically isolated from search, AI memory, footprint, and archiving with no developer backdoor; forgotten credentials cannot be recovered. Verify AI outputs against originals.\n8. Remote Archiving: WebDAV / NAS archiving connects directly to your configured endpoint; risks from target device or network configuration rest with you.</string>
+    <string name="mvp_comp_short_summary">1. Neutral Local Tool: Siftkeep is an independent open-source local tool (GPL-3.0). It does not provide, host, or aggregate any media content and contains no access-control circumvention modules.\n2. User Responsibility: You are solely responsible for verifying the legality and authorization of any content you access, save, transcribe, push, or share, and for complying with applicable laws and site terms.\n3. Prohibited Uses: Strictly prohibited for circumventing DRM, encryption, or paywalls, automated high-frequency requests, or unauthorized distribution of protected content.\n4. Local-Only &amp; Network Security: Zero analytics, zero ads, zero developer servers. User CA certificates are not trusted; all data and Keystore-encrypted credentials stay on-device. Provided AS IS under GPL-3.0.\n5. AI Scope: AI only processes the current public webpage in the built-in browser or files you explicitly save to Library upon your request. It never scans other folders or apps.\n6. Third-Party AI &amp; Plugin Sources: BYOK requests go directly to your chosen provider under their privacy policy; offline models come from third-party open-source repos/mirrors with SHA-256 integrity checks.\n7. Vault &amp; AI Disclaimer: Encrypted Vault is physically isolated from search, AI memory, and archiving with no developer backdoor; forgotten credentials cannot be recovered. Verify AI outputs against originals.\n8. Remote Archiving: WebDAV / NAS archiving connects directly to your configured endpoint; risks from target device or network configuration rest with you.</string>
     <string name="mvp_comp_1_t">1. Neutral Local Tool</string>
     <string name="mvp_comp_1_b">Siftkeep is an independent open-source local tool (GPL-3.0) designed as a privacy browser and personal local media organizer. The developer does not provide, host, aggregate, search, or distribute any media content, nor include third-party site scripts, shared accounts, or access-control circumvention modules.</string>
     <string name="mvp_comp_2_t">2. User Actions &amp; Responsibility</string>
@@ -462,16 +462,16 @@
     <string name="mvp_comp_6_t">6. Third-Party AI &amp; Plugin Sources</string>
     <string name="mvp_comp_6_b">In BYOK mode, text, audio, or video frames sent upon your request go directly to your chosen provider under their terms and privacy policy. Offline plugin models come from third-party open-source repositories or mirrors, with SHA-256 used solely for download integrity verification.</string>
     <string name="mvp_comp_7_t">7. Encrypted Vault &amp; AI Output Notice</string>
-    <string name="mvp_comp_7_b">Local Encrypted Vault is physically isolated from full-text search, AI memory, Siftkeep Footprint, and remote archiving with no backdoor—forgotten PINs or cleared app data cannot be recovered. AI summaries, transcripts, and visual analyses are for reference only; verify against original files.</string>
+    <string name="mvp_comp_7_b">Local Encrypted Vault is physically isolated from full-text search, AI memory, and remote archiving with no backdoor—forgotten PINs or cleared app data cannot be recovered. AI summaries, transcripts, and visual analyses are for reference only; verify against original files.</string>
     <string name="mvp_comp_8_t">8. Remote Archiving Responsibility</string>
     <string name="mvp_comp_8_b">WebDAV / NAS remote archiving connects directly to your configured endpoint and credentials. Any data loss or exposure caused by target device permissions, certificates, disk failure, or network setup is your responsibility.</string>
 
     <string name="mvp_guide_title">User Guide</string>
-    <string name="mvp_guide_version">Siftkeep v1.0.0</string>
+    <string name="mvp_guide_version">Siftkeep v1.3.0</string>
     <string name="mvp_guide_ch1_t">1. Quick Start &amp; Visual Identity</string>
     <string name="mvp_guide_ch1_b1">Minimal Browser &amp; Proactive Orb: Browse home keeps only the sitting Siftkeep wordmark, and webpage bars stay minimal with back, address bar, and Mobile/Desktop toggle; when savable media is found, the floating orb glows with a soft badge—tap it for media and Quiet Shield controls</string>
-    <string name="mvp_guide_ch1_b2">Import &amp; Quick Notes: Tap \"+\" in Library to import local video, audio, images, or PDFs, or jot down a quick note anytime</string>
-    <string name="mvp_guide_ch1_b3">Quick Hub Panel: Tap the floating orb to access active page cards alongside 6 local shortcuts (Quick Note, Search Library, Sleep Timer, Yesterday\'s Echo, Import Files, Day / Night)</string>
+    <string name="mvp_guide_ch1_b2">Import &amp; Reading: Tap \"+\" in Library to import video, audio, images, PDF, DOCX, or Markdown files; the full-screen reader supports 3-color highlights written back to companion .meta.md files with Para N anchors</string>
+    <string name="mvp_guide_ch1_b3">Quick Hub Panel: Tap the floating orb to access active page cards alongside 6 local shortcuts (Quick Note, Search Library, Sleep Timer, Cleanup, Import Files, Day / Night)</string>
     <string name="mvp_guide_go_browse">Go to Browse</string>
     <string name="mvp_guide_go_library">Go to Library</string>
 
@@ -493,12 +493,12 @@
     <string name="mvp_guide_asr_toast">Filled ASR preset; paste your key and save</string>
 
     <string name="mvp_guide_ch4_t">4. Local Encrypted Vault (On-Device Only · Anti-Screenshot)</string>
-    <string name="mvp_guide_ch4_b1">Local Encryption &amp; Privacy: Files are encrypted in private on-device storage, unlocked via fingerprint/face or 6-digit backup PIN, auto-locked in background, and protected from screenshots and screen recording</string>
-    <string name="mvp_guide_ch4_b2">Strict Physical Isolation: Vault items never appear in system gallery, AI chat search, AI memory, Yesterday\'s Echo, or cloud backups; moving in, exporting, and deleting always require confirmation</string>
+    <string name="mvp_guide_ch4_b1">Local Encryption &amp; Privacy: Files are encrypted in private on-device storage, unlocked via strong biometrics or device lock screen / 6-digit backup PIN, auto-locked in background, and protected from screenshots and screen recording</string>
+    <string name="mvp_guide_ch4_b2">Strict Physical Isolation: Vault items never appear in system gallery, AI chat search, AI memory, offline search, or cloud backups; moving in, exporting, and deleting always require confirmation</string>
 
-    <string name="mvp_guide_ch5_t">5. Cloud Backup, Yesterday\'s Echo &amp; Storage Audit</string>
+    <string name="mvp_guide_ch5_t">5. Local Backup, 30-Day Recycle Bin &amp; Storage Audit</string>
     <string name="mvp_guide_ch5_b1">Cloud Backup: Configure your personal WebDAV or NAS under Settings → 5. NAS &amp; Remote Push to push single files or run incremental archiving (Vault strictly skipped)</string>
-    <string name="mvp_guide_ch5_b2">Yesterday\'s Echo &amp; Local Backup: View zero-tracking local listening and reading footprints in Siftkeep → Yesterday\'s Echo, or export a local backup package (keys and cookies excluded by default)</string>
+    <string name="mvp_guide_ch5_b2">Local Snapshot &amp; 30-Day Recycle Bin: Export a .skvault metadata backup anytime (keys and cookies excluded by default); deleted items move to the 30-day Recycle Bin for easy undo and restore</string>
     <string name="mvp_guide_cfg_nas">Configure Cloud Backup</string>
 
     <string name="mvp_guide_ch6_t">6. Plugin Center &amp; Open-Source Commitment</string>
@@ -528,7 +528,7 @@
     <string name="mvp_cl_100_6">100% open-source (GPL-3.0), zero analytics or ad SDKs, zero private servers, no user CA trust, and removing from Library never deletes original files</string>
 
     <string name="mvp_cl_090_1">Launched Local Encrypted Vault (On-Device Only · Anti-Screenshot) with biometrics or 6-digit PIN, background auto-lock, and strict isolation from AI, memory, and backups</string>
-    <string name="mvp_cl_090_2">Launched controllable local AI Memory and Yesterday\'s Echo footprint with local backup export (keys and logins excluded)</string>
+    <string name="mvp_cl_090_2">Launched controllable local AI Memory with local backup export (keys and logins excluded)</string>
     <string name="mvp_cl_090_3">Launched zero-server Plugin Center with built-in zero-traffic tools and direct verified downloads for open-source offline models</string>
 
     <string name="mvp_cl_080_1">Introduced Light &amp; Dark themes with unified management for videos, audio, images, PDFs, documents, and quick notes</string>

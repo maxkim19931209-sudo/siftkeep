@@ -167,7 +167,8 @@ object LocalCitedQaEngine {
             }
             for (ev in evidences) {
                 val title = ev.fileName.substringBeforeLast('.', ev.fileName)
-                val loc = if (ev.chapterTitle.isNotBlank()) "${ev.chapterTitle} · §${ev.paragraphNo}" else "§${ev.paragraphNo}"
+                val paraLabel = if (isEnglish) "Para ${ev.paragraphNo}" else "第 ${ev.paragraphNo} 段"
+                val loc = if (ev.chapterTitle.isNotBlank()) "${ev.chapterTitle} · $paraLabel" else paraLabel
                 appendLine("[${ev.index}] 《$title》（$loc）")
                 appendLine("「${ev.excerpt}」")
             }
@@ -194,7 +195,8 @@ object LocalCitedQaEngine {
             }
             for (ev in evidences) {
                 val title = ev.fileName.substringBeforeLast('.', ev.fileName)
-                val loc = if (ev.chapterTitle.isNotBlank()) "${ev.chapterTitle} §${ev.paragraphNo}" else "§${ev.paragraphNo}"
+                val paraLabel = if (isEnglish) "Para ${ev.paragraphNo}" else "第 ${ev.paragraphNo} 段"
+                val loc = if (ev.chapterTitle.isNotBlank()) "${ev.chapterTitle} · $paraLabel" else paraLabel
                 appendLine("[${ev.index}] $title ($loc): ${ev.excerpt}")
             }
         }.trimEnd()

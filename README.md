@@ -25,17 +25,17 @@ Siftkeep is 100% open source and free under GPL-3.0. Zero ads, zero tracking SDK
 Questions: siftkeep@gmail.com
 
 ## Highlights
-- Clean Browsing & Shield: 14,988 built-in rules silence ad popups and unwanted redirects.
-- Local Media Library: Manage videos, audio, images, PDFs, and notes in one place, with background audio playback and a sleep timer.
-- Conversational AI Companion ("Mirror Spirit"): Search your library, summarize articles and videos, transcribe audio with timestamps, organize notes, run library health checks, and export CSV/XLSX tables.
-- Zero-Key Local Mode: Core browsing, library management, privacy vault, and quick local actions work out of the box with no API key required.
-- Encrypted Local Vault: AES-256-GCM encryption with screenshot protection (`FLAG_SECURE`), physically isolated from search, AI chat, memory, activity logs, and sync.
-- Private NAS / WebDAV Archiving: Keep full data ownership — store locally on your phone and archive to your own NAS.
-- Transparent Plugin Center: Built-in tools, offline models, and cloud services managed on demand with dynamic storage checks, SHA-256 verification, and temp-file cleanup.
+- **Clean Browsing & Shield**: 14,988 built-in rules silence ad popups and unwanted redirects.
+- **Local Media Library & Smart Folders**: Manage videos, audio, images, PDFs, `.docx`, Markdown, and notes in one place—with SAF folder rules, background audio playback, a sleep timer, a full-screen image viewer (pinch-to-zoom, Save to Gallery, Move to Recycle Bin), and a 30-day Recycle Bin with Undo.
+- **Immersive Reader & Open `.meta.md` Highlights**: Read `.md`, `.docx`, and step-card notes full-screen with persistent progress, 3-color highlights, automatic heading attribution, and natural `Para N` locators written back atomically to companion `.meta.md` files (zero lock-in).
+- **Unified Local Offline Search & AI Companion**: Search titles, full text, highlights, and tags offline (strictly excluding Vault and Recycle Bin), or chat with Siftkeep AI for summaries, audio transcription, cited Q&A, local related notes, and CSV/XLSX export.
+- **Zero-Key Local Mode**: Core browsing, library management, reader highlights, encrypted vault, and quick local actions work out of the box with no API key required.
+- **Encrypted Local Vault**: AES-256-GCM encryption with strong biometrics (`BIOMETRIC_STRONG | DEVICE_CREDENTIAL`), anti-screenshot and anti-screen-recording protection, physically isolated from search, AI chat, memory, and remote archiving.
+- **Private Backup & Transparent Plugins**: Export lightweight `.skvault` metadata snapshots or archive to your own WebDAV / NAS; manage offline models on demand with storage checks and SHA-256 verification.
 
 ## Privacy & Open Source
 - Zero ads, zero analytics SDKs, zero proprietary servers.
-- Works only with public pages and user-provided content — no DRM, paywall, or captcha circumvention.
+- Works only with public pages and user-provided content—respects DRM, paywalls, and captchas.
 - Removing an item from your library never deletes the original file.
 - License: GPL-3.0.
 

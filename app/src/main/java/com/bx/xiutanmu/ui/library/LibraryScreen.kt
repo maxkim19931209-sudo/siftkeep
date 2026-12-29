@@ -2149,7 +2149,7 @@ fun LibraryScreen(
                     } else if (next.mimeType == "application/pdf" || next.fileName.endsWith(".pdf", true)) {
                         withExistingFile(next) { viewingPdfItem = next }
                     } else if (next.fileName.endsWith(".docx", true) || next.mimeType.contains("wordprocessingml", true)) {
-                        withExistingFile(next) { viewingDocxItem = next }
+                        withExistingFile(next) { viewingTextBookItem = next }
                     } else if (com.bx.xiutanmu.core.storage.SmartFolderEngine.isImageAsset(next.kind, next.mimeType, next.fileName)) {
                         withExistingFile(next) { viewingImageItem = next }
                     } else {
@@ -2316,11 +2316,45 @@ fun LibraryScreen(
                             ExternalShare.shareFile(context, it, resolvedExternalMime(rec), displayNameHint = rec.fileName)
                         }
                     },
+                    onSaveToGallery = {
+                        withExistingFile(rec) { sourceUri ->
+                            uiScope.launch {
+                                val ok = runCatching {
+                                    val mime = resolvedExternalMime(rec).takeIf { it.startsWith("image/") } ?: "image/jpeg"
+                                    val localPath = com.bx.xiutanmu.core.download.ThumbnailCache.resolveLocalFilePath(sourceUri.toString())
+                                    container.mediaStore.publishToSystemGallery(
+                                        displayName = rec.fileName,
+                                        mimeType = mime,
+                                        kind = com.bx.xiutanmu.core.sniffer.MediaKind.IMAGE,
+                                    ) { out ->
+                                        val input = if (localPath != null) {
+                                            java.io.File(localPath).inputStream()
+                                        } else {
+                                            context.contentResolver.openInputStream(sourceUri)
+                                                ?: throw java.io.IOException("无法读取图片源")
+                                        }
+                                        input.use { it.copyTo(out, 64 * 1024) }
+                                    }
+                                    true
+                                }.getOrDefault(false)
+                                context.toast(
+                                    context.getString(
+                                        if (ok) R.string.v13_image_saved_gallery else R.string.v13_image_save_failed,
+                                    ),
+                                )
+                            }
+                        }
+                    },
                     onOpenExternal = {
                         viewingImageItem = null
                         withExistingFile(rec) {
                             ExternalShare.openFile(context, it, resolvedExternalMime(rec))
                         }
+                    },
+                    onMoveToTrash = {
+                        container.downloads.moveToTrash(rec.id)
+                        undoTrashIds = listOf(rec.id)
+                        viewingImageItem = null
                     },
                     onClose = { viewingImageItem = null },
                 )

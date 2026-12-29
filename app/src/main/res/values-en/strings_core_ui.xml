@@ -411,4 +411,18 @@
     <string name="v13_action_in_app_read">Read In-App</string>
     <string name="v13_action_ask_siftkeep">Ask Siftkeep / AI Organize</string>
     <string name="v13_ask_doc_prompt">Please summarize the key points of "%1$s" and help me organize it:\n\n%2$s</string>
+    <string name="v13_reader_highlights_btn">Notes (%1$d)</string>
+    <string name="v13_reader_highlights_sheet_title">Highlights &amp; Notes (%1$d)</string>
+    <string name="v13_reader_highlight_edit_btn">Edit Note</string>
+    <string name="v13_reader_highlight_remove">Remove</string>
+    <string name="v13_reader_highlight_removed">Removed from .meta.md</string>
+    <string name="v13_reader_tone_amber">Amber</string>
+    <string name="v13_reader_tone_sage">Sage</string>
+    <string name="v13_reader_tone_slate">Slate</string>
+    <string name="v13_reader_quick_highlight">Highlight</string>
+    <string name="v13_reader_note_prefix">Note: %1$s</string>
+    <string name="v13_image_save_gallery">Save to Gallery</string>
+    <string name="v13_image_saved_gallery">Saved to Gallery</string>
+    <string name="v13_image_save_failed">Could not save image</string>
+    <string name="v13_image_move_trash">Move to Recycle Bin</string>
 </resources>

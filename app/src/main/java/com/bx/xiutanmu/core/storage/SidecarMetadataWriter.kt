@@ -2,11 +2,16 @@ package com.bx.xiutanmu.core.storage
 
 import android.net.Uri
 import com.bx.xiutanmu.core.database.DownloadEntity
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /** 抽取式兜底摘要结果（无 LLM 可用时纯本地保底生成） */
 data class ExtractiveSummary(
@@ -28,12 +33,34 @@ data class SidecarMetaDocument(
     val updatedAtMs: Long = System.currentTimeMillis(),
 )
 
+/** 沉浸阅读器柔和纸白/暗房高亮配色（克制低饱和，3 档柔和色调） */
+enum class HighlightTone(val code: String, val labelZh: String) {
+    /** 暖琥珀：纸白微暖麦黄 / 暗房柔琥珀 */
+    AMBER("amber", "琥珀"),
+    /** 青苔：纸白淡雾竹绿 / 暗房静谧青灰 */
+    SAGE("sage", "青苔"),
+    /** 烟蓝：纸白浅雾烟蓝 / 暗房深岩蓝 */
+    SLATE("slate", "烟蓝");
+
+    companion object {
+        fun fromCode(raw: String?): HighlightTone {
+            val clean = raw?.trim()?.lowercase(Locale.US).orEmpty()
+            return when (clean) {
+                "sage", "青苔", "绿", "green" -> SAGE
+                "slate", "烟蓝", "蓝", "blue" -> SLATE
+                else -> AMBER
+            }
+        }
+    }
+}
+
 /** 单条划线/批注记录（原子写回同目录 `<原件>.meta.md` 的「划线与批注」区块，绝不改动原正文） */
 data class HighlightEntry(
     val quote: String,
     val chapterTitle: String = "",
     val paragraphNo: Int = 1,
     val note: String = "",
+    val tone: HighlightTone = HighlightTone.AMBER,
     val createdAtMs: Long = System.currentTimeMillis(),
 )
 
@@ -51,6 +78,69 @@ object SidecarMetadataWriter {
 
     const val MAX_CONTROLLED_TAGS = 5
     private const val SIDECAR_SUFFIX = ".meta.md"
+    private const val HIGHLIGHTS_SECTION_HEADER = "## 划线与批注"
+    private const val EMPTY_HIGHLIGHTS_PLACEHOLDER = "（暂无划线批注）"
+
+    /** 按文档粒度隔离的写入互斥锁，严防快速高亮/编辑/自动摘要并发覆写 `.meta.md` */
+    private val sidecarMutexMap = ConcurrentHashMap<String, Mutex>()
+
+    private fun mutexFor(lockKey: String): Mutex =
+        sidecarMutexMap.computeIfAbsent(lockKey) { Mutex() }
+
+    private fun recordLockKey(record: DownloadEntity): String {
+        val folder = record.folderPath.trim().lowercase(Locale.US)
+        val name = sidecarFileNameFor(record.fileName).lowercase(Locale.US)
+        return if (folder.isNotBlank()) "saf:$folder/$name" else "rec:${record.id}:$name"
+    }
+
+    /**
+     * 原子写入本地文本文件：先写同目录 `.tmp` 临时文件并刷盘，再原子重命名替换目标文件，
+     * 杜绝中途崩溃/断电导致 `.meta.md` 截断损坏。
+     */
+    fun writeTextAtomically(targetFile: File, content: String) {
+        val parent = targetFile.parentFile
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs()
+        }
+        val tmpFile = File(parent ?: targetFile.absoluteFile.parentFile, ".${targetFile.name}.${UUID.randomUUID()}.tmp")
+        val bytes = content.toByteArray(Charsets.UTF_8)
+        try {
+            FileOutputStream(tmpFile).use { fos ->
+                fos.write(bytes)
+                fos.flush()
+                runCatching { fos.fd.sync() }
+            }
+            if (!tmpFile.renameTo(targetFile)) {
+                // Windows 或部分文件系统在目标已存在时 renameTo 可能返回 false，回退至受控替换
+                val replaced = runCatching {
+                    java.nio.file.Files.move(
+                        tmpFile.toPath(),
+                        targetFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    )
+                    true
+                }.recoverCatching {
+                    java.nio.file.Files.move(
+                        tmpFile.toPath(),
+                        targetFile.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    )
+                    true
+                }.getOrDefault(false)
+                if (!replaced) {
+                    if (targetFile.exists()) targetFile.delete()
+                    if (!tmpFile.renameTo(targetFile)) {
+                        targetFile.writeBytes(bytes)
+                        tmpFile.delete()
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            runCatching { tmpFile.delete() }
+            throw t
+        }
+    }
 
     /** 生成伴生文件名：严格保留原扩展名，避免同名不同格式文件撞名覆盖 */
     fun sidecarFileNameFor(originalFileName: String): String {
@@ -187,13 +277,13 @@ object SidecarMetadataWriter {
 
     /**
      * 将伴生 `.meta.md` 写入原件同目录（SAF 优先；其次本地 `file://` 同目录）。
-     * 绝不修改原件；失败返回 null 不抛出影响主流程。
+     * 严格走同文件互斥锁与原子写，绝不修改原件；失败返回 null 不抛出影响主流程。
      */
     suspend fun writeSidecarForRecord(
         record: DownloadEntity,
         meta: SidecarMetaDocument,
         smartFolders: SmartFolderRepository?,
-    ): String? {
+    ): String? = mutexFor(recordLockKey(record)).withLock {
         val sidecarName = sidecarFileNameFor(record.fileName)
         val content = renderMetaMarkdown(meta)
 
@@ -210,25 +300,19 @@ object SidecarMetadataWriter {
                     overwriteExisting = true,
                 )
             }.getOrNull()
-            if (written != null) return written.uri.toString()
+            if (written != null) return@withLock written.uri.toString()
         }
 
-        // 2. 若原件为本地 file:// 路径，则直接在原件同目录落盘可见的 <原件名>.meta.md
-        val contentUri = record.contentUri?.takeIf { it.isNotBlank() } ?: return null
-        val parsed = runCatching { Uri.parse(contentUri) }.getOrNull() ?: return null
-        if (parsed.scheme.equals("file", ignoreCase = true)) {
-            val origPath = parsed.path ?: return null
-            val origFile = File(origPath)
-            val parent = origFile.parentFile ?: return null
-            if (!parent.exists()) parent.mkdirs()
-            val sidecarFile = File(parent, sidecarFileNameFor(origFile.name))
-            return runCatching {
-                sidecarFile.writeText(content, Charsets.UTF_8)
-                Uri.fromFile(sidecarFile).toString()
+        // 2. 若原件为本地 file:// 路径，则直接在原件同目录原子落盘可见的 <原件名>.meta.md
+        val localFile = resolveLocalSidecarFile(record)
+        if (localFile != null) {
+            return@withLock runCatching {
+                writeTextAtomically(localFile, content)
+                Uri.fromFile(localFile).toString()
             }.getOrNull()
         }
 
-        return null
+        null
     }
 
     /**
@@ -238,7 +322,7 @@ object SidecarMetadataWriter {
     suspend fun deleteSidecarForRecord(
         record: DownloadEntity,
         smartFolders: SmartFolderRepository?,
-    ): Boolean {
+    ): Boolean = mutexFor(recordLockKey(record)).withLock {
         val sidecarName = sidecarFileNameFor(record.fileName)
         var deleted = false
 
@@ -253,33 +337,26 @@ object SidecarMetadataWriter {
             }.getOrDefault(false)
         }
 
-        val contentUri = record.contentUri?.takeIf { it.isNotBlank() }
-        if (!deleted && contentUri != null) {
-            val parsed = runCatching { Uri.parse(contentUri) }.getOrNull()
-            if (parsed?.scheme.equals("file", ignoreCase = true)) {
-                val origFile = parsed?.path?.let { File(it) }
-                val parent = origFile?.parentFile
-                if (origFile != null && parent != null) {
-                    val sidecarFile = File(parent, sidecarFileNameFor(origFile.name))
-                    if (sidecarFile.isFile) {
-                        deleted = runCatching { sidecarFile.delete() }.getOrDefault(false)
-                    }
-                }
+        if (!deleted) {
+            val localFile = resolveLocalSidecarFile(record)
+            if (localFile != null && localFile.isFile) {
+                deleted = runCatching { localFile.delete() }.getOrDefault(false)
             }
         }
-        return deleted
+        deleted
     }
 
-    /** 纯 Kotlin 可单测：将单条划线与批注格式化为统一 Markdown 引用块 */
+    /** 纯 Kotlin 可单测：将单条划线与批注格式化为统一、脱离 App 亦可直读的 Markdown 引用块 */
     fun formatHighlightBlock(entry: HighlightEntry): String {
         val cleanQuote = entry.quote.replace(Regex("""\s+"""), " ").trim()
         val locParts = ArrayList<String>()
         if (entry.chapterTitle.isNotBlank()) locParts += entry.chapterTitle.trim()
         if (entry.paragraphNo > 0) locParts += "§${entry.paragraphNo}"
+        locParts += "[${entry.tone.labelZh}]"
         val dateStr = formatDateOnlyUtc(entry.createdAtMs)
         val metaLine = buildString {
             append("— ")
-            if (locParts.isNotEmpty()) append(locParts.joinToString(" · ")) else append("正文")
+            append(locParts.joinToString(" · "))
             if (entry.note.isNotBlank()) {
                 append(" · 批注：")
                 append(entry.note.replace(Regex("""\s+"""), " ").trim())
@@ -287,6 +364,180 @@ object SidecarMetadataWriter {
             append("（$dateStr）")
         }
         return "> $cleanQuote\n> $metaLine"
+    }
+
+    /**
+     * 纯 Kotlin 可单测：从 `.meta.md` 文本解析「## 划线与批注」区块中的所有高亮与批注，
+     * 完整兼容新格式（含 `[琥珀]`/`[青苔]`/`[烟蓝]` 色标）、旧版无色标格式与单行引用格式。
+     */
+    fun parseHighlightsFromMetaMarkdown(metaMarkdown: String?): List<HighlightEntry> {
+        val raw = metaMarkdown?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val normalized = raw.replace("\r\n", "\n").replace("\r", "\n")
+        val lines = normalized.lines()
+        val sectionStart = lines.indexOfFirst { it.trim() == HIGHLIGHTS_SECTION_HEADER }
+        if (sectionStart < 0) return emptyList()
+
+        val sectionLines = ArrayList<String>()
+        for (i in (sectionStart + 1) until lines.size) {
+            val trimmed = lines[i].trim()
+            if (trimmed.startsWith("## ") && trimmed != HIGHLIGHTS_SECTION_HEADER) break
+            sectionLines += lines[i]
+        }
+
+        val blocks = ArrayList<List<String>>()
+        val currentBlock = ArrayList<String>()
+        for (line in sectionLines) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed == EMPTY_HIGHLIGHTS_PLACEHOLDER) {
+                if (currentBlock.isNotEmpty()) {
+                    blocks += currentBlock.toList()
+                    currentBlock.clear()
+                }
+            } else if (trimmed.startsWith(">")) {
+                currentBlock += trimmed.removePrefix(">").trim()
+            } else {
+                if (currentBlock.isNotEmpty()) {
+                    blocks += currentBlock.toList()
+                    currentBlock.clear()
+                }
+            }
+        }
+        if (currentBlock.isNotEmpty()) {
+            blocks += currentBlock.toList()
+        }
+
+        val results = ArrayList<HighlightEntry>(blocks.size)
+        for (block in blocks) {
+            val entry = parseSingleHighlightBlock(block)
+            if (entry != null) results += entry
+        }
+        return results
+    }
+
+    private fun parseSingleHighlightBlock(lines: List<String>): HighlightEntry? {
+        if (lines.isEmpty()) return null
+        val quoteLines = ArrayList<String>()
+        var metaLine: String? = null
+        for (line in lines) {
+            val t = line.trim()
+            if (t.isEmpty()) continue
+            if (metaLine == null && quoteLines.isNotEmpty() && (t.startsWith("— ") || t.startsWith("—") || t.startsWith("-- "))) {
+                metaLine = t.removePrefix("—").removePrefix("--").trim()
+            } else {
+                quoteLines += t
+            }
+        }
+        val quote = quoteLines.joinToString(" ").replace(Regex("""\s+"""), " ").trim()
+        if (quote.isEmpty() || quote == EMPTY_HIGHLIGHTS_PLACEHOLDER) return null
+
+        if (metaLine.isNullOrBlank()) {
+            return HighlightEntry(quote = quote, paragraphNo = 0, tone = HighlightTone.AMBER, createdAtMs = 0L)
+        }
+
+        // 提取尾部日期（yyyy-MM-dd）
+        var body = metaLine.trim()
+        var createdAtMs = 0L
+        val dateMatch = Regex("""[（(](\d{4}-\d{2}-\d{2})[）)]\s*$""").find(body)
+        if (dateMatch != null) {
+            val dateStr = dateMatch.groupValues[1]
+            createdAtMs = parseDateOnlyUtc(dateStr) ?: 0L
+            body = body.substring(0, dateMatch.range.first).trim()
+        }
+
+        // 提取批注内容
+        var note = ""
+        val noteMarkerIdx = body.indexOf("批注：")
+        if (noteMarkerIdx >= 0) {
+            note = body.substring(noteMarkerIdx + "批注：".length).trim()
+            body = body.substring(0, noteMarkerIdx).trim().trimEnd('·', ' ')
+        }
+
+        var tone = HighlightTone.AMBER
+        var paragraphNo = 0
+        val chapterParts = ArrayList<String>()
+        val tokens = body.split("·").map { it.trim() }.filter { it.isNotEmpty() }
+        for (tok in tokens) {
+            when {
+                tok.startsWith("[") && tok.endsWith("]") && tok.length >= 3 -> {
+                    tone = HighlightTone.fromCode(tok.substring(1, tok.length - 1))
+                }
+                Regex("""^§(\d+)$""").matches(tok) -> {
+                    paragraphNo = tok.removePrefix("§").toIntOrNull() ?: paragraphNo
+                }
+                tok == "正文" -> {
+                    // 缺省定位标记，不作为章节名
+                }
+                else -> chapterParts += tok
+            }
+        }
+        return HighlightEntry(
+            quote = quote,
+            chapterTitle = chapterParts.joinToString(" · "),
+            paragraphNo = paragraphNo,
+            note = note,
+            tone = tone,
+            createdAtMs = createdAtMs,
+        )
+    }
+
+    /**
+     * 纯 Kotlin 可单测：将单条高亮/批注原子合并（新增或原地更新同段配色/批注）至 `.meta.md`，
+     * 完整保留 frontmatter、`## 摘要` 以及用户手工编辑过的其他所有 Markdown 区块。
+     */
+    fun upsertHighlightToMetaMarkdown(
+        existingMeta: String?,
+        originalFileName: String,
+        entry: HighlightEntry,
+        sourceUrl: String = "",
+        sourceKey: String = "",
+        folderPath: String = "",
+        tags: List<String> = emptyList(),
+    ): String {
+        val currentList = parseHighlightsFromMetaMarkdown(existingMeta).toMutableList()
+        val matchIdx = currentList.indexOfFirst { isSameHighlightTarget(it, entry) }
+        if (matchIdx >= 0) {
+            currentList[matchIdx] = entry
+        } else {
+            currentList += entry
+        }
+        return rebuildMetaMarkdownWithHighlights(
+            existingMeta = existingMeta,
+            originalFileName = originalFileName,
+            entries = currentList,
+            updatedAtMs = entry.createdAtMs,
+            sourceUrl = sourceUrl,
+            sourceKey = sourceKey,
+            folderPath = folderPath,
+            tags = tags,
+        )
+    }
+
+    /**
+     * 纯 Kotlin 可单测：从 `.meta.md` 移除指定段落的高亮与批注（全部移除时优雅回写占位行），
+     * 保留 frontmatter 与其他所有内容。
+     */
+    fun removeHighlightFromMetaMarkdown(
+        existingMeta: String?,
+        originalFileName: String,
+        paragraphNo: Int,
+        quote: String? = null,
+        updatedAtMs: Long = System.currentTimeMillis(),
+    ): String {
+        val currentList = parseHighlightsFromMetaMarkdown(existingMeta)
+        val normTargetQuote = quote?.let { normalizeQuoteKey(it) }
+        val filtered = currentList.filterNot { item ->
+            when {
+                paragraphNo > 0 && item.paragraphNo == paragraphNo -> true
+                !normTargetQuote.isNullOrBlank() && normalizeQuoteKey(item.quote) == normTargetQuote -> true
+                else -> false
+            }
+        }
+        return rebuildMetaMarkdownWithHighlights(
+            existingMeta = existingMeta,
+            originalFileName = originalFileName,
+            entries = filtered,
+            updatedAtMs = updatedAtMs,
+        )
     }
 
     /**
@@ -301,34 +552,206 @@ object SidecarMetadataWriter {
         sourceKey: String = "",
         folderPath: String = "",
         tags: List<String> = emptyList(),
+    ): String = upsertHighlightToMetaMarkdown(
+        existingMeta = existingMeta,
+        originalFileName = originalFileName,
+        entry = entry,
+        sourceUrl = sourceUrl,
+        sourceKey = sourceKey,
+        folderPath = folderPath,
+        tags = tags,
+    )
+
+    private fun rebuildMetaMarkdownWithHighlights(
+        existingMeta: String?,
+        originalFileName: String,
+        entries: List<HighlightEntry>,
+        updatedAtMs: Long,
+        sourceUrl: String = "",
+        sourceKey: String = "",
+        folderPath: String = "",
+        tags: List<String> = emptyList(),
     ): String {
-        val block = formatHighlightBlock(entry)
+        val renderedSection = buildString {
+            appendLine(HIGHLIGHTS_SECTION_HEADER)
+            if (entries.isEmpty()) {
+                appendLine(EMPTY_HIGHLIGHTS_PLACEHOLDER)
+            } else {
+                appendLine()
+                entries.forEachIndexed { i, item ->
+                    append(formatHighlightBlock(item))
+                    appendLine()
+                    if (i < entries.lastIndex) appendLine()
+                }
+            }
+        }.trimEnd()
+
         val base = existingMeta?.takeIf { it.isNotBlank() }
         if (base == null) {
-            return renderMetaMarkdown(
+            val baseDoc = renderMetaMarkdown(
                 SidecarMetaDocument(
                     sourceFileName = originalFileName,
                     sourceUrl = sourceUrl,
                     sourceKey = sourceKey,
                     folderPath = folderPath,
                     tags = tags,
-                    highlights = listOf(block.removePrefix("> ")),
-                    updatedAtMs = entry.createdAtMs,
+                    highlights = emptyList(),
+                    updatedAtMs = updatedAtMs,
                 ),
-            ).replace("> > ", "> ")
+            )
+            return replaceHighlightsSection(baseDoc, renderedSection, updatedAtMs)
         }
+        return replaceHighlightsSection(base, renderedSection, updatedAtMs)
+    }
 
-        val cleanedBase = base
-            .replace("（暂无划线批注）\r\n", "")
-            .replace("（暂无划线批注）\n", "")
-            .replace("（暂无划线批注）", "")
-            .trimEnd()
+    private fun replaceHighlightsSection(
+        baseMarkdown: String,
+        renderedSection: String,
+        updatedAtMs: Long,
+    ): String {
+        val normalized = baseMarkdown.replace("\r\n", "\n").replace("\r", "\n")
+        val updatedFrontmatter = updateFrontmatterTimestamp(normalized, updatedAtMs)
+        val lines = updatedFrontmatter.lines()
+        val startIdx = lines.indexOfFirst { it.trim() == HIGHLIGHTS_SECTION_HEADER }
+        if (startIdx < 0) {
+            return "${updatedFrontmatter.trimEnd()}\n\n$renderedSection\n"
+        }
+        var endIdx = lines.size
+        for (i in (startIdx + 1) until lines.size) {
+            val t = lines[i].trim()
+            if (t.startsWith("## ") && t != HIGHLIGHTS_SECTION_HEADER) {
+                endIdx = i
+                break
+            }
+        }
+        val before = lines.subList(0, startIdx).joinToString("\n").trimEnd()
+        val after = if (endIdx < lines.size) lines.subList(endIdx, lines.size).joinToString("\n").trimStart() else ""
+        return buildString {
+            if (before.isNotEmpty()) {
+                append(before)
+                append("\n\n")
+            }
+            append(renderedSection)
+            if (after.isNotEmpty()) {
+                append("\n\n")
+                append(after.trimEnd())
+            }
+            append("\n")
+        }
+    }
 
-        return if (cleanedBase.contains("## 划线与批注")) {
-            "$cleanedBase\n\n$block\n"
+    private fun updateFrontmatterTimestamp(markdown: String, updatedAtMs: Long): String {
+        if (!markdown.startsWith("---\n")) return markdown
+        val closingIdx = markdown.indexOf("\n---\n", startIndex = 4)
+        if (closingIdx < 0) return markdown
+        val fm = markdown.substring(0, closingIdx)
+        val rest = markdown.substring(closingIdx)
+        val iso = formatIsoUtc(updatedAtMs)
+        val updatedFm = if (Regex("""(?m)^updated_at:.*$""").containsMatchIn(fm)) {
+            fm.replace(Regex("""(?m)^updated_at:.*$"""), "updated_at: \"$iso\"")
         } else {
-            "$cleanedBase\n\n## 划线与批注\n\n$block\n"
+            "$fm\nupdated_at: \"$iso\""
         }
+        return updatedFm + rest
+    }
+
+    private fun isSameHighlightTarget(a: HighlightEntry, b: HighlightEntry): Boolean {
+        if (a.paragraphNo > 0 && b.paragraphNo > 0 && a.paragraphNo == b.paragraphNo) {
+            return true
+        }
+        return normalizeQuoteKey(a.quote) == normalizeQuoteKey(b.quote)
+    }
+
+    private fun normalizeQuoteKey(raw: String): String =
+        raw.replace(Regex("""\s+"""), "").trim().lowercase(Locale.US)
+
+    /** 将高亮与批注列表转为供离线搜索与引用问答使用的紧凑文本列表 */
+    fun toSearchableHighlightStrings(entries: List<HighlightEntry>): List<String> =
+        entries.map { entry ->
+            buildString {
+                append(entry.quote.replace(Regex("""\s+"""), " ").trim())
+                if (entry.note.isNotBlank()) {
+                    append("（批注：")
+                    append(entry.note.replace(Regex("""\s+"""), " ").trim())
+                    append("）")
+                }
+            }
+        }.filter { it.isNotBlank() }
+
+    /**
+     * 读取文档对应的本地 `.meta.md` 中所有已保存的高亮与批注（互斥锁保护），
+     * 重进 `.md` / `.docx` / 步骤卡笔记时调用以自动还原高亮与批注入口。
+     */
+    suspend fun readHighlightsForRecord(
+        context: android.content.Context,
+        record: DownloadEntity,
+        smartFolders: SmartFolderRepository?,
+        knowledgeDao: com.bx.xiutanmu.core.database.MediaKnowledgeDao? = null,
+    ): List<HighlightEntry> = mutexFor(recordLockKey(record)).withLock {
+        val sidecarName = sidecarFileNameFor(record.fileName)
+        val existingMeta = readExistingSidecarText(context, record, sidecarName, smartFolders)
+        val entries = parseHighlightsFromMetaMarkdown(existingMeta)
+        if (entries.isNotEmpty() && knowledgeDao != null) {
+            syncHighlightsToSearchIndex(record, entries, System.currentTimeMillis(), knowledgeDao)
+        }
+        entries
+    }
+
+    /**
+     * 在互斥锁内原子新增或更新单条高亮与批注并写回同目录 `.meta.md`（绝不改动原正文），
+     * 同时同步更新 Room `media_knowledge.summaryJson.highlights`（严格排除回收站与保险箱条目），
+     * 返回更新后的最新高亮列表供阅读器即时刷新。
+     */
+    suspend fun upsertHighlightForRecord(
+        context: android.content.Context,
+        record: DownloadEntity,
+        entry: HighlightEntry,
+        smartFolders: SmartFolderRepository?,
+        knowledgeDao: com.bx.xiutanmu.core.database.MediaKnowledgeDao? = null,
+    ): Pair<String?, List<HighlightEntry>> = mutexFor(recordLockKey(record)).withLock {
+        val sidecarName = sidecarFileNameFor(record.fileName)
+        val existingMeta = readExistingSidecarText(context, record, sidecarName, smartFolders)
+        val updatedMeta = upsertHighlightToMetaMarkdown(
+            existingMeta = existingMeta,
+            originalFileName = record.fileName,
+            entry = entry,
+            sourceUrl = record.url,
+            sourceKey = record.sourceKey,
+            folderPath = record.folderPath,
+            tags = if (record.tag.isNotBlank()) listOf(record.tag) else emptyList(),
+        )
+        val writtenUri = writeSidecarTextLocked(context, record, sidecarName, updatedMeta, smartFolders)
+        val latestEntries = parseHighlightsFromMetaMarkdown(updatedMeta)
+        syncHighlightsToSearchIndex(record, latestEntries, entry.createdAtMs, knowledgeDao)
+        writtenUri to latestEntries
+    }
+
+    /**
+     * 在互斥锁内原子移除指定段落的高亮与批注并写回同目录 `.meta.md`，
+     * 同步刷新离线搜索索引，返回最新高亮列表。
+     */
+    suspend fun removeHighlightForRecord(
+        context: android.content.Context,
+        record: DownloadEntity,
+        paragraphNo: Int,
+        quote: String? = null,
+        smartFolders: SmartFolderRepository?,
+        knowledgeDao: com.bx.xiutanmu.core.database.MediaKnowledgeDao? = null,
+    ): Pair<String?, List<HighlightEntry>> = mutexFor(recordLockKey(record)).withLock {
+        val nowMs = System.currentTimeMillis()
+        val sidecarName = sidecarFileNameFor(record.fileName)
+        val existingMeta = readExistingSidecarText(context, record, sidecarName, smartFolders)
+        val updatedMeta = removeHighlightFromMetaMarkdown(
+            existingMeta = existingMeta,
+            originalFileName = record.fileName,
+            paragraphNo = paragraphNo,
+            quote = quote,
+            updatedAtMs = nowMs,
+        )
+        val writtenUri = writeSidecarTextLocked(context, record, sidecarName, updatedMeta, smartFolders)
+        val latestEntries = parseHighlightsFromMetaMarkdown(updatedMeta)
+        syncHighlightsToSearchIndex(record, latestEntries, nowMs, knowledgeDao)
+        writtenUri to latestEntries
     }
 
     /**
@@ -341,23 +764,19 @@ object SidecarMetadataWriter {
         entry: HighlightEntry,
         smartFolders: SmartFolderRepository?,
         knowledgeDao: com.bx.xiutanmu.core.database.MediaKnowledgeDao? = null,
-    ): String? {
-        val sidecarName = sidecarFileNameFor(record.fileName)
-        val existingMeta = readExistingSidecarText(context, record, sidecarName, smartFolders)
-        val updatedMeta = appendHighlightToMetaMarkdown(
-            existingMeta = existingMeta,
-            originalFileName = record.fileName,
-            entry = entry,
-            sourceUrl = record.url,
-            sourceKey = record.sourceKey,
-            folderPath = record.folderPath,
-            tags = if (record.tag.isNotBlank()) listOf(record.tag) else emptyList(),
-        )
+    ): String? = upsertHighlightForRecord(context, record, entry, smartFolders, knowledgeDao).first
 
-        var writtenUri: String? = null
+    private suspend fun writeSidecarTextLocked(
+        context: android.content.Context,
+        record: DownloadEntity,
+        sidecarName: String,
+        updatedMeta: String,
+        smartFolders: SmartFolderRepository?,
+    ): String? {
+        // 1. SAF 原件同目录优先
         val safTree = smartFolders?.getActiveSafTreeUri()
         if (safTree != null && record.folderPath.isNotBlank()) {
-            writtenUri = runCatching {
+            val safUri = runCatching {
                 smartFolders.writer.writeUtf8TextToSubfolder(
                     treeUri = safTree,
                     relativeSubfolder = record.folderPath,
@@ -367,50 +786,72 @@ object SidecarMetadataWriter {
                     overwriteExisting = true,
                 )?.uri?.toString()
             }.getOrNull()
-        }
-        if (writtenUri == null) {
-            val contentUri = record.contentUri?.takeIf { it.isNotBlank() }
-            val parsed = contentUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-            if (parsed?.scheme.equals("file", ignoreCase = true)) {
-                val origFile = parsed?.path?.let { File(it) }
-                val parent = origFile?.parentFile
-                if (origFile != null && parent != null) {
-                    if (!parent.exists()) parent.mkdirs()
-                    val sidecarFile = File(parent, sidecarFileNameFor(origFile.name))
-                    writtenUri = runCatching {
-                        sidecarFile.writeText(updatedMeta, Charsets.UTF_8)
-                        Uri.fromFile(sidecarFile).toString()
-                    }.getOrNull()
-                }
-            }
+            if (safUri != null) return safUri
         }
 
-        // 同步记录至 media_knowledge.summaryJson.highlights，供库内划线检索与引用问答即时命中
-        if (knowledgeDao != null) {
-            runCatching {
-                val cur = knowledgeDao.getByDownloadId(record.id)
-                val obj = cur?.summaryJson?.trim()?.takeIf { it.startsWith("{") }
-                    ?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
-                    ?: org.json.JSONObject()
-                val arr = obj.optJSONArray("highlights") ?: org.json.JSONArray()
-                val compactHighlight = buildString {
-                    append(entry.quote.replace(Regex("""\s+"""), " ").trim())
-                    if (entry.note.isNotBlank()) append("（批注：${entry.note.trim()}）")
-                }
-                arr.put(compactHighlight)
-                obj.put("highlights", arr)
-                knowledgeDao.upsert(
-                    com.bx.xiutanmu.core.database.MediaKnowledgeEntity(
-                        downloadId = record.id,
-                        transcript = cur?.transcript.orEmpty(),
-                        summaryJson = obj.toString(),
-                        sourceType = cur?.sourceType?.ifBlank { "highlight" } ?: "highlight",
-                        updatedAt = entry.createdAtMs,
-                    ),
-                )
-            }
+        // 2. 本地 file:// 原件同目录原子落盘
+        val localFile = resolveLocalSidecarFile(record)
+        if (localFile != null) {
+            val localUri = runCatching {
+                writeTextAtomically(localFile, updatedMeta)
+                Uri.fromFile(localFile).toString()
+            }.getOrNull()
+            if (localUri != null) return localUri
         }
-        return writtenUri
+
+        // 3. 纯数据库笔记或无直写目录权限的条目，落盘至应用可见侧车目录（仍为标准 .meta.md，随时可读可迁）
+        val fallbackFile = resolveAppSidecarFallbackFile(context, record)
+        return runCatching {
+            writeTextAtomically(fallbackFile, updatedMeta)
+            Uri.fromFile(fallbackFile).toString()
+        }.getOrNull()
+    }
+
+    private suspend fun syncHighlightsToSearchIndex(
+        record: DownloadEntity,
+        entries: List<HighlightEntry>,
+        updatedAtMs: Long,
+        knowledgeDao: com.bx.xiutanmu.core.database.MediaKnowledgeDao?,
+    ) {
+        if (knowledgeDao == null) return
+        // 硬性隐私边界：保险箱与回收站条目严禁写入离线检索索引
+        if (record.deletedAtMs > 0L || LibrarySearchEngine.isVaultRecord(record)) return
+        runCatching {
+            val cur = knowledgeDao.getByDownloadId(record.id)
+            val obj = cur?.summaryJson?.trim()?.takeIf { it.startsWith("{") }
+                ?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+                ?: org.json.JSONObject()
+            val arr = org.json.JSONArray()
+            toSearchableHighlightStrings(entries).forEach { arr.put(it) }
+            obj.put("highlights", arr)
+            knowledgeDao.upsert(
+                com.bx.xiutanmu.core.database.MediaKnowledgeEntity(
+                    downloadId = record.id,
+                    transcript = cur?.transcript.orEmpty(),
+                    summaryJson = obj.toString(),
+                    sourceType = cur?.sourceType?.ifBlank { "highlight" } ?: "highlight",
+                    updatedAt = updatedAtMs,
+                ),
+            )
+        }
+    }
+
+    private fun resolveLocalSidecarFile(record: DownloadEntity): File? {
+        val contentUri = record.contentUri?.takeIf { it.isNotBlank() } ?: return null
+        val parsed = runCatching { Uri.parse(contentUri) }.getOrNull()
+        val origFile = when {
+            parsed?.scheme.equals("file", ignoreCase = true) -> parsed?.path?.let { File(it) }
+            contentUri.startsWith("/") -> File(contentUri)
+            else -> null
+        } ?: return null
+        val parent = origFile.parentFile ?: return null
+        return File(parent, sidecarFileNameFor(origFile.name))
+    }
+
+    private fun resolveAppSidecarFallbackFile(context: android.content.Context, record: DownloadEntity): File {
+        val dir = File(context.filesDir, "sidecars")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "rec_${record.id}_${sidecarFileNameFor(record.fileName)}")
     }
 
     private suspend fun readExistingSidecarText(
@@ -473,17 +914,24 @@ object SidecarMetadataWriter {
             if (!fromSaf.isNullOrBlank()) return fromSaf
         }
 
-        val contentUri = record.contentUri?.takeIf { it.isNotBlank() } ?: return null
-        val parsed = runCatching { Uri.parse(contentUri) }.getOrNull() ?: return null
-        if (parsed.scheme.equals("file", ignoreCase = true)) {
-            val origFile = parsed.path?.let { File(it) } ?: return null
-            val sidecarFile = File(origFile.parentFile ?: return null, sidecarFileNameFor(origFile.name))
-            if (sidecarFile.isFile) {
-                return runCatching { sidecarFile.readText(Charsets.UTF_8) }.getOrNull()
-            }
+        val localFile = resolveLocalSidecarFile(record)
+        if (localFile != null && localFile.isFile) {
+            val text = runCatching { localFile.readText(Charsets.UTF_8) }.getOrNull()
+            if (!text.isNullOrBlank()) return text
+        }
+
+        val fallbackFile = resolveAppSidecarFallbackFile(context, record)
+        if (fallbackFile.isFile) {
+            return runCatching { fallbackFile.readText(Charsets.UTF_8) }.getOrNull()
         }
         return null
     }
+
+    private fun parseDateOnlyUtc(dateStr: String): Long? = runCatching {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        sdf.timeZone = TimeZone.getTimeZone("UTC")
+        sdf.parse(dateStr)?.time
+    }.getOrNull()
 
     private fun formatDateOnlyUtc(ms: Long): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)

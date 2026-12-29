@@ -142,4 +142,43 @@ class LibrarySearchEngineTest {
         assertTrue(LibrarySearchEngine.isVaultRecord(vaultByFolder))
         assertFalse(LibrarySearchEngine.isVaultRecord(sampleRecord()))
     }
+
+    @Test
+    fun matchRecordSearchesSidecarHighlightsAndStillBlocksTrashAndVault() {
+        val sidecarEntries = listOf(
+            HighlightEntry(
+                quote = "零锁定伴生文件让笔记脱离应用依然可读",
+                chapterTitle = "第一章",
+                paragraphNo = 4,
+                note = "换机迁移非常安心",
+                tone = HighlightTone.SAGE,
+            ),
+        )
+        val active = sampleRecord(fileName = "设计原则.md", tag = "")
+        val hitQuote = LibrarySearchEngine.matchRecord(
+            record = active,
+            knowledge = null,
+            query = "零锁定",
+            sidecarHighlights = sidecarEntries,
+        )
+        assertNotNull(hitQuote)
+        assertEquals(LibraryMatchSource.HIGHLIGHT, hitQuote!!.source)
+        assertTrue(hitQuote.snippet.contains("零锁定"))
+
+        val hitNote = LibrarySearchEngine.matchRecord(
+            record = active,
+            knowledge = null,
+            query = "换机迁移",
+            sidecarHighlights = sidecarEntries,
+        )
+        assertNotNull(hitNote)
+        assertEquals(LibraryMatchSource.HIGHLIGHT, hitNote!!.source)
+        assertTrue(hitNote.snippet.contains("换机迁移"))
+
+        // 即使携带同关键词的侧车高亮，回收站与保险箱仍必须严格排除
+        val trashed = active.copy(deletedAtMs = 1_766_966_400_000L)
+        val vault = active.copy(sourceKey = "vault")
+        assertNull(LibrarySearchEngine.matchRecord(trashed, null, "换机迁移", ftsMatched = true, sidecarHighlights = sidecarEntries))
+        assertNull(LibrarySearchEngine.matchRecord(vault, null, "换机迁移", ftsMatched = true, sidecarHighlights = sidecarEntries))
+    }
 }

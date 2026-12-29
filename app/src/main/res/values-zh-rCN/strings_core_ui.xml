@@ -411,4 +411,18 @@
     <string name="v13_action_in_app_read">页内阅读</string>
     <string name="v13_action_ask_siftkeep">问澄镜 / AI 整理</string>
     <string name="v13_ask_doc_prompt">请帮我总结并提炼《%1$s》的核心要点，后续我可能继续追问：\n\n%2$s</string>
+    <string name="v13_reader_highlights_btn">批注 (%1$d)</string>
+    <string name="v13_reader_highlights_sheet_title">高亮与批注（%1$d 条）</string>
+    <string name="v13_reader_highlight_edit_btn">编辑批注</string>
+    <string name="v13_reader_highlight_remove">移除高亮</string>
+    <string name="v13_reader_highlight_removed">已从 .meta.md 移除</string>
+    <string name="v13_reader_tone_amber">琥珀</string>
+    <string name="v13_reader_tone_sage">青苔</string>
+    <string name="v13_reader_tone_slate">烟蓝</string>
+    <string name="v13_reader_quick_highlight">轻高亮</string>
+    <string name="v13_reader_note_prefix">批注 · %1$s</string>
+    <string name="v13_image_save_gallery">保存到相册</string>
+    <string name="v13_image_saved_gallery">已保存到相册</string>
+    <string name="v13_image_save_failed">保存图片失败</string>
+    <string name="v13_image_move_trash">移入回收站</string>
 </resources>

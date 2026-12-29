@@ -84,6 +84,29 @@ class MediaStoreWriter(
         publish(displayName, mimeType, kind) { out -> source.inputStream().use { it.copyTo(out, BUFFER) } }
 
     /**
+     * 显式导出到系统公共相册/媒体库（如 `Pictures/Siftkeep`），不走自定义 SAF 目录，
+     * 确保用户点击「保存到相册」后在系统相册立即可见。
+     */
+    suspend fun publishToSystemGallery(
+        displayName: String,
+        mimeType: String,
+        kind: MediaKind = MediaKind.IMAGE,
+        writer: (OutputStream) -> Unit,
+    ): Published = withContext(Dispatchers.IO) {
+        val target = Target.of(kind)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                publishScoped(displayName, mimeType, target, writer)
+            } catch (e: IllegalArgumentException) {
+                if (target == Target.DOWNLOAD) throw e
+                publishScoped(displayName, mimeType, Target.DOWNLOAD, writer)
+            }
+        } else {
+            publishLegacy(displayName, mimeType, target, writer)
+        }
+    }
+
+    /**
      * 以流的方式写入。[writer] 在 IO 线程执行。
      */
     suspend fun publish(

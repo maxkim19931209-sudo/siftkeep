@@ -118,15 +118,21 @@ object LibrarySearchEngine {
         knowledge: MediaKnowledgeEntity?,
         query: String,
         ftsMatched: Boolean = false,
+        sidecarHighlights: List<HighlightEntry> = emptyList(),
     ): LibrarySearchHit? {
         if (record.deletedAtMs > 0L || isVaultRecord(record)) return null
         val q = query.trim()
         if (q.isEmpty()) return null
         val qLower = q.lowercase(Locale.US)
 
-        // 1. 划线批注优先
-        val highlights = extractHighlights(knowledge?.summaryJson, knowledge?.transcript)
-        for (h in highlights) {
+        // 1. 划线批注优先（涵盖同目录 .meta.md 还原的高亮批注与 Room knowledge 缓存）
+        val mergedHighlights = buildList {
+            if (sidecarHighlights.isNotEmpty()) {
+                addAll(SidecarMetadataWriter.toSearchableHighlightStrings(sidecarHighlights))
+            }
+            addAll(extractHighlights(knowledge?.summaryJson, knowledge?.transcript))
+        }.distinct()
+        for (h in mergedHighlights) {
             val idx = h.lowercase(Locale.US).indexOf(qLower)
             if (idx >= 0) {
                 return LibrarySearchHit(

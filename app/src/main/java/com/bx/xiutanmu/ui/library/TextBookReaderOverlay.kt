@@ -3,6 +3,7 @@ package com.bx.xiutanmu.ui.library
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,12 +17,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -50,7 +53,10 @@ import com.bx.xiutanmu.AppContainer
 import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.storage.BrowserSaveBridge
+import com.bx.xiutanmu.core.storage.HighlightEntry
+import com.bx.xiutanmu.core.storage.HighlightTone
 import com.bx.xiutanmu.core.storage.MarkdownAutoFormatter
+import com.bx.xiutanmu.core.storage.SidecarMetadataWriter
 import com.bx.xiutanmu.core.storage.TxtBookReaderSupport
 import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
@@ -261,7 +267,10 @@ fun TextBookReaderOverlay(
     var editBody by remember(record.id) { mutableStateOf(cachedText) }
     var selectedParaIndex by remember(record.id) { mutableStateOf<Int?>(null) }
     var showHighlightDialog by remember(record.id) { mutableStateOf(false) }
+    var showHighlightsSheet by remember(record.id) { mutableStateOf(false) }
     var highlightNoteInput by remember(record.id) { mutableStateOf("") }
+    var highlightToneInput by remember(record.id) { mutableStateOf(HighlightTone.AMBER) }
+    var savedHighlights by remember(record.id) { mutableStateOf<List<HighlightEntry>>(emptyList()) }
     var initialRestored by remember(record.id) { mutableStateOf(false) }
     var restoredAnchorIndex by remember(record.id) { mutableStateOf(0) }
     var userScrolled by remember(record.id) { mutableStateOf(false) }
@@ -281,6 +290,7 @@ fun TextBookReaderOverlay(
         "DARK" -> androidx.compose.ui.graphics.Color(0xFF141821)
         else -> p.background
     }
+    val isDarkPaper = paperTheme == "DARK" || (paperTheme == "SYSTEM" && p.background.red < 0.25f)
     val readerInk = when (paperTheme) {
         "WHITE" -> androidx.compose.ui.graphics.Color(0xFF1E293B)
         "WARM" -> androidx.compose.ui.graphics.Color(0xFF3B3126)
@@ -297,6 +307,41 @@ fun TextBookReaderOverlay(
         "DARK" -> androidx.compose.ui.graphics.Color(0xFF253248)
         "WARM" -> androidx.compose.ui.graphics.Color(0xFFECE2CE)
         else -> p.surfaceMuted
+    }
+
+    // 段落序号映射（仅针对 ReaderItem.Paragraph，从 1 起编号），供高亮还原与批注跳转使用
+    val paragraphNoByItemIndex = remember(readerItems) {
+        buildMap {
+            var no = 0
+            readerItems.forEachIndexed { idx, item ->
+                if (item is ReaderItem.Paragraph) {
+                    no += 1
+                    put(idx, no)
+                }
+            }
+        }
+    }
+    val itemIndexByParagraphNo = remember(paragraphNoByItemIndex) {
+        paragraphNoByItemIndex.entries.associate { (idx, no) -> no to idx }
+    }
+    val highlightByItemIndex = remember(savedHighlights, readerItems, itemIndexByParagraphNo) {
+        buildMap<Int, HighlightEntry> {
+            for (h in savedHighlights) {
+                val directIdx = if (h.paragraphNo > 0) itemIndexByParagraphNo[h.paragraphNo] else null
+                if (directIdx != null) {
+                    put(directIdx, h)
+                } else {
+                    val normQ = h.quote.replace(Regex("""\s+"""), "").trim()
+                    if (normQ.length >= 4) {
+                        val fallbackIdx = readerItems.indexOfFirst { item ->
+                            item is ReaderItem.Paragraph &&
+                                item.text.replace(Regex("""\s+"""), "").contains(normQ.take(24))
+                        }
+                        if (fallbackIdx >= 0) put(fallbackIdx, h)
+                    }
+                }
+            }
+        }
     }
 
     LaunchedEffect(record.id, record.contentUri) {
@@ -340,6 +385,17 @@ fun TextBookReaderOverlay(
         }
         readerItems = parsedItems
         chapterAnchors = parsedAnchors
+        // 重进文档自动从同目录 .meta.md 还原已保存的高亮与批注，并同步至离线搜索索引
+        savedHighlights = withContext(Dispatchers.IO) {
+            runCatching {
+                SidecarMetadataWriter.readHighlightsForRecord(
+                    context = context,
+                    record = record,
+                    smartFolders = container.smartFolders,
+                    knowledgeDao = container.database.mediaKnowledgeDao(),
+                )
+            }.getOrDefault(emptyList())
+        }
         loading = false
 
         // 内容加载完成后自动恢复上次阅读位置，避免顶部显示错误百分比（同步兼容翻页与滚动模式）
@@ -498,7 +554,7 @@ fun TextBookReaderOverlay(
                 }
             }
         }
-        // 次级轻量工具条：收纳「目录」「排版」「问澄镜」与「外部打开」，不占用标题空间
+        // 次级轻量工具条：收纳「目录」「批注」「排版」「问澄镜」与「外部打开」，不占用标题空间
         if (!editMode) {
             Row(
                 Modifier
@@ -510,6 +566,14 @@ fun TextBookReaderOverlay(
                 if (chapterAnchors.size > 1) {
                     PillButton(stringResource(R.string.coreui_book_toc_btn, chapterAnchors.size), filled = showTocSheet) {
                         showTocSheet = true
+                    }
+                }
+                if (savedHighlights.isNotEmpty()) {
+                    PillButton(
+                        stringResource(R.string.v13_reader_highlights_btn, savedHighlights.size),
+                        filled = showHighlightsSheet,
+                    ) {
+                        showHighlightsSheet = true
                     }
                 }
                 PillButton(stringResource(R.string.v13_reader_style_btn), filled = showStyleSheet) {
@@ -665,27 +729,81 @@ fun TextBookReaderOverlay(
                                 }
                                 is ReaderItem.Paragraph -> {
                                     val styled = buildInlineCodeAnnotatedString(item.text, readerHighlightBg, readerInk)
-                                    androidx.compose.foundation.text.ClickableText(
-                                        text = styled,
-                                        style = androidx.compose.ui.text.TextStyle(
-                                            color = readerInk,
-                                            fontSize = fontSizeSp.sp,
-                                            lineHeight = lineHeightSp,
-                                        ),
+                                    val existingHighlight = highlightByItemIndex[idx]
+                                    val toneColors = existingHighlight?.let {
+                                        resolveHighlightPalette(it.tone, paperTheme, isDarkPaper)
+                                    }
+                                    val paraBg = when {
+                                        toneColors != null -> toneColors.first
+                                        isSelected -> readerHighlightBg
+                                        else -> androidx.compose.ui.graphics.Color.Transparent
+                                    }
+                                    val padded = isSelected || toneColors != null
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (isSelected) readerHighlightBg else androidx.compose.ui.graphics.Color.Transparent)
-                                            .padding(horizontal = if (isSelected) 8.dp else 0.dp, vertical = if (isSelected) 6.dp else 0.dp),
-                                        onClick = { offset ->
-                                            val ts = styled.getStringAnnotations("ts", offset, offset).firstOrNull()?.item?.toIntOrNull()
-                                            if (ts != null) {
-                                                onTimestampClick?.invoke(ts, idx)
-                                            } else {
-                                                selectedParaIndex = if (isSelected) null else idx
+                                            .background(paraBg)
+                                            .then(
+                                                if (isSelected && toneColors != null) {
+                                                    Modifier.border(1.dp, toneColors.second.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                                                } else {
+                                                    Modifier
+                                                },
+                                            )
+                                            .padding(horizontal = if (padded) 8.dp else 0.dp, vertical = if (padded) 6.dp else 0.dp),
+                                    ) {
+                                        Row(verticalAlignment = Alignment.Top) {
+                                            if (toneColors != null) {
+                                                Box(
+                                                    Modifier
+                                                        .padding(top = 4.dp)
+                                                        .width(3.dp)
+                                                        .height(18.dp)
+                                                        .clip(RoundedCornerShape(2.dp))
+                                                        .background(toneColors.second),
+                                                )
+                                                Spacer(Modifier.width(8.dp))
                                             }
-                                        },
-                                    )
+                                            androidx.compose.foundation.text.ClickableText(
+                                                text = styled,
+                                                style = androidx.compose.ui.text.TextStyle(
+                                                    color = readerInk,
+                                                    fontSize = fontSizeSp.sp,
+                                                    lineHeight = lineHeightSp,
+                                                ),
+                                                modifier = Modifier.weight(1f),
+                                                onClick = { offset ->
+                                                    val ts = styled.getStringAnnotations("ts", offset, offset).firstOrNull()?.item?.toIntOrNull()
+                                                    if (ts != null) {
+                                                        onTimestampClick?.invoke(ts, idx)
+                                                    } else {
+                                                        selectedParaIndex = if (isSelected) null else idx
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        if (existingHighlight != null && existingHighlight.note.isNotBlank()) {
+                                            Spacer(Modifier.height(5.dp))
+                                            Text(
+                                                text = stringResource(R.string.v13_reader_note_prefix, existingHighlight.note),
+                                                color = readerInkMuted,
+                                                fontSize = 12.sp,
+                                                lineHeight = 17.sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 11.dp)
+                                                    .clickable {
+                                                        selectedParaIndex = idx
+                                                        highlightToneInput = existingHighlight.tone
+                                                        highlightNoteInput = existingHighlight.note
+                                                        showHighlightDialog = true
+                                                    },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -749,15 +867,122 @@ fun TextBookReaderOverlay(
             }
         }
 
-        // 底部阅读工具栏：翻页控制（翻页模式）+ 单按钮复制（未选「复制全部原文」，选中「复制第 §N 段」）+ 「记一句 / 加批注」
+        // 底部阅读工具栏：翻页控制 + 选中段轻高亮色点条 + 单按钮复制 + 批注入口
         if (!loading && readerItems.isNotEmpty()) {
             val selIdx = selectedParaIndex
-            val selParaNo = remember(selIdx, readerItems) {
-                if (selIdx == null) null
-                else readerItems.take(selIdx + 1).count { it is ReaderItem.Paragraph }.coerceAtLeast(1)
-            }
+            val selParaNo = selIdx?.let { paragraphNoByItemIndex[it] }
+            val selExistingHighlight = selIdx?.let { highlightByItemIndex[it] }
             val copiedToast = stringResource(R.string.v13_reader_copied)
+            val savedToast = stringResource(R.string.v13_reader_note_saved)
+            val removedToast = stringResource(R.string.v13_reader_highlight_removed)
             Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp)) {
+                if (selIdx != null && selParaNo != null) {
+                    val quoteText = (readerItems.getOrNull(selIdx) as? ReaderItem.Paragraph)?.text.orEmpty()
+                    val chapterName = chapterAnchors.lastOrNull { it.itemIndex <= selIdx }?.title.orEmpty()
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(readerHighlightBg)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.v13_reader_quick_highlight),
+                            color = readerInkMuted,
+                            fontSize = 11.5.sp,
+                        )
+                        HighlightTone.entries.forEach { tone ->
+                            val (swatchBg, swatchBorder) = resolveHighlightPalette(tone, paperTheme, isDarkPaper)
+                            val active = selExistingHighlight?.tone == tone
+                            val toneLabel = stringResource(
+                                when (tone) {
+                                    HighlightTone.AMBER -> R.string.v13_reader_tone_amber
+                                    HighlightTone.SAGE -> R.string.v13_reader_tone_sage
+                                    HighlightTone.SLATE -> R.string.v13_reader_tone_slate
+                                },
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(swatchBg)
+                                    .border(
+                                        width = if (active) 1.5.dp else 0.75.dp,
+                                        color = if (active) swatchBorder else swatchBorder.copy(alpha = 0.45f),
+                                        shape = RoundedCornerShape(999.dp),
+                                    )
+                                    .clickable {
+                                        val entry = HighlightEntry(
+                                            quote = quoteText,
+                                            chapterTitle = chapterName,
+                                            paragraphNo = selParaNo,
+                                            note = selExistingHighlight?.note.orEmpty(),
+                                            tone = tone,
+                                        )
+                                        scope.launch(Dispatchers.IO) {
+                                            val (_, latest) = SidecarMetadataWriter.upsertHighlightForRecord(
+                                                context = context,
+                                                record = record,
+                                                entry = entry,
+                                                smartFolders = container.smartFolders,
+                                                knowledgeDao = container.database.mediaKnowledgeDao(),
+                                            )
+                                            withContext(Dispatchers.Main) {
+                                                savedHighlights = latest
+                                                android.widget.Toast.makeText(context, savedToast, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(swatchBorder),
+                                )
+                                Text(
+                                    text = toneLabel,
+                                    color = readerInk,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (selExistingHighlight != null) {
+                            Text(
+                                text = stringResource(R.string.v13_reader_highlight_remove),
+                                color = readerInkMuted,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        scope.launch(Dispatchers.IO) {
+                                            val (_, latest) = SidecarMetadataWriter.removeHighlightForRecord(
+                                                context = context,
+                                                record = record,
+                                                paragraphNo = selParaNo,
+                                                quote = quoteText,
+                                                smartFolders = container.smartFolders,
+                                                knowledgeDao = container.database.mediaKnowledgeDao(),
+                                            )
+                                            withContext(Dispatchers.Main) {
+                                                savedHighlights = latest
+                                                selectedParaIndex = null
+                                                android.widget.Toast.makeText(context, removedToast, android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
                 if (pagedMode) {
                     Row(
                         Modifier.fillMaxWidth().padding(bottom = 6.dp),
@@ -813,8 +1038,14 @@ fun TextBookReaderOverlay(
                         android.widget.Toast.makeText(context, copiedToast, android.widget.Toast.LENGTH_SHORT).show()
                     }
                     if (selIdx != null && selParaNo != null) {
-                        PillButton(stringResource(R.string.v13_reader_note_btn), filled = true, modifier = Modifier.weight(1f)) {
-                            highlightNoteInput = ""
+                        val noteBtnLabel = if (selExistingHighlight != null) {
+                            stringResource(R.string.v13_reader_highlight_edit_btn)
+                        } else {
+                            stringResource(R.string.v13_reader_note_btn)
+                        }
+                        PillButton(noteBtnLabel, filled = true, modifier = Modifier.weight(1f)) {
+                            highlightToneInput = selExistingHighlight?.tone ?: HighlightTone.AMBER
+                            highlightNoteInput = selExistingHighlight?.note.orEmpty()
                             showHighlightDialog = true
                         }
                     }
@@ -886,9 +1117,11 @@ fun TextBookReaderOverlay(
     if (showHighlightDialog) {
         val selIdx = selectedParaIndex
         val quoteText = selIdx?.let { readerItems.getOrNull(it) as? ReaderItem.Paragraph }?.text.orEmpty()
-        val paraNo = selIdx?.let { readerItems.take(it + 1).count { item -> item is ReaderItem.Paragraph }.coerceAtLeast(1) } ?: 1
+        val paraNo = selIdx?.let { paragraphNoByItemIndex[it] } ?: 1
+        val existingEntry = selIdx?.let { highlightByItemIndex[it] }
         val chapterName = chapterAnchors.lastOrNull { selIdx != null && it.itemIndex <= selIdx }?.title.orEmpty()
         val savedToast = stringResource(R.string.v13_reader_note_saved)
+        val removedToast = stringResource(R.string.v13_reader_highlight_removed)
         com.bx.xiutanmu.ui.common.XiuDialog(
             onDismiss = { showHighlightDialog = false },
             title = stringResource(R.string.v13_reader_note_dialog_title),
@@ -899,37 +1132,213 @@ fun TextBookReaderOverlay(
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
             )
-            Spacer(Modifier.height(8.dp))
-            com.bx.xiutanmu.ui.common.XiuTextField(
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HighlightTone.entries.forEach { tone ->
+                    val (swatchBg, swatchBorder) = resolveHighlightPalette(tone, paperTheme, isDarkPaper)
+                    val active = highlightToneInput == tone
+                    val toneLabel = stringResource(
+                        when (tone) {
+                            HighlightTone.AMBER -> R.string.v13_reader_tone_amber
+                            HighlightTone.SAGE -> R.string.v13_reader_tone_sage
+                            HighlightTone.SLATE -> R.string.v13_reader_tone_slate
+                        },
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(swatchBg)
+                            .border(
+                                width = if (active) 1.5.dp else 0.75.dp,
+                                color = if (active) swatchBorder else p.hairline,
+                                shape = RoundedCornerShape(10.dp),
+                            )
+                            .clickable { highlightToneInput = tone }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                    ) {
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(swatchBorder))
+                        Text(
+                            text = toneLabel,
+                            color = readerInk,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.material3.OutlinedTextField(
                 value = highlightNoteInput,
                 onValueChange = { highlightNoteInput = it },
-                label = stringResource(R.string.v13_reader_note_hint),
+                placeholder = {
+                    Text(
+                        text = stringResource(R.string.v13_reader_note_hint),
+                        color = p.inkMuted,
+                        fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
+                    )
+                },
+                singleLine = false,
+                minLines = 2,
+                maxLines = 4,
+                shape = RoundedCornerShape(12.dp),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = p.ink,
+                    unfocusedBorderColor = p.hairline,
+                    focusedTextColor = p.ink,
+                    unfocusedTextColor = p.ink,
+                ),
+                modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (existingEntry != null) {
+                    PillButton(stringResource(R.string.v13_reader_highlight_remove), textOnly = true) {
+                        showHighlightDialog = false
+                        selectedParaIndex = null
+                        scope.launch(Dispatchers.IO) {
+                            val (_, latest) = SidecarMetadataWriter.removeHighlightForRecord(
+                                context = context,
+                                record = record,
+                                paragraphNo = paraNo,
+                                quote = quoteText,
+                                smartFolders = container.smartFolders,
+                                knowledgeDao = container.database.mediaKnowledgeDao(),
+                            )
+                            withContext(Dispatchers.Main) {
+                                savedHighlights = latest
+                                android.widget.Toast.makeText(context, removedToast, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
                 PillButton(stringResource(R.string.fin_cancel), textOnly = true) { showHighlightDialog = false }
                 PillButton(stringResource(R.string.action_save), filled = true) {
                     val noteText = highlightNoteInput.trim()
+                    val chosenTone = highlightToneInput
                     showHighlightDialog = false
                     selectedParaIndex = null
                     scope.launch(Dispatchers.IO) {
-                        com.bx.xiutanmu.core.storage.SidecarMetadataWriter.appendHighlightForRecord(
+                        val (_, latest) = SidecarMetadataWriter.upsertHighlightForRecord(
                             context = context,
                             record = record,
-                            entry = com.bx.xiutanmu.core.storage.HighlightEntry(
+                            entry = HighlightEntry(
                                 quote = quoteText,
                                 chapterTitle = chapterName,
                                 paragraphNo = paraNo,
                                 note = noteText,
+                                tone = chosenTone,
                             ),
                             smartFolders = container.smartFolders,
                             knowledgeDao = container.database.mediaKnowledgeDao(),
                         )
                         withContext(Dispatchers.Main) {
+                            savedHighlights = latest
                             android.widget.Toast.makeText(context, savedToast, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
+            }
+        }
+    }
+
+    if (showHighlightsSheet && savedHighlights.isNotEmpty()) {
+        XiuBottomSheet(
+            onDismiss = { showHighlightsSheet = false },
+            title = stringResource(R.string.v13_reader_highlights_sheet_title, savedHighlights.size),
+        ) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                savedHighlights.forEach { entry ->
+                    val (cardBg, barColor) = resolveHighlightPalette(entry.tone, paperTheme, isDarkPaper)
+                    val targetIdx = if (entry.paragraphNo > 0) {
+                        itemIndexByParagraphNo[entry.paragraphNo]
+                    } else {
+                        val normQ = entry.quote.replace(Regex("""\s+"""), "").trim()
+                        readerItems.indexOfFirst {
+                            it is ReaderItem.Paragraph && it.text.replace(Regex("""\s+"""), "").contains(normQ.take(24))
+                        }.takeIf { it >= 0 }
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(cardBg)
+                            .clickable {
+                                showHighlightsSheet = false
+                                if (targetIdx != null) {
+                                    selectedParaIndex = targetIdx
+                                    userScrolled = true
+                                    if (pagedMode) {
+                                        val totalPages = ((readerItems.size + 7) / 8).coerceAtLeast(1)
+                                        currentPageIdx = (targetIdx / 8).coerceIn(0, totalPages - 1)
+                                    } else {
+                                        scope.launch { listState.animateScrollToItem(targetIdx) }
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Box(
+                            Modifier
+                                .padding(top = 3.dp)
+                                .width(3.dp)
+                                .height(20.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(barColor),
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            val loc = listOfNotNull(
+                                entry.chapterTitle.takeIf { it.isNotBlank() },
+                                if (entry.paragraphNo > 0) "§${entry.paragraphNo}" else null,
+                            ).joinToString(" · ")
+                            if (loc.isNotBlank()) {
+                                Text(loc, color = readerInkMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text(
+                                text = entry.quote,
+                                color = readerInk,
+                                fontSize = 13.sp,
+                                lineHeight = 18.sp,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (entry.note.isNotBlank()) {
+                                Text(
+                                    text = stringResource(R.string.v13_reader_note_prefix, entry.note),
+                                    color = readerInkMuted,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            com.bx.xiutanmu.ui.common.SheetAction(stringResource(R.string.action_close), secondary = true) {
+                showHighlightsSheet = false
             }
         }
     }
@@ -985,6 +1394,29 @@ fun TextBookReaderOverlay(
                 }
             }
         }
+    }
+}
+
+/** 解析沉浸阅读器 3 种柔和纸白/暗房高亮配色（返回：柔和底色 to 左侧竖条色） */
+internal fun resolveHighlightPalette(
+    tone: HighlightTone,
+    paperTheme: String,
+    isDarkPaper: Boolean,
+): Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color> = when {
+    isDarkPaper -> when (tone) {
+        HighlightTone.AMBER -> androidx.compose.ui.graphics.Color(0xFF332919) to androidx.compose.ui.graphics.Color(0xFFC29543)
+        HighlightTone.SAGE -> androidx.compose.ui.graphics.Color(0xFF1E2E26) to androidx.compose.ui.graphics.Color(0xFF6B9B7B)
+        HighlightTone.SLATE -> androidx.compose.ui.graphics.Color(0xFF1E2B3B) to androidx.compose.ui.graphics.Color(0xFF6F95BD)
+    }
+    paperTheme == "WARM" -> when (tone) {
+        HighlightTone.AMBER -> androidx.compose.ui.graphics.Color(0xFFF1E3BC) to androidx.compose.ui.graphics.Color(0xFFC5963D)
+        HighlightTone.SAGE -> androidx.compose.ui.graphics.Color(0xFFDFE9D8) to androidx.compose.ui.graphics.Color(0xFF678E6F)
+        HighlightTone.SLATE -> androidx.compose.ui.graphics.Color(0xFFDEE8EE) to androidx.compose.ui.graphics.Color(0xFF6585A6)
+    }
+    else -> when (tone) {
+        HighlightTone.AMBER -> androidx.compose.ui.graphics.Color(0xFFFFF4D6) to androidx.compose.ui.graphics.Color(0xFFD0A042)
+        HighlightTone.SAGE -> androidx.compose.ui.graphics.Color(0xFFE7F3EA) to androidx.compose.ui.graphics.Color(0xFF6B9A77)
+        HighlightTone.SLATE -> androidx.compose.ui.graphics.Color(0xFFE8F0F8) to androidx.compose.ui.graphics.Color(0xFF6A8BB0)
     }
 }
 

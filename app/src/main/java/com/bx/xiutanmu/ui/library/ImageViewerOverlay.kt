@@ -62,7 +62,7 @@ import com.bx.xiutanmu.ui.theme.Xiu
 /**
  * 应用内全屏沉浸式图片预览器（零第三方图片库依赖）：
  * - 深色沉浸背景，支持双指缩放（1x–5x）、放大后拖动、双击放大/还原、单击显隐顶栏与返回关闭；
- * - 「用外部应用打开」与「分享」收进右上角更多菜单，不再作为库内图片默认点击行为。
+ * - 「分享文件」「保存到相册」「用外部应用打开」「移入回收站」收进右上角更多菜单，不再作为库内图片默认点击行为。
  */
 @Composable
 fun ImageViewerOverlay(
@@ -70,7 +70,9 @@ fun ImageViewerOverlay(
     contentUri: String,
     container: AppContainer,
     onShare: (() -> Unit)? = null,
+    onSaveToGallery: (() -> Unit)? = null,
     onOpenExternal: (() -> Unit)? = null,
+    onMoveToTrash: (() -> Unit)? = null,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -256,7 +258,7 @@ fun ImageViewerOverlay(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                if (onOpenExternal != null || onShare != null) {
+                if (onOpenExternal != null || onShare != null || onSaveToGallery != null || onMoveToTrash != null) {
                     Spacer(Modifier.width(8.dp))
                     Box {
                         IconButton(
@@ -286,12 +288,30 @@ fun ImageViewerOverlay(
                                     },
                                 )
                             }
+                            if (onSaveToGallery != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.v13_image_save_gallery), color = p.ink) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onSaveToGallery()
+                                    },
+                                )
+                            }
                             if (onOpenExternal != null) {
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.library_action_open_external), color = p.ink) },
                                     onClick = {
                                         showMoreMenu = false
                                         onOpenExternal()
+                                    },
+                                )
+                            }
+                            if (onMoveToTrash != null) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.v13_image_move_trash), color = p.inkSecondary) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        onMoveToTrash()
                                     },
                                 )
                             }

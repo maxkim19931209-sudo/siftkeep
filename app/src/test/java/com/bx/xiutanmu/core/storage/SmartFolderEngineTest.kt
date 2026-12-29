@@ -2,6 +2,7 @@ package com.bx.xiutanmu.core.storage
 
 import com.bx.xiutanmu.core.database.FolderRuleEntity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -186,5 +187,40 @@ class SmartFolderEngineTest {
         // 未知类型文件严禁兜底成 VIDEO
         val unknown = SmartFolderEngine.resolvePlaceholderSpec("", "application/octet-stream", "archive.bin")
         assertEquals(SmartFolderEngine.LibraryPlaceholderType.GENERIC, unknown.type)
+    }
+
+    @Test
+    fun imageFormatsAndThumbnailSamplingExifRulesWorkAcrossEdgeCases() {
+        val cases = listOf(
+            "IMG_001.JPG" to "image/jpeg",
+            "photo.jpeg" to "image/jpeg",
+            "shot.PNG" to "image/png",
+            "anim.webp" to "image/webp",
+            "meme.GIF" to "image/gif",
+            "iphone.heic" to "image/heic",
+            "iphone.HEIF" to "image/heif",
+            "scan.bmp" to "image/bmp",
+            "modern.avif" to "image/avif",
+        )
+        for ((name, expectedMime) in cases) {
+            val (mime, kind) = SmartFolderEngine.resolveMimeAndKind("application/octet-stream", name)
+            assertEquals("name=$name", expectedMime, mime)
+            assertEquals("name=$name", "IMAGE", kind)
+            assertTrue(SmartFolderEngine.isImageAsset("", "application/octet-stream", name))
+        }
+        assertFalse(SmartFolderEngine.isImageAsset("DOCUMENT", "application/pdf", "paper.pdf"))
+        assertFalse(SmartFolderEngine.isImageAsset("VIDEO", "video/mp4", "demo.mp4"))
+
+        // 缩略图 2 的幂次采样率与边界回退
+        assertEquals(4, com.bx.xiutanmu.core.download.ThumbnailCache.computeInSampleSize(4000, 3000, 720))
+        assertEquals(1, com.bx.xiutanmu.core.download.ThumbnailCache.computeInSampleSize(500, 400, 720))
+        assertEquals(1, com.bx.xiutanmu.core.download.ThumbnailCache.computeInSampleSize(0, -10, 720))
+
+        // EXIF 方向角度与镜像映射
+        assertEquals(90 to false, com.bx.xiutanmu.core.download.ThumbnailCache.exifTransformForOrientation(android.media.ExifInterface.ORIENTATION_ROTATE_90))
+        assertEquals(180 to false, com.bx.xiutanmu.core.download.ThumbnailCache.exifTransformForOrientation(android.media.ExifInterface.ORIENTATION_ROTATE_180))
+        assertEquals(270 to false, com.bx.xiutanmu.core.download.ThumbnailCache.exifTransformForOrientation(android.media.ExifInterface.ORIENTATION_ROTATE_270))
+        assertEquals(0 to true, com.bx.xiutanmu.core.download.ThumbnailCache.exifTransformForOrientation(android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL))
+        assertEquals(0 to false, com.bx.xiutanmu.core.download.ThumbnailCache.exifTransformForOrientation(android.media.ExifInterface.ORIENTATION_NORMAL))
     }
 }

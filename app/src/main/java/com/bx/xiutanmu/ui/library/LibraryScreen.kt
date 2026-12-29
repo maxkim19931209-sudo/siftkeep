@@ -308,6 +308,7 @@ fun LibraryScreen(
     var viewingTextBookItem by remember { mutableStateOf<DownloadEntity?>(null) }
     var viewingPdfItem by remember { mutableStateOf<DownloadEntity?>(null) }
     var viewingDocxItem by remember { mutableStateOf<DownloadEntity?>(null) }
+    var viewingImageItem by remember { mutableStateOf<DownloadEntity?>(null) }
 
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var manualMultiSelect by remember { mutableStateOf(false) }
@@ -434,7 +435,7 @@ fun LibraryScreen(
                     LibraryFilter.ALL -> true
                     LibraryFilter.VIDEO -> rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")
                     LibraryFilter.AUDIO -> rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
-                    LibraryFilter.IMAGE -> rec.kind == "IMAGE" || rec.mimeType.startsWith("image/")
+                    LibraryFilter.IMAGE -> com.bx.xiutanmu.core.storage.SmartFolderEngine.isImageAsset(rec.kind, rec.mimeType, rec.fileName)
                     LibraryFilter.DOC_NOTE -> rec.kind == "NOTE" || rec.kind == "DOCUMENT" || rec.mimeType == "application/pdf" || rec.mimeType.startsWith("text/")
                     LibraryFilter.FAVORITE -> rec.isFavorite
                 }
@@ -988,6 +989,7 @@ fun LibraryScreen(
                     val openRecord: () -> Unit = {
                         val isLegacyDoc = rec.fileName.endsWith(".doc", true) && !rec.fileName.endsWith(".docx", true)
                         val isDocx = rec.fileName.endsWith(".docx", true) || rec.mimeType.contains("wordprocessingml", true)
+                        val isImage = com.bx.xiutanmu.core.storage.SmartFolderEngine.isImageAsset(rec.kind, rec.mimeType, rec.fileName)
                         if (isLegacyDoc) {
                             context.toast(context.getString(R.string.v13_doc_legacy_tip))
                             withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
@@ -997,7 +999,9 @@ fun LibraryScreen(
                             withExistingFile(rec) { viewingTextBookItem = rec }
                         } else if (rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)) {
                             withExistingFile(rec) { viewingPdfItem = rec }
-                        } else if (rec.kind == "IMAGE" || rec.kind == "DOCUMENT" || rec.mimeType.startsWith("image/")) {
+                        } else if (isImage) {
+                            withExistingFile(rec) { viewingImageItem = rec }
+                        } else if (rec.kind == "DOCUMENT") {
                             withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
                         } else {
                             withExistingFile(rec) { onPlayItem(rec) }
@@ -1155,6 +1159,7 @@ fun LibraryScreen(
                 }
             } else {
                 val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
+                val isImage = com.bx.xiutanmu.core.storage.SmartFolderEngine.isImageAsset(rec.kind, rec.mimeType, rec.fileName)
                 SheetAction(stringResource(R.string.fin_lib_action_preview_open)) {
                     actionItem = null
                     when {
@@ -1163,6 +1168,7 @@ fun LibraryScreen(
                             withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
                         }
                         isPdf -> withExistingFile(rec) { viewingPdfItem = rec }
+                        isImage -> withExistingFile(rec) { viewingImageItem = rec }
                         else -> withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
                     }
                 }
@@ -2144,6 +2150,8 @@ fun LibraryScreen(
                         withExistingFile(next) { viewingPdfItem = next }
                     } else if (next.fileName.endsWith(".docx", true) || next.mimeType.contains("wordprocessingml", true)) {
                         withExistingFile(next) { viewingDocxItem = next }
+                    } else if (com.bx.xiutanmu.core.storage.SmartFolderEngine.isImageAsset(next.kind, next.mimeType, next.fileName)) {
+                        withExistingFile(next) { viewingImageItem = next }
                     } else {
                         withExistingFile(next) { ExternalShare.openFile(context, it, resolvedExternalMime(next)) }
                     }
@@ -2286,6 +2294,39 @@ fun LibraryScreen(
             }
         } else {
             viewingDocxItem = null
+        }
+    }
+
+    viewingImageItem?.let { rec ->
+        val uriStr = rec.contentUri
+        if (!uriStr.isNullOrBlank()) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { viewingImageItem = null },
+                properties = androidx.compose.ui.window.DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false,
+                ),
+            ) {
+                ImageViewerOverlay(
+                    title = rec.fileName,
+                    contentUri = uriStr,
+                    container = container,
+                    onShare = {
+                        withExistingFile(rec) {
+                            ExternalShare.shareFile(context, it, resolvedExternalMime(rec), displayNameHint = rec.fileName)
+                        }
+                    },
+                    onOpenExternal = {
+                        viewingImageItem = null
+                        withExistingFile(rec) {
+                            ExternalShare.openFile(context, it, resolvedExternalMime(rec))
+                        }
+                    },
+                    onClose = { viewingImageItem = null },
+                )
+            }
+        } else {
+            viewingImageItem = null
         }
     }
 
@@ -2574,12 +2615,13 @@ private fun AssetGridCard(
         com.bx.xiutanmu.core.storage.SmartFolderEngine.resolvePlaceholderSpec(rec.kind, rec.mimeType, rec.fileName)
     }
     val isAudio = placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.AUDIO
+    val isImage = placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.IMAGE
     val isNote = rec.kind == "NOTE"
     val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
     val shouldLoadThumb = !isNote && (
         placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.VIDEO ||
-            placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.AUDIO ||
-            placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.IMAGE ||
+            isAudio ||
+            isImage ||
             isPdf
         )
     var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
@@ -2587,7 +2629,7 @@ private fun AssetGridCard(
     LaunchedEffect(rec.id, rec.contentUri, shouldLoadThumb) {
         if (!shouldLoadThumb) return@LaunchedEffect
         val uri = rec.contentUri ?: return@LaunchedEffect
-        thumb = container.thumbnails.load(rec.id, uri, isAudio, isPdf = isPdf)
+        thumb = container.thumbnails.load(rec.id, uri, isAudio, isPdf = isPdf, isImage = isImage)
     }
 
     // 滤光无框封面单元：封面本身作为独立视觉卡片，标题安静落于图下空白，去掉硬边框货架感
@@ -2828,18 +2870,19 @@ private fun AssetListRow(
     val isAudio = placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.AUDIO
     val isNote = rec.kind == "NOTE"
     val isNoteOrDoc = isNote || placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.DOCUMENT
+    val isImage = placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.IMAGE
     val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
     val shouldLoadThumb = !isNote && (
         placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.VIDEO ||
-            placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.AUDIO ||
-            placeholderSpec.type == com.bx.xiutanmu.core.storage.SmartFolderEngine.LibraryPlaceholderType.IMAGE ||
+            isAudio ||
+            isImage ||
             isPdf
         )
     var thumb by remember(rec.id) { mutableStateOf<Bitmap?>(null) }
     LaunchedEffect(rec.id, rec.contentUri, shouldLoadThumb) {
         if (!shouldLoadThumb) return@LaunchedEffect
         val uri = rec.contentUri ?: return@LaunchedEffect
-        thumb = container.thumbnails.load(rec.id, uri, isAudio, isPdf = isPdf)
+        thumb = container.thumbnails.load(rec.id, uri, isAudio, isPdf = isPdf, isImage = isImage)
     }
     Row(
         Modifier
@@ -3009,7 +3052,8 @@ internal fun FloatingMiniPlayerBar(
     LaunchedEffect(rec.id, rec.contentUri) {
         val uri = rec.contentUri ?: return@LaunchedEffect
         val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
-        thumb = container.thumbnails.load(rec.id, uri, isAudio, isPdf = isPdf)
+        val isImage = com.bx.xiutanmu.core.storage.SmartFolderEngine.isImageAsset(rec.kind, rec.mimeType, rec.fileName)
+        thumb = container.thumbnails.load(rec.id, uri, isAudio, isPdf = isPdf, isImage = isImage)
     }
     val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     val posStr = formatDuration(positionMs / 1000.0) ?: "00:00"

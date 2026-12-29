@@ -45,7 +45,17 @@ object SmartFolderEngine {
     private val ILLEGAL_SEGMENT_CHARS = Regex("""[\\/:*?"<>|\u0000-\u001F]""")
     private val VIDEO_EXTS = setOf("mp4", "mkv", "mov", "webm", "avi", "m4v", "flv", "3gp", "ts")
     private val AUDIO_EXTS = setOf("m4a", "mp3", "wav", "aac", "flac", "ogg", "opus", "wma", "amr")
-    private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "svg")
+    private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp", "svg", "avif")
+
+    /** 统一判断条目是否为图片资产（兼容大小写扩展名、常见 MIME 与大类） */
+    fun isImageAsset(kind: String?, mimeType: String?, fileName: String?): Boolean {
+        val upperKind = kind?.trim()?.uppercase(Locale.US).orEmpty()
+        if (upperKind == "IMAGE") return true
+        val cleanMime = mimeType?.trim()?.lowercase(Locale.US).orEmpty()
+        if (cleanMime.startsWith("image/")) return true
+        val ext = fileName?.trim()?.substringAfterLast('.', "")?.lowercase(Locale.US).orEmpty()
+        return ext in IMAGE_EXTS
+    }
     private val DOC_EXTS = setOf("doc", "docx", "pdf", "xls", "xlsx", "csv", "ppt", "pptx", "txt", "md", "markdown", "json", "rtf", "epub")
 
     /** 库卡片无实际缩略图时的占位类型（绝不将未知文件兜底为视频） */
@@ -254,10 +264,18 @@ object SmartFolderEngine {
             "webp" -> "image/webp" to "IMAGE"
             "gif" -> "image/gif" to "IMAGE"
             "heic" -> "image/heic" to "IMAGE"
+            "heif" -> "image/heif" to "IMAGE"
+            "bmp" -> "image/bmp" to "IMAGE"
+            "avif" -> "image/avif" to "IMAGE"
+            "svg" -> "image/svg+xml" to "IMAGE"
             else -> null
         }
 
         if (isGenericMime && byExt != null) return byExt
+        // 即使系统误报了非图片或通用 MIME，只要扩展名明确属于常见图片格式，优先按扩展名归为 IMAGE
+        if (byExt != null && byExt.second == "IMAGE" && !cleanMime.startsWith("image/")) {
+            return byExt
+        }
         // 即使系统误报了 zip 给 .docx/.xlsx/.pptx，只要扩展名明确属于办公文档，优先按扩展名归为 DOCUMENT
         if (byExt != null && byExt.second == "DOCUMENT" && ext in setOf("doc", "docx", "xls", "xlsx", "ppt", "pptx", "pdf", "md", "markdown", "csv")) {
             return byExt

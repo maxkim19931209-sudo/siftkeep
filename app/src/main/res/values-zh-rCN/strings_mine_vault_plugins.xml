@@ -472,6 +472,28 @@
     <string name="mvp_echo_step_card_prompt">请帮我把《%1$s》整理成清晰好读的要点步骤卡，保留关键信息。</string>
     <string name="mvp_echo_item_not_found">原条目已移出库或移入回收站</string>
     <string name="mvp_echo_replays_badge">回放 %1$d 次</string>
+    <string name="mvp_story_save_page">保存这一页</string>
+    <string name="mvp_story_save_deck">保存整套海报（%1$d）</string>
+    <string name="mvp_story_saving">正在保存…</string>
+    <string name="mvp_story_saved_one">已保存海报至相册 Pictures/Siftkeep</string>
+    <string name="mvp_story_saved_all">已保存整套 %1$d 张海报至相册</string>
+    <string name="mvp_story_settings_title">故事偏好与氛围</string>
+    <string name="mvp_story_palette_title">杂志氛围色盘</string>
+    <string name="mvp_story_palette_auto">随封面与主题自动</string>
+    <string name="mvp_story_palette_obsidian">曜石黑</string>
+    <string name="mvp_story_palette_deep_sea">深海墨蓝</string>
+    <string name="mvp_story_palette_moss">青苔深绿</string>
+    <string name="mvp_story_palette_terracotta">陶土暖红</string>
+    <string name="mvp_story_palette_paper">暖纸白</string>
+    <string name="mvp_story_ai_polish_btn">用 AI 润色终页短句</string>
+    <string name="mvp_story_open_companion">打开 / 续播原条目</string>
+    <string name="mvp_story_tap_hint">轻点左右或滑动翻页</string>
+    <string name="mvp_story_late_night_eyebrow">深夜切片</string>
+    <string name="mvp_story_late_night_with">那一刻陪着你的是</string>
+    <string name="mvp_story_marked_eyebrow">你划下的光</string>
+    <string name="mvp_story_companion_eyebrow">陪伴之最</string>
+    <string name="mvp_story_signature_eyebrow">专属阶段签</string>
+    <string name="mvp_story_day_badge">守护第 %1$d 天</string>
 
     <!-- StorageAuditOverlay -->
     <string name="mvp_audit_title">空间体检</string>

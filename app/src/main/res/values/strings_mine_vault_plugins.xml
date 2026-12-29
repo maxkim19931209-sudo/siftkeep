@@ -472,6 +472,28 @@
     <string name="mvp_echo_step_card_prompt">Please organize "%1$s" into a clear step-by-step card with key takeaways.</string>
     <string name="mvp_echo_item_not_found">This item is no longer in your active library</string>
     <string name="mvp_echo_replays_badge">%1$d plays</string>
+    <string name="mvp_story_save_page">Save Page</string>
+    <string name="mvp_story_save_deck">Save All (%1$d)</string>
+    <string name="mvp_story_saving">Saving…</string>
+    <string name="mvp_story_saved_one">Saved poster to Pictures/Siftkeep</string>
+    <string name="mvp_story_saved_all">Saved %1$d posters to Pictures/Siftkeep</string>
+    <string name="mvp_story_settings_title">Story Preferences</string>
+    <string name="mvp_story_palette_title">Atmosphere Palette</string>
+    <string name="mvp_story_palette_auto">Auto</string>
+    <string name="mvp_story_palette_obsidian">Obsidian</string>
+    <string name="mvp_story_palette_deep_sea">Deep Sea</string>
+    <string name="mvp_story_palette_moss">Moss</string>
+    <string name="mvp_story_palette_terracotta">Terracotta</string>
+    <string name="mvp_story_palette_paper">Warm Paper</string>
+    <string name="mvp_story_ai_polish_btn">Polish Note with AI</string>
+    <string name="mvp_story_open_companion">Open / Resume</string>
+    <string name="mvp_story_tap_hint">Tap left or right to flip</string>
+    <string name="mvp_story_late_night_eyebrow">LATE NIGHT SLICE</string>
+    <string name="mvp_story_late_night_with">Keeping you company</string>
+    <string name="mvp_story_marked_eyebrow">A LINE YOU MARKED</string>
+    <string name="mvp_story_companion_eyebrow">MOST REPLAYED COMPANION</string>
+    <string name="mvp_story_signature_eyebrow">YOUR SIGNATURE</string>
+    <string name="mvp_story_day_badge">Day %1$d</string>
 
     <!-- StorageAuditOverlay -->
     <string name="mvp_audit_title">Storage Audit</string>

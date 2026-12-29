@@ -1,15 +1,17 @@
 package com.bx.xiutanmu.ui.mine
 
-import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,10 +29,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -45,11 +47,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -64,27 +72,34 @@ import com.bx.xiutanmu.R
 import com.bx.xiutanmu.core.database.DownloadEntity
 import com.bx.xiutanmu.core.download.ExternalShare
 import com.bx.xiutanmu.core.echo.DailyEchoRepository
-import com.bx.xiutanmu.core.echo.DailyRhythmBucket
-import com.bx.xiutanmu.core.echo.EchoActionKind
-import com.bx.xiutanmu.core.echo.EchoCoverRef
-import com.bx.xiutanmu.core.echo.EchoDurationShare
 import com.bx.xiutanmu.core.echo.EchoRange
 import com.bx.xiutanmu.core.echo.EchoStats
 import com.bx.xiutanmu.core.echo.EchoTone
+import com.bx.xiutanmu.core.echo.StoryAtmospherePalette
+import com.bx.xiutanmu.core.echo.StoryAtmospherePreset
+import com.bx.xiutanmu.core.echo.StoryDeckEngine
+import com.bx.xiutanmu.core.echo.StoryPosterRenderer
+import com.bx.xiutanmu.core.echo.StoryQuoteSource
+import com.bx.xiutanmu.core.echo.StorySlide
 import com.bx.xiutanmu.core.storage.LibrarySearchEngine
+import com.bx.xiutanmu.core.storage.SidecarMetadataWriter
 import com.bx.xiutanmu.core.storage.SmartFolderEngine
-import com.bx.xiutanmu.ui.common.CircleIconButton
 import com.bx.xiutanmu.ui.common.PillButton
+import com.bx.xiutanmu.ui.common.XiuBottomSheet
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.library.ImageViewerOverlay
 import com.bx.xiutanmu.ui.library.TextBookReaderOverlay
 import com.bx.xiutanmu.ui.theme.Xiu
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.time.LocalDate
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.math.absoluteValue
+import kotlin.math.cos
+import kotlin.math.sin
 
-/** 本地化格式化沉浸时长（跟随当前应用语言） */
+/** 本地化格式化沉浸时长（保持跨页面调用兼容） */
 @Composable
 internal fun formatEchoDuration(totalSeconds: Long): String {
     if (totalSeconds <= 0L) return stringResource(R.string.mvp_dur_zero)
@@ -99,34 +114,18 @@ internal fun formatEchoDuration(totalSeconds: Long): String {
 }
 
 @Composable
-private fun echoRangeLabel(range: EchoRange): String = when (range) {
-    EchoRange.YESTERDAY -> stringResource(R.string.mvp_echo_range_yesterday)
+private fun storyRangeLabel(range: EchoRange): String = when (range) {
     EchoRange.WEEK -> stringResource(R.string.mvp_echo_range_week)
     EchoRange.MONTH -> stringResource(R.string.mvp_echo_range_month)
     EchoRange.YEAR -> stringResource(R.string.mvp_echo_range_year)
-}
-
-/** 与 v1.3 阅读器一致的低饱和三色（返回：柔和底色 to 主强调色） */
-private fun resolveEchoToneColors(tone: EchoTone, isDark: Boolean): Pair<Color, Color> = when {
-    isDark -> when (tone) {
-        EchoTone.SLATE -> Color(0xFF1E2B3B) to Color(0xFF7EA4CC)
-        EchoTone.SAGE -> Color(0xFF1E2E26) to Color(0xFF7CAE8C)
-        EchoTone.AMBER -> Color(0xFF332919) to Color(0xFFD1A44F)
-        EchoTone.NEUTRAL -> Color(0xFF232936) to Color(0xFF94A3B8)
-    }
-    else -> when (tone) {
-        EchoTone.SLATE -> Color(0xFFE8F0F8) to Color(0xFF6A8BB0)
-        EchoTone.SAGE -> Color(0xFFE7F3EA) to Color(0xFF6B9A77)
-        EchoTone.AMBER -> Color(0xFFFFF4D6) to Color(0xFFD0A042)
-        EchoTone.NEUTRAL -> Color(0xFFF0EBE1) to Color(0xFF7C7468)
-    }
+    EchoRange.YESTERDAY -> stringResource(R.string.mvp_echo_range_yesterday)
 }
 
 /**
- * 澄镜 · 足迹（轻杂志翻阅纪念卡风）：
- * - 100% 本地 SQLite 零追踪统计，砍掉冷冰冰的 0 值报表；
- * - 低饱和三色（视频烟蓝 / 音频青苔 / 文档笔记琥珀）+ 横向分段占比条 + 周期节奏可视化；
- * - 可点击主角卡片（带真实缩略图与收工时刻徽章）与去复读化 AI 晨间短评（按日缓存，附可点行动按钮）。
+ * 澄镜 · 阶段/年度回响故事（Story Deck）：
+ * - 100% 本地零追踪统计，严格排除回收站与加密保险箱；
+ * - 全屏 HorizontalPager 9:16 视觉海报体验，所见即所得直接导出同构 1080×1920 高清海报；
+ * - 周期精简为「本周 / 本月 / 今年」，无数据自动跳过对应页，空周期仅展示「待拆封」封面并隐藏分享按钮。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -136,12 +135,18 @@ fun DailyEchoOverlay(
     onPlayItem: ((DownloadEntity) -> Unit)? = null,
     onClose: () -> Unit,
 ) {
-    val palette = Xiu.palette
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isEn = remember { Locale.getDefault().language.startsWith("en", ignoreCase = true) }
 
-    var selectedRange by remember { mutableStateOf(EchoRange.YESTERDAY) }
+    BackHandler(onBack = onClose)
+
+    // 精选周期：默认停在「本周」，不再默认停在容易全 0 的「昨日」
+    var selectedRange by remember { mutableStateOf(EchoRange.WEEK) }
+    // 手动氛围色盘覆盖（null = 随每页主题与主角封面动态取色自动浸染）
+    var presetOverride by remember { mutableStateOf<StoryAtmospherePreset?>(null) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+
     val statsFlow = remember(selectedRange) { container.dailyEcho.observeStats(selectedRange) }
     val stats by statsFlow.collectAsState(
         initial = EchoStats(
@@ -163,7 +168,7 @@ fun DailyEchoOverlay(
         ),
     )
 
-    // 读取库内有效条目与知识缓存（严格排除保险箱与回收站），用于真实缩略图、点击跳转与最近高亮线索
+    // 读取库内有效记录与知识缓存（硬性排除回收站与加密保险箱）
     val allRecords by container.downloads.records.collectAsState(initial = emptyList())
     val activeRecords = remember(allRecords) {
         allRecords.filter { it.deletedAtMs == 0L && !LibrarySearchEngine.isVaultRecord(it) }
@@ -171,18 +176,58 @@ fun DailyEchoOverlay(
     val allKnowledge by container.database.mediaKnowledgeDao().observeAll().collectAsState(initial = emptyList())
     val knowledgeMap = remember(allKnowledge) { allKnowledge.associateBy { it.downloadId } }
 
-    val recentHighlight = remember(activeRecords, allKnowledge) {
-        val activeIds = activeRecords.map { it.id }.toSet()
-        allKnowledge
-            .asSequence()
-            .filter { it.downloadId in activeIds }
-            .sortedByDescending { it.updatedAt }
-            .mapNotNull { k -> LibrarySearchEngine.extractHighlights(k.summaryJson, null).lastOrNull() }
-            .firstOrNull { it.isNotBlank() }
+    // 异步读取非保险箱 .meta.md 高亮与知识缓存高亮，供「你划下的光」金句书摘页使用
+    var storyQuotes by remember { mutableStateOf<List<StoryQuoteSource>>(emptyList()) }
+    LaunchedEffect(activeRecords, allKnowledge) {
+        storyQuotes = withContext(Dispatchers.IO) {
+            val out = ArrayList<StoryQuoteSource>()
+            val recById = activeRecords.associateBy { it.id }
+
+            // 1. 优先读取最近 6 篇活跃文档的本地 .meta.md 高亮原句
+            val docCandidates = activeRecords
+                .filter { rec ->
+                    val lower = rec.fileName.lowercase(Locale.US)
+                    rec.kind == "NOTE" || rec.kind == "DOCUMENT" ||
+                        lower.endsWith(".md") || lower.endsWith(".docx") || lower.endsWith(".txt")
+                }
+                .sortedByDescending { it.lastPlayedAt.coerceAtLeast(it.createdAt) }
+                .take(6)
+
+            for (doc in docCandidates) {
+                val entries = runCatching {
+                    SidecarMetadataWriter.readHighlightsForRecord(context, doc, container.smartFolders)
+                }.getOrDefault(emptyList())
+                for (h in entries) {
+                    out += StoryQuoteSource(
+                        quote = h.quote,
+                        sourceTitle = doc.fileName,
+                        chapterTitle = h.chapterTitle,
+                        note = h.note,
+                        downloadId = doc.id,
+                    )
+                }
+            }
+
+            // 2. 补充 Room media_knowledge 中同步过的非保险箱高亮
+            allKnowledge
+                .asSequence()
+                .sortedByDescending { it.updatedAt }
+                .forEach { k ->
+                    val rec = recById[k.downloadId] ?: return@forEach
+                    val hs = LibrarySearchEngine.extractHighlights(k.summaryJson, null)
+                    hs.forEach { raw ->
+                        out += StoryQuoteSource(
+                            quote = raw,
+                            sourceTitle = rec.fileName,
+                            downloadId = rec.id,
+                        )
+                    }
+                }
+            out
+        }
     }
 
-    val yesterdayDate = remember { DailyEchoRepository.dateBoundsFor(EchoRange.YESTERDAY, LocalDate.now()).first }
-    val commentKeyDate = if (selectedRange == EchoRange.YESTERDAY) yesterdayDate else "${selectedRange.name.lowercase()}_${stats.endDate}"
+    val commentKeyDate = "${selectedRange.name.lowercase()}_${stats.endDate}"
     val cachedComment by remember(commentKeyDate) {
         container.dailyEcho.observeCachedComment(commentKeyDate)
     }.collectAsState(initial = null)
@@ -195,33 +240,15 @@ fun DailyEchoOverlay(
 
     var generatingAi by remember { mutableStateOf(false) }
     var aiErrorHint by remember { mutableStateOf<String?>(null) }
-    var exportingCard by remember { mutableStateOf(false) }
-    var echoToastMessage by remember { mutableStateOf<String?>(null) }
+    var exporting by remember { mutableStateOf(false) }
+    var storyToastMessage by remember { mutableStateOf<String?>(null) }
     var previewBookRecord by remember { mutableStateOf<DownloadEntity?>(null) }
     var previewImageRecord by remember { mutableStateOf<DownloadEntity?>(null) }
 
-    LaunchedEffect(echoToastMessage) {
-        if (echoToastMessage != null) {
-            delay(2200L)
-            echoToastMessage = null
-        }
-    }
-
-    // 若用户开启「次日早上自动生成 AI 短评」且昨日尚无缓存且有记录，自动生成一次（每日至多 1 次）
-    LaunchedEffect(selectedRange, autoAiComment, stats.isQuiet, cachedComment?.comment, aiEnabled) {
-        if (selectedRange == EchoRange.YESTERDAY && autoAiComment && !stats.isQuiet && cachedComment == null && aiEnabled && !generatingAi) {
-            generatingAi = true
-            aiErrorHint = null
-            val res = container.dailyEcho.generateOrLoadAiComment(
-                date = commentKeyDate,
-                stats = stats,
-                aiEnabled = aiEnabled,
-                baseUrl = aiBaseUrl,
-                model = aiModel,
-                recentHighlight = recentHighlight,
-            )
-            res.onFailure { aiErrorHint = it.message }
-            generatingAi = false
+    LaunchedEffect(storyToastMessage) {
+        if (storyToastMessage != null) {
+            delay(2300L)
+            storyToastMessage = null
         }
     }
 
@@ -238,7 +265,7 @@ fun DailyEchoOverlay(
 
     fun openLibraryRecord(rec: DownloadEntity?) {
         if (rec == null) {
-            echoToastMessage = context.getString(R.string.mvp_echo_item_not_found)
+            storyToastMessage = context.getString(R.string.mvp_echo_item_not_found)
             return
         }
         val nameLower = rec.fileName.lowercase(Locale.US)
@@ -256,534 +283,413 @@ fun DailyEchoOverlay(
             !rec.contentUri.isNullOrBlank() -> {
                 ExternalShare.openFile(context, Uri.parse(rec.contentUri), rec.mimeType.ifBlank { "*/*" })
             }
-            else -> echoToastMessage = context.getString(R.string.mvp_echo_item_not_found)
+            else -> storyToastMessage = context.getString(R.string.mvp_echo_item_not_found)
         }
     }
 
+    // 异步加载「陪伴之最」封面缩略图，用于主角页展示与动态提取主色整屏浸染
     val topRecord = remember(stats.topReplayedItemId, stats.topReplayedTitle, activeRecords) {
         resolveRecord(stats.topReplayedItemId, stats.topReplayedTitle)
     }
-    val editorialSuggestion = remember(stats, recentHighlight, isEn) {
-        DailyEchoRepository.buildLocalEditorialSuggestion(stats, recentHighlight, isEn)
+    var topCoverBitmap by remember(topRecord?.id, topRecord?.contentUri) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(topRecord?.id, topRecord?.contentUri) {
+        topCoverBitmap = withContext(Dispatchers.IO) {
+            val rec = topRecord ?: return@withContext null
+            val uri = rec.contentUri?.takeIf { it.isNotBlank() } ?: return@withContext null
+            val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+            val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
+            val isImage = SmartFolderEngine.isImageAsset(rec.kind, rec.mimeType, rec.fileName)
+            val isVideo = rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")
+            if (isVideo || isAudio || isPdf || isImage) {
+                container.thumbnails.load(rec.id, uri, isAudio = isAudio, isPdf = isPdf, isImage = isImage)
+            } else {
+                null
+            }
+        }
     }
-    val nonZeroCapsules = remember(stats, isEn) {
-        DailyEchoRepository.buildNonZeroCapsules(stats, isEn)
-    }
-    val durationShare = remember(stats) {
-        DailyEchoRepository.computeDurationShare(stats)
-    }
-    val selectedRangeLabel = echoRangeLabel(selectedRange)
 
-    // 轻杂志纸白/暗房柔和底色
-    val pageBg = if (palette.isDark) Color(0xFF101319) else Color(0xFFF7F4EE)
-    val cardBg = if (palette.isDark) Color(0xFF181D26) else Color(0xFFFDFBF7)
-    val cardBorder = if (palette.isDark) Color(0xFF28303E) else Color(0xFFE6DFD3)
-    val subtleSurface = if (palette.isDark) Color(0xFF222834) else Color(0xFFF2EDE3)
+    // 构建动态 Story Deck（自动跳过无真实数据的页面）
+    val slides = remember(stats, companionDays, storyQuotes, cachedComment?.comment, isEn) {
+        StoryDeckEngine.buildDeck(
+            stats = stats,
+            companionDays = companionDays,
+            quotes = storyQuotes,
+            cachedAiReflection = cachedComment?.comment,
+            isEn = isEn,
+        )
+    }
+
+    // 解析每一页的实际氛围色盘（P2 优先从封面缩略图动态取主色做浸染，并受 WCAG 对比度安全兜底）
+    val dynamicTopPalette = remember(topCoverBitmap, stats.topReplayedItemType) {
+        val fallbackPreset = when (DailyEchoRepository.toneForItemType(stats.topReplayedItemType)) {
+            EchoTone.SLATE -> StoryAtmospherePreset.DEEP_SEA
+            EchoTone.SAGE -> StoryAtmospherePreset.MOSS_DARK
+            EchoTone.AMBER -> StoryAtmospherePreset.TERRACOTTA
+            EchoTone.NEUTRAL -> StoryAtmospherePreset.OBSIDIAN
+        }
+        StoryPosterRenderer.extractDynamicPaletteFromBitmap(
+            cover = topCoverBitmap,
+            fallback = StoryDeckEngine.paletteOf(fallbackPreset),
+        )
+    }
+
+    fun resolvePaletteForSlide(slide: StorySlide): StoryAtmospherePalette {
+        val manual = presetOverride
+        if (manual != null) return StoryDeckEngine.paletteOf(manual)
+        if (slide is StorySlide.TopCompanion && topCoverBitmap != null) {
+            return dynamicTopPalette
+        }
+        return StoryDeckEngine.paletteOf(slide.defaultPreset)
+    }
+
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { slides.size.coerceAtLeast(1) })
+    // 切换周期时平滑回到第 1 页
+    LaunchedEffect(selectedRange, slides.size) {
+        if (pagerState.currentPage >= slides.size) {
+            pagerState.scrollToPage(0)
+        }
+    }
+
+    val currentSlide = slides.getOrElse(pagerState.currentPage) { slides.first() }
+    val activePalette = resolvePaletteForSlide(currentSlide)
+    val selectedRangeLabel = storyRangeLabel(selectedRange)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(pageBg)
-            .statusBarsPadding()
-            .navigationBarsPadding(),
+            .background(Color(activePalette.bgTop)),
     ) {
+        // 全屏 9:16 Story 翻页主体
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize(),
+        ) { page ->
+            val slide = slides[page]
+            val slidePalette = resolvePaletteForSlide(slide)
+            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
+            val scale = 1f - 0.05f * pageOffset
+            val alpha = 1f - 0.35f * pageOffset
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(slides.size, page) {
+                        detectTapGestures { offset ->
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val yRatio = offset.y / size.height.toFloat().coerceAtLeast(1f)
+                            // 避开顶栏与底部按钮操作区
+                            if (yRatio in 0.16f..0.82f) {
+                                if (offset.x < w * 0.28f && page > 0) {
+                                    scope.launch { pagerState.animateScrollToPage(page - 1) }
+                                } else if (offset.x > w * 0.72f && page < slides.lastIndex) {
+                                    scope.launch { pagerState.animateScrollToPage(page + 1) }
+                                }
+                            }
+                        }
+                    },
+            ) {
+                StorySlideCanvasBackdrop(palette = slidePalette)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            this.alpha = alpha
+                        }
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(top = 86.dp, bottom = 22.dp, start = 26.dp, end = 26.dp),
+                ) {
+                    when (slide) {
+                        is StorySlide.UnsealedEmpty -> UnsealedEmptySlideContent(slide = slide, palette = slidePalette)
+                        is StorySlide.Cover -> CoverSlideContent(
+                            slide = slide,
+                            palette = slidePalette,
+                            isEn = isEn,
+                            onSavePage = {
+                                if (!exporting) {
+                                    scope.launch {
+                                        exporting = true
+                                        val res = container.dailyEcho.exportStorySlide(
+                                            slide = slide,
+                                            palette = slidePalette,
+                                            companionDays = companionDays,
+                                            rangeLabel = selectedRangeLabel,
+                                            dateTag = stats.endDate,
+                                            isEn = isEn,
+                                        )
+                                        exporting = false
+                                        storyToastMessage = res.fold(
+                                            onSuccess = { context.getString(R.string.mvp_story_saved_one) },
+                                            onFailure = { context.getString(R.string.mvp_echo_save_card_fail, it.message.orEmpty()) },
+                                        )
+                                    }
+                                }
+                            },
+                            exporting = exporting,
+                        )
+                        is StorySlide.TopCompanion -> TopCompanionSlideContent(
+                            slide = slide,
+                            palette = slidePalette,
+                            coverBitmap = topCoverBitmap,
+                            isEn = isEn,
+                            exporting = exporting,
+                            onOpenItem = { openLibraryRecord(topRecord) },
+                            onSavePage = {
+                                if (!exporting) {
+                                    scope.launch {
+                                        exporting = true
+                                        val res = container.dailyEcho.exportStorySlide(
+                                            slide = slide,
+                                            palette = slidePalette,
+                                            companionDays = companionDays,
+                                            rangeLabel = selectedRangeLabel,
+                                            dateTag = stats.endDate,
+                                            coverBitmap = topCoverBitmap,
+                                            isEn = isEn,
+                                        )
+                                        exporting = false
+                                        storyToastMessage = res.fold(
+                                            onSuccess = { context.getString(R.string.mvp_story_saved_one) },
+                                            onFailure = { context.getString(R.string.mvp_echo_save_card_fail, it.message.orEmpty()) },
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                        is StorySlide.LateNightSlice -> LateNightSlideContent(
+                            slide = slide,
+                            palette = slidePalette,
+                            exporting = exporting,
+                            onTapTitle = if (slide.companionTitle != null) {
+                                { openLibraryRecord(resolveRecord(slide.itemId, slide.companionTitle)) }
+                            } else {
+                                null
+                            },
+                            onSavePage = {
+                                if (!exporting) {
+                                    scope.launch {
+                                        exporting = true
+                                        val res = container.dailyEcho.exportStorySlide(
+                                            slide = slide,
+                                            palette = slidePalette,
+                                            companionDays = companionDays,
+                                            rangeLabel = selectedRangeLabel,
+                                            dateTag = stats.endDate,
+                                            isEn = isEn,
+                                        )
+                                        exporting = false
+                                        storyToastMessage = res.fold(
+                                            onSuccess = { context.getString(R.string.mvp_story_saved_one) },
+                                            onFailure = { context.getString(R.string.mvp_echo_save_card_fail, it.message.orEmpty()) },
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                        is StorySlide.MarkedLight -> MarkedLightSlideContent(
+                            slide = slide,
+                            palette = slidePalette,
+                            isEn = isEn,
+                            exporting = exporting,
+                            onTapSource = { openLibraryRecord(resolveRecord(slide.downloadId, slide.sourceTitle)) },
+                            onSavePage = {
+                                if (!exporting) {
+                                    scope.launch {
+                                        exporting = true
+                                        val res = container.dailyEcho.exportStorySlide(
+                                            slide = slide,
+                                            palette = slidePalette,
+                                            companionDays = companionDays,
+                                            rangeLabel = selectedRangeLabel,
+                                            dateTag = stats.endDate,
+                                            isEn = isEn,
+                                        )
+                                        exporting = false
+                                        storyToastMessage = res.fold(
+                                            onSuccess = { context.getString(R.string.mvp_story_saved_one) },
+                                            onFailure = { context.getString(R.string.mvp_echo_save_card_fail, it.message.orEmpty()) },
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                        is StorySlide.PersonalSign -> PersonalSignSlideContent(
+                            slide = slide,
+                            palette = slidePalette,
+                            totalExportableCount = slides.count { it !is StorySlide.UnsealedEmpty },
+                            exporting = exporting,
+                            onSavePage = {
+                                if (!exporting) {
+                                    scope.launch {
+                                        exporting = true
+                                        val res = container.dailyEcho.exportStorySlide(
+                                            slide = slide,
+                                            palette = slidePalette,
+                                            companionDays = companionDays,
+                                            rangeLabel = selectedRangeLabel,
+                                            dateTag = stats.endDate,
+                                            isEn = isEn,
+                                        )
+                                        exporting = false
+                                        storyToastMessage = res.fold(
+                                            onSuccess = { context.getString(R.string.mvp_story_saved_one) },
+                                            onFailure = { context.getString(R.string.mvp_echo_save_card_fail, it.message.orEmpty()) },
+                                        )
+                                    }
+                                }
+                            },
+                            onSaveDeck = {
+                                if (!exporting) {
+                                    scope.launch {
+                                        exporting = true
+                                        val res = container.dailyEcho.exportStoryDeck(
+                                            slides = slides,
+                                            paletteResolver = ::resolvePaletteForSlide,
+                                            companionDays = companionDays,
+                                            rangeLabel = selectedRangeLabel,
+                                            dateTag = stats.endDate,
+                                            coverBitmap = topCoverBitmap,
+                                            isEn = isEn,
+                                        )
+                                        exporting = false
+                                        storyToastMessage = res.fold(
+                                            onSuccess = { uris -> context.getString(R.string.mvp_story_saved_all, uris.size) },
+                                            onFailure = { context.getString(R.string.mvp_echo_save_card_fail, it.message.orEmpty()) },
+                                        )
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        // 顶部浮动极简 HUD（分段 Story 进度条 + 返回 + 周期胶囊「本周|本月|今年」+ 设置抽屉入口）
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 顶栏
+            // 细长分段进度条
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                slides.indices.forEach { idx ->
+                    val active = idx <= pagerState.currentPage
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(2.5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (active) Color(activePalette.textPrimary)
+                                else Color(activePalette.textPrimary).copy(alpha = 0.22f),
+                            ),
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(
-                    modifier = Modifier.weight(1f).padding(end = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                // 返回按钮
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(activePalette.chipBg))
+                        .clickable(onClick = onClose),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    CircleIconButton(
-                        icon = R.drawable.ic_back,
+                    XiuIcon(
+                        res = R.drawable.ic_back,
+                        size = 18.dp,
+                        tint = Color(activePalette.textPrimary),
                         contentDescription = stringResource(R.string.mvp_back),
-                        onClick = onClose,
                     )
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.mvp_echo_title),
-                            color = palette.ink,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = stringResource(R.string.mvp_echo_subtitle, companionDays),
-                            color = palette.inkSecondary,
-                            fontSize = 11.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
-                PillButton(
-                    text = stringResource(if (exportingCard) R.string.mvp_echo_generating_card else R.string.mvp_echo_share_card),
-                    filled = true,
-                    enabled = !exportingCard,
-                    onClick = {
-                        if (exportingCard) return@PillButton
-                        scope.launch {
-                            exportingCard = true
-                            val result = container.dailyEcho.exportShareCard(
-                                stats = stats,
-                                comment = cachedComment?.comment ?: editorialSuggestion.observation,
-                                companionDays = companionDays,
-                                darkTheme = palette.isDark,
-                            )
-                            exportingCard = false
-                            result.onSuccess { uri ->
-                                echoToastMessage = context.getString(R.string.mvp_echo_saved_card_toast)
-                                runCatching {
-                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "image/png"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+                // 精选周期胶囊：本周 | 本月 | 今年
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(activePalette.chipBg))
+                        .border(0.5.dp, Color(activePalette.hairline), RoundedCornerShape(999.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    StoryDeckEngine.STORY_RANGES.forEach { range ->
+                        val selected = range == selectedRange
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (selected) Color(activePalette.textPrimary) else Color.Transparent,
+                                )
+                                .clickable {
+                                    if (selectedRange != range) {
+                                        selectedRange = range
+                                        aiErrorHint = null
+                                        scope.launch { pagerState.scrollToPage(0) }
                                     }
-                                    context.startActivity(Intent.createChooser(shareIntent, context.getString(R.string.mvp_echo_share_chooser)))
                                 }
-                            }.onFailure { e ->
-                                echoToastMessage = context.getString(R.string.mvp_echo_save_card_fail, e.message.orEmpty())
-                            }
-                        }
-                    },
-                )
-            }
-
-            // 周期切换胶囊：昨日 | 本周 | 本月 | 今年
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(subtleSurface)
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                EchoRange.entries.forEach { range ->
-                    val active = range == selectedRange
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) cardBg else Color.Transparent)
-                            .clickable {
-                                selectedRange = range
-                                aiErrorHint = null
-                            }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = echoRangeLabel(range),
-                            color = if (active) palette.ink else palette.inkSecondary,
-                            fontSize = 13.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                        )
-                    }
-                }
-            }
-
-            // 1. 顶部轻杂志主纪念卡
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(cardBg)
-                    .border(0.75.dp, cardBorder, RoundedCornerShape(22.dp))
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                // 眉题行：日期 + 收工时刻 / 活跃天数徽章
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = if (stats.startDate == stats.endDate) stats.startDate else "${stats.startDate} ~ ${stats.endDate}",
-                        color = palette.inkSecondary,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                    val rightBadge = when {
-                        stats.isQuiet -> stringResource(R.string.mvp_echo_quiet_badge)
-                        selectedRange == EchoRange.YESTERDAY && !stats.latestActiveTime.isNullOrBlank() ->
-                            stringResource(R.string.mvp_echo_wrapup_badge, stats.latestActiveTime!!)
-                        selectedRange == EchoRange.YEAR ->
-                            stringResource(R.string.mvp_echo_year_companion, companionDays)
-                        stats.activeDaysCount == 1 -> stringResource(R.string.mvp_echo_active_day_one)
-                        else -> stringResource(R.string.mvp_echo_active_days, stats.activeDaysCount)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(subtleSurface)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = rightBadge,
-                            color = palette.inkSecondary,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                }
-
-                if (stats.isQuiet) {
-                    // 温柔留白空状态（全 0 时展示柔和三色微插画 + 一句话）
-                    QuietEmptyMemoryBlock(
-                        title = if (selectedRange == EchoRange.YESTERDAY) {
-                            stringResource(R.string.mvp_echo_quiet_yesterday)
-                        } else {
-                            stringResource(R.string.mvp_echo_quiet_range, selectedRangeLabel)
-                        },
-                        desc = stringResource(R.string.mvp_echo_quiet_desc),
-                        isDark = palette.isDark,
-                        subtleSurface = subtleSurface,
-                    )
-                } else {
-                    // 大号沉浸时长
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = stringResource(R.string.mvp_echo_duration_label),
-                            color = palette.inkSecondary,
-                            fontSize = 12.sp,
-                        )
-                        Text(
-                            text = formatEchoDuration(stats.totalDurationSeconds),
-                            color = palette.ink,
-                            fontSize = 32.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Serif,
-                        )
-                    }
-
-                    // 三色横向圆角分段占比条（烟蓝视频 / 青苔音频 / 琥珀文档与笔记）
-                    if (durationShare.hasAny) {
-                        TriToneProportionBar(
-                            share = durationShare,
-                            isDark = palette.isDark,
-                            trackColor = subtleSurface,
-                        )
-                    }
-
-                    // 仅非零维度简洁胶囊标签（严禁展示 0 值灰块）
-                    if (nonZeroCapsules.isNotEmpty()) {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                .padding(horizontal = 13.dp, vertical = 5.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            nonZeroCapsules.forEach { cap ->
-                                val (pillBg, dotColor) = resolveEchoToneColors(cap.tone, palette.isDark)
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(pillBg)
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .clip(CircleShape)
-                                            .background(dotColor),
-                                    )
-                                    Text(
-                                        text = cap.label,
-                                        color = palette.ink,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 周期专属可视化节奏区
-                    when (selectedRange) {
-                        EchoRange.WEEK -> if (stats.dailyBuckets.isNotEmpty()) {
-                            WeekRhythmBars(
-                                buckets = stats.dailyBuckets,
-                                isDark = palette.isDark,
-                                emptyDotColor = cardBorder,
-                            )
-                        }
-                        EchoRange.MONTH -> if (stats.dailyBuckets.isNotEmpty()) {
-                            MonthCompanionDots(
-                                buckets = stats.dailyBuckets,
-                                isDark = palette.isDark,
-                                emptyDotColor = cardBorder,
-                            )
-                        }
-                        EchoRange.YEAR -> if (stats.featuredItems.isNotEmpty()) {
-                            YearCoverMosaicWall(
-                                covers = stats.featuredItems,
-                                resolveRecord = ::resolveRecord,
-                                container = container,
-                                isDark = palette.isDark,
-                                onTapCover = { ref -> openLibraryRecord(resolveRecord(ref.itemId, ref.title)) },
-                            )
-                        }
-                        EchoRange.YESTERDAY -> {}
-                    }
-                }
-            }
-
-            // 2. 主角卡片：「昨日最常回放」（带真实缩略图/封面 + 收工时刻徽章 + 点击直达打开/续播）
-            if (!stats.isQuiet && !stats.topReplayedTitle.isNullOrBlank()) {
-                HeroReplayCard(
-                    title = DailyEchoRepository.stripFileExtension(stats.topReplayedTitle!!),
-                    replayCount = stats.topReplayedCount,
-                    latestActiveTime = stats.latestActiveTime,
-                    isYesterday = selectedRange == EchoRange.YESTERDAY,
-                    tone = DailyEchoRepository.toneForItemType(stats.topReplayedItemType),
-                    record = topRecord,
-                    container = container,
-                    cardBg = cardBg,
-                    cardBorder = cardBorder,
-                    subtleSurface = subtleSurface,
-                    onClick = { openLibraryRecord(topRecord) },
-                )
-            }
-
-            // 3. AI 晨间短评（去复读化 + 结合最近高亮/最常回放 + 可点击行动按钮，按日缓存零后台耗电）
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(cardBg)
-                    .border(0.75.dp, cardBorder, RoundedCornerShape(22.dp))
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        XiuIcon(
-                            res = R.drawable.ic_sparkles,
-                            size = 16.dp,
-                            tint = palette.ink,
-                            contentDescription = null,
-                        )
-                        Text(
-                            text = if (selectedRange == EchoRange.YESTERDAY) {
-                                stringResource(R.string.mvp_echo_ai_title)
-                            } else {
-                                stringResource(R.string.mvp_echo_ai_title_range, selectedRangeLabel)
-                            },
-                            color = palette.ink,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    Text(
-                        text = stringResource(
-                            when {
-                                cachedComment != null -> R.string.mvp_echo_ai_cached
-                                !stats.isQuiet -> R.string.mvp_echo_local_note_tag
-                                else -> R.string.mvp_echo_ai_limit
-                            },
-                        ),
-                        color = palette.inkMuted,
-                        fontSize = 11.sp,
-                    )
-                }
-
-                when {
-                    generatingAi -> {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = Modifier.padding(vertical = 6.dp),
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = palette.ink,
-                            )
-                            Text(stringResource(R.string.mvp_echo_ai_loading), color = palette.inkSecondary, fontSize = 13.sp)
-                        }
-                    }
-                    else -> {
-                        val displayNote = cachedComment?.comment?.takeIf { it.isNotBlank() }
-                            ?: editorialSuggestion.observation
-                        val (_, accentLine) = resolveEchoToneColors(
-                            DailyEchoRepository.resolveDominantTone(stats),
-                            palette.isDark,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(top = 4.dp)
-                                    .width(3.dp)
-                                    .height(34.dp)
-                                    .clip(RoundedCornerShape(2.dp))
-                                    .background(accentLine),
-                            )
-                            Spacer(Modifier.width(12.dp))
                             Text(
-                                text = displayNote,
-                                color = palette.ink,
-                                fontSize = 14.sp,
-                                lineHeight = 22.sp,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-
-                        if (!aiErrorHint.isNullOrBlank()) {
-                            Text(
-                                text = aiErrorHint!!,
-                                color = palette.inkMuted,
+                                text = storyRangeLabel(range),
+                                color = if (selected) Color(activePalette.bgTop) else Color(activePalette.textPrimary),
                                 fontSize = 12.sp,
-                                lineHeight = 17.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             )
                         }
-
-                        // 可点击轻量行动区：查看原条目 / 整理成步骤卡 / 按需生成 AI 晨间短评
-                        if (!stats.isQuiet) {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                if (editorialSuggestion.primaryAction == EchoActionKind.OPEN_ITEM && topRecord != null) {
-                                    PillButton(
-                                        text = stringResource(R.string.mvp_echo_action_open_item),
-                                        filled = true,
-                                    ) {
-                                        openLibraryRecord(topRecord)
-                                    }
-                                }
-                                if (editorialSuggestion.secondaryAction == EchoActionKind.STEP_CARD && !editorialSuggestion.targetTitle.isNullOrBlank()) {
-                                    val cleanName = DailyEchoRepository.stripFileExtension(editorialSuggestion.targetTitle!!)
-                                    PillButton(
-                                        text = stringResource(R.string.mvp_echo_action_step_card),
-                                        filled = false,
-                                    ) {
-                                        container.pendingAiPrompt.value =
-                                            context.getString(R.string.mvp_echo_step_card_prompt, cleanName)
-                                        onClose()
-                                    }
-                                }
-                                if (cachedComment == null) {
-                                    PillButton(
-                                        text = stringResource(R.string.mvp_echo_ai_generate_btn, selectedRangeLabel),
-                                        filled = false,
-                                    ) {
-                                        scope.launch {
-                                            generatingAi = true
-                                            aiErrorHint = null
-                                            val res = container.dailyEcho.generateOrLoadAiComment(
-                                                date = commentKeyDate,
-                                                stats = stats,
-                                                aiEnabled = aiEnabled,
-                                                baseUrl = aiBaseUrl,
-                                                model = aiModel,
-                                                recentHighlight = recentHighlight,
-                                            )
-                                            res.onFailure { aiErrorHint = it.message }
-                                            generatingAi = false
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
-            }
 
-            // 4. 偏好开关（全部默认关闭，零打扰、零后台耗电）
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(cardBg)
-                    .border(0.75.dp, cardBorder, RoundedCornerShape(20.dp))
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                // 右上角极简设置入口（收纳氛围色盘、AI 润色与提醒开关，不打扰全屏海报）
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(activePalette.chipBg))
+                        .clickable { showSettingsSheet = true },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(stringResource(R.string.mvp_echo_auto_ai_title), color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text(stringResource(R.string.mvp_echo_auto_ai_desc), color = palette.inkSecondary, fontSize = 12.sp)
-                    }
-                    Switch(
-                        checked = autoAiComment,
-                        onCheckedChange = { enabled ->
-                            scope.launch { container.settings.setEchoAutoAiComment(enabled) }
-                        },
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(stringResource(R.string.mvp_echo_notify_title), color = palette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                        Text(stringResource(R.string.mvp_echo_notify_desc), color = palette.inkSecondary, fontSize = 12.sp, maxLines = 2)
-                    }
-                    Switch(
-                        checked = morningNotify,
-                        onCheckedChange = { enabled ->
-                            scope.launch { container.settings.setEchoMorningNotify(enabled) }
-                        },
+                    XiuIcon(
+                        res = R.drawable.ic_settings,
+                        size = 18.dp,
+                        tint = Color(activePalette.textPrimary),
+                        contentDescription = stringResource(R.string.mvp_story_settings_title),
                     )
                 }
             }
-
-            // 隐私承诺页脚
-            Text(
-                text = stringResource(R.string.mvp_echo_privacy_footer),
-                color = palette.inkMuted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
-            Spacer(Modifier.height(20.dp))
         }
 
-        // 应用内底部轻提示胶囊（明确图标与文本 10dp 间距，杜绝头像文字重叠）
+        // 应用内底部轻提示胶囊（明确图标与文本 10dp 水平间距，绝不重叠）
         AnimatedVisibility(
-            visible = echoToastMessage != null,
+            visible = storyToastMessage != null,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 20.dp, vertical = 22.dp),
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 74.dp),
         ) {
-            val toastBg = if (palette.isDark) Color(0xFF253041) else Color(0xFF1F242D)
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(toastBg)
-                    .border(0.5.dp, Color(0x33FFFFFF), RoundedCornerShape(999.dp))
+                    .background(Color(0xEE181C24))
+                    .border(0.5.dp, Color(0x38FFFFFF), RoundedCornerShape(999.dp))
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -795,7 +701,7 @@ fun DailyEchoOverlay(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = echoToastMessage.orEmpty(),
+                    text = storyToastMessage.orEmpty(),
                     color = Color(0xFFF8FAFC),
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
@@ -806,7 +712,151 @@ fun DailyEchoOverlay(
         }
     }
 
-    // 原地阅读文档/笔记（从主角卡或封面墙点开时不丢失足迹上下文）
+    // 右上角极简设置抽屉：5 套氛围色盘 + AI 润色 + 偏好开关
+    if (showSettingsSheet) {
+        val uiPalette = Xiu.palette
+        XiuBottomSheet(
+            onDismiss = { showSettingsSheet = false },
+            title = stringResource(R.string.mvp_story_settings_title),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text(
+                    text = stringResource(R.string.mvp_story_palette_title),
+                    color = uiPalette.inkSecondary,
+                    fontSize = 12.sp,
+                )
+                val paletteChoices: List<Pair<StoryAtmospherePreset?, Int>> = listOf(
+                    null to R.string.mvp_story_palette_auto,
+                    StoryAtmospherePreset.OBSIDIAN to R.string.mvp_story_palette_obsidian,
+                    StoryAtmospherePreset.DEEP_SEA to R.string.mvp_story_palette_deep_sea,
+                    StoryAtmospherePreset.MOSS_DARK to R.string.mvp_story_palette_moss,
+                    StoryAtmospherePreset.TERRACOTTA to R.string.mvp_story_palette_terracotta,
+                    StoryAtmospherePreset.WARM_EDITORIAL to R.string.mvp_story_palette_paper,
+                )
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    paletteChoices.forEach { (preset, labelRes) ->
+                        val active = presetOverride == preset
+                        val dotColor = preset?.let { Color(StoryDeckEngine.paletteOf(it).accent) } ?: uiPalette.ink
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (active) uiPalette.ink else uiPalette.surfaceMuted)
+                                .clickable { presetOverride = preset }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(if (active) uiPalette.background else dotColor),
+                            )
+                            Text(
+                                text = stringResource(labelRes),
+                                color = if (active) uiPalette.background else uiPalette.ink,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            )
+                        }
+                    }
+                }
+
+                // 可选按日缓存 AI 润色终页短句
+                if (!stats.isQuiet) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(if (cachedComment != null) R.string.mvp_echo_ai_cached else R.string.mvp_echo_ai_limit),
+                            color = uiPalette.inkSecondary,
+                            fontSize = 12.sp,
+                        )
+                        if (generatingAi) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = uiPalette.ink)
+                        } else {
+                            PillButton(
+                                text = stringResource(R.string.mvp_story_ai_polish_btn),
+                                filled = false,
+                                enabled = cachedComment == null,
+                            ) {
+                                scope.launch {
+                                    generatingAi = true
+                                    aiErrorHint = null
+                                    val res = container.dailyEcho.generateOrLoadAiComment(
+                                        date = commentKeyDate,
+                                        stats = stats,
+                                        aiEnabled = aiEnabled,
+                                        baseUrl = aiBaseUrl,
+                                        model = aiModel,
+                                        recentHighlight = storyQuotes.firstOrNull()?.quote,
+                                    )
+                                    generatingAi = false
+                                    res.onSuccess {
+                                        storyToastMessage = context.getString(R.string.mvp_echo_ai_cached)
+                                    }.onFailure {
+                                        aiErrorHint = it.message
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!aiErrorHint.isNullOrBlank()) {
+                        Text(text = aiErrorHint!!, color = uiPalette.inkMuted, fontSize = 12.sp)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(stringResource(R.string.mvp_echo_auto_ai_title), color = uiPalette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.mvp_echo_auto_ai_desc), color = uiPalette.inkSecondary, fontSize = 12.sp)
+                    }
+                    Switch(
+                        checked = autoAiComment,
+                        onCheckedChange = { enabled ->
+                            scope.launch { container.settings.setEchoAutoAiComment(enabled) }
+                        },
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(stringResource(R.string.mvp_echo_notify_title), color = uiPalette.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text(stringResource(R.string.mvp_echo_notify_desc), color = uiPalette.inkSecondary, fontSize = 12.sp)
+                    }
+                    Switch(
+                        checked = morningNotify,
+                        onCheckedChange = { enabled ->
+                            scope.launch { container.settings.setEchoMorningNotify(enabled) }
+                        },
+                    )
+                }
+
+                Text(
+                    text = stringResource(R.string.mvp_echo_privacy_footer),
+                    color = uiPalette.inkMuted,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+    }
+
+    // 原地文档/笔记阅读
     previewBookRecord?.let { rec ->
         Dialog(
             onDismissRequest = { previewBookRecord = null },
@@ -855,159 +905,630 @@ fun DailyEchoOverlay(
     }
 }
 
-/** 温柔留白空状态插画块（仅当全部维度为 0 时呈现） */
+/** 杂志感整屏氛围背景（线性渐变 + 柔和光晕 + 极细装饰画框线，彻底告别白框套灰框） */
 @Composable
-private fun QuietEmptyMemoryBlock(
-    title: String,
-    desc: String,
-    isDark: Boolean,
-    subtleSurface: Color,
-) {
-    val palette = Xiu.palette
-    val (_, slate) = resolveEchoToneColors(EchoTone.SLATE, isDark)
-    val (_, sage) = resolveEchoToneColors(EchoTone.SAGE, isDark)
-    val (_, amber) = resolveEchoToneColors(EchoTone.AMBER, isDark)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(RoundedCornerShape(20.dp))
-                .background(subtleSurface),
-            contentAlignment = Alignment.Center,
-        ) {
-            XiuIcon(
-                res = R.drawable.ic_sparkles,
-                size = 26.dp,
-                tint = palette.inkSecondary,
-                contentDescription = null,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(slate))
-            Box(Modifier.size(7.dp).clip(CircleShape).background(sage))
-            Box(Modifier.size(7.dp).clip(CircleShape).background(amber))
-        }
-        Text(
-            text = title,
-            color = palette.ink,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = FontFamily.Serif,
+private fun StorySlideCanvasBackdrop(palette: StoryAtmospherePalette) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(palette.bgTop), Color(palette.bgBottom)),
+                start = Offset.Zero,
+                end = Offset(size.width * 0.35f, size.height),
+            ),
         )
-        Text(
-            text = desc,
-            color = palette.inkSecondary,
-            fontSize = 13.sp,
-            lineHeight = 19.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 10.dp),
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(palette.orbTint), Color.Transparent),
+                center = Offset(size.width * 0.82f, size.height * 0.22f),
+                radius = size.width * 0.72f,
+            ),
+            center = Offset(size.width * 0.82f, size.height * 0.22f),
+            radius = size.width * 0.72f,
+        )
+        val inset = 14.dp.toPx()
+        drawRoundRect(
+            color = Color(palette.hairline),
+            topLeft = Offset(inset, inset),
+            size = Size(size.width - inset * 2, size.height - inset * 2),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+            style = Stroke(width = 1.dp.toPx()),
         )
     }
 }
 
-/** 三色横向圆角分段占比条（烟蓝视频 / 青苔音频 / 琥珀文档与笔记） */
+/** 空周期唯一「待拆封」封面页（无分享按钮，极简克制，不拆断词汇） */
 @Composable
-private fun TriToneProportionBar(
-    share: EchoDurationShare,
-    isDark: Boolean,
-    trackColor: Color,
+private fun UnsealedEmptySlideContent(
+    slide: StorySlide.UnsealedEmpty,
+    palette: StoryAtmospherePalette,
 ) {
-    val segments = remember(share) {
-        listOf(
-            EchoTone.SLATE to share.videoRatio,
-            EchoTone.SAGE to share.audioRatio,
-            EchoTone.AMBER to share.docNoteRatio,
-        ).filter { it.second > 0f }
-    }
-    if (segments.isEmpty()) return
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(10.dp)
-            .clip(RoundedCornerShape(999.dp))
-            .background(trackColor),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        segments.forEach { (tone, ratio) ->
-            val (_, barColor) = resolveEchoToneColors(tone, isDark)
+        Column(modifier = Modifier.padding(top = 36.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = slide.periodLabel.uppercase(Locale.US),
+                color = Color(palette.accent),
+                fontSize = 12.sp,
+                letterSpacing = 2.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                text = slide.heroGlyph,
+                color = Color(palette.textPrimary),
+                fontSize = 76.sp,
+                lineHeight = 80.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Serif,
+                maxLines = 1,
+            )
             Box(
                 modifier = Modifier
-                    .weight(ratio.coerceAtLeast(0.06f))
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(barColor),
+                    .width(52.dp)
+                    .height(2.dp)
+                    .background(Color(palette.accent)),
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = slide.headline,
+                color = Color(palette.textPrimary),
+                fontSize = 26.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Serif,
+            )
+            Text(
+                text = slide.body,
+                color = Color(palette.textSecondary),
+                fontSize = 14.5.sp,
+                lineHeight = 23.sp,
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.75.dp)
+                    .background(Color(palette.hairline)),
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.mvp_story_day_badge, slide.companionDays),
+                    color = Color(palette.textSecondary),
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Text(
+                    text = slide.dateSpan,
+                    color = Color(palette.textSecondary),
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+    }
+}
+
+/** P1：封面拆封页 */
+@Composable
+private fun CoverSlideContent(
+    slide: StorySlide.Cover,
+    palette: StoryAtmospherePalette,
+    isEn: Boolean,
+    exporting: Boolean,
+    onSavePage: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.padding(top = 28.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = slide.subGlyph,
+                color = Color(palette.accent),
+                fontSize = 13.sp,
+                letterSpacing = 2.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+            )
+            Text(
+                text = slide.heroGlyph,
+                color = Color(palette.textPrimary),
+                fontSize = 84.sp,
+                lineHeight = 88.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Serif,
+                maxLines = 1,
+            )
+            Box(
+                modifier = Modifier
+                    .width(56.dp)
+                    .height(2.5.dp)
+                    .background(Color(palette.accent)),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = slide.periodLabel,
+                color = Color(palette.textPrimary),
+                fontSize = 24.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Serif,
+            )
+            Text(
+                text = slide.dateSpan,
+                color = Color(palette.textSecondary),
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (slide.durationLabel.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (isEn) "IMMERSED TIME" else "沉浸陪伴",
+                        color = Color(palette.textSecondary),
+                        fontSize = 11.sp,
+                        letterSpacing = 1.5.sp,
+                    )
+                    Text(
+                        text = slide.durationLabel,
+                        color = Color(palette.textPrimary),
+                        fontSize = 34.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Serif,
+                    )
+                }
+            }
+            Text(
+                text = slide.tagline,
+                color = Color(palette.textSecondary),
+                fontSize = 15.sp,
+                lineHeight = 23.sp,
+            )
+            StoryBottomActionRow(
+                leftHint = "${stringResource(R.string.mvp_story_day_badge, slide.companionDays)} · ${stringResource(R.string.mvp_story_tap_hint)}",
+                palette = palette,
+                exporting = exporting,
+                onSavePage = onSavePage,
             )
         }
     }
 }
 
-/** 本周极简柔和 7 天竖柱状条 */
+/** P2：陪伴之最主角页（居中封面 + 封面动态主色全屏浸染 + 点击直达原条目） */
 @Composable
-private fun WeekRhythmBars(
-    buckets: List<DailyRhythmBucket>,
-    isDark: Boolean,
-    emptyDotColor: Color,
+private fun TopCompanionSlideContent(
+    slide: StorySlide.TopCompanion,
+    palette: StoryAtmospherePalette,
+    coverBitmap: Bitmap?,
+    isEn: Boolean,
+    exporting: Boolean,
+    onOpenItem: () -> Unit,
+    onSavePage: () -> Unit,
 ) {
-    val palette = Xiu.palette
-    val maxScore = remember(buckets) {
-        buckets.maxOfOrNull { if (it.durationSeconds > 0L) it.durationSeconds else it.eventCount.toLong() }
-            ?.coerceAtLeast(1L) ?: 1L
-    }
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = stringResource(R.string.mvp_echo_week_rhythm),
-            color = palette.inkSecondary,
-            fontSize = 11.5.sp,
+            text = stringResource(R.string.mvp_story_companion_eyebrow),
+            color = Color(palette.accent),
+            fontSize = 12.sp,
+            letterSpacing = 2.sp,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().height(76.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            buckets.forEach { b ->
-                val score = if (b.durationSeconds > 0L) b.durationSeconds else b.eventCount.toLong()
-                val (_, barColor) = resolveEchoToneColors(b.dominantTone, isDark)
-                Column(
-                    modifier = Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Bottom,
-                ) {
+            // 居中高清封面（无封面时为精美衬线排版渐变色块，绝无灰框）
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.68f)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(1.dp, Color(palette.hairline), RoundedCornerShape(24.dp))
+                    .clickable(onClick = onOpenItem),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (coverBitmap != null && !coverBitmap.isRecycled) {
+                    Image(
+                        bitmap = coverBitmap.asImageBitmap(),
+                        contentDescription = slide.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
                     Box(
-                        modifier = Modifier.height(52.dp),
-                        contentAlignment = Alignment.BottomCenter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(palette.accent), Color(palette.bgBottom)),
+                                ),
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        if (score > 0L) {
-                            val hDp = (10f + (score.toFloat() / maxScore.toFloat()) * 42f).dp
+                        Text(
+                            text = slide.title.firstOrNull()?.uppercaseChar()?.toString() ?: "S",
+                            color = Color(palette.textPrimary).copy(alpha = 0.88f),
+                            fontSize = 72.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Serif,
+                        )
+                    }
+                }
+            }
+
+            Text(
+                text = if (isEn) "${slide.replayCount}×" else "回看 ${slide.replayCount} 次",
+                color = Color(palette.accent),
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Serif,
+            )
+            Text(
+                text = "《${slide.title}》",
+                color = Color(palette.textPrimary),
+                fontSize = 21.sp,
+                lineHeight = 29.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Serif,
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // 打开 / 续播原条目主行动胶囊
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(palette.textPrimary))
+                    .clickable(onClick = onOpenItem)
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.mvp_story_open_companion),
+                    color = Color(palette.bgTop),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            StorySavePill(
+                label = stringResource(if (exporting) R.string.mvp_story_saving else R.string.mvp_story_save_page),
+                palette = palette,
+                enabled = !exporting,
+                onClick = onSavePage,
+            )
+        }
+    }
+}
+
+/** P3：深夜切片时间印记页（超大时刻 + 极简时间光弧 + 陪伴内容标题） */
+@Composable
+private fun LateNightSlideContent(
+    slide: StorySlide.LateNightSlice,
+    palette: StoryAtmospherePalette,
+    exporting: Boolean,
+    onTapTitle: (() -> Unit)?,
+    onSavePage: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = stringResource(R.string.mvp_story_late_night_eyebrow),
+            color = Color(palette.accent),
+            fontSize = 12.sp,
+            letterSpacing = 2.sp,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+        )
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            // 极简时间光弧 + 超大时刻排印
+            Box(
+                modifier = Modifier.size(240.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val pad = 16.dp.toPx()
+                    val arcSize = Size(size.width - pad * 2, size.height - pad * 2)
+                    drawArc(
+                        color = Color(palette.hairline),
+                        startAngle = 150f,
+                        sweepAngle = 240f,
+                        useCenter = false,
+                        topLeft = Offset(pad, pad),
+                        size = arcSize,
+                        style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                    val minsFrom22 = ((slide.hour24 - 22 + 24) % 24) * 60 + slide.minute
+                    val progress = (minsFrom22.toFloat() / (7f * 60f)).coerceIn(0.08f, 0.98f)
+                    val sweep = 240f * progress
+                    drawArc(
+                        color = Color(palette.accent),
+                        startAngle = 150f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = Offset(pad, pad),
+                        size = arcSize,
+                        style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round),
+                    )
+                    val rad = Math.toRadians((150f + sweep).toDouble())
+                    val r = arcSize.width / 2f
+                    val dotX = center.x + (r * cos(rad)).toFloat()
+                    val dotY = center.y + (r * sin(rad)).toFloat()
+                    drawCircle(color = Color(palette.textPrimary), radius = 5.dp.toPx(), center = Offset(dotX, dotY))
+                }
+                Text(
+                    text = slide.timeText,
+                    color = Color(palette.textPrimary),
+                    fontSize = 62.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Serif,
+                )
+            }
+
+            if (!slide.companionTitle.isNullOrBlank()) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(enabled = onTapTitle != null) { onTapTitle?.invoke() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.mvp_story_late_night_with),
+                        color = Color(palette.textSecondary),
+                        fontSize = 12.5.sp,
+                    )
+                    Text(
+                        text = "《${slide.companionTitle}》",
+                        color = Color(palette.textPrimary),
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Serif,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Text(
+                text = slide.caption,
+                color = Color(palette.textSecondary),
+                fontSize = 14.sp,
+                lineHeight = 21.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        StoryBottomActionRow(
+            leftHint = stringResource(R.string.mvp_story_tap_hint),
+            palette = palette,
+            exporting = exporting,
+            onSavePage = onSavePage,
+        )
+    }
+}
+
+/** P4：你划下的光金句书摘页 */
+@Composable
+private fun MarkedLightSlideContent(
+    slide: StorySlide.MarkedLight,
+    palette: StoryAtmospherePalette,
+    isEn: Boolean,
+    exporting: Boolean,
+    onTapSource: () -> Unit,
+    onSavePage: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = stringResource(R.string.mvp_story_marked_eyebrow),
+            color = Color(palette.accent),
+            fontSize = 12.sp,
+            letterSpacing = 2.sp,
+            fontFamily = FontFamily.Monospace,
+            modifier = Modifier.padding(top = 12.dp),
+        )
+
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(
+                text = "“",
+                color = Color(palette.accent).copy(alpha = 0.78f),
+                fontSize = 86.sp,
+                lineHeight = 68.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Serif,
+            )
+            Text(
+                text = slide.quote,
+                color = Color(palette.textPrimary),
+                fontSize = if (slide.quote.length <= 45) 23.sp else 19.sp,
+                lineHeight = if (slide.quote.length <= 45) 35.sp else 30.sp,
+                fontFamily = FontFamily.Serif,
+            )
+            Spacer(Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .width(44.dp)
+                    .height(2.dp)
+                    .background(Color(palette.accent)),
+            )
+            val sourceLine = buildString {
+                append("—— 《${slide.sourceTitle}》")
+                if (slide.chapterTitle.isNotBlank()) append(" · ${slide.chapterTitle}")
+            }
+            Text(
+                text = sourceLine,
+                color = Color(palette.textSecondary),
+                fontSize = 13.5.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier.clickable(onClick = onTapSource),
+            )
+            if (slide.note.isNotBlank()) {
+                val prefix = if (isEn) "Note · " else "批注 · "
+                Text(
+                    text = "$prefix${slide.note}",
+                    color = Color(palette.accent),
+                    fontSize = 13.sp,
+                    lineHeight = 19.sp,
+                )
+            }
+        }
+
+        StoryBottomActionRow(
+            leftHint = stringResource(R.string.mvp_story_tap_hint),
+            palette = palette,
+            exporting = exporting,
+            onSavePage = onSavePage,
+        )
+    }
+}
+
+/** P5：专属关键词终页（个人签 + 极细三色占比线 + 保存单页 / 保存整套海报） */
+@Composable
+private fun PersonalSignSlideContent(
+    slide: StorySlide.PersonalSign,
+    palette: StoryAtmospherePalette,
+    totalExportableCount: Int,
+    exporting: Boolean,
+    onSavePage: () -> Unit,
+    onSaveDeck: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.padding(top = 34.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(
+                text = stringResource(R.string.mvp_story_signature_eyebrow),
+                color = Color(palette.accent),
+                fontSize = 12.sp,
+                letterSpacing = 2.2.sp,
+                fontFamily = FontFamily.Monospace,
+            )
+            Text(
+                text = slide.persona.keyword,
+                color = Color(palette.textPrimary),
+                fontSize = 48.sp,
+                lineHeight = 56.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Serif,
+            )
+            Box(
+                modifier = Modifier
+                    .width(54.dp)
+                    .height(2.5.dp)
+                    .background(Color(palette.accent)),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = slide.editorialNote,
+                color = Color(palette.textPrimary).copy(alpha = 0.9f),
+                fontSize = 17.sp,
+                lineHeight = 27.sp,
+                fontFamily = FontFamily.Serif,
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // 底部极细三色占比线（SLATE / SAGE / AMBER）
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "${slide.periodLabel} · ${slide.dateSpan}",
+                    color = Color(palette.textSecondary),
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+                val segs = listOf(
+                    EchoTone.SLATE to slide.durationShare.videoRatio,
+                    EchoTone.SAGE to slide.durationShare.audioRatio,
+                    EchoTone.AMBER to slide.durationShare.docNoteRatio,
+                ).filter { it.second > 0f }
+                if (segs.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        segs.forEach { (tone, ratio) ->
                             Box(
                                 modifier = Modifier
-                                    .width(14.dp)
-                                    .height(hDp)
+                                    .weight(ratio.coerceAtLeast(0.06f))
+                                    .fillMaxHeight()
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(barColor),
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(emptyDotColor),
+                                    .background(Color(StoryDeckEngine.toneLineColor(tone, palette.isDark))),
                             )
                         }
                     }
-                    Spacer(Modifier.height(6.dp))
+                }
+            }
+
+            // 保存这一页 / 保存整套海报
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(palette.chipBg))
+                        .border(0.75.dp, Color(palette.hairline), RoundedCornerShape(999.dp))
+                        .clickable(enabled = !exporting, onClick = onSavePage)
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Text(
-                        text = b.label,
-                        color = if (score > 0L) palette.ink else palette.inkMuted,
-                        fontSize = 11.sp,
+                        text = stringResource(if (exporting) R.string.mvp_story_saving else R.string.mvp_story_save_page),
+                        color = Color(palette.textPrimary),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1.15f)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(palette.textPrimary))
+                        .clickable(enabled = !exporting, onClick = onSaveDeck)
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(if (exporting) R.string.mvp_story_saving else R.string.mvp_story_save_deck, totalExportableCount),
+                        color = Color(palette.bgTop),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
@@ -1015,289 +1536,55 @@ private fun WeekRhythmBars(
     }
 }
 
-/** 本月 30 天柔和圆点活跃日历（10 列 × 3 行） */
 @Composable
-private fun MonthCompanionDots(
-    buckets: List<DailyRhythmBucket>,
-    isDark: Boolean,
-    emptyDotColor: Color,
+private fun StoryBottomActionRow(
+    leftHint: String,
+    palette: StoryAtmospherePalette,
+    exporting: Boolean,
+    onSavePage: () -> Unit,
 ) {
-    val palette = Xiu.palette
-    val maxDur = remember(buckets) {
-        buckets.maxOfOrNull { it.durationSeconds }?.coerceAtLeast(1L) ?: 1L
-    }
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = stringResource(R.string.mvp_echo_month_rhythm),
-            color = palette.inkSecondary,
+            text = leftHint,
+            color = Color(palette.textSecondary),
             fontSize = 11.5.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(end = 10.dp),
         )
-        val rows = remember(buckets) { buckets.take(30).chunked(10) }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            rows.forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    rowItems.forEach { b ->
-                        val active = b.eventCount > 0 || b.durationSeconds > 0L
-                        val (_, dotColor) = resolveEchoToneColors(b.dominantTone, isDark)
-                        val alpha = if (!active) 1f else (0.55f + 0.45f * (b.durationSeconds.toFloat() / maxDur.toFloat())).coerceIn(0.55f, 1f)
-                        Box(
-                            modifier = Modifier.size(20.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(if (active) 11.dp else 6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (active) dotColor.copy(alpha = alpha) else emptyDotColor),
-                            )
-                        }
-                    }
-                    repeat((10 - rowItems.size).coerceAtLeast(0)) {
-                        Spacer(Modifier.size(20.dp))
-                    }
-                }
-            }
-        }
+        StorySavePill(
+            label = stringResource(if (exporting) R.string.mvp_story_saving else R.string.mvp_story_save_page),
+            palette = palette,
+            enabled = !exporting,
+            onClick = onSavePage,
+        )
     }
 }
 
-/** 年度轻杂志封面拼图墙（3 列真实缩略图或三色封面，点击直达） */
 @Composable
-private fun YearCoverMosaicWall(
-    covers: List<EchoCoverRef>,
-    resolveRecord: (Long, String?) -> DownloadEntity?,
-    container: AppContainer,
-    isDark: Boolean,
-    onTapCover: (EchoCoverRef) -> Unit,
-) {
-    val palette = Xiu.palette
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.mvp_echo_year_wall),
-            color = palette.inkSecondary,
-            fontSize = 11.5.sp,
-        )
-        val rows = remember(covers) { covers.take(6).chunked(3) }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            rows.forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    row.forEach { ref ->
-                        val rec = resolveRecord(ref.itemId, ref.title)
-                        val (bgTint, accent) = resolveEchoToneColors(ref.tone, isDark)
-                        val thumb = rememberEchoThumbnail(rec, container)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(0.92f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(bgTint)
-                                .clickable { onTapCover(ref) },
-                        ) {
-                            if (thumb != null) {
-                                Image(
-                                    bitmap = thumb.asImageBitmap(),
-                                    contentDescription = ref.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(Color(0x66000000)),
-                                )
-                            }
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(9.dp),
-                                verticalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(if (thumb != null) Color(0xFFE2E8F0) else accent),
-                                )
-                                Text(
-                                    text = DailyEchoRepository.stripFileExtension(ref.title),
-                                    color = if (thumb != null) Color(0xFFF8FAFC) else palette.ink,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                    repeat((3 - row.size).coerceAtLeast(0)) {
-                        Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** 独立主角卡片：昨日最常回放（真实缩略图/占位封面 + 收工时刻徽章 + 点击直达打开/续播） */
-@Composable
-private fun HeroReplayCard(
-    title: String,
-    replayCount: Int,
-    latestActiveTime: String?,
-    isYesterday: Boolean,
-    tone: EchoTone,
-    record: DownloadEntity?,
-    container: AppContainer,
-    cardBg: Color,
-    cardBorder: Color,
-    subtleSurface: Color,
+private fun StorySavePill(
+    label: String,
+    palette: StoryAtmospherePalette,
+    enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val palette = Xiu.palette
-    val (coverBg, accentColor) = resolveEchoToneColors(tone, palette.isDark)
-    val thumb = rememberEchoThumbnail(record, container)
-    val fallbackIcon = when (tone) {
-        EchoTone.SLATE -> R.drawable.ic_play
-        EchoTone.SAGE -> R.drawable.ic_audio
-        EchoTone.AMBER -> R.drawable.ic_article
-        EchoTone.NEUTRAL -> R.drawable.ic_sparkles
-    }
-
-    Row(
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(cardBg)
-            .border(0.75.dp, cardBorder, RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(palette.chipBg))
+            .border(0.75.dp, Color(palette.hairline), RoundedCornerShape(999.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
-        // 真实缩略图 / 低饱和杂志占位封面
-        Box(
-            modifier = Modifier
-                .size(68.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(coverBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (thumb != null) {
-                Image(
-                    bitmap = thumb.asImageBitmap(),
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                XiuIcon(
-                    res = fallbackIcon,
-                    size = 26.dp,
-                    tint = accentColor,
-                    contentDescription = null,
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(if (isYesterday) R.string.mvp_echo_hero_yesterday else R.string.mvp_echo_hero_range),
-                    color = accentColor,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (!latestActiveTime.isNullOrBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(subtleSurface)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.mvp_echo_wrapup_badge, latestActiveTime),
-                            color = palette.inkSecondary,
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                        )
-                    }
-                }
-            }
-            Text(
-                text = title,
-                color = palette.ink,
-                fontSize = 15.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                lineHeight = 20.sp,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.mvp_echo_replays_badge, replayCount),
-                    color = palette.inkSecondary,
-                    fontSize = 12.sp,
-                )
-                Text("·", color = palette.inkMuted, fontSize = 12.sp)
-                Text(
-                    text = stringResource(R.string.mvp_echo_hero_tap_hint),
-                    color = palette.inkMuted,
-                    fontSize = 11.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        Text(
+            text = label,
+            color = Color(palette.textPrimary),
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
-}
-
-/** 异步加载库内真实缩略图（仅针对非保险箱有效记录） */
-@Composable
-private fun rememberEchoThumbnail(
-    record: DownloadEntity?,
-    container: AppContainer,
-): Bitmap? {
-    var bmp by remember(record?.id, record?.contentUri) { mutableStateOf<Bitmap?>(null) }
-    LaunchedEffect(record?.id, record?.contentUri) {
-        val rec = record ?: return@LaunchedEffect
-        val uri = rec.contentUri?.takeIf { it.isNotBlank() } ?: return@LaunchedEffect
-        val isAudio = rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
-        val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
-        val isImage = SmartFolderEngine.isImageAsset(rec.kind, rec.mimeType, rec.fileName)
-        val isVideo = rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")
-        if (isVideo || isAudio || isPdf || isImage) {
-            bmp = container.thumbnails.load(
-                id = rec.id,
-                contentUri = uri,
-                isAudio = isAudio,
-                isPdf = isPdf,
-                isImage = isImage,
-            )
-        }
-    }
-    return bmp
 }

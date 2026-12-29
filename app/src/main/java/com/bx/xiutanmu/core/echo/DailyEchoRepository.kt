@@ -2,13 +2,6 @@ package com.bx.xiutanmu.core.echo
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.LinearGradient
-import android.graphics.Paint
-import android.graphics.RectF
-import android.graphics.Shader
-import android.graphics.Typeface
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -134,6 +127,10 @@ data class EchoStats(
     val topReplayedItemType: String? = null,
     val dailyBuckets: List<DailyRhythmBucket> = emptyList(),
     val featuredItems: List<EchoCoverRef> = emptyList(),
+    val latestNightTime: String? = null,
+    val latestNightTitle: String? = null,
+    val latestNightItemId: Long = 0L,
+    val latestNightItemType: String? = null,
 ) {
     val isQuiet: Boolean
         get() = totalEvents == 0 && mutedPopupsCount == 0
@@ -287,24 +284,37 @@ class DailyEchoRepository(
     }
 
     /**
-     * 渲染 1080×1920 纸白/暗房轻杂志风竖屏分享长图，并保存至系统相册。
+     * 导出单张 1080×1920 所见即所得 Story 海报至系统相册 `Pictures/Siftkeep`。
+     * 硬性边界：空数据「待拆封」页严禁导出。
      */
-    suspend fun exportShareCard(
-        stats: EchoStats,
-        comment: String?,
+    suspend fun exportStorySlide(
+        slide: StorySlide,
+        palette: StoryAtmospherePalette,
         companionDays: Long,
-        darkTheme: Boolean,
+        rangeLabel: String,
+        dateTag: String,
+        coverBitmap: Bitmap? = null,
+        isEn: Boolean = false,
     ): Result<Uri> = withContext(Dispatchers.IO) {
+        if (slide is StorySlide.UnsealedEmpty) {
+            return@withContext Result.failure(IllegalStateException("当前周期暂无记录，暂不生成海报"))
+        }
         runCatching {
-            val bmp = renderShareCardBitmap(stats, comment, companionDays, darkTheme)
+            val bmp = StoryPosterRenderer.renderSlide(
+                slide = slide,
+                palette = palette,
+                companionDays = companionDays,
+                coverBitmap = coverBitmap,
+                isEn = isEn,
+            )
             val tmpDir = File(context.cacheDir, "echo_share").apply { mkdirs() }
-            val tmpFile = File(tmpDir, "Siftkeep-Echo-${stats.endDate}.png")
+            val tmpFile = File(tmpDir, "Siftkeep-Story-${slide.pageKey}-$dateTag.png")
             FileOutputStream(tmpFile).use { fos ->
                 bmp.compress(Bitmap.CompressFormat.PNG, 95, fos)
             }
             bmp.recycle()
             val published = mediaStore.publishToSystemGallery(
-                displayName = "澄镜足迹-${stats.range.label}-${stats.endDate}.png",
+                displayName = "澄镜回响-${rangeLabel}-${slide.pageKey}-${dateTag}.png",
                 mimeType = "image/png",
                 kind = MediaKind.IMAGE,
             ) { out ->
@@ -313,6 +323,69 @@ class DailyEchoRepository(
             tmpFile.delete()
             published.uri
         }
+    }
+
+    /**
+     * 批量导出整套高光 Story 海报至系统相册 `Pictures/Siftkeep`（严格过滤空页）。
+     */
+    suspend fun exportStoryDeck(
+        slides: List<StorySlide>,
+        paletteResolver: (StorySlide) -> StoryAtmospherePalette,
+        companionDays: Long,
+        rangeLabel: String,
+        dateTag: String,
+        coverBitmap: Bitmap? = null,
+        isEn: Boolean = false,
+    ): Result<List<Uri>> = withContext(Dispatchers.IO) {
+        val exportable = slides.filterNot { it is StorySlide.UnsealedEmpty }
+        if (exportable.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("当前周期暂无可导出的高光故事"))
+        }
+        runCatching {
+            val uris = ArrayList<Uri>(exportable.size)
+            for (slide in exportable) {
+                val uri = exportStorySlide(
+                    slide = slide,
+                    palette = paletteResolver(slide),
+                    companionDays = companionDays,
+                    rangeLabel = rangeLabel,
+                    dateTag = dateTag,
+                    coverBitmap = if (slide is StorySlide.TopCompanion) coverBitmap else null,
+                    isEn = isEn,
+                ).getOrThrow()
+                uris += uri
+            }
+            uris
+        }
+    }
+
+    /**
+     * 兼容旧导出入口：使用新 Story 终页 9:16 高分海报渲染并保存至系统相册（空周期直接拦截）。
+     */
+    suspend fun exportShareCard(
+        stats: EchoStats,
+        comment: String?,
+        companionDays: Long,
+        darkTheme: Boolean,
+    ): Result<Uri> = withContext(Dispatchers.IO) {
+        if (stats.isQuiet) {
+            return@withContext Result.failure(IllegalStateException("当前周期暂无记录，暂不生成海报"))
+        }
+        val deck = StoryDeckEngine.buildDeck(
+            stats = stats,
+            companionDays = companionDays,
+            cachedAiReflection = comment,
+        )
+        val slide = deck.lastOrNull { it !is StorySlide.UnsealedEmpty }
+            ?: return@withContext Result.failure(IllegalStateException("当前周期暂无记录，暂不生成海报"))
+        val preset = if (darkTheme) slide.defaultPreset else StoryAtmospherePreset.WARM_EDITORIAL
+        exportStorySlide(
+            slide = slide,
+            palette = StoryDeckEngine.paletteOf(preset),
+            companionDays = companionDays,
+            rangeLabel = stats.range.label,
+            dateTag = stats.endDate,
+        )
     }
 
     private fun isNetworkAvailable(): Boolean = try {
@@ -550,6 +623,13 @@ class DailyEchoRepository(
             val replayTypeByKey = mutableMapOf<String, String>()
             val activeDates = mutableSetOf<String>()
             var latestTs = 0L
+            // 深夜切片追踪（仅 22:00–04:59）：按距 22:00 偏移分钟数选「夜色最深」的一刻
+            var deepestNightOffsetMin = -1
+            var deepestNightTs = 0L
+            var deepestNightTimeStr: String? = null
+            var deepestNightTitle: String? = null
+            var deepestNightItemId = 0L
+            var deepestNightItemType: String? = null
 
             // 按自然日/月收集节奏桶中间态
             class DayAcc {
@@ -591,6 +671,24 @@ class DailyEchoRepository(
                 val dur = rec.durationSeconds.coerceAtLeast(0)
                 totalDuration += dur
                 if (rec.timestamp > latestTs) latestTs = rec.timestamp
+
+                if (rec.timestamp > 0L) {
+                    val zdt = Instant.ofEpochMilli(rec.timestamp).atZone(zoneId)
+                    val h = zdt.hour
+                    if (h >= 22 || h <= 4) {
+                        val offsetFrom22 = ((h - 22 + 24) % 24) * 60 + zdt.minute
+                        if (offsetFrom22 > deepestNightOffsetMin ||
+                            (offsetFrom22 == deepestNightOffsetMin && rec.timestamp >= deepestNightTs)
+                        ) {
+                            deepestNightOffsetMin = offsetFrom22
+                            deepestNightTs = rec.timestamp
+                            deepestNightTimeStr = "%02d:%02d".format(h, zdt.minute)
+                            deepestNightTitle = rec.title.takeIf { it.isNotBlank() }
+                            deepestNightItemId = rec.itemId
+                            deepestNightItemType = rec.itemType.lowercase().takeIf { it.isNotBlank() }
+                        }
+                    }
+                }
 
                 val bucketKey = if (range == EchoRange.YEAR && rec.date.length >= 7) rec.date.substring(0, 7) else rec.date
                 val acc = if (bucketKey.isNotBlank()) bucketMap.getOrPut(bucketKey) { DayAcc() } else null
@@ -719,6 +817,10 @@ class DailyEchoRepository(
                 topReplayedItemType = topItemType,
                 dailyBuckets = dailyBuckets,
                 featuredItems = featuredCounter.values.take(6),
+                latestNightTime = deepestNightTimeStr,
+                latestNightTitle = deepestNightTitle,
+                latestNightItemId = deepestNightItemId,
+                latestNightItemType = deepestNightItemType,
             )
         }
 
@@ -815,299 +917,25 @@ class DailyEchoRepository(
                 .take(48)
         }
 
-        /** 绘制 1080×1920 纸白/暗房轻杂志风竖屏分享长图（纯 Android Canvas，零外部依赖，与足迹页风格严格对齐） */
+        /** 兼容旧渲染入口：直接委派给 StoryPosterRenderer 渲染 1080×1920 高分 Story 海报（零白框报表） */
         fun renderShareCardBitmap(
             stats: EchoStats,
             comment: String?,
             companionDays: Long,
             darkTheme: Boolean,
         ): Bitmap {
-            val w = 1080
-            val h = 1920
-            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bmp)
-
-            // 温润纸白 / 暗房轻杂志色板
-            val bgTop = if (darkTheme) Color.parseColor("#12151C") else Color.parseColor("#F7F4EE")
-            val bgBottom = if (darkTheme) Color.parseColor("#0D1016") else Color.parseColor("#EFEAE0")
-            val cardBg = if (darkTheme) Color.parseColor("#1A1F29") else Color.parseColor("#FDFBF7")
-            val subtleBg = if (darkTheme) Color.parseColor("#232936") else Color.parseColor("#F2EDE3")
-            val borderCol = if (darkTheme) Color.parseColor("#2B3342") else Color.parseColor("#E5DFD3")
-            val textPrimary = if (darkTheme) Color.parseColor("#F1EFEA") else Color.parseColor("#1A1916")
-            val textSecondary = if (darkTheme) Color.parseColor("#9BA3B0") else Color.parseColor("#666157")
-
-            // 低饱和三色（烟蓝视频 / 青苔音频 / 琥珀文档笔记）
-            val slateBar = if (darkTheme) Color.parseColor("#7EA4CC") else Color.parseColor("#6A8BB0")
-            val sageBar = if (darkTheme) Color.parseColor("#7CAE8C") else Color.parseColor("#6B9A77")
-            val amberBar = if (darkTheme) Color.parseColor("#D1A44F") else Color.parseColor("#D0A042")
-            val slateTint = if (darkTheme) Color.parseColor("#1E2B3B") else Color.parseColor("#E8F0F8")
-            val sageTint = if (darkTheme) Color.parseColor("#1E2E26") else Color.parseColor("#E7F3EA")
-            val amberTint = if (darkTheme) Color.parseColor("#332919") else Color.parseColor("#FFF4D6")
-
-            fun barColorOf(tone: EchoTone): Int = when (tone) {
-                EchoTone.SLATE -> slateBar
-                EchoTone.SAGE -> sageBar
-                EchoTone.AMBER -> amberBar
-                EchoTone.NEUTRAL -> textSecondary
-            }
-            fun pillBgOf(tone: EchoTone): Int = when (tone) {
-                EchoTone.SLATE -> slateTint
-                EchoTone.SAGE -> sageTint
-                EchoTone.AMBER -> amberTint
-                EchoTone.NEUTRAL -> subtleBg
-            }
-
-            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(0f, 0f, 0f, h.toFloat(), bgTop, bgBottom, Shader.TileMode.CLAMP)
-            }
-            canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
-
-            // 顶部杂志眉题（品牌 + 守护天数）
-            val eyebrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = textSecondary
-                textSize = 31f
-                letterSpacing = 0.06f
-            }
-            canvas.drawText("澄镜 · Siftkeep   |   守护第 $companionDays 天", 84f, 138f, eyebrowPaint)
-
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = textPrimary
-                textSize = 72f
-                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            }
-            val heading = if (stats.range == EchoRange.YESTERDAY) "昨日回响" else "澄镜足迹 · ${stats.range.label}"
-            canvas.drawText(heading, 84f, 238f, titlePaint)
-
-            val dateText = if (stats.startDate == stats.endDate) stats.startDate else "${stats.startDate} ~ ${stats.endDate}"
-            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = textSecondary
-                textSize = 34f
-                typeface = Typeface.MONOSPACE
-            }
-            canvas.drawText(dateText, 84f, 302f, subPaint)
-
-            // 收工时刻右上角徽章
-            if (!stats.latestActiveTime.isNullOrBlank()) {
-                val badgeText = "${stats.latestActiveTime} 收工"
-                val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = textSecondary
-                    textSize = 30f
-                }
-                val bw = badgePaint.measureText(badgeText) + 48f
-                val badgeRect = RectF(w - 84f - bw, 260f, w - 84f, 318f)
-                val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = subtleBg }
-                canvas.drawRoundRect(badgeRect, 29f, 29f, badgeBgPaint)
-                canvas.drawText(badgeText, badgeRect.left + 24f, 299f, badgePaint)
-            }
-
-            // 1. 顶部轻杂志主卡（大号沉浸时长 + 三色分段占比条 + 非零胶囊 + 节奏可视）
-            val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg }
-            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = borderCol
-                style = Paint.Style.STROKE
-                strokeWidth = 2f
-            }
-            val mainCardBottom = if (stats.range == EchoRange.WEEK || stats.range == EchoRange.MONTH) 1040f else 890f
-            val mainCard = RectF(72f, 360f, w - 72f, mainCardBottom)
-            canvas.drawRoundRect(mainCard, 40f, 40f, cardPaint)
-            canvas.drawRoundRect(mainCard, 40f, 40f, strokePaint)
-
-            val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = textSecondary
-                textSize = 32f
-            }
-            val bigNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = textPrimary
-                textSize = 86f
-                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            }
-            if (stats.isQuiet) {
-                canvas.drawText("安静留白", 128f, 480f, bigNumPaint)
-                val qBody = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textSecondary; textSize = 36f }
-                drawWrappedText(canvas, "这段时间很安静，留白也是日常里舒服的节奏。", 128f, 570f, w - 256f, 54f, qBody, 3)
-            } else {
-                canvas.drawText("沉浸听 / 看 / 读时长", 128f, 444f, labelPaint)
-                canvas.drawText(formatDurationCompact(stats.totalDurationSeconds, isEn = false), 128f, 554f, bigNumPaint)
-
-                // 三色横向圆角分段占比条（仅绘非零项）
-                val share = computeDurationShare(stats)
-                val barLeft = 128f
-                val barRight = w - 128f
-                val barTop = 602f
-                val barHeight = 24f
-                val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = subtleBg }
-                canvas.drawRoundRect(RectF(barLeft, barTop, barRight, barTop + barHeight), 12f, 12f, trackPaint)
-                if (share.hasAny) {
-                    val segs = listOf(
-                        EchoTone.SLATE to share.videoRatio,
-                        EchoTone.SAGE to share.audioRatio,
-                        EchoTone.AMBER to share.docNoteRatio,
-                    ).filter { it.second > 0f }
-                    val gap = 8f
-                    val availW = (barRight - barLeft) - gap * (segs.size - 1).coerceAtLeast(0)
-                    var curX = barLeft
-                    segs.forEachIndexed { idx, (tone, ratio) ->
-                        val segW = if (idx == segs.lastIndex) (barRight - curX).coerceAtLeast(18f) else (availW * ratio).coerceAtLeast(18f)
-                        val pSeg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barColorOf(tone) }
-                        canvas.drawRoundRect(RectF(curX, barTop, (curX + segW).coerceAtMost(barRight), barTop + barHeight), 12f, 12f, pSeg)
-                        curX += segW + gap
-                    }
-                }
-
-                // 仅非零维度简洁胶囊（0 值严格不展示）
-                val capsules = buildNonZeroCapsules(stats, isEn = false)
-                val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textPrimary; textSize = 31f }
-                var pillX = 128f
-                var pillY = 678f
-                val pillH = 62f
-                for (cap in capsules) {
-                    val tw = pillTextPaint.measureText(cap.label)
-                    val pw = tw + 66f
-                    if (pillX + pw > w - 128f) {
-                        pillX = 128f
-                        pillY += pillH + 16f
-                    }
-                    if (pillY + pillH > mainCardBottom - 30f) break
-                    val pBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillBgOf(cap.tone) }
-                    canvas.drawRoundRect(RectF(pillX, pillY, pillX + pw, pillY + pillH), 31f, 31f, pBg)
-                    val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barColorOf(cap.tone) }
-                    canvas.drawCircle(pillX + 26f, pillY + pillH / 2f, 8f, dotP)
-                    canvas.drawText(cap.label, pillX + 44f, pillY + 42f, pillTextPaint)
-                    pillX += pw + 16f
-                }
-
-                // 本周 7 天柱状条 / 本月 30 天圆点日历
-                if (stats.range == EchoRange.WEEK && stats.dailyBuckets.isNotEmpty()) {
-                    val maxDur = stats.dailyBuckets.maxOf { it.durationSeconds.coerceAtLeast(it.eventCount.toLong()) }.coerceAtLeast(1L)
-                    val chartLeft = 128f
-                    val chartW = w - 256f
-                    val step = chartW / stats.dailyBuckets.size.toFloat()
-                    val baseLine = mainCardBottom - 76f
-                    val maxBarH = 120f
-                    val dayLabPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                        color = textSecondary
-                        textSize = 26f
-                        textAlign = Paint.Align.CENTER
-                    }
-                    stats.dailyBuckets.forEachIndexed { idx, b ->
-                        val cx = chartLeft + step * idx + step / 2f
-                        val score = if (b.durationSeconds > 0L) b.durationSeconds else b.eventCount.toLong()
-                        if (score > 0L) {
-                            val bh = ((score.toFloat() / maxDur.toFloat()) * maxBarH).coerceAtLeast(22f)
-                            val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barColorOf(b.dominantTone) }
-                            canvas.drawRoundRect(RectF(cx - 18f, baseLine - bh, cx + 18f, baseLine), 14f, 14f, bp)
-                        } else {
-                            val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderCol }
-                            canvas.drawCircle(cx, baseLine - 10f, 8f, dp)
-                        }
-                        canvas.drawText(b.label, cx, baseLine + 38f, dayLabPaint)
-                    }
-                } else if (stats.range == EchoRange.MONTH && stats.dailyBuckets.isNotEmpty()) {
-                    val cols = 10
-                    val gridLeft = 136f
-                    val cellW = (w - 272f) / cols.toFloat()
-                    val startY = mainCardBottom - 165f
-                    stats.dailyBuckets.take(30).forEachIndexed { idx, b ->
-                        val col = idx % cols
-                        val row = idx / cols
-                        val cx = gridLeft + col * cellW + cellW / 2f
-                        val cy = startY + row * 48f
-                        val active = b.eventCount > 0 || b.durationSeconds > 0L
-                        val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            color = if (active) barColorOf(b.dominantTone) else borderCol
-                        }
-                        canvas.drawCircle(cx, cy, if (active) 14f else 8f, dp)
-                    }
-                }
-            }
-
-            // 2. 主角卡片（最常回放）+ 轻杂志短评卡
-            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = textPrimary
-                textSize = 38f
-            }
-            var cursorCardTop = mainCardBottom + 36f
-            if (!stats.topReplayedTitle.isNullOrBlank()) {
-                val heroCard = RectF(72f, cursorCardTop, w - 72f, cursorCardTop + 210f)
-                canvas.drawRoundRect(heroCard, 36f, 36f, cardPaint)
-                canvas.drawRoundRect(heroCard, 36f, 36f, strokePaint)
-                val accentColor = barColorOf(toneForItemType(stats.topReplayedItemType))
-                val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
-                canvas.drawRoundRect(RectF(108f, cursorCardTop + 44f, 118f, cursorCardTop + 166f), 5f, 5f, accentPaint)
-
-                canvas.drawText("最常回放", 148f, cursorCardTop + 76f, labelPaint)
-                val cleanTitle = stripFileExtension(stats.topReplayedTitle)
-                val suffix = "》 · ${stats.topReplayedCount} 次"
-                val prefix = "《"
-                val availW = (w - 260f) - bodyPaint.measureText(prefix) - bodyPaint.measureText(suffix)
-                val fitted = ellipsizeTextToWidth(cleanTitle, bodyPaint, availW)
-                canvas.drawText("$prefix$fitted$suffix", 148f, cursorCardTop + 148f, bodyPaint)
-                cursorCardTop += 244f
-            }
-
-            // 3. 轻杂志短评卡
-            val noteCard = RectF(72f, cursorCardTop, w - 72f, 1730f)
-            canvas.drawRoundRect(noteCard, 36f, 36f, cardPaint)
-            canvas.drawRoundRect(noteCard, 36f, 36f, strokePaint)
-            val noteTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = textSecondary
-                textSize = 31f
-            }
-            canvas.drawText("澄镜轻笺", 128f, cursorCardTop + 74f, noteTitlePaint)
-            val displayComment = comment?.takeIf { it.isNotBlank() }
-                ?: buildLocalEditorialSuggestion(stats, isEn = false).observation
-            drawWrappedText(canvas, displayComment, 128f, cursorCardTop + 144f, w - 256f, 60f, bodyPaint, maxLines = 5)
-
-            // 底部隐私承诺
-            val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = textSecondary
-                textSize = 27f
-            }
-            canvas.drawText("纯本地零追踪统计 · 加密保险箱内容绝不参与记录与分享", 84f, 1824f, footerPaint)
-            return bmp
-        }
-
-        private fun drawWrappedText(
-            canvas: Canvas,
-            text: String,
-            x: Float,
-            startY: Float,
-            maxWidth: Float,
-            lineHeight: Float,
-            paint: Paint,
-            maxLines: Int,
-        ) {
-            var line = StringBuilder()
-            var y = startY
-            var lineCount = 0
-            for (ch in text) {
-                val candidate = line.toString() + ch
-                if (paint.measureText(candidate) > maxWidth && line.isNotEmpty()) {
-                    canvas.drawText(line.toString(), x, y, paint)
-                    line = StringBuilder().append(ch)
-                    y += lineHeight
-                    lineCount++
-                    if (lineCount >= maxLines - 1) break
-                } else {
-                    line.append(ch)
-                }
-            }
-            if (line.isNotEmpty() && lineCount < maxLines) {
-                canvas.drawText(line.toString(), x, y, paint)
-            }
-        }
-
-        private fun ellipsizeTextToWidth(text: String, paint: Paint, maxWidth: Float): String {
-            if (maxWidth <= 0f || paint.measureText(text) <= maxWidth) return text
-            val ellipsis = "…"
-            val ellipsisW = paint.measureText(ellipsis)
-            val limit = (maxWidth - ellipsisW).coerceAtLeast(0f)
-            val sb = StringBuilder()
-            for (ch in text) {
-                if (paint.measureText(sb.toString() + ch) > limit) break
-                sb.append(ch)
-            }
-            return sb.toString().trimEnd() + ellipsis
+            val deck = StoryDeckEngine.buildDeck(
+                stats = stats,
+                companionDays = companionDays,
+                cachedAiReflection = comment,
+            )
+            val slide = deck.last()
+            val preset = if (darkTheme) slide.defaultPreset else StoryAtmospherePreset.WARM_EDITORIAL
+            return StoryPosterRenderer.renderSlide(
+                slide = slide,
+                palette = StoryDeckEngine.paletteOf(preset),
+                companionDays = companionDays,
+            )
         }
     }
 }

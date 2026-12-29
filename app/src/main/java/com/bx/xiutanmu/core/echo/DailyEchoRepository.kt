@@ -39,6 +39,75 @@ enum class EchoRange(val label: String) {
     YEAR("年度"),
 }
 
+/** 澄镜足迹低饱和三色视觉分类（与 v1.3 阅读器保持一致：视频烟蓝 / 音频青苔 / 文档与笔记琥珀） */
+enum class EchoTone {
+    /** 视频 · 烟蓝 */
+    SLATE,
+    /** 音频 · 青苔 */
+    SAGE,
+    /** 文档与笔记 · 琥珀 */
+    AMBER,
+    /** 中性辅助标签 */
+    NEUTRAL,
+}
+
+/** 单个自然日（或年度月份）的陪伴节奏桶 */
+data class DailyRhythmBucket(
+    /** yyyy-MM-dd（年度模式下为 yyyy-MM） */
+    val date: String,
+    /** 展示短标（如「周一」「29」「12月」） */
+    val label: String,
+    val durationSeconds: Long,
+    val eventCount: Int,
+    /** 当日主陪伴品类色 */
+    val dominantTone: EchoTone,
+)
+
+/** 足迹主角/拼图墙关联条目引用 */
+data class EchoCoverRef(
+    val itemId: Long,
+    val itemType: String,
+    val title: String,
+    val playCount: Int,
+    val tone: EchoTone,
+)
+
+/** 三色横向分段占比（0 值维度严格为 0f） */
+data class EchoDurationShare(
+    val videoRatio: Float,
+    val audioRatio: Float,
+    val docNoteRatio: Float,
+) {
+    val hasAny: Boolean
+        get() = videoRatio > 0f || audioRatio > 0f || docNoteRatio > 0f
+}
+
+/** 非零维度胶囊标签 */
+data class EchoCapsuleItem(
+    val tone: EchoTone,
+    val label: String,
+)
+
+/** 晨间短评附带的可点击轻量行动 */
+enum class EchoActionKind {
+    /** 打开或续播原条目 */
+    OPEN_ITEM,
+    /** 用澄镜整理成步骤卡 / 要点 */
+    STEP_CARD,
+    /** 无额外行动 */
+    NONE,
+}
+
+/** 去复读化的本地短评与轻量行动建议 */
+data class EchoEditorialSuggestion(
+    val observation: String,
+    val primaryAction: EchoActionKind,
+    val secondaryAction: EchoActionKind = EchoActionKind.NONE,
+    val targetItemId: Long = 0L,
+    val targetTitle: String? = null,
+    val targetItemType: String? = null,
+)
+
 /**
  * 100% 本地 SQLite 实时聚合的足迹统计摘要（零 Token 消耗，严格排除加密保险箱）。
  */
@@ -58,6 +127,13 @@ data class EchoStats(
     val topReplayedCount: Int,
     val latestActiveTime: String?,
     val activeDaysCount: Int,
+    val videoDurationSeconds: Long = 0L,
+    val audioDurationSeconds: Long = 0L,
+    val docNoteDurationSeconds: Long = 0L,
+    val topReplayedItemId: Long = 0L,
+    val topReplayedItemType: String? = null,
+    val dailyBuckets: List<DailyRhythmBucket> = emptyList(),
+    val featuredItems: List<EchoCoverRef> = emptyList(),
 ) {
     val isQuiet: Boolean
         get() = totalEvents == 0 && mutedPopupsCount == 0
@@ -133,9 +209,9 @@ class DailyEchoRepository(
     }
 
     /**
-     * 按日期生成 AI 走心短评（2–3 句），每日最多生成 1 次并缓存至 SQLite。
-     * - 若已有缓存则直接返回，绝不重复扣额度；
-     * - 若断网或未配置 AI，返回明确失败原因，绝不瞎编。
+     * 按日期生成 AI 走心短评（1–2 句去复读化轻观察），每日最多生成 1 次并缓存至 SQLite。
+     * - 严禁复读各项时长与数量清单，而是结合最常回放、收工时刻或最近高亮批注写出简洁克制的观察；
+     * - 若已有缓存则直接返回，绝不重复扣额度；断网或未配置 AI 时返回明确提示，绝不瞎编。
      */
     suspend fun generateOrLoadAiComment(
         date: String,
@@ -143,6 +219,7 @@ class DailyEchoRepository(
         aiEnabled: Boolean,
         baseUrl: String,
         model: String,
+        recentHighlight: String? = null,
     ): Result<DailyEchoCacheEntity> = withContext(Dispatchers.IO) {
         val cached = dao.getEchoComment(date)
         if (cached != null && cached.comment.isNotBlank()) {
@@ -152,26 +229,39 @@ class DailyEchoRepository(
             return@withContext Result.failure(IllegalStateException("昨天很安静，暂无可回响的记录"))
         }
         if (!isNetworkAvailable()) {
-            return@withContext Result.failure(IllegalStateException("当前离线，已为你展示本地统计"))
+            return@withContext Result.failure(IllegalStateException("当前离线，已为你展示本地轻观察"))
         }
         if (!aiEnabled || baseUrl.isBlank() || model.isBlank()) {
-            return@withContext Result.failure(IllegalStateException("尚未启用 AI 助手，请先在「设置 → AI 助手」配置模型"))
+            return@withContext Result.failure(IllegalStateException("尚未启用 AI 助手，可在「设置 → AI 助手」配置模型"))
         }
 
+        val dominantLabel = when (resolveDominantTone(stats)) {
+            EchoTone.SLATE -> "影像观看"
+            EchoTone.SAGE -> "音频陪伴"
+            EchoTone.AMBER -> "文档与笔记阅读"
+            EchoTone.NEUTRAL -> "安静整理"
+        }
         val prompt = buildString {
-            appendLine("请基于以下本地脱敏学习与媒体记录，写一段 2 到 3 句、克制温暖、不油腻的中文晨间短评（总字数控制在 55–90 字，不使用 Markdown 标题或列表）：")
-            appendLine("- 日期：$date")
-            appendLine("- 总沉浸时长：${formatDurationCompact(stats.totalDurationSeconds)}")
-            appendLine("- 视频 ${stats.videoCount} 条 / 音频 ${stats.audioCount} 条 / 文档 ${stats.documentCount} 份 / 笔记 ${stats.noteCount} 篇 / AI 提炼 ${stats.aiActionCount} 次")
-            if (stats.mutedPopupsCount > 0) appendLine("- 静音弹窗与跳转：${stats.mutedPopupsCount} 次")
-            if (!stats.topReplayedTitle.isNullOrBlank()) appendLine("- 最常回看/回听：《${stats.topReplayedTitle}》（${stats.topReplayedCount} 次）")
-            if (!stats.latestActiveTime.isNullOrBlank()) appendLine("- 最晚使用时间：${stats.latestActiveTime}")
+            appendLine("请基于以下本地脱敏线索，写 1 到 2 句克制、温润、像纸质书签一样的中文短评（总字数 35–65 字，不要用 Markdown 符号）：")
+            appendLine("【硬性要求】禁止把时长、视频条数、音频条数、文档数量或静音次数逐项报数念出来，只给出一句有温度的观察或轻提醒。")
+            appendLine("- 周期：${stats.range.label}（$date）")
+            appendLine("- 主氛围：$dominantLabel")
+            if (!stats.topReplayedTitle.isNullOrBlank()) {
+                val cleanTop = stripFileExtension(stats.topReplayedTitle)
+                appendLine("- 最常回放：《$cleanTop》（反复回味 ${stats.topReplayedCount} 次）")
+            }
+            if (!recentHighlight.isNullOrBlank()) {
+                appendLine("- 最近记下的一句高亮/批注：「${recentHighlight.trim().take(70)}」")
+            }
+            if (!stats.latestActiveTime.isNullOrBlank()) {
+                appendLine("- 收工时刻：${stats.latestActiveTime}")
+            }
         }
 
         val reply = aiClient.simpleChat(
             baseUrl = baseUrl,
             model = model,
-            systemPrompt = "你是「澄镜 · Siftkeep」的晨间记录者。语气克制、清透、有分寸，像一张放在书桌上的纸笺，只写 2–3 句简洁短评，不要说教，不要编造未提供的数据。",
+            systemPrompt = "你是「澄镜 · Siftkeep」的轻杂志编者。语气克制、清透、不煽情不说教，严禁复读任何统计报表数字清单，只用 1–2 句自然中文写下简短观察，绝不编造未提供的内容。",
             userPrompt = prompt,
             callType = "SUMMARY",
         )
@@ -181,7 +271,7 @@ class DailyEchoRepository(
                     .replace(Regex("""[*#`>]"""), "")
                     .replace(Regex("""\s+"""), " ")
                     .trim()
-                    .take(180)
+                    .take(150)
                 if (text.length < 6) {
                     Result.failure(IllegalStateException("模型未返回有效短评，请稍后重试"))
                 } else {
@@ -197,7 +287,7 @@ class DailyEchoRepository(
     }
 
     /**
-     * 渲染 1080×1920 冷雾风竖屏分享长图，并保存至系统相册。
+     * 渲染 1080×1920 纸白/暗房轻杂志风竖屏分享长图，并保存至系统相册。
      */
     suspend fun exportShareCard(
         stats: EchoStats,
@@ -213,12 +303,13 @@ class DailyEchoRepository(
                 bmp.compress(Bitmap.CompressFormat.PNG, 95, fos)
             }
             bmp.recycle()
-            val published = mediaStore.publishFile(
-                source = tmpFile,
+            val published = mediaStore.publishToSystemGallery(
                 displayName = "澄镜足迹-${stats.range.label}-${stats.endDate}.png",
                 mimeType = "image/png",
                 kind = MediaKind.IMAGE,
-            )
+            ) { out ->
+                tmpFile.inputStream().use { it.copyTo(out, 64 * 1024) }
+            }
             tmpFile.delete()
             published.uri
         }
@@ -276,6 +367,164 @@ class DailyEchoRepository(
             }
         }
 
+        /** 将条目类型映射为低饱和三色（视频烟蓝 / 音频青苔 / 文档与笔记琥珀） */
+        fun toneForItemType(itemType: String?): EchoTone = when (itemType?.trim()?.lowercase()) {
+            "video" -> EchoTone.SLATE
+            "audio" -> EchoTone.SAGE
+            "pdf", "word", "excel", "document", "note", "docx", "md" -> EchoTone.AMBER
+            else -> EchoTone.NEUTRAL
+        }
+
+        /** 计算当前周期的主氛围色调 */
+        fun resolveDominantTone(stats: EchoStats): EchoTone {
+            val share = computeDurationShare(stats)
+            if (!share.hasAny) return EchoTone.NEUTRAL
+            return when {
+                share.videoRatio >= share.audioRatio && share.videoRatio >= share.docNoteRatio -> EchoTone.SLATE
+                share.audioRatio >= share.docNoteRatio -> EchoTone.SAGE
+                else -> EchoTone.AMBER
+            }
+        }
+
+        /**
+         * 计算横向圆角三色分段占比条比例（纯 Kotlin 可单测）：
+         * - 优先按真实沉浸时长（视频 / 音频 / 文档与笔记）计算比例；
+         * - 若某类有交互次数但总时长为 0，则优雅回退按条目计数比例；
+         * - 值为 0 的品类严格返回 0f，不占任何像素。
+         */
+        fun computeDurationShare(stats: EchoStats): EchoDurationShare {
+            val docNoteCount = stats.documentCount + stats.noteCount
+            val vDur = stats.videoDurationSeconds.coerceAtLeast(0L)
+            val aDur = stats.audioDurationSeconds.coerceAtLeast(0L)
+            val dDur = stats.docNoteDurationSeconds.coerceAtLeast(0L)
+            val totalDur = vDur + aDur + dDur
+            if (totalDur > 0L) {
+                return EchoDurationShare(
+                    videoRatio = vDur.toFloat() / totalDur.toFloat(),
+                    audioRatio = aDur.toFloat() / totalDur.toFloat(),
+                    docNoteRatio = dDur.toFloat() / totalDur.toFloat(),
+                )
+            }
+            val totalCnt = stats.videoCount + stats.audioCount + docNoteCount
+            if (totalCnt > 0) {
+                return EchoDurationShare(
+                    videoRatio = stats.videoCount.toFloat() / totalCnt.toFloat(),
+                    audioRatio = stats.audioCount.toFloat() / totalCnt.toFloat(),
+                    docNoteRatio = docNoteCount.toFloat() / totalCnt.toFloat(),
+                )
+            }
+            return EchoDurationShare(0f, 0f, 0f)
+        }
+
+        /**
+         * 构造非零维度胶囊标签（纯 Kotlin 可单测）：
+         * 严禁展示任何 0 值维度，仅按需输出简洁胶囊（如「视频 5」「音频 1」「笔记 1」）。
+         */
+        fun buildNonZeroCapsules(stats: EchoStats, isEn: Boolean = false): List<EchoCapsuleItem> {
+            val out = ArrayList<EchoCapsuleItem>()
+            if (stats.videoCount > 0) {
+                out += EchoCapsuleItem(EchoTone.SLATE, if (isEn) "Video ${stats.videoCount}" else "视频 ${stats.videoCount}")
+            }
+            if (stats.audioCount > 0) {
+                out += EchoCapsuleItem(EchoTone.SAGE, if (isEn) "Audio ${stats.audioCount}" else "音频 ${stats.audioCount}")
+            }
+            if (stats.documentCount > 0) {
+                out += EchoCapsuleItem(EchoTone.AMBER, if (isEn) "Docs ${stats.documentCount}" else "文档 ${stats.documentCount}")
+            }
+            if (stats.noteCount > 0) {
+                out += EchoCapsuleItem(EchoTone.AMBER, if (isEn) "Notes ${stats.noteCount}" else "笔记 ${stats.noteCount}")
+            }
+            if (stats.aiActionCount > 0) {
+                out += EchoCapsuleItem(EchoTone.NEUTRAL, if (isEn) "AI Notes ${stats.aiActionCount}" else "AI 整理 ${stats.aiActionCount}")
+            }
+            if (stats.mutedPopupsCount > 0) {
+                out += EchoCapsuleItem(EchoTone.NEUTRAL, if (isEn) "Muted ${stats.mutedPopupsCount}" else "静默护航 ${stats.mutedPopupsCount}")
+            }
+            return out
+        }
+
+        /**
+         * 纯本地去复读化晨间轻观察模板 + 可点击行动建议（纯 Kotlin 可单测，零网络零耗电）：
+         * - 绝不把时长、视频/音频/文档条数逐项念一遍；
+         * - 优先围绕最常回放条目或最近划线批注给出 1 句简洁克制的观察，并配可点行动按钮。
+         */
+        fun buildLocalEditorialSuggestion(
+            stats: EchoStats,
+            recentHighlight: String? = null,
+            isEn: Boolean = false,
+        ): EchoEditorialSuggestion {
+            if (stats.isQuiet) {
+                return EchoEditorialSuggestion(
+                    observation = if (isEn) {
+                        "A quiet pause in your library. Leaving blank pages is part of keeping things calm."
+                    } else {
+                        "这段时间很安静，留白也是日常里舒服的节奏。"
+                    },
+                    primaryAction = EchoActionKind.NONE,
+                )
+            }
+
+            val topTitle = stats.topReplayedTitle?.takeIf { it.isNotBlank() }?.let { stripFileExtension(it) }
+            val topType = stats.topReplayedItemType?.lowercase().orEmpty()
+            val highlight = recentHighlight?.trim()?.takeIf { it.length >= 4 }?.take(44)
+            val lateHour = stats.latestActiveTime?.substringBefore(':')?.toIntOrNull()
+            val isLateNight = lateHour != null && (lateHour >= 22 || lateHour < 5)
+
+            val observation = when {
+                topTitle != null && highlight != null -> if (isEn) {
+                    "You kept returning to \"$topTitle\" and saved a thought worth revisiting: \"$highlight\"."
+                } else {
+                    "反复翻看了《$topTitle》，也顺手留下了「$highlight」这句想法，适合趁热收进笔记。"
+                }
+                topTitle != null && stats.topReplayedCount >= 2 -> if (isEn) {
+                    "\"$topTitle\" stayed with you across multiple replays — worth turning its key takeaways into a crisp note."
+                } else {
+                    "《$topTitle》被你反复回味了好几遍，里头大概有值得留存的关键片段。"
+                }
+                highlight != null -> if (isEn) {
+                    "A line you marked recently stood out: \"$highlight\"."
+                } else {
+                    "最近留下的那句「$highlight」，读起来依然很耐回味。"
+                }
+                topTitle != null && isLateNight -> if (isEn) {
+                    "You wrapped up the evening with \"$topTitle\" around ${stats.latestActiveTime}. Pick up right where you paused."
+                } else {
+                    "夜里 ${stats.latestActiveTime} 还在看《$topTitle》，想接着翻的话随时点开就能续上。"
+                }
+                topTitle != null -> if (isEn) {
+                    "\"$topTitle\" was your main companion this ${stats.range.name.lowercase()} — open it anytime to continue."
+                } else {
+                    "这段时间最常陪在手边的是《$topTitle》，随时可以接着翻阅。"
+                }
+                isLateNight -> if (isEn) {
+                    "You called it a night at ${stats.latestActiveTime}. Everything stays neatly organized right on your device."
+                } else {
+                    "在 ${stats.latestActiveTime} 轻轻收了工，所有翻阅过的痕迹都安静留在本地。"
+                }
+                else -> if (isEn) {
+                    "Calm, unhurried pace — every file and note stays neatly in your own folders."
+                } else {
+                    "不紧不慢的陪伴节奏，所有看过的、听过的都安安静静留在自己的目录里。"
+                }
+            }
+
+            val hasTarget = topTitle != null
+            val primaryAction = if (hasTarget) EchoActionKind.OPEN_ITEM else EchoActionKind.NONE
+            val secondaryAction = when {
+                !hasTarget -> EchoActionKind.NONE
+                topType in setOf("video", "audio", "document", "pdf", "word", "note", "docx", "md") -> EchoActionKind.STEP_CARD
+                else -> EchoActionKind.STEP_CARD
+            }
+            return EchoEditorialSuggestion(
+                observation = observation,
+                primaryAction = primaryAction,
+                secondaryAction = secondaryAction,
+                targetItemId = stats.topReplayedItemId,
+                targetTitle = stats.topReplayedTitle,
+                targetItemType = stats.topReplayedItemType,
+            )
+        }
+
         /** 纯函数聚合本地足迹记录，便于单测直接验证 */
         fun aggregateStats(
             range: EchoRange,
@@ -285,6 +534,9 @@ class DailyEchoRepository(
             zoneId: ZoneId = ZoneId.systemDefault(),
         ): EchoStats {
             var totalDuration = 0L
+            var videoDuration = 0L
+            var audioDuration = 0L
+            var docNoteDuration = 0L
             var videoCount = 0
             var audioCount = 0
             var documentCount = 0
@@ -294,41 +546,142 @@ class DailyEchoRepository(
             // 优先按 itemId（> 0L）聚合回放计数并保留最新标题，避免重名文件误合并或改名后断开；仅 itemId == 0L 回退到 title
             val replayCounter = mutableMapOf<String, Int>()
             val replayTitleByKey = mutableMapOf<String, String>()
+            val replayItemIdByKey = mutableMapOf<String, Long>()
+            val replayTypeByKey = mutableMapOf<String, String>()
             val activeDates = mutableSetOf<String>()
             var latestTs = 0L
+
+            // 按自然日/月收集节奏桶中间态
+            class DayAcc {
+                var duration: Long = 0L
+                var events: Int = 0
+                var vDur: Long = 0L
+                var aDur: Long = 0L
+                var dDur: Long = 0L
+                var vCnt: Int = 0
+                var aCnt: Int = 0
+                var dCnt: Int = 0
+                fun dominantTone(): EchoTone {
+                    val durSum = vDur + aDur + dDur
+                    if (durSum > 0L) {
+                        return when {
+                            vDur >= aDur && vDur >= dDur -> EchoTone.SLATE
+                            aDur >= dDur -> EchoTone.SAGE
+                            else -> EchoTone.AMBER
+                        }
+                    }
+                    val cntSum = vCnt + aCnt + dCnt
+                    if (cntSum > 0) {
+                        return when {
+                            vCnt >= aCnt && vCnt >= dCnt -> EchoTone.SLATE
+                            aCnt >= dCnt -> EchoTone.SAGE
+                            else -> EchoTone.AMBER
+                        }
+                    }
+                    return EchoTone.NEUTRAL
+                }
+            }
+            val bucketMap = mutableMapOf<String, DayAcc>()
 
             records.forEach { rec ->
                 if (rec.date.isNotBlank()) activeDates.add(rec.date)
                 mutedCount += rec.mutedPopupsCount.coerceAtLeast(0)
                 if (rec.action == "muted" || rec.itemType == "shield") return@forEach
 
-                totalDuration += rec.durationSeconds.coerceAtLeast(0)
+                val dur = rec.durationSeconds.coerceAtLeast(0)
+                totalDuration += dur
                 if (rec.timestamp > latestTs) latestTs = rec.timestamp
 
-                when (rec.itemType.lowercase()) {
-                    "video" -> videoCount++
-                    "audio" -> audioCount++
-                    "pdf", "word", "excel", "document" -> documentCount++
-                    "note" -> noteCount++
+                val bucketKey = if (range == EchoRange.YEAR && rec.date.length >= 7) rec.date.substring(0, 7) else rec.date
+                val acc = if (bucketKey.isNotBlank()) bucketMap.getOrPut(bucketKey) { DayAcc() } else null
+                acc?.let {
+                    it.duration += dur
+                    it.events += 1
+                }
+
+                when (val t = rec.itemType.lowercase()) {
+                    "video" -> {
+                        videoCount++
+                        videoDuration += dur
+                        acc?.let { it.vDur += dur; it.vCnt++ }
+                    }
+                    "audio" -> {
+                        audioCount++
+                        audioDuration += dur
+                        acc?.let { it.aDur += dur; it.aCnt++ }
+                    }
+                    "pdf", "word", "excel", "document" -> {
+                        documentCount++
+                        docNoteDuration += dur
+                        acc?.let { it.dDur += dur; it.dCnt++ }
+                    }
+                    "note" -> {
+                        noteCount++
+                        docNoteDuration += dur
+                        acc?.let { it.dDur += dur; it.dCnt++ }
+                    }
+                    else -> {
+                        if (t.isNotBlank()) acc?.let { it.dDur += dur; it.dCnt++ }
+                    }
                 }
                 if (rec.action in setOf("transcribe", "summary")) {
                     aiActionCount++
                 }
-                if (rec.action in setOf("play", "read")) {
+                if (rec.action in setOf("play", "read", "note_created", "summary", "transcribe")) {
+                    val isReplayAction = rec.action in setOf("play", "read")
                     val key = when {
                         rec.itemId > 0L -> "id:${rec.itemId}"
                         rec.title.isNotBlank() -> "title:${rec.title}"
                         else -> null
                     }
-                    if (key != null) {
+                    if (key != null && isReplayAction) {
                         replayCounter[key] = (replayCounter[key] ?: 0) + 1
                         if (rec.title.isNotBlank()) replayTitleByKey[key] = rec.title
+                        if (rec.itemId > 0L) replayItemIdByKey[key] = rec.itemId
+                        if (rec.itemType.isNotBlank()) replayTypeByKey[key] = rec.itemType.lowercase()
+                    }
+                }
+            }
+
+            // 为封面拼图墙汇总最多 6 个代表条目（先放回放最多的，再补非回放的新建/整理条目）
+            val featuredCounter = LinkedHashMap<String, EchoCoverRef>()
+            replayCounter.entries
+                .sortedByDescending { it.value }
+                .forEach { (key, cnt) ->
+                    val title = replayTitleByKey[key].orEmpty()
+                    if (title.isNotBlank()) {
+                        val t = replayTypeByKey[key].orEmpty()
+                        featuredCounter[key] = EchoCoverRef(
+                            itemId = replayItemIdByKey[key] ?: 0L,
+                            itemType = t,
+                            title = title,
+                            playCount = cnt,
+                            tone = toneForItemType(t),
+                        )
+                    }
+                }
+            if (featuredCounter.size < 6) {
+                records.asReversed().forEach { rec ->
+                    if (featuredCounter.size >= 6) return@forEach
+                    if (rec.action == "muted" || rec.itemType == "shield" || rec.title.isBlank()) return@forEach
+                    val key = if (rec.itemId > 0L) "id:${rec.itemId}" else "title:${rec.title}"
+                    if (!featuredCounter.containsKey(key)) {
+                        val t = rec.itemType.lowercase()
+                        featuredCounter[key] = EchoCoverRef(
+                            itemId = rec.itemId,
+                            itemType = t,
+                            title = rec.title,
+                            playCount = 1,
+                            tone = toneForItemType(t),
+                        )
                     }
                 }
             }
 
             val topEntry = replayCounter.maxByOrNull { it.value }
             val topTitle = topEntry?.let { replayTitleByKey[it.key] }
+            val topItemId = topEntry?.let { replayItemIdByKey[it.key] } ?: 0L
+            val topItemType = topEntry?.let { replayTypeByKey[it.key] }
             val latestTimeStr = if (latestTs > 0L) {
                 val zdt: ZonedDateTime = Instant.ofEpochMilli(latestTs).atZone(zoneId)
                 "%02d:%02d".format(zdt.hour, zdt.minute)
@@ -336,6 +689,12 @@ class DailyEchoRepository(
                 null
             }
             val contentEvents = records.count { it.action != "muted" && it.itemType != "shield" }
+
+            // 构建完整连续的周期节奏桶（供本周竖柱条、本月圆点日历、年度月度节奏使用）
+            val dailyBuckets = buildRhythmBuckets(range, startDate, endDate) { key ->
+                val acc = bucketMap[key]
+                Triple(acc?.duration ?: 0L, acc?.events ?: 0, acc?.dominantTone() ?: EchoTone.NEUTRAL)
+            }
 
             return EchoStats(
                 range = range,
@@ -353,7 +712,63 @@ class DailyEchoRepository(
                 topReplayedCount = topEntry?.value ?: 0,
                 latestActiveTime = latestTimeStr,
                 activeDaysCount = activeDates.size,
+                videoDurationSeconds = videoDuration,
+                audioDurationSeconds = audioDuration,
+                docNoteDurationSeconds = docNoteDuration,
+                topReplayedItemId = topItemId,
+                topReplayedItemType = topItemType,
+                dailyBuckets = dailyBuckets,
+                featuredItems = featuredCounter.values.take(6),
             )
+        }
+
+        private fun buildRhythmBuckets(
+            range: EchoRange,
+            startDate: String,
+            endDate: String,
+            lookup: (String) -> Triple<Long, Int, EchoTone>,
+        ): List<DailyRhythmBucket> {
+            val start = runCatching { LocalDate.parse(startDate, DATE_FMT) }.getOrNull() ?: return emptyList()
+            val end = runCatching { LocalDate.parse(endDate, DATE_FMT) }.getOrNull() ?: return emptyList()
+            if (end.isBefore(start)) return emptyList()
+            return when (range) {
+                EchoRange.YESTERDAY -> {
+                    val (dur, ev, tone) = lookup(startDate)
+                    listOf(DailyRhythmBucket(startDate, start.dayOfMonth.toString(), dur, ev, tone))
+                }
+                EchoRange.WEEK, EchoRange.MONTH -> {
+                    val out = ArrayList<DailyRhythmBucket>()
+                    var cur = start
+                    while (!cur.isAfter(end)) {
+                        val key = cur.format(DATE_FMT)
+                        val (dur, ev, tone) = lookup(key)
+                        val label = if (range == EchoRange.WEEK) weekdayShortZh(cur.dayOfWeek.value) else cur.dayOfMonth.toString()
+                        out += DailyRhythmBucket(key, label, dur, ev, tone)
+                        cur = cur.plusDays(1)
+                    }
+                    out
+                }
+                EchoRange.YEAR -> {
+                    val out = ArrayList<DailyRhythmBucket>()
+                    val maxMonth = end.monthValue.coerceIn(1, 12)
+                    for (m in 1..maxMonth) {
+                        val key = "%04d-%02d".format(start.year, m)
+                        val (dur, ev, tone) = lookup(key)
+                        out += DailyRhythmBucket(key, "${m}月", dur, ev, tone)
+                    }
+                    out
+                }
+            }
+        }
+
+        private fun weekdayShortZh(isoDayOfWeek: Int): String = when (isoDayOfWeek) {
+            1 -> "一"
+            2 -> "二"
+            3 -> "三"
+            4 -> "四"
+            5 -> "五"
+            6 -> "六"
+            else -> "日"
         }
 
         fun formatDurationCompact(
@@ -400,7 +815,7 @@ class DailyEchoRepository(
                 .take(48)
         }
 
-        /** 绘制 1080×1920 冷雾风竖屏分享长图（纯 Android Canvas，零外部依赖） */
+        /** 绘制 1080×1920 纸白/暗房轻杂志风竖屏分享长图（纯 Android Canvas，零外部依赖，与足迹页风格严格对齐） */
         fun renderShareCardBitmap(
             stats: EchoStats,
             comment: String?,
@@ -412,130 +827,243 @@ class DailyEchoRepository(
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
 
-            val bgTop = if (darkTheme) Color.parseColor("#111318") else Color.parseColor("#F4F6F9")
-            val bgBottom = if (darkTheme) Color.parseColor("#0B0C10") else Color.parseColor("#ECEFF4")
-            val cardBg = if (darkTheme) Color.parseColor("#181B22") else Color.parseColor("#FFFFFF")
-            val borderCol = if (darkTheme) Color.parseColor("#2A2F3A") else Color.parseColor("#E3E7EE")
-            val textPrimary = if (darkTheme) Color.parseColor("#F4F3EF") else Color.parseColor("#14161A")
-            val textSecondary = if (darkTheme) Color.parseColor("#9BA1AB") else Color.parseColor("#666D77")
-            val accentMuted = if (darkTheme) Color.parseColor("#3B4454") else Color.parseColor("#DCE3EE")
+            // 温润纸白 / 暗房轻杂志色板
+            val bgTop = if (darkTheme) Color.parseColor("#12151C") else Color.parseColor("#F7F4EE")
+            val bgBottom = if (darkTheme) Color.parseColor("#0D1016") else Color.parseColor("#EFEAE0")
+            val cardBg = if (darkTheme) Color.parseColor("#1A1F29") else Color.parseColor("#FDFBF7")
+            val subtleBg = if (darkTheme) Color.parseColor("#232936") else Color.parseColor("#F2EDE3")
+            val borderCol = if (darkTheme) Color.parseColor("#2B3342") else Color.parseColor("#E5DFD3")
+            val textPrimary = if (darkTheme) Color.parseColor("#F1EFEA") else Color.parseColor("#1A1916")
+            val textSecondary = if (darkTheme) Color.parseColor("#9BA3B0") else Color.parseColor("#666157")
+
+            // 低饱和三色（烟蓝视频 / 青苔音频 / 琥珀文档笔记）
+            val slateBar = if (darkTheme) Color.parseColor("#7EA4CC") else Color.parseColor("#6A8BB0")
+            val sageBar = if (darkTheme) Color.parseColor("#7CAE8C") else Color.parseColor("#6B9A77")
+            val amberBar = if (darkTheme) Color.parseColor("#D1A44F") else Color.parseColor("#D0A042")
+            val slateTint = if (darkTheme) Color.parseColor("#1E2B3B") else Color.parseColor("#E8F0F8")
+            val sageTint = if (darkTheme) Color.parseColor("#1E2E26") else Color.parseColor("#E7F3EA")
+            val amberTint = if (darkTheme) Color.parseColor("#332919") else Color.parseColor("#FFF4D6")
+
+            fun barColorOf(tone: EchoTone): Int = when (tone) {
+                EchoTone.SLATE -> slateBar
+                EchoTone.SAGE -> sageBar
+                EchoTone.AMBER -> amberBar
+                EchoTone.NEUTRAL -> textSecondary
+            }
+            fun pillBgOf(tone: EchoTone): Int = when (tone) {
+                EchoTone.SLATE -> slateTint
+                EchoTone.SAGE -> sageTint
+                EchoTone.AMBER -> amberTint
+                EchoTone.NEUTRAL -> subtleBg
+            }
 
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), bgTop, bgBottom, Shader.TileMode.CLAMP)
+                shader = LinearGradient(0f, 0f, 0f, h.toFloat(), bgTop, bgBottom, Shader.TileMode.CLAMP)
             }
             canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
 
-            // 顶部品牌与周期标签
-            val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            // 顶部杂志眉题（品牌 + 守护天数）
+            val eyebrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textSecondary
-                textSize = 34f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                textSize = 31f
+                letterSpacing = 0.06f
             }
-            canvas.drawText("澄镜 · Siftkeep  |  守护第 $companionDays 天", 84f, 150f, brandPaint)
+            canvas.drawText("澄镜 · Siftkeep   |   守护第 $companionDays 天", 84f, 138f, eyebrowPaint)
 
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textPrimary
                 textSize = 72f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
             }
             val heading = if (stats.range == EchoRange.YESTERDAY) "昨日回响" else "澄镜足迹 · ${stats.range.label}"
-            canvas.drawText(heading, 84f, 250f, titlePaint)
+            canvas.drawText(heading, 84f, 238f, titlePaint)
 
             val dateText = if (stats.startDate == stats.endDate) stats.startDate else "${stats.startDate} ~ ${stats.endDate}"
             val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textSecondary
-                textSize = 36f
+                textSize = 34f
+                typeface = Typeface.MONOSPACE
             }
-            canvas.drawText(dateText, 84f, 315f, subPaint)
+            canvas.drawText(dateText, 84f, 302f, subPaint)
 
-            // 主数据卡片
+            // 收工时刻右上角徽章
+            if (!stats.latestActiveTime.isNullOrBlank()) {
+                val badgeText = "${stats.latestActiveTime} 收工"
+                val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = textSecondary
+                    textSize = 30f
+                }
+                val bw = badgePaint.measureText(badgeText) + 48f
+                val badgeRect = RectF(w - 84f - bw, 260f, w - 84f, 318f)
+                val badgeBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = subtleBg }
+                canvas.drawRoundRect(badgeRect, 29f, 29f, badgeBgPaint)
+                canvas.drawText(badgeText, badgeRect.left + 24f, 299f, badgePaint)
+            }
+
+            // 1. 顶部轻杂志主卡（大号沉浸时长 + 三色分段占比条 + 非零胶囊 + 节奏可视）
             val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cardBg }
             val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = borderCol
                 style = Paint.Style.STROKE
-                strokeWidth = 2.5f
+                strokeWidth = 2f
             }
-            val mainCard = RectF(72f, 380f, w - 72f, 1080f)
-            canvas.drawRoundRect(mainCard, 44f, 44f, cardPaint)
-            canvas.drawRoundRect(mainCard, 44f, 44f, strokePaint)
+            val mainCardBottom = if (stats.range == EchoRange.WEEK || stats.range == EchoRange.MONTH) 1040f else 890f
+            val mainCard = RectF(72f, 360f, w - 72f, mainCardBottom)
+            canvas.drawRoundRect(mainCard, 40f, 40f, cardPaint)
+            canvas.drawRoundRect(mainCard, 40f, 40f, strokePaint)
 
             val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textSecondary
-                textSize = 34f
+                textSize = 32f
             }
             val bigNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textPrimary
-                textSize = 84f
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                textSize = 86f
+                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
             }
-            canvas.drawText("沉浸听 / 看 / 读时长", 128f, 470f, labelPaint)
-            canvas.drawText(formatDurationCompact(stats.totalDurationSeconds), 128f, 575f, bigNumPaint)
+            if (stats.isQuiet) {
+                canvas.drawText("安静留白", 128f, 480f, bigNumPaint)
+                val qBody = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textSecondary; textSize = 36f }
+                drawWrappedText(canvas, "这段时间很安静，留白也是日常里舒服的节奏。", 128f, 570f, w - 256f, 54f, qBody, 3)
+            } else {
+                canvas.drawText("沉浸听 / 看 / 读时长", 128f, 444f, labelPaint)
+                canvas.drawText(formatDurationCompact(stats.totalDurationSeconds, isEn = false), 128f, 554f, bigNumPaint)
 
-            // 2x2 指标格
-            val metrics = listOf(
-                "视频 / 音频" to "${stats.videoCount} / ${stats.audioCount}",
-                "文档 / 笔记" to "${stats.documentCount} / ${stats.noteCount}",
-                "AI 提炼次数" to "${stats.aiActionCount}",
-                "静音弹窗与跳转" to "${stats.mutedPopupsCount}",
-            )
-            val metricNumPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = textPrimary
-                textSize = 54f
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                // 三色横向圆角分段占比条（仅绘非零项）
+                val share = computeDurationShare(stats)
+                val barLeft = 128f
+                val barRight = w - 128f
+                val barTop = 602f
+                val barHeight = 24f
+                val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = subtleBg }
+                canvas.drawRoundRect(RectF(barLeft, barTop, barRight, barTop + barHeight), 12f, 12f, trackPaint)
+                if (share.hasAny) {
+                    val segs = listOf(
+                        EchoTone.SLATE to share.videoRatio,
+                        EchoTone.SAGE to share.audioRatio,
+                        EchoTone.AMBER to share.docNoteRatio,
+                    ).filter { it.second > 0f }
+                    val gap = 8f
+                    val availW = (barRight - barLeft) - gap * (segs.size - 1).coerceAtLeast(0)
+                    var curX = barLeft
+                    segs.forEachIndexed { idx, (tone, ratio) ->
+                        val segW = if (idx == segs.lastIndex) (barRight - curX).coerceAtLeast(18f) else (availW * ratio).coerceAtLeast(18f)
+                        val pSeg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barColorOf(tone) }
+                        canvas.drawRoundRect(RectF(curX, barTop, (curX + segW).coerceAtMost(barRight), barTop + barHeight), 12f, 12f, pSeg)
+                        curX += segW + gap
+                    }
+                }
+
+                // 仅非零维度简洁胶囊（0 值严格不展示）
+                val capsules = buildNonZeroCapsules(stats, isEn = false)
+                val pillTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textPrimary; textSize = 31f }
+                var pillX = 128f
+                var pillY = 678f
+                val pillH = 62f
+                for (cap in capsules) {
+                    val tw = pillTextPaint.measureText(cap.label)
+                    val pw = tw + 66f
+                    if (pillX + pw > w - 128f) {
+                        pillX = 128f
+                        pillY += pillH + 16f
+                    }
+                    if (pillY + pillH > mainCardBottom - 30f) break
+                    val pBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillBgOf(cap.tone) }
+                    canvas.drawRoundRect(RectF(pillX, pillY, pillX + pw, pillY + pillH), 31f, 31f, pBg)
+                    val dotP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barColorOf(cap.tone) }
+                    canvas.drawCircle(pillX + 26f, pillY + pillH / 2f, 8f, dotP)
+                    canvas.drawText(cap.label, pillX + 44f, pillY + 42f, pillTextPaint)
+                    pillX += pw + 16f
+                }
+
+                // 本周 7 天柱状条 / 本月 30 天圆点日历
+                if (stats.range == EchoRange.WEEK && stats.dailyBuckets.isNotEmpty()) {
+                    val maxDur = stats.dailyBuckets.maxOf { it.durationSeconds.coerceAtLeast(it.eventCount.toLong()) }.coerceAtLeast(1L)
+                    val chartLeft = 128f
+                    val chartW = w - 256f
+                    val step = chartW / stats.dailyBuckets.size.toFloat()
+                    val baseLine = mainCardBottom - 76f
+                    val maxBarH = 120f
+                    val dayLabPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = textSecondary
+                        textSize = 26f
+                        textAlign = Paint.Align.CENTER
+                    }
+                    stats.dailyBuckets.forEachIndexed { idx, b ->
+                        val cx = chartLeft + step * idx + step / 2f
+                        val score = if (b.durationSeconds > 0L) b.durationSeconds else b.eventCount.toLong()
+                        if (score > 0L) {
+                            val bh = ((score.toFloat() / maxDur.toFloat()) * maxBarH).coerceAtLeast(22f)
+                            val bp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barColorOf(b.dominantTone) }
+                            canvas.drawRoundRect(RectF(cx - 18f, baseLine - bh, cx + 18f, baseLine), 14f, 14f, bp)
+                        } else {
+                            val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderCol }
+                            canvas.drawCircle(cx, baseLine - 10f, 8f, dp)
+                        }
+                        canvas.drawText(b.label, cx, baseLine + 38f, dayLabPaint)
+                    }
+                } else if (stats.range == EchoRange.MONTH && stats.dailyBuckets.isNotEmpty()) {
+                    val cols = 10
+                    val gridLeft = 136f
+                    val cellW = (w - 272f) / cols.toFloat()
+                    val startY = mainCardBottom - 165f
+                    stats.dailyBuckets.take(30).forEachIndexed { idx, b ->
+                        val col = idx % cols
+                        val row = idx / cols
+                        val cx = gridLeft + col * cellW + cellW / 2f
+                        val cy = startY + row * 48f
+                        val active = b.eventCount > 0 || b.durationSeconds > 0L
+                        val dp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = if (active) barColorOf(b.dominantTone) else borderCol
+                        }
+                        canvas.drawCircle(cx, cy, if (active) 14f else 8f, dp)
+                    }
+                }
             }
-            metrics.forEachIndexed { idx, (k, v) ->
-                val col = idx % 2
-                val row = idx / 2
-                val x = 128f + col * 430f
-                val y = 695f + row * 180f
-                canvas.drawText(k, x, y, labelPaint)
-                canvas.drawText(v, x, y + 72f, metricNumPaint)
-            }
 
-            // 亮点与短评卡片
-            val echoCard = RectF(72f, 1130f, w - 72f, 1700f)
-            canvas.drawRoundRect(echoCard, 44f, 44f, cardPaint)
-            canvas.drawRoundRect(echoCard, 44f, 44f, strokePaint)
-
-            var cursorY = 1220f
+            // 2. 主角卡片（最常回放）+ 轻杂志短评卡
             val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textPrimary
-                textSize = 40f
+                textSize = 38f
             }
+            var cursorCardTop = mainCardBottom + 36f
             if (!stats.topReplayedTitle.isNullOrBlank()) {
-                canvas.drawText("最常回放", 128f, cursorY, labelPaint)
-                cursorY += 58f
+                val heroCard = RectF(72f, cursorCardTop, w - 72f, cursorCardTop + 210f)
+                canvas.drawRoundRect(heroCard, 36f, 36f, cardPaint)
+                canvas.drawRoundRect(heroCard, 36f, 36f, strokePaint)
+                val accentColor = barColorOf(toneForItemType(stats.topReplayedItemType))
+                val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentColor }
+                canvas.drawRoundRect(RectF(108f, cursorCardTop + 44f, 118f, cursorCardTop + 166f), 5f, 5f, accentPaint)
+
+                canvas.drawText("最常回放", 148f, cursorCardTop + 76f, labelPaint)
                 val cleanTitle = stripFileExtension(stats.topReplayedTitle)
                 val suffix = "》 · ${stats.topReplayedCount} 次"
                 val prefix = "《"
-                val availTitleWidth = (w - 256f) - bodyPaint.measureText(prefix) - bodyPaint.measureText(suffix)
-                val fittedTitle = ellipsizeTextToWidth(cleanTitle, bodyPaint, availTitleWidth)
-                canvas.drawText("$prefix$fittedTitle$suffix", 128f, cursorY, bodyPaint)
-                cursorY += 86f
-            }
-            if (!stats.latestActiveTime.isNullOrBlank()) {
-                canvas.drawText("最晚陪伴时刻  ${stats.latestActiveTime}", 128f, cursorY, labelPaint)
-                cursorY += 86f
+                val availW = (w - 260f) - bodyPaint.measureText(prefix) - bodyPaint.measureText(suffix)
+                val fitted = ellipsizeTextToWidth(cleanTitle, bodyPaint, availW)
+                canvas.drawText("$prefix$fitted$suffix", 148f, cursorCardTop + 148f, bodyPaint)
+                cursorCardTop += 244f
             }
 
-            // 分隔线
-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = accentMuted
-                strokeWidth = 2f
+            // 3. 轻杂志短评卡
+            val noteCard = RectF(72f, cursorCardTop, w - 72f, 1730f)
+            canvas.drawRoundRect(noteCard, 36f, 36f, cardPaint)
+            canvas.drawRoundRect(noteCard, 36f, 36f, strokePaint)
+            val noteTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textSecondary
+                textSize = 31f
             }
-            canvas.drawLine(128f, cursorY - 24f, w - 128f, cursorY - 24f, linePaint)
-            cursorY += 40f
-
+            canvas.drawText("澄镜轻笺", 128f, cursorCardTop + 74f, noteTitlePaint)
             val displayComment = comment?.takeIf { it.isNotBlank() }
-                ?: if (stats.isQuiet) "昨天很安静，留白也是生活的一部分。" else "所有记录仅存于你的设备本地，克制而清晰。"
-            drawWrappedText(canvas, displayComment, 128f, cursorY, w - 256f, 58f, bodyPaint, maxLines = 5)
+                ?: buildLocalEditorialSuggestion(stats, isEn = false).observation
+            drawWrappedText(canvas, displayComment, 128f, cursorCardTop + 144f, w - 256f, 60f, bodyPaint, maxLines = 5)
 
-            // 底部隐私声明
+            // 底部隐私承诺
             val footerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textSecondary
-                textSize = 28f
+                textSize = 27f
             }
-            canvas.drawText("本地统计 · 加密保险箱内容不参与记录与分享", 84f, 1810f, footerPaint)
+            canvas.drawText("纯本地零追踪统计 · 加密保险箱内容绝不参与记录与分享", 84f, 1824f, footerPaint)
             return bmp
         }
 

@@ -458,6 +458,20 @@
     <string name="mvp_echo_notify_title">Daily Echo reminder</string>
     <string name="mvp_echo_notify_desc">Next reminder at 08:30</string>
     <string name="mvp_echo_privacy_footer">Privacy promise: videos, audio, documents, and notes inside Encrypted Vault are never logged, summarized, or included in share cards</string>
+    <string name="mvp_echo_wrapup_badge">%1$s wrap-up</string>
+    <string name="mvp_echo_hero_yesterday">Yesterday\'s most replayed</string>
+    <string name="mvp_echo_hero_range">Most replayed</string>
+    <string name="mvp_echo_hero_tap_hint">Tap to open or resume</string>
+    <string name="mvp_echo_week_rhythm">7-day rhythm</string>
+    <string name="mvp_echo_month_rhythm">30-day companion dots</string>
+    <string name="mvp_echo_year_wall">Year in covers</string>
+    <string name="mvp_echo_year_companion">Companion %1$d days</string>
+    <string name="mvp_echo_local_note_tag">Local note</string>
+    <string name="mvp_echo_action_open_item">Open Item</string>
+    <string name="mvp_echo_action_step_card">Turn into Step Card</string>
+    <string name="mvp_echo_step_card_prompt">Please organize "%1$s" into a clear step-by-step card with key takeaways.</string>
+    <string name="mvp_echo_item_not_found">This item is no longer in your active library</string>
+    <string name="mvp_echo_replays_badge">%1$d plays</string>
 
     <!-- StorageAuditOverlay -->
     <string name="mvp_audit_title">Storage Audit</string>

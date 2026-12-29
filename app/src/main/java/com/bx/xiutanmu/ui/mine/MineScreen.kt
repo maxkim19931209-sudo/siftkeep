@@ -2557,6 +2557,10 @@ fun MineScreen(
         DailyEchoOverlay(
             container = container,
             companionDays = guardDays,
+            onPlayItem = { rec ->
+                showDailyEcho = false
+                onPlayItem(rec)
+            },
             onClose = { showDailyEcho = false },
         )
     }

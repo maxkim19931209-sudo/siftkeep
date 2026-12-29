@@ -458,6 +458,20 @@
     <string name="mvp_echo_notify_title">次日早上推送昨日回响</string>
     <string name="mvp_echo_notify_desc">有记录时次日 08:30 本地轻提醒</string>
     <string name="mvp_echo_privacy_footer">隐私承诺：加密保险箱内的音视频、文档与笔记绝不写入足迹表，不参与统计、短评或分享长图</string>
+    <string name="mvp_echo_wrapup_badge">%1$s 收工</string>
+    <string name="mvp_echo_hero_yesterday">昨日最常回放</string>
+    <string name="mvp_echo_hero_range">最常回放</string>
+    <string name="mvp_echo_hero_tap_hint">点击直接打开 / 续播</string>
+    <string name="mvp_echo_week_rhythm">近 7 天陪伴节奏</string>
+    <string name="mvp_echo_month_rhythm">近 30 天陪伴日历</string>
+    <string name="mvp_echo_year_wall">年度翻阅封面墙</string>
+    <string name="mvp_echo_year_companion">累计陪伴 %1$d 天</string>
+    <string name="mvp_echo_local_note_tag">本地轻观察</string>
+    <string name="mvp_echo_action_open_item">查看原条目</string>
+    <string name="mvp_echo_action_step_card">整理成步骤卡</string>
+    <string name="mvp_echo_step_card_prompt">请帮我把《%1$s》整理成清晰好读的要点步骤卡，保留关键信息。</string>
+    <string name="mvp_echo_item_not_found">原条目已移出库或移入回收站</string>
+    <string name="mvp_echo_replays_badge">回放 %1$d 次</string>
 
     <!-- StorageAuditOverlay -->
     <string name="mvp_audit_title">空间体检</string>

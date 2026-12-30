@@ -4,6 +4,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Bundle
+import android.webkit.WebView
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -12,11 +13,14 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bx.xiutanmu.core.ai.ContentOnlySummaryEngine
 import com.bx.xiutanmu.core.resolver.LinkResolver
 import com.bx.xiutanmu.core.settings.ThemeMode
 import com.bx.xiutanmu.ui.XiuApp
 import com.bx.xiutanmu.ui.theme.XiutanmuTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
 
@@ -26,6 +30,11 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Release 构建下严格关闭 WebView 远程调试
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        container.appScope.launch(Dispatchers.IO) {
+            runCatching { ContentOnlySummaryEngine.cleanupStaleTempDirs(cacheDir) }
+        }
         if (savedInstanceState == null) handleIntent(intent)
         setContent {
             val themeMode by container.settings.themeMode.collectAsStateWithLifecycle(initialValue = ThemeMode.SYSTEM)

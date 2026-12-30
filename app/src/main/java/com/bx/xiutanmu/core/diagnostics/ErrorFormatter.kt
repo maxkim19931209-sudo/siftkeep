@@ -128,17 +128,26 @@ object ErrorFormatter {
             lower.contains("429") || lower.contains("too many requests") || lower.contains("rate limit") ->
                 if (isEnglish) "Requests are temporarily rate-limited. Retry later." else "请求过于频繁，稍后再试"
 
+            lower.contains("http 400") || lower.contains("bad request") || lower.contains("请求参数无效") ->
+                if (isEnglish) "Invalid download request (HTTP 400). Please refresh the page and retry."
+                else "请求参数无效（HTTP 400），\n请刷新页面后重试"
+
+            lower.contains("http 410") || lower.contains("gone") || lower.contains("链接已过期") ->
+                if (isEnglish) "Temporary media link expired (HTTP 410). Refresh the page and retry."
+                else "临时媒体链接已过期（HTTP 410），\n请刷新页面后重试"
+
             lower.contains("404") || lower.contains("not found") ->
                 if (isEnglish) "Content unavailable or removed." else "内容已失效或不存在"
 
             lower.contains("unsupported url") || lower.contains("no video formats") || lower.contains("未解析出") ->
                 if (isEnglish) "This link is not directly supported yet. Try opening in Browser."
-                else "该链接暂不支持直接解析，可在浏览器打开并保存"
+                else "该链接暂不支持直接解析，\n可在浏览器打开并保存"
 
             lower.contains("text/html") || lower.contains("非媒体") || lower.contains("网页响应") ||
+                lower.contains("网页错误页") || lower.contains("接口错误响应") ||
                 lower.contains("假文件") || lower.contains("缺少视频画面轨") || lower.contains("缺少有效音视频轨") ->
-                if (isEnglish) "Server did not return a playable media file. Retry or open in Browser."
-                else "服务器未返回媒体文件，可重试或在浏览器中打开"
+                if (isEnglish) "Server did not return a playable media file.\nRetry or open in Browser."
+                else "服务器未返回媒体文件，\n可重试或在浏览器打开"
 
             lower.contains("drm") || lower.contains("encrypted") || lower.contains("加密") ->
                 if (isEnglish) "Protected or encrypted stream cannot be downloaded." else "含加密或版权保护标记，不支持下载"
@@ -149,7 +158,7 @@ object ErrorFormatter {
             // 若原始文本含 JSON 大括号、yt-dlp ERROR 前缀或异常类名堆栈，则兜底转译，绝不吐给用户
             text.startsWith("{") || lower.startsWith("error:") || lower.contains("error: [") ||
                 text.contains("Exception:") || text.contains("Error:") || text.length > 80 ->
-                if (isEnglish) "Request failed. Please retry or open in Browser." else "处理失败，可一键重试或在浏览器中打开"
+                if (isEnglish) "Request failed.\nPlease retry or open in Browser." else "处理失败，\n可一键重试或在浏览器打开"
 
             else -> text
         }

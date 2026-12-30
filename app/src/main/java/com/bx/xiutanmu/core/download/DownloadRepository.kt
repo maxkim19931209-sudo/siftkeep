@@ -559,17 +559,45 @@ class DownloadRepository(
                     total = downloadSingleResumable(req, part, total, probe.rangeSupported, downloaded)
                 }
 
-                val mime = resolveMime(req, probe.contentType)
-                if (isRejectedFakeMediaContentType(probe.contentType, req.kind)) {
+                // 严格拒绝 0 字节文件写入成功状态
+                if (!part.exists() || part.length() <= 0L) {
                     part.delete()
                     rangeMeta.delete()
                     DiagnosticsLog.recordRuntimeError(
                         "download_verify",
-                        req.url,
-                        "rejected content-type=${probe.contentType}, http=${probe.statusCode}, finalHost=${probe.finalHost}",
+                        DownloadNetworkPolicy.sanitizeUrlForLog(req.url),
+                        "empty downloaded file (0 bytes)",
                     )
-                    throw IOException(context.getString(R.string.coreui_dl_err_not_media, probe.statusCode, probe.contentType.orEmpty(), probe.finalHost))
+                    throw IOException(context.getString(R.string.coreui_dl_err_empty_body))
                 }
+
+                val headBytes = runCatching {
+                    part.inputStream().use { inp ->
+                        val buf = ByteArray(256)
+                        val n = inp.read(buf)
+                        if (n > 0) buf.copyOf(n) else ByteArray(0)
+                    }
+                }.getOrNull()
+                val payloadCheck = DownloadNetworkPolicy.evaluateResponsePayload(
+                    statusCode = probe.statusCode,
+                    contentType = probe.contentType,
+                    headBytes = headBytes,
+                    kind = req.kind,
+                )
+                if (!payloadCheck.accepted) {
+                    part.delete()
+                    rangeMeta.delete()
+                    DiagnosticsLog.recordRuntimeError(
+                        "download_verify",
+                        DownloadNetworkPolicy.sanitizeUrlForLog(req.url),
+                        "rejected payload magic=${payloadCheck.magicKind}, content-type=${probe.contentType}, http=${probe.statusCode}, finalHost=${probe.finalHost}",
+                    )
+                    val isEnNow = context.resources.configuration.locales[0]?.language != "zh"
+                    val msg = (if (isEnNow) payloadCheck.rejectReasonEn else payloadCheck.rejectReasonZh)
+                        ?: context.getString(R.string.coreui_dl_err_not_media, probe.statusCode, probe.contentType.orEmpty(), probe.finalHost)
+                    throw IOException(msg)
+                }
+                val mime = payloadCheck.inferredMime ?: resolveMime(req, probe.contentType)
                 var verifiedDurationMs = 0L
                 var finalPartFile = part
                 var extraTempDir: File? = null
@@ -706,7 +734,7 @@ class DownloadRepository(
             throw e
         } catch (e: Throwable) {
             val rawReason = e.message ?: e.javaClass.simpleName
-            DiagnosticsLog.recordRuntimeError("download_http", req.url, rawReason)
+            DiagnosticsLog.recordRuntimeError("download_http", DownloadNetworkPolicy.sanitizeUrlForLog(req.url), rawReason)
             val isEn = context.resources.configuration.locales[0]?.language != "zh"
             val friendly = com.bx.xiutanmu.core.diagnostics.ErrorFormatter.toUserMessage(rawReason, isEnglish = isEn)
             // 失败时保留临时文件，允许用户直接点继续/重试
@@ -733,25 +761,89 @@ class DownloadRepository(
         val finalHost: String = "",
     )
 
-    /** 用 `Range: bytes=0-0` 探测总长度、分段支持及跟随重定向后的终点域名与响应类型 */
-    private fun probe(req: DownloadRequest): Probe {
+    /**
+     * 用 `Range: bytes=0-63` 探测总长度、分段支持、重定向终点及前 64 字节魔数：
+     * - 跟随跨协议重定向链（最多 5 跳），跨域不泄漏旧站 Cookie；
+     * - 400 / 403 / 410 等客户端错误立即停止重试并抛出明确原因；
+     * - 仅对可恢复错误做最多 2 次退避重试；
+     * - 兼容 `application/octet-stream` 并通过魔数二次确认真实媒体，拦截 HTML/JSON 错误页。
+     */
+    private suspend fun probe(req: DownloadRequest): Probe {
         runCatching { android.webkit.CookieManager.getInstance().flush() }
-        val request = baseRequest(req).header("Range", "bytes=0-0").build()
-        http.newCall(request).execute().use { resp ->
-            val type = resp.header("Content-Type")
-            val finalHost = resp.request.url.host
-            return when {
-                resp.code == 206 -> {
-                    val total = resp.header("Content-Range")?.substringAfterLast('/')?.trim()?.toLongOrNull() ?: -1L
-                    Probe(total, total > 0, type, resp.code, finalHost)
+        val isEn = context.resources.configuration.locales[0]?.language != "zh"
+        var lastError: IOException? = null
+        for (attempt in 0..DownloadNetworkPolicy.MAX_RETRIES) {
+            try {
+                var currentUrl = DownloadNetworkPolicy.normalizeDownloadUrl(req.url)
+                var hops = 0
+                while (hops <= DownloadNetworkPolicy.MAX_REDIRECTS) {
+                    val request = baseRequest(req, overrideUrl = currentUrl)
+                        .header("Range", "bytes=0-63")
+                        .build()
+                    http.newCall(request).execute().use { resp ->
+                        if (resp.code in listOf(301, 302, 303, 307, 308)) {
+                            val loc = resp.header("Location")?.trim().orEmpty()
+                            if (loc.isNotEmpty() && hops < DownloadNetworkPolicy.MAX_REDIRECTS) {
+                                val resolved = resp.request.url.resolve(loc)?.toString() ?: loc
+                                currentUrl = DownloadNetworkPolicy.normalizeDownloadUrl(resolved)
+                                hops++
+                                return@use
+                            }
+                        }
+                        val type = resp.header("Content-Type")
+                        val finalHost = resp.request.url.host
+                        if (!resp.isSuccessful && resp.code != 206) {
+                            val msg = DownloadNetworkPolicy.clientErrorMessage(resp.code, finalHost, isEn)
+                            if (!DownloadNetworkPolicy.shouldRetryHttpStatus(resp.code)) {
+                                throw HttpClientFatalException(resp.code, finalHost, msg)
+                            }
+                            throw IOException("HTTP ${resp.code} ($finalHost)")
+                        }
+                        val headBytes = runCatching {
+                            resp.body?.byteStream()?.use { inp ->
+                                val buf = ByteArray(256)
+                                val n = inp.read(buf)
+                                if (n > 0) buf.copyOf(n) else ByteArray(0)
+                            }
+                        }.getOrNull()
+                        val check = DownloadNetworkPolicy.evaluateResponsePayload(
+                            statusCode = resp.code,
+                            contentType = type,
+                            headBytes = headBytes,
+                            kind = req.kind,
+                        )
+                        if (!check.accepted) {
+                            val reason = (if (isEn) check.rejectReasonEn else check.rejectReasonZh)
+                                ?: context.getString(R.string.coreui_dl_err_not_media, resp.code, type.orEmpty(), finalHost)
+                            throw HttpClientFatalException(resp.code, finalHost, reason)
+                        }
+                        return when {
+                            resp.code == 206 -> {
+                                val total = DownloadNetworkPolicy.parseContentRangeTotal(resp.header("Content-Range"), expectedStart = 0L)
+                                Probe(total, total > 0, check.inferredMime ?: type, resp.code, finalHost)
+                            }
+                            else -> {
+                                val contentLen = resp.body?.contentLength() ?: -1L
+                                Probe(contentLen, false, check.inferredMime ?: type, resp.code, finalHost)
+                            }
+                        }
+                    }
                 }
-                resp.isSuccessful -> Probe(resp.body?.contentLength() ?: -1L, false, type, resp.code, finalHost)
-                else -> throw IOException("HTTP ${resp.code} ($finalHost)")
+                throw IOException("Too many redirects")
+            } catch (fatal: HttpClientFatalException) {
+                throw fatal
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt >= DownloadNetworkPolicy.MAX_RETRIES) throw e
+                delay(DownloadNetworkPolicy.retryDelayMs(attempt + 1))
             }
         }
+        throw lastError ?: IOException("Probe failed")
     }
 
-    /** 单线程下载：若服务器支持 Range 且本地已有部分数据，则从断点续传 */
+    /** 单线程下载：若服务器支持 Range 且本地已有部分数据则断点续传；4xx 立即止损，可恢复错误最多重试 2 次 */
     private suspend fun downloadSingleResumable(
         req: DownloadRequest,
         part: File,
@@ -759,35 +851,63 @@ class DownloadRepository(
         rangeSupported: Boolean,
         downloaded: AtomicLong,
     ): Long {
-        val existing = if (rangeSupported && part.exists()) part.length() else 0L
-        if (rangeSupported && knownTotal > 0 && existing == knownTotal) {
-            downloaded.set(existing)
-            return knownTotal
-        }
-        val canAppend = rangeSupported && existing > 0 && (knownTotal <= 0 || existing < knownTotal)
-        val reqBuilder = baseRequest(req)
-        if (canAppend) {
-            reqBuilder.header("Range", "bytes=$existing-")
-        }
-        http.newCall(reqBuilder.build()).execute().use { resp ->
-            val appending = canAppend && resp.code == 206
-            if (!appending && !resp.isSuccessful) throw IOException("HTTP ${resp.code}")
-            val body = resp.body ?: throw IOException(context.getString(R.string.coreui_dl_err_empty_body))
-            downloaded.set(if (appending) existing else 0L)
-            body.byteStream().use { input ->
-                java.io.FileOutputStream(part, appending).use { out ->
-                    val buf = ByteArray(BUFFER)
-                    while (true) {
-                        coroutineContext.ensureActive()
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        downloaded.addAndGet(n.toLong())
-                    }
+        val isEn = context.resources.configuration.locales[0]?.language != "zh"
+        var lastError: IOException? = null
+        for (attempt in 0..DownloadNetworkPolicy.MAX_RETRIES) {
+            try {
+                val existing = if (rangeSupported && part.exists()) part.length() else 0L
+                if (rangeSupported && knownTotal > 0 && existing == knownTotal) {
+                    downloaded.set(existing)
+                    return knownTotal
                 }
+                val canAppend = rangeSupported && existing > 0 && (knownTotal <= 0 || existing < knownTotal)
+                val reqBuilder = baseRequest(req)
+                if (canAppend) {
+                    reqBuilder.header("Range", "bytes=$existing-")
+                }
+                http.newCall(reqBuilder.build()).execute().use { resp ->
+                    val finalHost = resp.request.url.host
+                    val appending = canAppend && resp.code == 206
+                    if (!appending && !resp.isSuccessful) {
+                        val msg = DownloadNetworkPolicy.clientErrorMessage(resp.code, finalHost, isEn)
+                        if (!DownloadNetworkPolicy.shouldRetryHttpStatus(resp.code)) {
+                            throw HttpClientFatalException(resp.code, finalHost, msg)
+                        }
+                        throw IOException("HTTP ${resp.code} ($finalHost)")
+                    }
+                    val body = resp.body ?: throw IOException(context.getString(R.string.coreui_dl_err_empty_body))
+                    downloaded.set(if (appending) existing else 0L)
+                    var readThisCall = 0L
+                    body.byteStream().use { input ->
+                        java.io.FileOutputStream(part, appending).use { out ->
+                            val buf = ByteArray(BUFFER)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                readThisCall += n.toLong()
+                                downloaded.addAndGet(n.toLong())
+                            }
+                        }
+                    }
+                    val finalLen = part.length()
+                    if (readThisCall <= 0L || finalLen <= 0L) {
+                        throw IOException(context.getString(R.string.coreui_dl_err_empty_body))
+                    }
+                    return finalLen
+                }
+            } catch (fatal: HttpClientFatalException) {
+                throw fatal
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IOException) {
+                lastError = e
+                if (attempt >= DownloadNetworkPolicy.MAX_RETRIES) throw e
+                delay(DownloadNetworkPolicy.retryDelayMs(attempt + 1))
             }
-            return part.length()
         }
+        throw lastError ?: IOException(context.getString(R.string.coreui_dl_err_empty_body))
     }
 
     /** 多线程断点续传：通过 `.ranges` 文件持久化各分段进度 */
@@ -827,6 +947,7 @@ class DownloadRepository(
         downloaded: AtomicLong,
         persistMeta: () -> Unit,
     ) {
+        val isEn = context.resources.configuration.locales[0]?.language != "zh"
         var attempt = 0
         var lastPersist = System.nanoTime()
         while (seg.current.get() <= seg.end) {
@@ -834,8 +955,16 @@ class DownloadRepository(
                 val offset = seg.current.get()
                 val request = baseRequest(req).header("Range", "bytes=$offset-${seg.end}").build()
                 http.newCall(request).execute().use { resp ->
-                    if (resp.code != 206) throw IOException(context.getString(R.string.coreui_dl_err_range_http, resp.code))
+                    val finalHost = resp.request.url.host
+                    if (resp.code != 206) {
+                        val msg = DownloadNetworkPolicy.clientErrorMessage(resp.code, finalHost, isEn)
+                        if (!DownloadNetworkPolicy.shouldRetryHttpStatus(resp.code)) {
+                            throw HttpClientFatalException(resp.code, finalHost, msg)
+                        }
+                        throw IOException(context.getString(R.string.coreui_dl_err_range_http, resp.code))
+                    }
                     val input = resp.body?.byteStream() ?: throw IOException(context.getString(R.string.coreui_dl_err_empty_body))
+                    var segRead = 0L
                     RandomAccessFile(part, "rw").use { raf ->
                         raf.seek(offset)
                         val buf = ByteArray(BUFFER)
@@ -847,6 +976,7 @@ class DownloadRepository(
                             if (n < 0) break
                             raf.write(buf, 0, n)
                             pos += n
+                            segRead += n.toLong()
                             seg.current.set(pos)
                             downloaded.addAndGet(n.toLong())
                             val now = System.nanoTime()
@@ -856,16 +986,21 @@ class DownloadRepository(
                             }
                         }
                     }
+                    // 严禁接受 0 字节分片
+                    if (segRead <= 0L) throw IOException(context.getString(R.string.coreui_dl_err_empty_body))
                 }
                 persistMeta()
                 if (seg.current.get() <= seg.end) throw IOException(context.getString(R.string.coreui_dl_err_range_eof))
+            } catch (fatal: HttpClientFatalException) {
+                persistMeta()
+                throw fatal
             } catch (e: CancellationException) {
                 persistMeta()
                 throw e
             } catch (e: IOException) {
                 persistMeta()
-                if (++attempt > SEGMENT_RETRIES) throw e
-                delay(800L * attempt)
+                if (++attempt > DownloadNetworkPolicy.MAX_RETRIES) throw e
+                delay(DownloadNetworkPolicy.retryDelayMs(attempt))
             }
         }
     }
@@ -907,9 +1042,20 @@ class DownloadRepository(
         }
     }
 
-    private fun baseRequest(req: DownloadRequest): Request.Builder {
-        val b = Request.Builder().url(req.url)
+    private fun baseRequest(req: DownloadRequest, overrideUrl: String? = null): Request.Builder {
+        val normalizedUrl = DownloadNetworkPolicy.normalizeDownloadUrl(overrideUrl ?: req.url)
+        val b = Request.Builder().url(normalizedUrl)
         req.headers.forEach { (k, v) -> b.header(k, v) }
+        if (req.headers.keys.none { it.equals("Referer", ignoreCase = true) } &&
+            !req.referer.isNullOrBlank() && req.referer.startsWith("http")
+        ) {
+            b.header("Referer", req.referer)
+        }
+        if (req.headers.keys.none { it.equals("Origin", ignoreCase = true) }) {
+            DownloadNetworkPolicy.extractOrigin(req.referer)?.let { origin ->
+                b.header("Origin", origin)
+            }
+        }
         // 禁用透明 gzip，保证 Range 偏移与 Content-Length 对应原始字节
         b.header("Accept-Encoding", "identity")
         return b

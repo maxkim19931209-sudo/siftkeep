@@ -150,6 +150,7 @@ class BrowserController(
 
     @SuppressLint("SetJavaScriptEnabled")
     val webView: WebView = WebView(context).apply {
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         settings.apply {
             javaScriptEnabled = true
@@ -302,12 +303,11 @@ class BrowserController(
         }
     }
 
-    /** 关闭指定标签页；若关闭的是最后一个则重置为空白普通标签 */
+    /** 关闭指定标签页；若关闭的是无痕标签则彻底清空本次会话数据 */
     fun closeTab(id: Long) {
         val closing = _tabs.value.firstOrNull { it.id == id }
         if (closing?.incognito == true) {
-            webView.clearHistory()
-            webView.clearCache(true)
+            clearIncognitoSessionData()
         }
         val remaining = _tabs.value.filterNot { it.id == id }
         if (remaining.isEmpty()) {
@@ -321,6 +321,50 @@ class BrowserController(
             } else {
                 _state.update { it.copy(tabCount = remaining.size) }
             }
+        }
+    }
+
+    /**
+     * 切换内置浏览器可选「无痕会话」开关（默认关闭）：
+     * - 开启：进入无痕标签、禁用第三方 Cookie 与缓存、并禁止静默跳转外部浏览器；
+     * - 关闭：清空本次无痕会话产生的缓存、Cookie、WebStorage 与浏览历史，并切回常规标签。
+     */
+    fun setIncognitoSession(enabled: Boolean) {
+        val currentlyIncognito = _state.value.incognito
+        if (enabled == currentlyIncognito) return
+        if (enabled) {
+            val existingIncognito = _tabs.value.firstOrNull { it.incognito }
+            if (existingIncognito != null) {
+                switchTab(existingIncognito.id)
+            } else {
+                newTab(incognito = true)
+            }
+        } else {
+            clearIncognitoSessionData()
+            val normalTabs = _tabs.value.filterNot { it.incognito }
+            if (normalTabs.isEmpty()) {
+                val fresh = BrowserTab(id = nextTabId++)
+                _tabs.value = listOf(fresh)
+                switchTab(fresh.id)
+            } else {
+                _tabs.value = normalTabs
+                switchTab(normalTabs.last().id)
+            }
+        }
+    }
+
+    /** 彻底清空无痕会话产生的缓存、Cookie、WebStorage、表单数据与浏览历史 */
+    fun clearIncognitoSessionData() {
+        runCatching {
+            webView.stopLoading()
+            webView.clearHistory()
+            webView.clearCache(true)
+            webView.clearFormData()
+            val cm = CookieManager.getInstance()
+            cm.removeSessionCookies(null)
+            cm.removeAllCookies(null)
+            cm.flush()
+            WebStorage.getInstance().deleteAllData()
         }
     }
 
@@ -366,8 +410,16 @@ class BrowserController(
         webView.settings.apply {
             cacheMode = if (incognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
             domStorageEnabled = !incognito
+            @Suppress("DEPRECATION")
+            saveFormData = !incognito
         }
-        CookieManager.getInstance().setAcceptCookie(!incognito)
+        val cm = CookieManager.getInstance()
+        cm.setAcceptCookie(!incognito)
+        cm.setAcceptThirdPartyCookies(webView, !incognito)
+        if (!incognito) {
+            // 退出无痕会话时同步确保本次无痕临时痕迹已清空
+            runCatching { cm.flush() }
+        }
     }
 
     private fun syncActiveTab(url: String? = null, title: String? = null) {
@@ -934,9 +986,10 @@ class BrowserController(
                 noteIntercepted()
                 return true
             }
-            // 静音护盾：无真实点击手势（hasGesture=false）且非服务端 302 重定向的跨域名自动跳转，默认拦截并计数
+            // 静音护盾：无真实点击手势（hasGesture=false）且非服务端 302 重定向的跨域名自动跳转，默认拦截并计数；
+            // 无痕会话下无论护盾是否开启，均严格阻止静默外跳
             if (request.isForMainFrame && !request.hasGesture() && !request.isRedirect &&
-                adBlocker.shouldBlockAppJump(currentPageHost)
+                (_state.value.incognito || adBlocker.shouldBlockAppJump(currentPageHost))
             ) {
                 val now = SystemClock.uptimeMillis()
                 val curRoot = currentPageHost?.let { MediaSniffer.rootDomainOf("https://$it/") }

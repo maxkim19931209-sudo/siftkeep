@@ -321,6 +321,22 @@ private fun HomePane(
                 }
             }
             Spacer(Modifier.weight(1f))
+            PillButton(
+                text = stringResource(
+                    if (browserState.incognito) R.string.coreui_browse_incognito_exit else R.string.coreui_browse_incognito_toggle,
+                ),
+                filled = browserState.incognito,
+                outlined = !browserState.incognito,
+                onClick = {
+                    val turningOn = !browserState.incognito
+                    controller.setIncognitoSession(turningOn)
+                    context.toast(
+                        context.getString(
+                            if (turningOn) R.string.coreui_browse_incognito_on_toast else R.string.coreui_browse_incognito_cleared_toast,
+                        ),
+                    )
+                },
+            )
         }
         Spacer(Modifier.height(30.dp))
         AddressBar(
@@ -789,6 +805,48 @@ private fun WebPane(
                     gapSize = 0.dp,
                     drawStopIndicator = {},
                 )
+            }
+        }
+        // 无痕会话窗口安全保护：设置 FLAG_SECURE 防止截图/录屏与最近任务预览泄露，退出时恢复
+        androidx.compose.runtime.DisposableEffect(state.incognito) {
+            val activity = context as? android.app.Activity
+            if (state.incognito && activity != null) {
+                activity.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    runCatching { activity.setRecentsScreenshotEnabled(false) }
+                }
+            }
+            onDispose {
+                if (state.incognito && activity != null) {
+                    activity.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        runCatching { activity.setRecentsScreenshotEnabled(true) }
+                    }
+                }
+            }
+        }
+        if (state.incognito) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .xiuSurface(p, RoundedCornerShape(12.dp), elevation = 1.dp)
+                    .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.coreui_browse_incognito_banner),
+                    color = p.inkSecondary,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                PillButton(stringResource(R.string.coreui_browse_incognito_exit), textOnly = true) {
+                    controller.setIncognitoSession(false)
+                    context.toast(context.getString(R.string.coreui_browse_incognito_cleared_toast))
+                }
             }
         }
         // 重访微提示：实时合并 chapterCountUpdates 广播，确保落盘后顶部胶囊立即显示最新「已收 X 章」

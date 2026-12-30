@@ -77,6 +77,11 @@ import com.bx.xiutanmu.ui.common.toastOnMain
 import com.bx.xiutanmu.ui.components.XiuIcon
 import com.bx.xiutanmu.ui.theme.Xiu
 import com.bx.xiutanmu.ui.theme.xiuSurface
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.bx.xiutanmu.core.ai.ContentOnlySummaryEngine
+import com.bx.xiutanmu.core.ai.ContentOnlySummaryResult
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
@@ -112,7 +117,48 @@ fun SniffScreen(
     var ytdlpTarget by remember { mutableStateOf<SniffedMedia?>(null) }
     var ytdlpBusy by remember { mutableStateOf(false) }
     var externalWarnTarget by remember { mutableStateOf<SniffedMedia?>(null) }
+    var contentOnlyTarget by remember { mutableStateOf<SniffedMedia?>(null) }
+    var contentOnlyJob by remember { mutableStateOf<Job?>(null) }
+    var contentOnlyStatus by remember { mutableStateOf("") }
+    var contentOnlyResult by remember { mutableStateOf<ContentOnlySummaryResult?>(null) }
+    var contentOnlyError by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    fun dismissContentOnly() {
+        contentOnlyJob?.cancel()
+        contentOnlyJob = null
+        contentOnlyTarget = null
+        contentOnlyResult = null
+        contentOnlyError = null
+        contentOnlyStatus = ""
+    }
+
+    fun startContentOnly(media: SniffedMedia) {
+        contentOnlyJob?.cancel()
+        contentOnlyTarget = media
+        contentOnlyResult = null
+        contentOnlyError = null
+        contentOnlyStatus = context.getString(R.string.coreui_media_content_only_loading)
+        val headers = container.webHeaders.forUrl(media.url, media.pageUrl)
+        contentOnlyJob = scope.launch {
+            val res = ContentOnlySummaryEngine.extractContentOnly(
+                context = context,
+                container = container,
+                sourceUrl = media.url,
+                titleHint = media.fileName,
+                pageUrl = media.pageUrl,
+                isAudioDirect = media.kind == MediaKind.AUDIO || media.mimeType.startsWith("audio/"),
+                headers = headers,
+                onProgress = { msg -> contentOnlyStatus = msg },
+            )
+            res.fold(
+                onSuccess = { out -> contentOnlyResult = out },
+                onFailure = { err ->
+                    contentOnlyError = ErrorFormatter.toUserMessage(err)
+                },
+            )
+        }
+    }
 
     fun resolveWithYtDlp(media: SniffedMedia, audioOnly: Boolean) {
         if (ytdlpBusy) return
@@ -292,6 +338,7 @@ fun SniffScreen(
                                 onShare = { ExternalShare.shareLink(context, m.url, m.fileName) },
                                 onOpenExternal = { externalWarnTarget = m },
                                 onPreview = if (m.source == "ytdlp") null else ({ previewInApp(m) }),
+                                onContentOnly = if (m.isEncrypted || m.isLive || m.isSegmentFallback) null else ({ startContentOnly(m) }),
                                 onCopy = {
                                     clipboard.setText(AnnotatedString(m.url))
                                     context.toast(context.getString(R.string.coreui_toast_link_copied))
@@ -421,6 +468,10 @@ fun SniffScreen(
                 ytdlpTarget = null
                 storageGate { notifyGate { SiftkeepHaptics.confirm(view); resolveWithYtDlp(media, audioOnly = true) } }
             }
+            SheetAction(stringResource(R.string.coreui_media_content_only_action)) {
+                ytdlpTarget = null
+                startContentOnly(media)
+            }
             SheetAction(stringResource(R.string.action_cancel), secondary = true, onClick = { ytdlpTarget = null })
         }
     }
@@ -447,6 +498,83 @@ fun SniffScreen(
                 PillButton(stringResource(R.string.coreui_media_play_in_app), filled = true) {
                     externalWarnTarget = null
                     previewInApp(media)
+                }
+            }
+        }
+    }
+
+    contentOnlyTarget?.let { media ->
+        XiuBottomSheet(
+            onDismiss = ::dismissContentOnly,
+            title = stringResource(R.string.coreui_media_content_only_title),
+        ) {
+            Text(
+                stringResource(R.string.coreui_media_content_only_hint),
+                color = p.inkSecondary,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+            )
+            Spacer(Modifier.height(10.dp))
+            when {
+                contentOnlyResult != null -> {
+                    val out = contentOnlyResult!!
+                    val fullText = buildString {
+                        if (out.oneLiner.isNotBlank()) appendLine(out.oneLiner)
+                        if (out.bullets.isNotEmpty()) {
+                            appendLine()
+                            out.bullets.forEach { appendLine("• $it") }
+                        }
+                        if (out.transcript.isNotBlank()) {
+                            appendLine()
+                            append(out.transcript)
+                        }
+                    }.trim()
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(240.dp)
+                            .verticalScroll(rememberScrollState())
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(p.surfaceMuted)
+                            .padding(12.dp),
+                    ) {
+                        Text(out.title, color = p.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(6.dp))
+                        Text(fullText, color = p.inkSecondary, fontSize = 12.5.sp, lineHeight = 19.sp)
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                        PillButton(stringResource(R.string.aim_copy), textOnly = true) {
+                            clipboard.setText(AnnotatedString(fullText))
+                            context.toast(context.getString(R.string.coreui_media_content_only_copied))
+                        }
+                        PillButton(stringResource(R.string.coreui_media_content_only_save_note), filled = true) {
+                            scope.launch(Dispatchers.IO) {
+                                container.downloads.saveQuickNote(
+                                    title = out.title,
+                                    body = fullText,
+                                    tag = context.getString(R.string.coreui_media_content_only_tag),
+                                )
+                                context.toastOnMain(context.getString(R.string.coreui_media_content_only_saved_note))
+                            }
+                            dismissContentOnly()
+                        }
+                    }
+                }
+                contentOnlyError != null -> {
+                    Text(contentOnlyError!!, color = p.ink, fontSize = 13.sp, lineHeight = 19.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                        PillButton(stringResource(R.string.action_cancel), textOnly = true, onClick = ::dismissContentOnly)
+                        PillButton(stringResource(R.string.coreui_browse_save_retry), filled = true) { startContentOnly(media) }
+                    }
+                }
+                else -> {
+                    Text(contentOnlyStatus, color = p.inkSecondary, fontSize = 13.sp, lineHeight = 19.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        PillButton(stringResource(R.string.action_cancel), textOnly = true, onClick = ::dismissContentOnly)
+                    }
                 }
             }
         }
@@ -541,6 +669,7 @@ private fun SniffCard(
     onOpenExternal: () -> Unit,
     onCopy: () -> Unit,
     onPreview: (() -> Unit)? = null,
+    onContentOnly: (() -> Unit)? = null,
 ) {
     val p = Xiu.palette
     val icon = when (media.kind) {
@@ -644,6 +773,10 @@ private fun SniffCard(
             if (onPreview != null && !media.isSegmentFallback && !media.isEncrypted) {
                 Spacer(Modifier.width(6.dp))
                 PillButton(stringResource(R.string.coreui_media_btn_preview), icon = R.drawable.ic_play, onClick = onPreview)
+            }
+            if (onContentOnly != null) {
+                Spacer(Modifier.width(6.dp))
+                PillButton(stringResource(R.string.coreui_media_content_only_short), onClick = onContentOnly)
             }
             Spacer(Modifier.weight(1f))
             CircleIconButton(R.drawable.ic_share, stringResource(R.string.coreui_cd_share_link), size = 38.dp, iconSize = 18.dp, filledBackground = true, onClick = onShare)

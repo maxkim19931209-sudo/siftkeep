@@ -1,0 +1,5 @@
+v1.3.1:
+- Content-Only light path: preview and summarize videos via audio/subtitles without saving video files, with automatic temp cache cleanup.
+- Optional Private Session toggle in the built-in browser (blocks 3rd-party cookies, sets FLAG_SECURE, stops silent external jumps, clears data on exit).
+- Fixed HTTP 400 and download errors: prevented URL double encoding, forwarded headers, rejected 0-byte segments, stopped retries on 400/403/410, and masked log tokens.
+- Fixed false "non-media" errors with redirect handling, octet-stream magic-bytes verification, HTML/JSON error rejection, and cleaner error line breaks.

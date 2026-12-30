@@ -426,4 +426,18 @@
     <string name="v13_image_saved_gallery">Saved to Gallery</string>
     <string name="v13_image_save_failed">Could not save image</string>
     <string name="v13_image_move_trash">Move to Recycle Bin</string>
+    <string name="coreui_media_content_only_short">Text Only</string>
+    <string name="coreui_media_content_only_action">Summary Only (extract audio/subtitles, no video saved)</string>
+    <string name="coreui_media_content_only_title">Content Preview · No Video Saved</string>
+    <string name="coreui_media_content_only_hint">Extracts only audio or subtitles for quick review and automatically clears temporary cache when finished or dismissed.</string>
+    <string name="coreui_media_content_only_loading">Extracting audio/subtitles without saving video...</string>
+    <string name="coreui_media_content_only_copied">Content copied</string>
+    <string name="coreui_media_content_only_save_note">Save as Text Note</string>
+    <string name="coreui_media_content_only_saved_note">Saved as text note (no video saved)</string>
+    <string name="coreui_media_content_only_tag">Quick Summary</string>
+    <string name="coreui_browse_incognito_toggle">Private Session</string>
+    <string name="coreui_browse_incognito_exit">Exit Private</string>
+    <string name="coreui_browse_incognito_banner">Private session · 3rd-party cookies &amp; screenshots blocked; cleared on exit</string>
+    <string name="coreui_browse_incognito_on_toast">Private session enabled (cache &amp; cookies cleared on exit)</string>
+    <string name="coreui_browse_incognito_cleared_toast">Exited private session and cleared cache, cookies, and history</string>
 </resources>

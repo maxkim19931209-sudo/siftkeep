@@ -2,6 +2,20 @@
 
 All notable changes to Siftkeep are documented here.
 
+## [1.3.1] - 2026-12-30
+
+### English
+- **Content-Only Light Path (No Video Saved)**: Added a lightweight preview & summary path that extracts only audio/subtitles for review or text notes without saving full video files, automatically cleaning temporary cache on completion, cancellation, or error.
+- **Optional Private Session in Built-in Browser**: Added an opt-in Private Session toggle (off by default) that blocks third-party cookies, applies `FLAG_SECURE` against screenshots/recents previews, prevents silent external browser jumps, clears cache/cookies/WebStorage/history on exit, and enforces WebView remote debugging disabled in Release builds.
+- **HTTP 400 & Download Reliability Fixes**: Prevented URL double encoding, forwarded required `User-Agent`/`Referer`/`Origin` headers, validated `Range` responses and rejected 0-byte segments/files, stopped retries immediately on `400`/`403`/`410` (max 2 backoff retries for recoverable errors), and masked sensitive query tokens/cookies in logs.
+- **Media Response Detection & Error Layout Fixes**: Added redirect-chain handling, `application/octet-stream` magic-bytes verification, explicit HTML/JSON error-page rejection with readable reasons, and fixed orphan-character line breaks on error notices/buttons.
+
+### 简体中文
+- **轻路径「只看内容不存视频」**：新增轻量内容速览与整理路径，仅提取音频或字幕用于预览与保存文字笔记，不保存完整视频文件；任务完成、取消或失败后自动清空临时缓存。
+- **内置浏览器可选「无痕会话」开关**：新增默认关闭的无痕会话开关，开启后禁用第三方 Cookie、设置 `FLAG_SECURE` 防截屏与最近任务泄露、阻止静默外跳外部浏览器，退出时自动清空缓存/Cookie/WebStorage/历史；Release 构建严格关闭 WebView 远程调试。
+- **修复 HTTP 400 与下载失败问题**：修复 URL 双重编码、透传 `User-Agent`/`Referer`/`Origin` 请求头、校验 Range 响应并拒绝 0 字节分片/文件；明确客户端错误（400/403/410）立即停止重试（可恢复错误最多 2 次退避重试），并强制脱敏日志中的 Cookie/Token 参数。
+- **修复「服务器未返回媒体文件」误报与孤字换行**：完善重定向链处理、兼容 `application/octet-stream` 并结合文件头魔数二次确认真实媒体、明确拦截 HTML/JSON 错误页并优化报错提示断行排版。
+
 ## [1.3.0] - 2026-12-29
 
 ### English

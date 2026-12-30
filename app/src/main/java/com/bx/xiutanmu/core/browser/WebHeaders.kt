@@ -27,6 +27,11 @@ class WebHeaders(private val context: Context) {
     ): Map<String, String> = buildMap {
         val ua = userAgentOverride?.takeIf { it.isNotBlank() } ?: userAgent()
         put("User-Agent", ua)
-        if (!referer.isNullOrBlank() && referer.startsWith("http")) put("Referer", referer)
+        if (!referer.isNullOrBlank() && referer.startsWith("http")) {
+            put("Referer", referer)
+            com.bx.xiutanmu.core.download.DownloadNetworkPolicy.extractOrigin(referer)?.let { origin ->
+                put("Origin", origin)
+            }
+        }
     }
 }

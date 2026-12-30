@@ -426,4 +426,18 @@
     <string name="v13_image_saved_gallery">已保存到相册</string>
     <string name="v13_image_save_failed">保存图片失败</string>
     <string name="v13_image_move_trash">移入回收站</string>
+    <string name="coreui_media_content_only_short">只看内容</string>
+    <string name="coreui_media_content_only_action">只看内容不存视频（仅提取音频/字幕）</string>
+    <string name="coreui_media_content_only_title">只看内容 · 不存视频</string>
+    <string name="coreui_media_content_only_hint">仅提取音频或字幕用于速览与整理，完成或关闭后自动清空临时缓存，不占用视频空间。</string>
+    <string name="coreui_media_content_only_loading">正在仅提取音频/字幕，不保存视频…</string>
+    <string name="coreui_media_content_only_copied">内容已复制</string>
+    <string name="coreui_media_content_only_save_note">仅存文字笔记</string>
+    <string name="coreui_media_content_only_saved_note">已保存为纯文字笔记（未存视频）</string>
+    <string name="coreui_media_content_only_tag">内容速览</string>
+    <string name="coreui_browse_incognito_toggle">无痕会话</string>
+    <string name="coreui_browse_incognito_exit">退出无痕</string>
+    <string name="coreui_browse_incognito_banner">无痕会话中 · 已禁第三方 Cookie 与截屏，退出自动清空</string>
+    <string name="coreui_browse_incognito_on_toast">已开启无痕会话（退出时自动清空缓存与 Cookie）</string>
+    <string name="coreui_browse_incognito_cleared_toast">已退出无痕会话并清空缓存、Cookie 与浏览历史</string>
 </resources>

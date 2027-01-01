@@ -128,12 +128,33 @@ fun BrowseScreen(
 
     LaunchedEffect(controller) {
         controller.onFaviconReceived = { pageUrl, icon ->
-            container.favicons.saveBitmap(pageUrl, icon)
+            container.favicons.saveBitmap(pageUrl, icon, incognito = controller.state.value.incognito)
+        }
+        controller.onPageVisited = { pageUrl, pageTitle, isIncognito ->
+            if (!isIncognito) {
+                container.appScope.launch {
+                    container.resourceNav.recordVisit(pageUrl, pageTitle, incognito = false)
+                }
+            }
         }
         controller.events.collect { e ->
             when (e) {
                 is BrowserEvent.Image -> imageHit = e.hit
                 is BrowserEvent.DownloadOffered -> context.toast(context.getString(R.string.coreui_browse_added_media_list, e.fileName))
+                is BrowserEvent.DirectFileDownloadOffered -> {
+                    val mime = com.bx.xiutanmu.core.download.DownloadAutoClassifier.canonicalMime(e.fileName, e.mimeType)
+                    container.downloads.enqueue(
+                        com.bx.xiutanmu.core.download.DownloadRequest(
+                            url = e.url,
+                            fileName = e.fileName,
+                            mimeType = mime,
+                            kind = com.bx.xiutanmu.core.sniffer.MediaKind.FILE,
+                            referer = e.pageUrl,
+                            headers = container.webHeaders.forUrl(e.url, e.pageUrl),
+                        ),
+                    )
+                    context.toast(context.getString(R.string.nav_direct_file_queued, e.fileName))
+                }
                 is BrowserEvent.BookDownloadOffered -> {
                     context.toast(context.getString(R.string.coreui_browse_book_downloading, e.fileName))
                     container.appScope.launch {
@@ -172,15 +193,11 @@ fun BrowseScreen(
                 onAddBookmark = { editTarget = EditTarget(0, BookmarkRepository.cleanBookmarkTitle(state.title, state.url), state.url) },
             )
         } else {
-            HomePane(
+            BrowseStartPage(
                 container = container,
                 controller = controller,
                 bottomReserve = bottomReserve,
-                taskBadge = taskBadge,
-                onOpenTasks = onOpenTasks,
-                onOpen = controller::load,
-                onMenu = { menuTarget = it },
-                onAdd = { prefill -> editTarget = EditTarget(0, "", prefill.orEmpty()) },
+                onOpenUrl = controller::load,
             )
         }
     }

@@ -75,6 +75,13 @@ sealed interface BrowserEvent {
         val mimeType: String,
         val pageUrl: String?,
     ) : BrowserEvent
+    /** 普通文件/安装包直链归档下载（.apk 仅作为普通文件保存，不做一键安装） */
+    data class DirectFileDownloadOffered(
+        val url: String,
+        val fileName: String,
+        val mimeType: String,
+        val pageUrl: String?,
+    ) : BrowserEvent
 }
 
 /** 页面提取到的作者/UP主账号信息 */
@@ -119,8 +126,11 @@ class BrowserController(
     private val _events = MutableSharedFlow<BrowserEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<BrowserEvent> = _events.asSharedFlow()
 
-    /** WebView 捕获网站图标时的回调，用于写入 FaviconCache */
+    /** WebView 捕获网站图标时的回调，用于写入 FaviconCache（无痕会话不触发） */
     var onFaviconReceived: ((String, Bitmap) -> Unit)? = null
+
+    /** 页面加载完成时的最近访问回调（由调用方结合 incognito 标志决定是否记录） */
+    var onPageVisited: ((url: String, title: String, incognito: Boolean) -> Unit)? = null
 
     @Volatile
     private var currentPageUrl: String? = null
@@ -172,8 +182,18 @@ class BrowserController(
         webChromeClient = Chrome()
         setDownloadListener { url, _, contentDisposition, mimeType, contentLength ->
             val name = URLUtil.guessFileName(url, contentDisposition, mimeType)
-            // 安装包不进入列表，也不提示「已加入」
-            if (MediaClassifier.isExcludedPackage(url, mimeType, name)) return@setDownloadListener
+            // .apk 仅作为普通文件下载归档，不触发一键安装、不申请安装权限
+            if (MediaClassifier.isExcludedPackage(url, mimeType, name)) {
+                _events.tryEmit(
+                    BrowserEvent.DirectFileDownloadOffered(
+                        url = url,
+                        fileName = name,
+                        mimeType = mimeType.orEmpty().ifBlank { com.bx.xiutanmu.core.download.DownloadAutoClassifier.APK_MIME },
+                        pageUrl = currentPageUrl,
+                    ),
+                )
+                return@setDownloadListener
+            }
             // 站方直接提供的 .txt / .epub / .md 电子书下载直通 SafFolderWriter，不散落系统 Download/
             if (com.bx.xiutanmu.core.storage.BrowserSaveBridge.isDirectBookDownload(url, mimeType, name)) {
                 _events.tryEmit(
@@ -407,9 +427,11 @@ class BrowserController(
     fun findNext(forward: Boolean) = webView.findNext(forward)
 
     private fun applyIncognitoMode(incognito: Boolean) {
+        adBlocker.setIncognitoSession(incognito)
         webView.settings.apply {
             cacheMode = if (incognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
-            domStorageEnabled = !incognito
+            // 保留运行时 DOM Storage（退出无痕时 WebStorage.deleteAllData 会彻底清空），避免站点因 localStorage 异常中断拦截脚本
+            domStorageEnabled = true
             @Suppress("DEPRECATION")
             saveFormData = !incognito
         }
@@ -792,7 +814,7 @@ class BrowserController(
 
     fun stopLoading() = webView.stopLoading()
 
-    /** 关闭网页回到首页 */
+    /** 关闭网页回到首页（保留当前无痕会话状态，避免状态与拦截器脱节） */
     fun close() {
         mainHandler.removeCallbacks(delayedScanRunnable)
         webView.stopLoading()
@@ -801,7 +823,9 @@ class BrowserController(
         currentPageUrl = null
         currentPageHost = null
         sniffer.clear()
-        _state.value = BrowserState()
+        val keepIncognito = _state.value.incognito
+        _state.value = BrowserState(incognito = keepIncognito, tabCount = _tabs.value.size)
+        syncActiveTab(url = "", title = if (keepIncognito) "无痕标签" else "新标签页")
     }
 
     /**
@@ -859,7 +883,7 @@ class BrowserController(
                 "(document.head||document.documentElement).appendChild(s);}}catch(e){}})();"
             view.evaluateJavascript(js, null)
         }
-        if (adBlocker.blockOverlay.value && !adBlocker.isHostAllowed(currentPageHost)) {
+        if (adBlocker.isOverlayBlockingActive(currentPageHost)) {
             view.evaluateJavascript(SILENT_SHIELD_OBSERVER_JS, null)
         }
         if (AdBlocker.isDouyinHost(currentPageHost) && adBlocker.douyinClean.value) {
@@ -1046,7 +1070,9 @@ class BrowserController(
             updatePageMeta(url)
             syncActiveTab(url = url, title = view.title)
             injectCosmeticCss(view)
-            _state.update { it.copy(url = url, canGoBack = view.canGoBack(), title = view.title ?: it.title) }
+            val resolvedTitle = view.title?.takeIf { it.isNotBlank() } ?: _state.value.title
+            _state.update { it.copy(url = url, canGoBack = view.canGoBack(), title = resolvedTitle) }
+            onPageVisited?.invoke(url, resolvedTitle, _state.value.incognito)
             rescan(force = false)
             // 播放器常在首帧后挂载 src，延迟再扫一次（可被切页取消）
             mainHandler.removeCallbacks(delayedScanRunnable)
@@ -1085,6 +1111,7 @@ class BrowserController(
         }
 
         override fun onReceivedIcon(view: WebView?, icon: Bitmap?) {
+            if (_state.value.incognito) return
             val u = view?.url ?: currentPageUrl
             if (icon != null && !u.isNullOrBlank()) {
                 onFaviconReceived?.invoke(u, icon)

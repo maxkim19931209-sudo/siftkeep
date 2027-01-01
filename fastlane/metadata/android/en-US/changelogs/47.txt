@@ -1,0 +1,6 @@
+v1.4.0:
+- Minimal Browse start page with single-line omnibox (DuckDuckGo/Bing/Google/Bilibili + paste link), category chips, and a 4-column grid in uniform Paper/Darkroom cards.
+- 11 bundled official full-color open presets offline, unlimited custom sites/categories, pin/reorder, JSON backup, and incognito-isolated recents.
+- Automatic download classification (Videos, Audio, Books, Images, Installers) with Library filters; .apk archived only with zero install permission.
+- Fixed Private Session ad/overlay blocking with memory-only site allowlists cleared on exit.
+- Backfilled full in-app changelog from v1.0.1 through v1.4.0.

@@ -29,10 +29,11 @@ enum class AppLanguage(val tag: String) {
 
 /** 内置搜索引擎 */
 enum class SearchEngine(val label: String, val template: String) {
-    BING("Bing", "https://www.bing.com/search?q=%s"),
     DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
-    BAIDU("百度", "https://www.baidu.com/s?wd=%s"),
+    BING("Bing", "https://www.bing.com/search?q=%s"),
     GOOGLE("Google", "https://www.google.com/search?q=%s"),
+    BILIBILI("Bilibili", "https://search.bilibili.com/all?keyword=%s"),
+    BAIDU("百度", "https://www.baidu.com/s?wd=%s"),
 }
 
 /** NAS 推送协议 */

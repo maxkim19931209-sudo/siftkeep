@@ -467,7 +467,7 @@
     <string name="mvp_comp_8_b">WebDAV / NAS 远程归档仅在用户自行配置端点与凭据后直连目标地址，因目标设备权限、证书、磁盘故障或网络环境配置导致的数据丢失或泄露风险由用户自行承担。</string>
 
     <string name="mvp_guide_title">使用指南</string>
-    <string name="mvp_guide_version">澄镜 · Siftkeep v1.3.0</string>
+    <string name="mvp_guide_version">澄镜 · Siftkeep v1.4.0</string>
     <string name="mvp_guide_ch1_t">1. 快速上手与全新视觉</string>
     <string name="mvp_guide_ch1_b1">极简浏览与主动悬浮球：浏览首页仅保留左上角坐姿组合标，网页顶栏极简为返回、地址栏与移动/桌面切换；检测到可存媒体时悬浮球外围亮起柔和冰蓝光环并显示角标，点开即可查看媒体与纯净护航开关</string>
     <string name="mvp_guide_ch1_b2">导入与阅读：在「库」页点顶栏「+」导入本地音视频、图片或 PDF / DOCX / Markdown 文档；全屏阅读器支持三色高亮、批注自动写回同目录 .meta.md，以及「第 N 段」精准定位</string>
@@ -520,6 +520,35 @@
     <string name="mvp_guide_a_fmt">A：%1$s</string>
 
     <!-- ChangelogOverlay -->
+    <string name="mvp_cl_140_1">「浏览」Tab 全新极简资源导航页：单行万能搜索胶囊（支持 DuckDuckGo / Bing / Google / Bilibili 切换与粘贴直链）+ 分类筛选 + 4 列实底宫格</string>
+    <string name="mvp_cl_140_2">内置 11 个合法免费开放源官方彩色图标预设（零外网请求秒显），支持无限自定义站点、自建分类、置顶排序、JSON 导入导出与无痕隔离最近访问</string>
+    <string name="mvp_cl_140_3">新增下载按类型自动归类（视频 / 音频 / 书籍 / 图片 / 安装包），「库」筛选条增量扩展「书籍」「安装包」，安装包仅归档不申请安装权限</string>
+    <string name="mvp_cl_140_4">修复无痕会话下广告与遮罩拦截失效问题，确保盾牌默认强制启用且单站放行仅存内存零落盘</string>
+
+    <string name="mvp_cl_131_1">新增轻路径「只看内容不存视频」，仅提取音频或字幕用于速览与文字笔记，完成或取消自动清理临时缓存</string>
+    <string name="mvp_cl_131_2">内置浏览器新增可选「无痕会话」开关：禁用第三方 Cookie、设置 FLAG_SECURE 防截屏并阻止静默外跳，退出自动清空会话数据</string>
+    <string name="mvp_cl_131_3">修复 HTTP 400 与下载失败：防 URL 双重编码、透传必要请求头、拒绝 0 字节分片、400/403/410 立即止损重试并脱敏日志</string>
+    <string name="mvp_cl_131_4">修复「服务器未返回媒体文件」误报与孤字换行：兼容 octet-stream 文件头魔数确认并拦截 HTML/JSON 错误页</string>
+
+    <string name="mvp_cl_130_1">全屏阅读器新增柔和三色高亮与批注，原子写回同目录 .meta.md（零格式锁定、重进自动还原并纳入本地离线搜索）</string>
+    <string name="mvp_cl_130_2">统一采用「第 N 段 / Para N」定位与多级中文小标题自动归属，升级应用内不重叠轻提示胶囊</string>
+    <string name="mvp_cl_130_3">全屏看图器菜单新增「保存到相册」与「移入回收站」（支持 30 天撤销恢复）</string>
+    <string name="mvp_cl_130_4">彻底移除冗余足迹页，保持主线简洁克制并兼容旧版平滑升级</string>
+
+    <string name="mvp_cl_120_1">统一本地离线搜索（跨正文、划线与标签，严格排除保险箱与回收站）与最多 3 条纯本地相关推荐</string>
+    <string name="mvp_cl_120_2">长文档（.md / .docx / 步骤卡）阅读进度持久化自动恢复</string>
+    <string name="mvp_cl_120_3">新增库内图片异步缩略图（EXIF 方向校正）与应用内全屏沉浸看图器（支持双指缩放与双击还原）</string>
+
+    <string name="mvp_cl_111_1">新增 .docx 零依赖本地解析、页内阅读与「问澄镜 / AI 整理」入口，笔记与步骤卡升级全屏双层顶栏阅读/编辑页</string>
+    <string name="mvp_cl_111_2">保险箱生物识别收紧为强认证（BIOMETRIC_STRONG | DEVICE_CREDENTIAL），澄镜对话优先离线语音并打通开场气泡上下文</string>
+    <string name="mvp_cl_111_3">优化步骤卡断句与防洗空保护，新建 AI 记忆升级多行可滚动输入框</string>
+
+    <string name="mvp_cl_110_1">上线智能文件夹（SAF 目录）与三档无感收存（连载零点击边读边收、单页后台落盘、Wi-Fi 临时视频缓存）</string>
+    <string name="mvp_cl_110_2">新增 30 天回收站与撤销恢复、.skvault 一键元数据备份恢复与分享前零解码剥离图片 EXIF</string>
+    <string name="mvp_cl_110_3">新增全站通用翻章监听与 .md / .meta.md 原子同步落盘</string>
+
+    <string name="mvp_cl_101_1">加固加密保险箱防录屏、弹窗安全标志、最近任务隐私保护与离屏立即遮挡上锁</string>
+
     <string name="mvp_cl_100_1">全新品牌视觉、无黑边满铺桌面图标、全套浅雾虹彩棱镜小图标与猫耳角色空状态贴纸，对话主图换用无白边真透明图与原生呼吸微动效</string>
     <string name="mvp_cl_100_2">「澄镜对话」上线「助手 | 陪聊」双模式，顶栏精简为静音与「···」更多菜单（含深浅色切换、AI 配置及二次确认清空记录），内置安全提示（陪聊非医疗咨询，如遇紧急情况请联系身边信任的人或当地专业支持/紧急求助服务）</string>
     <string name="mvp_cl_100_3">浏览器升级极简顶栏与 AI 悬浮球主动状态中枢（「亮灯不说话，点她才开口」：发现媒体亮起冰蓝光环角标，点开直达媒体与纯净护航开关），下方保留 6 格纯本地快捷动作</string>

@@ -102,8 +102,10 @@ enum class LibraryFilter(val labelRes: Int, val fallbackLabel: String = "") {
     ALL(R.string.library_filter_all),
     VIDEO(R.string.library_filter_video),
     AUDIO(R.string.library_filter_audio),
+    BOOK(R.string.library_filter_book),
     IMAGE(R.string.fin_lib_filter_image),
     DOC_NOTE(R.string.fin_lib_filter_doc_note),
+    INSTALLER(R.string.library_filter_installer),
     FAVORITE(R.string.library_filter_fav),
 }
 
@@ -435,8 +437,10 @@ fun LibraryScreen(
                     LibraryFilter.ALL -> true
                     LibraryFilter.VIDEO -> rec.kind == "VIDEO" || rec.mimeType.startsWith("video/")
                     LibraryFilter.AUDIO -> rec.kind == "AUDIO" || rec.mimeType.startsWith("audio/")
+                    LibraryFilter.BOOK -> com.bx.xiutanmu.core.download.DownloadAutoClassifier.classify(rec.fileName, rec.mimeType, rec.kind) == com.bx.xiutanmu.core.download.DownloadCategory.BOOK
                     LibraryFilter.IMAGE -> com.bx.xiutanmu.core.storage.SmartFolderEngine.isImageAsset(rec.kind, rec.mimeType, rec.fileName)
                     LibraryFilter.DOC_NOTE -> rec.kind == "NOTE" || rec.kind == "DOCUMENT" || rec.mimeType == "application/pdf" || rec.mimeType.startsWith("text/")
+                    LibraryFilter.INSTALLER -> com.bx.xiutanmu.core.download.DownloadAutoClassifier.isInstaller(rec.fileName, rec.mimeType)
                     LibraryFilter.FAVORITE -> rec.isFavorite
                 }
                 LibraryPerspective.FOLDER -> {
@@ -1160,9 +1164,14 @@ fun LibraryScreen(
             } else {
                 val isPdf = rec.mimeType == "application/pdf" || rec.fileName.endsWith(".pdf", true)
                 val isImage = com.bx.xiutanmu.core.storage.SmartFolderEngine.isImageAsset(rec.kind, rec.mimeType, rec.fileName)
-                SheetAction(stringResource(R.string.fin_lib_action_preview_open)) {
+                val isInstaller = com.bx.xiutanmu.core.download.DownloadAutoClassifier.isInstaller(rec.fileName, rec.mimeType)
+                SheetAction(stringResource(if (isInstaller) R.string.library_action_open_in_files else R.string.fin_lib_action_preview_open)) {
                     actionItem = null
                     when {
+                        isInstaller -> {
+                            context.toast(context.getString(R.string.library_apk_archive_only_tip))
+                            withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }
+                        }
                         isLegacyDoc -> {
                             context.toast(context.getString(R.string.v13_doc_legacy_tip))
                             withExistingFile(rec) { ExternalShare.openFile(context, it, resolvedExternalMime(rec)) }

@@ -55,6 +55,12 @@ class AdBlocker(
     private var allowedHostsCache: Set<String> = emptySet()
 
     @Volatile
+    private var incognitoSessionActive: Boolean = false
+
+    @Volatile
+    private var incognitoAllowedHostsCache: Set<String> = emptySet()
+
+    @Volatile
     private var userBlockHostsCache: Set<String> = emptySet()
 
     @Volatile
@@ -152,16 +158,44 @@ class AdBlocker(
         }
     }
 
+    /**
+     * 切换无痕会话隔离态：
+     * - 进入无痕：盾牌拦截默认保持启用，不继承普通模式单站白名单，单站放行仅存内存；
+     * - 退出无痕：立即清空内存级单站放行与本页计数/域名明细，绝不写入普通模式磁盘配置。
+     */
+    fun setIncognitoSession(active: Boolean) {
+        if (incognitoSessionActive == active) return
+        incognitoSessionActive = active
+        incognitoAllowedHostsCache = emptySet()
+        if (!active) {
+            _blockedOnPage.value = 0
+            _interceptedOnPage.value = 0
+            _overlayBlockedOnPage.value = 0
+            _blockedDomainsOnPage.value = emptyList()
+            _allowedHosts.value = allowedHostsCache
+        } else {
+            _allowedHosts.value = emptySet()
+        }
+    }
+
+    fun isIncognitoSession(): Boolean = incognitoSessionActive
+
+    private fun isShieldEnabledNow(): Boolean = if (incognitoSessionActive) true else enabledCache
+    private fun isAdsBlockingNow(): Boolean = if (incognitoSessionActive) true else blockAdsCache
+    private fun isAppJumpBlockingNow(): Boolean = if (incognitoSessionActive) true else blockAppJumpCache
+    private fun isOverlayBlockingNow(): Boolean = if (incognitoSessionActive) true else blockOverlayCache
+    private fun activeAllowedHosts(): Set<String> = if (incognitoSessionActive) incognitoAllowedHostsCache else allowedHostsCache
+
     fun shouldBlockAppJump(pageHost: String?): Boolean {
-        if (!enabledCache || !blockAppJumpCache) return false
+        if (!isShieldEnabledNow() || !isAppJumpBlockingNow()) return false
         val norm = normalizeHost(pageHost)
-        return norm == null || norm !in allowedHostsCache
+        return norm == null || norm !in activeAllowedHosts()
     }
 
     fun shouldBlock(host: String?, pageHost: String? = null, requestUrl: String? = null): Boolean {
-        if (!enabledCache || !blockAdsCache) return false
+        if (!isShieldEnabledNow() || !isAdsBlockingNow()) return false
         val normalizedPage = normalizeHost(pageHost)
-        if (normalizedPage != null && normalizedPage in allowedHostsCache) return false
+        if (normalizedPage != null && normalizedPage in activeAllowedHosts()) return false
         val normalizedHost = normalizeHost(host)
         if (normalizedHost != null && isEssentialVerifyOrMediaHost(normalizedHost)) return false
 
@@ -197,9 +231,9 @@ class AdBlocker(
     }
 
     fun cosmeticCssFor(pageHost: String?): String? {
-        if (!enabledCache || !blockOverlayCache) return null
+        if (!isShieldEnabledNow() || !isOverlayBlockingNow()) return null
         val normalizedPage = normalizeHost(pageHost)
-        if (normalizedPage != null && normalizedPage in allowedHostsCache) return null
+        if (normalizedPage != null && normalizedPage in activeAllowedHosts()) return null
 
         val parts = mutableListOf<String>()
         if (cosmeticCss.isNotBlank()) parts += cosmeticCss
@@ -227,9 +261,14 @@ class AdBlocker(
         return parts.takeIf { it.isNotEmpty() }?.joinToString("\n")
     }
 
+    fun isOverlayBlockingActive(host: String?): Boolean {
+        if (!isShieldEnabledNow() || !isOverlayBlockingNow()) return false
+        return !isHostAllowed(host)
+    }
+
     fun isHostAllowed(host: String?): Boolean {
         val norm = normalizeHost(host) ?: return false
-        return norm in allowedHostsCache
+        return norm in activeAllowedHosts()
     }
 
     fun onIntercepted() {
@@ -290,6 +329,20 @@ class AdBlocker(
 
     suspend fun toggleHostAllowed(host: String): Boolean {
         val norm = normalizeHost(host) ?: return false
+        // 无痕会话：单站放行仅在当前内存会话内生效，绝不写入磁盘或污染普通模式
+        if (incognitoSessionActive) {
+            val next = incognitoAllowedHostsCache.toMutableSet()
+            val nowAllowed = if (norm in next) {
+                next.remove(norm)
+                false
+            } else {
+                next.add(norm)
+                true
+            }
+            incognitoAllowedHostsCache = next.toSet()
+            _allowedHosts.value = incognitoAllowedHostsCache
+            return nowAllowed
+        }
         var nowAllowed = false
         context.adblockStore.edit { prefs ->
             val current = prefs[KEY_ALLOWED_HOSTS]?.toMutableSet() ?: mutableSetOf()

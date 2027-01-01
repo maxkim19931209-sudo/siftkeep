@@ -110,6 +110,8 @@ class DownloadRepository(
     private val knowledgeDao: MediaKnowledgeDao? = null,
     private val ftsDao: MediaFtsDao? = null,
     private val smartFolders: com.bx.xiutanmu.core.storage.SmartFolderRepository? = null,
+    private val archiveHints: ArchiveHintProvider? = null,
+    private val archiveLanguage: com.bx.xiutanmu.core.resources.DownloadArchiveLanguage? = null,
 ) {
     val records: Flow<List<DownloadEntity>> = dao.observeAll()
     /** v11 回收站：已软删除且待 30 天清理的记录流 */
@@ -275,7 +277,8 @@ class DownloadRepository(
                         else -> titleHint
                     }
                     val finalName = TitleCleaner.toFileName(preferredTitle, finalExt, initialName)
-                    val published = writer.publishFile(dl.file, finalName, dl.mimeType, kind)
+                    val autoMeta = resolveAutoArchiveMeta(finalName, dl.mimeType, kind.name, pageUrl)
+                    val published = writer.publishFile(dl.file, finalName, dl.mimeType, kind, autoMeta?.first)
                     val size = dl.file.length()
                     dl.coverUrl?.let { cover ->
                         runCatching { thumbnails?.cacheRemoteCover(id, cover) }
@@ -289,6 +292,8 @@ class DownloadRepository(
                             totalBytes = size,
                             durationMs = tracks.durationMs,
                             contentUri = published.uri.toString(),
+                            folderPath = autoMeta?.first ?: it.folderPath,
+                            tag = it.tag.ifBlank { autoMeta?.second.orEmpty() },
                             error = null,
                         )
                     }
@@ -690,7 +695,9 @@ class DownloadRepository(
                     }
                     verifiedDurationMs = tracks.durationMs
                 }
-                val published = writer.publishFile(finalPartFile, req.fileName, mime, req.kind)
+                val finalMime = DownloadAutoClassifier.canonicalMime(req.fileName, mime)
+                val autoMeta = resolveAutoArchiveMeta(req.fileName, finalMime, req.kind.name, req.referer)
+                val published = writer.publishFile(finalPartFile, req.fileName, finalMime, req.kind, autoMeta?.first)
                 val finalSize = finalPartFile.length().takeIf { it > 0L } ?: downloaded.get()
                 part.delete()
                 rangeMeta.delete()
@@ -704,8 +711,10 @@ class DownloadRepository(
                         downloadedBytes = finalSize,
                         totalBytes = finalSize,
                         durationMs = if (verifiedDurationMs > 0L) verifiedDurationMs else it.durationMs,
-                        mimeType = mime,
+                        mimeType = finalMime,
                         contentUri = published.uri.toString(),
+                        folderPath = autoMeta?.first ?: it.folderPath,
+                        tag = it.tag.ifBlank { autoMeta?.second.orEmpty() },
                         error = null,
                     )
                 }
@@ -1059,6 +1068,21 @@ class DownloadRepository(
         // 禁用透明 gzip，保证 Range 偏移与 Content-Length 对应原始字节
         b.header("Accept-Encoding", "identity")
         return b
+    }
+
+    /** 按扩展名/MIME 自动计算归档子目录与分类标签（遵循语言锁防止切语言分裂目录） */
+    private fun resolveAutoArchiveMeta(
+        fileName: String,
+        mimeType: String,
+        kind: String,
+        referer: String?,
+    ): Pair<String, String>? {
+        val category = DownloadAutoClassifier.classify(fileName, mimeType, kind) ?: return null
+        val uiIsEn = context.resources.configuration.locales[0]?.language != "zh"
+        val dirIsEn = archiveLanguage?.isEnglish(uiIsEn) ?: uiIsEn
+        val folder = DownloadAutoClassifier.subfolderFor(category, referer, dirIsEn, archiveHints)
+        val tag = category.tag(uiIsEn)
+        return folder to tag
     }
 
     private fun resolveMime(req: DownloadRequest, responseType: String?): String {

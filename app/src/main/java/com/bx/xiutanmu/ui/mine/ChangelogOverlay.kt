@@ -50,6 +50,70 @@ internal data class ReleaseNotes(
 
 internal val SIFTKEEP_CHANGELOG: List<ReleaseNotes> = listOf(
     ReleaseNotes(
+        version = "v1.4.0",
+        date = "2027-01-01",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_140_1),
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_140_2),
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_140_3),
+            ChangeItem(ChangeKind.FIX, R.string.mvp_cl_140_4),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v1.3.1",
+        date = "2026-12-30",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_131_1),
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_131_2),
+            ChangeItem(ChangeKind.FIX, R.string.mvp_cl_131_3),
+            ChangeItem(ChangeKind.FIX, R.string.mvp_cl_131_4),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v1.3.0",
+        date = "2026-12-29",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_130_1),
+            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_130_2),
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_130_3),
+            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_130_4),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v1.2.0",
+        date = "2026-12-29",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_120_1),
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_120_2),
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_120_3),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v1.1.1",
+        date = "2026-12-28",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_111_1),
+            ChangeItem(ChangeKind.IMPROVE, R.string.mvp_cl_111_2),
+            ChangeItem(ChangeKind.FIX, R.string.mvp_cl_111_3),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v1.1.0",
+        date = "2026-12-27",
+        items = listOf(
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_110_1),
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_110_2),
+            ChangeItem(ChangeKind.NEW, R.string.mvp_cl_110_3),
+        ),
+    ),
+    ReleaseNotes(
+        version = "v1.0.1",
+        date = "2026-12-26",
+        items = listOf(
+            ChangeItem(ChangeKind.FIX, R.string.mvp_cl_101_1),
+        ),
+    ),
+    ReleaseNotes(
         version = "v1.0.0",
         date = "2026-12-26",
         items = listOf(

@@ -467,7 +467,7 @@
     <string name="mvp_comp_8_b">WebDAV / NAS remote archiving connects directly to your configured endpoint and credentials. Any data loss or exposure caused by target device permissions, certificates, disk failure, or network setup is your responsibility.</string>
 
     <string name="mvp_guide_title">User Guide</string>
-    <string name="mvp_guide_version">Siftkeep v1.3.0</string>
+    <string name="mvp_guide_version">Siftkeep v1.4.0</string>
     <string name="mvp_guide_ch1_t">1. Quick Start &amp; Visual Identity</string>
     <string name="mvp_guide_ch1_b1">Minimal Browser &amp; Proactive Orb: Browse home keeps only the sitting Siftkeep wordmark, and webpage bars stay minimal with back, address bar, and Mobile/Desktop toggle; when savable media is found, the floating orb glows with a soft badge—tap it for media and Quiet Shield controls</string>
     <string name="mvp_guide_ch1_b2">Import &amp; Reading: Tap \"+\" in Library to import video, audio, images, PDF, DOCX, or Markdown files; the full-screen reader supports 3-color highlights written back to companion .meta.md files with Para N anchors</string>
@@ -520,6 +520,35 @@
     <string name="mvp_guide_a_fmt">A: %1$s</string>
 
     <!-- ChangelogOverlay -->
+    <string name="mvp_cl_140_1">Redesigned Browse start page with a single-line omnibox (DuckDuckGo / Bing / Google / Bilibili switcher + paste link), category filter chips, and a clean 4-column grid</string>
+    <string name="mvp_cl_140_2">Bundled 11 official full-color open-source presets offline, plus unlimited custom sites, custom categories, pin/reorder, JSON import/export, and incognito-isolated recents</string>
+    <string name="mvp_cl_140_3">Added automatic download classification (Videos / Audio / Books / Images / Installers) with Library filters; .apk files are archived only with zero install permission</string>
+    <string name="mvp_cl_140_4">Fixed Private Session ad and overlay blocking so Quiet Shield stays active by default with memory-only site allowlists cleared on exit</string>
+
+    <string name="mvp_cl_131_1">Added Content-Only light path to extract audio/subtitles for quick preview and text notes without saving video files, with automatic temp cleanup</string>
+    <string name="mvp_cl_131_2">Added opt-in Private Session in the built-in browser: blocks 3rd-party cookies, sets FLAG_SECURE, stops silent external jumps, and clears data on exit</string>
+    <string name="mvp_cl_131_3">Fixed HTTP 400 and download errors: prevented URL double encoding, forwarded headers, rejected 0-byte segments, stopped 400/403/410 retries, and masked log tokens</string>
+    <string name="mvp_cl_131_4">Fixed false non-media errors with redirect handling, octet-stream magic-bytes verification, HTML/JSON rejection, and cleaner error line breaks</string>
+
+    <string name="mvp_cl_130_1">Added 3-color reader highlights &amp; notes written atomically to companion .meta.md files (zero lock-in, auto-restored, and offline searchable)</string>
+    <string name="mvp_cl_130_2">Unified Para N locators with consistent section-heading attribution and a non-overlapping in-app toast capsule</string>
+    <string name="mvp_cl_130_3">Added Save to Gallery and Move to Recycle Bin (30-day undo/restore) in the full-screen image viewer</string>
+    <string name="mvp_cl_130_4">Removed redundant Footprint pages for a calmer main flow while keeping crash-free upgrade compatibility</string>
+
+    <string name="mvp_cl_120_1">Unified local offline search across full text, highlights, and tags (Vault &amp; Recycle Bin excluded) plus up to 3 fully offline related notes</string>
+    <string name="mvp_cl_120_2">Added persistent reading progress auto-resume for .md, .docx, and step-card notes</string>
+    <string name="mvp_cl_120_3">Added async image thumbnails with EXIF orientation correction and an in-app full-screen pinch-to-zoom image viewer</string>
+
+    <string name="mvp_cl_111_1">Added zero-dependency local .docx reader &amp; Ask Siftkeep entry, and upgraded notes/step cards to a full-screen reader/editor</string>
+    <string name="mvp_cl_111_2">Hardened Vault biometrics to BIOMETRIC_STRONG | DEVICE_CREDENTIAL, prioritized offline speech recognition, and linked greeting bubble context</string>
+    <string name="mvp_cl_111_3">Improved step-card sentence splitting with anti-blanking guards and multiline AI Memory rule input</string>
+
+    <string name="mvp_cl_110_1">Launched SAF Smart Folders and 3-tier seamless saving (auto-append while reading, one-tap article save, Wi-Fi temporary video cache)</string>
+    <string name="mvp_cl_110_2">Added 30-day Recycle Bin with Undo, .skvault metadata backup/restore, and zero-decode EXIF stripping before sharing</string>
+    <string name="mvp_cl_110_3">Added universal chapter observer with atomic .md and .meta.md sidecar syncing</string>
+
+    <string name="mvp_cl_101_1">Hardened Encrypted Vault anti-screen-recording, secure dialog flags, recents privacy, and immediate lock masking on pause</string>
+
     <string name="mvp_cl_100_1">Refreshed brand identity, full-bleed app icon, pastel iridescent prism small icons, and chibi mascot empty-state stickers, plus a seamless transparent chat hero with gentle native breathing motion</string>
     <string name="mvp_cl_100_2">Launched Assistant | Chat dual modes in Siftkeep Chat with a clean top bar (mute + \"···\" More menu for Light/Dark switch, AI setup, and clear history with confirmation) and a built-in safety note (companion chat is not medical advice; in an emergency, reach out to a trusted person or local support/emergency services)</string>
     <string name="mvp_cl_100_3">Introduced a minimal browser top bar and proactive floating orb hub (glows quietly with a badge when media is found—tap to open active media &amp; Quiet Shield cards) alongside 6 local quick actions</string>

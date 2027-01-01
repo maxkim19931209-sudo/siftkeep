@@ -852,14 +852,15 @@ fun MineScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             SearchEngine.entries.forEach { se ->
-                                val labelRes = when (se) {
-                                    SearchEngine.BING -> R.string.search_engine_bing
-                                    SearchEngine.DUCKDUCKGO -> R.string.search_engine_ddg
-                                    SearchEngine.BAIDU -> R.string.search_engine_baidu
-                                    SearchEngine.GOOGLE -> R.string.search_engine_google
+                                val label = when (se) {
+                                    SearchEngine.BING -> stringResource(R.string.search_engine_bing)
+                                    SearchEngine.DUCKDUCKGO -> stringResource(R.string.search_engine_ddg)
+                                    SearchEngine.BAIDU -> stringResource(R.string.search_engine_baidu)
+                                    SearchEngine.GOOGLE -> stringResource(R.string.search_engine_google)
+                                    SearchEngine.BILIBILI -> se.label
                                 }
                                 CompactOptionPill(
-                                    text = stringResource(labelRes),
+                                    text = label,
                                     selected = se == searchEngine,
                                     modifier = Modifier.weight(if (se == SearchEngine.DUCKDUCKGO) 1.35f else 1f),
                                 ) {

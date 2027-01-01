@@ -80,8 +80,14 @@ class MediaStoreWriter(
         }
     }
 
-    suspend fun publishFile(source: File, displayName: String, mimeType: String, kind: MediaKind): Published =
-        publish(displayName, mimeType, kind) { out -> source.inputStream().use { it.copyTo(out, BUFFER) } }
+    suspend fun publishFile(
+        source: File,
+        displayName: String,
+        mimeType: String,
+        kind: MediaKind,
+        relativeSubfolder: String? = null,
+    ): Published =
+        publish(displayName, mimeType, kind, relativeSubfolder) { out -> source.inputStream().use { it.copyTo(out, BUFFER) } }
 
     /**
      * 显式导出到系统公共相册/媒体库（如 `Pictures/Siftkeep`），不走自定义 SAF 目录，
@@ -96,13 +102,13 @@ class MediaStoreWriter(
         val target = Target.of(kind)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                publishScoped(displayName, mimeType, target, writer)
+                publishScoped(displayName, mimeType, target, subfolder = null, writer = writer)
             } catch (e: IllegalArgumentException) {
                 if (target == Target.DOWNLOAD) throw e
-                publishScoped(displayName, mimeType, Target.DOWNLOAD, writer)
+                publishScoped(displayName, mimeType, Target.DOWNLOAD, subfolder = null, writer = writer)
             }
         } else {
-            publishLegacy(displayName, mimeType, target, writer)
+            publishLegacy(displayName, mimeType, target, subfolder = null, writer = writer)
         }
     }
 
@@ -113,8 +119,10 @@ class MediaStoreWriter(
         displayName: String,
         mimeType: String,
         kind: MediaKind,
+        relativeSubfolder: String? = null,
         writer: (OutputStream) -> Unit,
     ): Published = withContext(Dispatchers.IO) {
+        val cleanSub = sanitizeSubfolder(relativeSubfolder)
         val customTree = customTreeUriProvider()?.takeIf { it.isNotBlank() }
         if (customTree != null) {
             val saf = runCatching { publishToSafTree(Uri.parse(customTree), displayName, mimeType, writer) }.getOrNull()
@@ -123,14 +131,14 @@ class MediaStoreWriter(
         val target = Target.of(kind)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                publishScoped(displayName, mimeType, target, writer)
+                publishScoped(displayName, mimeType, target, cleanSub, writer)
             } catch (e: IllegalArgumentException) {
                 // MIME 与集合不匹配时（例如未知类型写入 Video 集合）回退到 Download
                 if (target == Target.DOWNLOAD) throw e
-                publishScoped(displayName, mimeType, Target.DOWNLOAD, writer)
+                publishScoped(displayName, mimeType, Target.DOWNLOAD, cleanSub, writer)
             }
         } else {
-            publishLegacy(displayName, mimeType, target, writer)
+            publishLegacy(displayName, mimeType, target, cleanSub, writer)
         }
     }
 
@@ -164,6 +172,7 @@ class MediaStoreWriter(
         displayName: String,
         mimeType: String,
         target: Target,
+        subfolder: String? = null,
         writer: (OutputStream) -> Unit,
     ): Published {
         val resolver = context.contentResolver
@@ -173,7 +182,7 @@ class MediaStoreWriter(
             Target.IMAGE -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             Target.DOWNLOAD -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
-        val relative = "${target.publicDir}/$FOLDER"
+        val relative = if (subfolder.isNullOrBlank()) "${target.publicDir}/$FOLDER" else "${target.publicDir}/$FOLDER/$subfolder"
         val finalName = uniqueScopedName(collection, relative, displayName)
         val nowMs = System.currentTimeMillis()
         val nowSec = nowMs / 1000L
@@ -219,9 +228,11 @@ class MediaStoreWriter(
         displayName: String,
         mimeType: String,
         target: Target,
+        subfolder: String? = null,
         writer: (OutputStream) -> Unit,
     ): Published {
-        val dir = File(Environment.getExternalStoragePublicDirectory(target.publicDir), FOLDER)
+        val baseDir = File(Environment.getExternalStoragePublicDirectory(target.publicDir), FOLDER)
+        val dir = if (subfolder.isNullOrBlank()) baseDir else File(baseDir, subfolder)
         if (!dir.exists() && !dir.mkdirs()) throw IOException("无法创建目录 ${dir.path}（请授予存储权限）")
         val file = uniqueFile(dir, displayName)
         try {
@@ -281,6 +292,15 @@ class MediaStoreWriter(
         var i = 2
         while (f.exists()) f = File(dir, "$base ($i)$ext").also { i++ }
         return f
+    }
+
+    private fun sanitizeSubfolder(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val cleaned = raw.split('/', '\\')
+            .map { seg -> seg.replace(Regex("""[\\/:*?"<>|\u0000-\u001F]"""), "_").replace("..", "_").trim().trim('.') }
+            .filter { it.isNotBlank() }
+            .joinToString("/")
+        return cleaned.takeIf { it.isNotBlank() }
     }
 
     private enum class Target(val publicDir: String) {

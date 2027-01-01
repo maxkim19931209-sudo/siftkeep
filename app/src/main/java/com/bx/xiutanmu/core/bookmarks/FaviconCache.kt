@@ -28,7 +28,8 @@ class FaviconCache(
     private val dir = File(context.cacheDir, "favicons")
     private val mem = LruCache<String, Bitmap>(64)
 
-    fun saveBitmap(urlOrHost: String, bitmap: Bitmap) {
+    fun saveBitmap(urlOrHost: String, bitmap: Bitmap, incognito: Boolean = false) {
+        if (incognito) return
         val host = extractHost(urlOrHost) ?: return
         if (bitmap.width < 12 || bitmap.height < 12) return
         mem.put(host, bitmap)
@@ -42,8 +43,15 @@ class FaviconCache(
         }
     }
 
-    suspend fun load(url: String): Bitmap? = withContext(Dispatchers.IO) {
-        val host = extractHost(url) ?: return@withContext null
+    /**
+     * 同源拉取站点图标（严禁调用任何第三方 favicon 聚合中转服务）：
+     * - 无痕会话（[incognito] == true）下严禁发起网络请求或读写缓存，直接返回 null；
+     * - 仅允许公开 HTTP/HTTPS 同源或同根域图标（遵循现有 SSRF/私网防跳转与 512KB 上限）。
+     */
+    suspend fun load(url: String, incognito: Boolean = false): Bitmap? = withContext(Dispatchers.IO) {
+        if (incognito) return@withContext null
+        val safeUrl = com.bx.xiutanmu.core.resources.SiteUrlPolicy.normalize(url) ?: return@withContext null
+        val host = extractHost(safeUrl) ?: return@withContext null
         mem.get(host)?.let { return@withContext it }
 
         val cachedFile = fileFor(host)
@@ -55,8 +63,8 @@ class FaviconCache(
             }
         }
 
-        // 1. 尝试解析页面 <link rel="...icon...">
-        val pageIconUrl = runCatching { discoverIconUrl(url) }.getOrNull()
+        // 1. 仅从同源页面解析 <link rel="...icon...">，且目标图标须同根域非私网
+        val pageIconUrl = runCatching { discoverIconUrl(safeUrl, host) }.getOrNull()
         val candidates = listOfNotNull(
             pageIconUrl,
             "https://$host/apple-touch-icon.png",
@@ -79,7 +87,7 @@ class FaviconCache(
         null
     }
 
-    private fun discoverIconUrl(pageUrl: String): String? {
+    private fun discoverIconUrl(pageUrl: String, expectedHost: String): String? {
         val base = pageUrl.toHttpUrlOrNull() ?: return null
         val req = Request.Builder()
             .url(base)
@@ -102,6 +110,13 @@ class FaviconCache(
             val rel = m.groupValues[1].lowercase()
             val href = hrefRegex.find(m.value)?.groupValues?.get(1)?.trim() ?: continue
             if (href.startsWith("data:", true) || href.endsWith(".svg", true)) continue
+            val resolved = base.resolve(href)?.toString() ?: continue
+            val safeResolved = com.bx.xiutanmu.core.resources.SiteUrlPolicy.normalize(resolved) ?: continue
+            val iconHost = extractHost(safeResolved) ?: continue
+            // 仅允许同源或同根域图标，严禁第三方中转/追踪域
+            if (iconHost != expectedHost && !iconHost.endsWith(".$expectedHost") && !expectedHost.endsWith(".$iconHost")) {
+                continue
+            }
             val score = when {
                 "apple-touch-icon" in rel -> 3
                 "shortcut icon" in rel -> 2
@@ -109,10 +124,10 @@ class FaviconCache(
             }
             if (score > bestScore) {
                 bestScore = score
-                bestHref = href
+                bestHref = safeResolved
             }
         }
-        return bestHref?.let { base.resolve(it)?.toString() }
+        return bestHref
     }
 
     private fun fetchBitmap(iconUrl: String): Bitmap? = runCatching {

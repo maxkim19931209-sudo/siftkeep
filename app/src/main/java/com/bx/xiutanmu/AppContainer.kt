@@ -77,6 +77,13 @@ class AppContainer(context: Context) {
     val bookmarks: BookmarkRepository by lazy {
         BookmarkRepository(database.bookmarkDao(), java.io.File(app.filesDir, "bookmarks_backup"))
     }
+    /** 浏览 Tab 资源导航页本地仓库（11 个开放预设 + 无限自定义 + 无痕隔离） */
+    val resourceNav: com.bx.xiutanmu.core.resources.ResourceNavRepository by lazy {
+        com.bx.xiutanmu.core.resources.ResourceNavRepository(java.io.File(app.filesDir, "resource_nav.json"))
+    }
+    val archiveLanguage: com.bx.xiutanmu.core.resources.DownloadArchiveLanguage by lazy {
+        com.bx.xiutanmu.core.resources.DownloadArchiveLanguage(app)
+    }
     val favicons: FaviconCache by lazy { FaviconCache(app, http, appScope) }
     val mediaStore: MediaStoreWriter by lazy {
         MediaStoreWriter(app, customTreeUriProvider = { customStorageTreeUri })
@@ -106,6 +113,8 @@ class AppContainer(context: Context) {
             knowledgeDao = database.mediaKnowledgeDao(),
             ftsDao = database.mediaFtsDao(),
             smartFolders = smartFolders,
+            archiveHints = resourceNav,
+            archiveLanguage = archiveLanguage,
         )
     }
     val imageSaver: ImageSaver by lazy { ImageSaver(http, mediaStore, webHeaders) }

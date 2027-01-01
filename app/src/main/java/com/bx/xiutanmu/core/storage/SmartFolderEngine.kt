@@ -56,7 +56,7 @@ object SmartFolderEngine {
         val ext = fileName?.trim()?.substringAfterLast('.', "")?.lowercase(Locale.US).orEmpty()
         return ext in IMAGE_EXTS
     }
-    private val DOC_EXTS = setOf("doc", "docx", "pdf", "xls", "xlsx", "csv", "ppt", "pptx", "txt", "md", "markdown", "json", "rtf", "epub")
+    private val DOC_EXTS = setOf("doc", "docx", "pdf", "xls", "xlsx", "csv", "ppt", "pptx", "txt", "md", "markdown", "json", "rtf", "epub", "mobi", "azw3")
 
     /** 库卡片无实际缩略图时的占位类型（绝不将未知文件兜底为视频） */
     enum class LibraryPlaceholderType { VIDEO, AUDIO, IMAGE, DOCUMENT, GENERIC }
@@ -253,6 +253,10 @@ object SmartFolderEngine {
             "ppt" -> "application/vnd.ms-powerpoint" to "DOCUMENT"
             "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation" to "DOCUMENT"
             "pdf" -> "application/pdf" to "DOCUMENT"
+            "epub" -> "application/epub+zip" to "DOCUMENT"
+            "mobi" -> "application/x-mobipocket-ebook" to "DOCUMENT"
+            "azw3" -> "application/vnd.amazon.ebook" to "DOCUMENT"
+            "apk" -> "application/vnd.android.package-archive" to "FILE"
             "md", "markdown" -> "text/markdown" to "DOCUMENT"
             "txt" -> "text/plain" to "DOCUMENT"
             "csv" -> "text/csv" to "DOCUMENT"

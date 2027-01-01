@@ -2,6 +2,22 @@
 
 All notable changes to Siftkeep are documented here.
 
+## [1.4.0] - 2027-01-01
+
+### English
+- **Minimal Resource Start Page (`BrowseStartPage`)**: Redesigned the Browse start page with a single-line omnibox (engine dropdown for DuckDuckGo / Bing / Google / Bilibili + one-tap paste link to open or download), single-row category filters, and a crisp 4-column icon grid in uniform solid-white (Paper) / dark-titanium (Darkroom) rounded cards.
+- **11 Official Full-Color Open Presets & Unlimited Customization**: Bundled 11 legal open-licensed sources offline (Archive.org Movies/Audio, Blender Open Movies, Wikimedia Commons, Standard Ebooks, Project Gutenberg, Pexels, Openverse, Free Music Archive, F-Droid, GitHub Releases) with zero third-party favicon relay; supports unlimited custom sites, custom categories, pin/reorder, JSON import/export, same-origin custom favicons (disabled in Private Session), and incognito-isolated recent visits.
+- **Automatic Download Classification**: Automatically tags and files downloads by extension and MIME (`Videos`, `Audio`, `Books`, `Images`, `Installers`) with incremental `Books` and `Installers` Library filters; `.apk` files are archived strictly as regular files with zero `REQUEST_INSTALL_PACKAGES` permission, handing off non-AV files to system apps via `FileProvider`.
+- **Private Session Ad-Blocking Fix**: Fixed Quiet Shield isolation in Private Session so ad/tracker, app-jump, and overlay CSS blocking remain active by default, while per-site allowlists stay memory-only and clear automatically on exit.
+- **Complete In-App Changelog**: Backfilled all releases from `v1.0.1` through `v1.4.0` inside the in-app Changelog screen in both English and Simplified Chinese.
+
+### 简体中文
+- **极简资源导航页（`BrowseStartPage`）**：重做「浏览」Tab 起始页为单行万能搜索胶囊（左侧下拉切换 DuckDuckGo / Bing / Google / Bilibili，右侧一键粘贴链接打开/下载）、单行分类筛选胶囊与 4 列统一纯白/深钛灰实底圆角宫格。
+- **11 个官方彩色图标预设 + 无限自定义**：离线内置 11 个合法开放授权源官方原彩图标（Archive.org 影/音、Blender、Wikimedia Commons、Standard Ebooks、Project Gutenberg、Pexels、Openverse、Free Music Archive、F-Droid、GitHub Releases），零第三方图标中转；支持无限自定义站点、自建分类、置顶排序、JSON 导入导出、同源自定义站点图标（无痕禁拉取）及无痕隔离最近访问。
+- **下载按类型自动归类**：按扩展名与 MIME 自动打标签并归入子目录（个人视频 / 音频 / 书籍 / 图片 / 软件安装包），在「库」筛选条增量扩展「书籍」「安装包」；`.apk` 仅作普通文件归档保存、零 `REQUEST_INSTALL_PACKAGES` 权限，非音视频文件通过 `FileProvider` 交由系统默认应用打开。
+- **修复无痕模式广告拦截失效**：补齐 `AdBlocker` 无痕内存隔离态，确保无痕会话下盾牌默认强制启用，按单站放行仅存内存、退出即清空零落盘。
+- **补全应用内更新日志**：按真实发版记录倒序补齐 `v1.0.1` 至 `v1.4.0` 全部中英文更新日志条目。
+
 ## [1.3.1] - 2026-12-30
 
 ### English

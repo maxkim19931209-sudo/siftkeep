@@ -25,8 +25,8 @@ Siftkeep is 100% open source and free under GPL-3.0. Zero ads, zero tracking SDK
 Questions: siftkeep@gmail.com
 
 ## Highlights
-- **Clean Browsing & Optional Private Session**: 14,988 built-in rules silence ad popups and redirects; opt-in Private Session blocks third-party cookies and screenshots, prevents silent external jumps, and clears cache/cookies/WebStorage/history on exit.
-- **Local Media Library & Content-Only Preview**: Manage videos, audio, images, PDFs, `.docx`, Markdown, and notes in one place—with a lightweight "Content Only (No Video Saved)" path that extracts only audio/subtitles and auto-cleans temp cache, plus SAF smart folders, full-screen image viewer, and a 30-day Recycle Bin with Undo.
+- **Minimal Resource Start Page & Optional Private Session**: Single-line omnibox (DuckDuckGo / Bing / Google / Bilibili + paste link to open/download), 11 bundled official open-source presets with full-color offline icons, unlimited custom sites & JSON backup, plus opt-in Private Session with active Quiet Shield ad blocking, `FLAG_SECURE`, and full exit cleanup.
+- **Auto-Classified Local Media Library & Content-Only Preview**: Automatically classifies downloads into Videos, Audio, Books, Images, and Installers (archived only, zero install permission); includes a lightweight "Content Only (No Video Saved)" path, SAF smart folders, full-screen image viewer, and a 30-day Recycle Bin with Undo.
 - **Immersive Reader & Open `.meta.md` Highlights**: Read `.md`, `.docx`, and step-card notes full-screen with persistent progress, 3-color highlights, automatic heading attribution, and natural `Para N` locators written back atomically to companion `.meta.md` files (zero lock-in).
 - **Unified Local Offline Search & AI Companion**: Search titles, full text, highlights, and tags offline (strictly excluding Vault and Recycle Bin), or chat with Siftkeep AI for summaries, audio transcription, cited Q&A, local related notes, and CSV/XLSX export.
 - **Zero-Key Local Mode**: Core browsing, library management, reader highlights, encrypted vault, and quick local actions work out of the box with no API key required.

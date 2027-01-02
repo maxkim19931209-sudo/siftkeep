@@ -16,9 +16,11 @@ import org.junit.Test
 class Siftkeep066Test {
 
     @Test
-    fun `更新日志首条为 v1_0_0 且按版本倒序`() {
+    fun `更新日志首条为当前版本且按版本倒序`() {
         assertTrue(SIFTKEEP_CHANGELOG.isNotEmpty())
-        assertEquals("v1.0.0", SIFTKEEP_CHANGELOG.first().version)
+        assertEquals("v1.4.0", SIFTKEEP_CHANGELOG.first().version)
+        val versions = SIFTKEEP_CHANGELOG.map { it.version.removePrefix("v").split(".").map(String::toInt) }
+        assertTrue(versions.zipWithNext().all { (a, b) -> a.zip(b).firstOrNull { it.first != it.second }?.let { it.first > it.second } ?: true })
         assertTrue(SIFTKEEP_CHANGELOG.first().items.isNotEmpty())
     }
 
